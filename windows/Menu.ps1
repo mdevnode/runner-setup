@@ -16,7 +16,7 @@ function Read-Value([string]$Prompt, [string]$Default = '', [switch]$Required) {
 }
 function Read-RunnerName([string]$Prompt) {
     while ($true) {
-        $v = Read-Value $Prompt -Required
+        $v = (Read-Value $Prompt -Required).ToLowerInvariant()   # заглавные -> строчные
         if (Test-RunnerName $v) { return $v }
         Write-Warn 'Недопустимое имя: разрешены только строчные кириллические буквы, цифры и тире.'
     }

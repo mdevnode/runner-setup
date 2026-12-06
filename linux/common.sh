@@ -82,6 +82,7 @@ resolve_runner_dir() {
   if [[ -n ${OPT_DIR:-} ]]; then
     BASE_DIR=${OPT_DIR/#\~/$home}; RUNNER_ID=$(sanitize "$BASE_DIR")
   elif [[ -n ${OPT_FOLDER:-} ]]; then
+    OPT_FOLDER=${OPT_FOLDER,,}   # заглавные буквы сразу приводим к строчным
     validate_name "$OPT_FOLDER" || exit 2
     RUNNER_ID=$(translit "$OPT_FOLDER"); BASE_DIR=$home/git-runner/$OPT_FOLDER/$platform
   else

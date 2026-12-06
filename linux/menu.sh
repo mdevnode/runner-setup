@@ -10,7 +10,7 @@ ask() { # ask "Вопрос" [значение_по_умолчанию] -> REPLY
 }
 ask_required() { while :; do ask "$@"; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 # Имя раннера: только строчная кириллица, цифры и тире
-ask_name() { while :; do ask_required "$1"; validate_name "$REPLY" && return; done; }
+ask_name() { while :; do ask_required "$1"; REPLY=${REPLY,,}; validate_name "$REPLY" && return; done; }
 ask_secret() { while :; do read -r -s -p "$1: " REPLY; echo; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 
 
