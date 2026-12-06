@@ -61,6 +61,10 @@ choose_placement() { # $1: github|gitlab|gitea, $2: пользователь п�
   esac
 }
 
+# Повторная проверка: каждое имя после --folder должно соответствовать правилу, иначе не продолжаем
+recheck_names() { local i j; for ((i=1; i<=$#; i++)); do
+  if [[ ${!i} == --folder ]]; then j=$((i+1)); validate_name "${!j:-}" || die "Имя раннера не прошло проверку — установка/удаление отменены"; fi
+done; }
 # Выбор набора инструментов -> ENV_ARGS
 choose_env() {
   echo "Набор инструментов для раннера:"
@@ -102,9 +106,9 @@ if [[ $SYS == 5 ]]; then
   ask_required "Выбор"
   case $REPLY in
     1) choose_placement github runner remove; ask_secret "Remove-токен GitHub"; export RUNNER_TOKEN=$REPLY
-       exec "$DIR/github-runner.sh" remove "${COMMON_ARGS[@]}" ;;
-    2) choose_placement gitlab gitlab-runner remove; exec "$DIR/gitlab-runner.sh" remove "${COMMON_ARGS[@]}" ;;
-    3) choose_placement gitea act_runner remove; exec "$DIR/gitea-runner.sh" remove "${COMMON_ARGS[@]}" ;;
+       recheck_names "${COMMON_ARGS[@]}"; exec "$DIR/github-runner.sh" remove "${COMMON_ARGS[@]}" ;;
+    2) choose_placement gitlab gitlab-runner remove; recheck_names "${COMMON_ARGS[@]}"; exec "$DIR/gitlab-runner.sh" remove "${COMMON_ARGS[@]}" ;;
+    3) choose_placement gitea act_runner remove; recheck_names "${COMMON_ARGS[@]}"; exec "$DIR/gitea-runner.sh" remove "${COMMON_ARGS[@]}" ;;
     *) die "Неизвестный пункт" ;;
   esac
 fi
@@ -153,6 +157,7 @@ set_folder() { local new=() i; for ((i=0; i<${#ARGS[@]}; i++)); do
   ARGS=("${new[@]}" --folder "$1"); }
 
 while :; do
+  recheck_names "${ARGS[@]}"
   log "Запускаю: $SCRIPT install ${ARGS[*]}"
   rc=0; "$DIR/$SCRIPT" install "${ARGS[@]}" || rc=$?
   [[ $rc -eq 0 ]] && exit 0
@@ -164,7 +169,7 @@ while :; do
   ask_required "Выбор"
   case $REPLY in
     1) ask_name "Новое имя — строчная кириллица, цифры, тире"; set_folder "$REPLY" ;;
-    2) place_args; RT=${RUNNER_TOKEN}
+    2) place_args; recheck_names "${PLACE[@]}"; RT=${RUNNER_TOKEN}
        if [[ $SYS == 1 ]]; then ask_secret "Remove-токен GitHub для удаления текущего раннера"; RT=$REPLY; fi
        RUNNER_TOKEN=$RT "$DIR/$SCRIPT" remove "${PLACE[@]}" || die "Не удалось удалить текущий раннер" ;;
     *) exit 1 ;;

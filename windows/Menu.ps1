@@ -39,6 +39,8 @@ function Read-RunnerName([string]$Prompt) {
         Write-Warn 'Имя не может быть пустым: допустимы строчные кириллические буквы, цифры и тире.'
     }
 }
+# Повторная проверка перед запуском: имя не пустое и соответствует правилу
+function Assert-Placement([hashtable]$H) { if ($H.ContainsKey('Folder')) { Assert-RunnerName ([string]$H.Folder) } }
 function Read-Secret([string]$Prompt) {
     while ($true) {
         $s = Read-Host $Prompt -AsSecureString
@@ -120,10 +122,10 @@ switch ($sys) {
     '5' {
         $r = Read-Value 'Какой раннер удалить? 1) GitHub 2) GitLab 3) Gitea' -Required
         switch ($r) {
-            '1' { $pl = Read-Placement 'github' 'Remove'; $env:RUNNER_TOKEN = Read-Secret 'Remove-токен GitHub'
+            '1' { $pl = Read-Placement 'github' 'Remove'; Assert-Placement $pl; $env:RUNNER_TOKEN = Read-Secret 'Remove-токен GitHub'
                   try { & "$PSScriptRoot\GitHub-Runner.ps1" -Action Remove @pl } finally { Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue } }
-            '2' { $pl = Read-Placement 'gitlab' 'Remove'; & "$PSScriptRoot\GitLab-Runner.ps1" -Action Remove @pl }
-            '3' { $pl = Read-Placement 'gitea' 'Remove'; & "$PSScriptRoot\Gitea-Runner.ps1" -Action Remove @pl }
+            '2' { $pl = Read-Placement 'gitlab' 'Remove'; Assert-Placement $pl; & "$PSScriptRoot\GitLab-Runner.ps1" -Action Remove @pl }
+            '3' { $pl = Read-Placement 'gitea' 'Remove'; Assert-Placement $pl; & "$PSScriptRoot\Gitea-Runner.ps1" -Action Remove @pl }
             default { throw 'Неизвестный пункт' }
         }
         return
@@ -165,6 +167,7 @@ switch ($sys) {
 }
 # Раннер с таким именем и площадкой уже существует? Предлагаем другое имя или удаление текущего.
 while ($true) {
+    Assert-Placement $p
     $existing = Find-ExistingRunner $plat $p.Dir $p.Folder $p.ServiceUser
     if (-not $existing) { break }
     Write-Warn "Раннер с таким именем и площадкой уже существует: $existing"
@@ -174,6 +177,7 @@ while ($true) {
     switch (Read-Value 'Выбор' -Required) {
         '1' { $p.Remove('Dir'); $p.Folder = Read-RunnerName 'Новое имя — строчная кириллица, цифры, тире' }
         '2' {
+            Assert-Placement $p
             $rm = @{ Action = 'Remove' }
             foreach ($k in 'Dir','Folder','ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
             $saved = $env:RUNNER_TOKEN

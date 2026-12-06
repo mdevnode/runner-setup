@@ -13,12 +13,12 @@ require_root
 
 CMD=${1:-}; shift || true
 URL=""; TOKEN=${RUNNER_TOKEN:-}; NAME=$(hostname); LABELS=""; GROUP=""
-RUNNER_USER=runner; OPT_DIR=""; OPT_FOLDER=""; EPHEMERAL=0; MODE=native; SOCK=0
+RUNNER_USER=runner; OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; EPHEMERAL=0; MODE=native; SOCK=0
 while [[ $# -gt 0 ]]; do case $1 in
   --url) URL=$2; shift 2 ;;   --token) TOKEN=$2; shift 2 ;;
   --name) NAME=$2; shift 2 ;; --labels) LABELS=$2; shift 2 ;;
   --group) GROUP=$2; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
-  --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=$2; shift 2 ;;
+  --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:-}; FOLDER_GIVEN=1; shift 2 ;;
   --mode) MODE=$2; shift 2 ;; --ephemeral) EPHEMERAL=1; shift ;;
   --docker-socket) SOCK=1; shift ;;
   *) die "Неизвестный аргумент: $1" ;;
