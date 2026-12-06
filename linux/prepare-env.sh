@@ -23,14 +23,18 @@
 #     --haskell (ghcup: GHC, Cabal, Stack) --julia --r --fortran --miniconda --pipx --vcpkg --ant --sbt
 #     --databases (PostgreSQL, MySQL, sqlite3; службы отключены) --webservers (nginx, Apache; службы отключены)
 #     --ansible --bicep --azcopy --sam (SAM CLI + Session Manager plugin) --kind (kind, minikube, kustomize) --azdevops
-#     --selenium --edge --imagemagick --androidextra (эмулятор, платформы 35/36, build-tools 35/36, CMake) --npmtools (newman, lerna, parcel, yarn) --fastlane
+#     --selenium --edge --imagemagick --androidextra (эмулятор, платформы 35/36, build-tools 35/36, CMake) --npmtools (newman, lerna, parcel, yarn) --fastlane --pulumi
+#   Третья волна: --gccs (GCC 12/13/14) --nvm --pythons (uv, Python 3.10–3.14, PyPy, Poetry) --phpextras (PHPUnit, Xdebug, PCOV) --codeql --pwshmodules (Az, Graph)
+#     --security (trivy, grype, syft, cosign, hadolint, gitleaks) --k8stools (k9s, argocd, flux, skaffold) --iactools (tflint, terragrunt, terraform-docs, checkov)
+#     --golangci --buildcache (ccache, sccache) --webtools (pnpm, deno, bun) --zig --lua --erlang (+Elixir) --clojure --ocaml --flutter --playwright
+#     --redis --mongodb --rabbitmq (службы отключены) --docs (pandoc, graphviz, doxygen, protobuf, sphinx) --latex
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
 DOCKER=0 NODE=0 GO=0 JAVA=0 DOTNET=0 RUST=0 CLOUD=0 INSTALLERS=0
 RUBY=0 PHP=0 TERRAFORM=0 AWS=0 AZURE=0 ANDROID=0 CHROME=0 FIREFOX=0
 GH=0 UTILS=0 LLVM=0 GRADLE=0 PWSH=0 WEBDRIVERS=0 PODMAN=0 PACKER=0 GCLOUD=0 NDK=0
-NEW_FLAGS="jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane"
+NEW_FLAGS="jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane pulumi gccs nvm pythons phpextras codeql pwshmodules security k8stools iactools golangci buildcache webtools zig lua erlang clojure ocaml flutter playwright redis mongodb rabbitmq docs latex"
 declare -A ON=()
 for a in "$@"; do case $a in
   --full) DOCKER=1 NODE=1 GO=1 JAVA=1 DOTNET=1 RUST=1 CLOUD=1 INSTALLERS=1 RUBY=1 PHP=1 TERRAFORM=1 AWS=1 AZURE=1 ANDROID=1 CHROME=1 FIREFOX=1 \
@@ -53,6 +57,10 @@ on() { [[ ${ON[$1]:-0} -eq 1 ]]; }
 on npmtools && NODE=1
 on fastlane && RUBY=1
 on azdevops && AZURE=1
+on phpextras && PHP=1
+on pwshmodules && PWSH=1
+on playwright && NODE=1
+on nvm && NODE=1
 on androidextra && ANDROID=1
 [[ $GRADLE -eq 1 ]] && JAVA=1     # Gradle требует JDK
 [[ $NDK -eq 1 ]] && ANDROID=1    # NDK ставится через sdkmanager
@@ -158,6 +166,7 @@ fi
 if [[ $AWS -eq 1 ]] && ! have aws; then
   log "AWS CLI v2"
   case $(uname -m) in x86_64) AA=x86_64 ;; aarch64) AA=aarch64 ;; *) AA="" ;; esac
+  have apt-get && pkg_install amazon-ecr-credential-helper || true
   if [[ -n $AA ]]; then
     curl -fsSL -o /tmp/awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-$AA.zip"
     rm -rf /tmp/aws-install; unzip -oq /tmp/awscliv2.zip -d /tmp/aws-install
@@ -235,6 +244,10 @@ if [[ $UTILS -eq 1 ]]; then
   log "Утилиты: yq, shellcheck, zstd, xvfb, rpm, autotools, dev-библиотеки"
   if have apt-get; then
     pkg_install shellcheck zstd xvfb rpm autoconf automake libtool m4 bison flex libicu-dev libsqlite3-dev libyaml-dev sqlite3 p7zip-full parallel
+    pkg_install mercurial sshpass telnet netcat-openbsd dnsutils tree aria2 pigz patchelf swig mediainfo || warn "часть дополнительных утилит не установилась"
+    pkg_install upx-ucl || pkg_install upx || true
+    pkg_install time ftp net-tools iputils-ping iproute2 texinfo tk acl brotli lz4 libnss3-dev fonts-noto-color-emoji libnss3-tools || true
+    pkg_install haveged git-ftp yamllint sphinxsearch || warn "haveged/git-ftp/yamllint/sphinxsearch: часть недоступна"
   elif have dnf || have yum; then
     pkg_install ShellCheck zstd xorg-x11-server-Xvfb rpm-build autoconf automake libtool m4 bison flex libicu-devel sqlite-devel libyaml-devel sqlite p7zip parallel
   elif have zypper; then
@@ -250,6 +263,7 @@ fi
 if [[ $LLVM -eq 1 ]] && ! have clang; then
   log "Clang / LLVM (clang-format, clang-tidy, lld)"
   if have apt-get; then pkg_install clang clang-format clang-tidy lld llvm
+    for v in 16 17 18; do pkg_install clang-$v clang-format-$v clang-tidy-$v || true; done   # доп. версии, если есть в дистрибутиве
   elif have dnf || have yum; then pkg_install clang clang-tools-extra lld llvm
   elif have zypper; then pkg_install clang clang-tools lld llvm
   elif have pacman; then pkg_install clang lld llvm
@@ -339,8 +353,10 @@ fi
 if on dotnetall; then
   log ".NET SDK 8.0, 9.0, 10.0"
   curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+  bash /tmp/dotnet-install.sh --channel 11.0 --quality preview --install-dir /usr/share/dotnet || true
   for ch in 8.0 9.0 10.0; do bash /tmp/dotnet-install.sh --channel "$ch" --install-dir /usr/share/dotnet || warn ".NET $ch не установился"; done
   rm -f /tmp/dotnet-install.sh; ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet
+  /usr/share/dotnet/dotnet tool install nbgv --tool-path /usr/local/bin 2>/dev/null || true
 fi
 
 if on kotlin && ! have kotlinc; then
@@ -513,6 +529,11 @@ if on edge && ! have microsoft-edge && ! have microsoft-edge-stable; then
     curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor -o /usr/share/keyrings/microsoft-edge.gpg
     echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-edge.gpg] https://packages.microsoft.com/repos/edge stable main" > /etc/apt/sources.list.d/microsoft-edge.list
     apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y microsoft-edge-stable
+    EV=$(microsoft-edge --version 2>/dev/null | grep -oE '[0-9.]+' | head -n1)
+    if [[ -n $EV ]]; then
+      curl -fsSL -o /tmp/edgedriver.zip "https://msedgedriver.microsoft.com/$EV/edgedriver_linux64.zip" && unzip -oq /tmp/edgedriver.zip msedgedriver -d /usr/local/bin && chmod +x /usr/local/bin/msedgedriver || warn "msedgedriver не установился"
+      rm -f /tmp/edgedriver.zip; echo 'export EDGEWEBDRIVER=/usr/local/bin' > /etc/profile.d/edgedriver.sh
+    fi
   else warn "Edge: автоматическая установка только для apt/x86_64"; fi
 fi
 
@@ -521,7 +542,7 @@ if on imagemagick && ! have convert && ! have magick; then log "ImageMagick"; pk
 if on androidextra && [[ -x /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager ]]; then
   log "Android: дополнительные платформы, build-tools, CMake и эмулятор"
   yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null || true
-  /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager "emulator" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "cmake;3.31.5"
+  /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager "emulator" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "cmake;3.31.5" "extras;google;m2repository" "extras;android;m2repository" "extras;google;google_play_services"
 fi
 
 if on npmtools; then
@@ -529,8 +550,191 @@ if on npmtools; then
   have npm && npm install -g newman lerna parcel yarn || warn "npm не найден"
 fi
 
+if on pulumi && ! have pulumi; then
+  log "Pulumi"
+  curl -fsSL https://get.pulumi.com | sh -s -- --install-root /opt/pulumi --no-edit-path
+  for b in /opt/pulumi/bin/*; do ln -sf "$b" "/usr/local/bin/$(basename "$b")"; done
+fi
+
 if on fastlane && ! have fastlane; then
   log "Fastlane"; have gem && gem install fastlane --no-document || warn "gem не найден"
+fi
+
+# ---------- третья волна: остальное из hosted-образов и инструменты сверх них ----------
+gh_install() { # имя репозиторий regex-имени-ассета: скачать бинарник из последнего релиза GitHub в /usr/local/bin
+  local name=$1 repo=$2 re=$3 url tmp f
+  have "$name" && return 0
+  url=$(dl_gh_asset "$repo" "$re"); [[ -n $url ]] || { warn "$name: подходящий релиз не найден ($repo)"; return 0; }
+  tmp=$(mktemp -d); curl -fsSL -o "$tmp/dl" "$url" || { warn "$name: не скачался"; rm -rf "$tmp"; return 0; }
+  case $url in *.tar.gz|*.tgz) tar -xzf "$tmp/dl" -C "$tmp" ;; *.zip) unzip -oq "$tmp/dl" -d "$tmp" ;; *) cp "$tmp/dl" "$tmp/$name" ;; esac
+  f=$(find "$tmp" -type f -name "$name" | head -n1)
+  if [[ -n $f ]]; then install -m 0755 "$f" "/usr/local/bin/$name"; else warn "$name: бинарник не найден в архиве"; fi
+  rm -rf "$tmp"
+}
+AX=$(uname -m)   # x86_64 | aarch64
+
+if on gccs; then
+  log "Дополнительные версии GCC/G++/gfortran (12, 13, 14)"
+  if have apt-get; then for v in 12 13 14; do pkg_install "gcc-$v" "g++-$v" "gfortran-$v" || warn "GCC $v недоступен в этом дистрибутиве"; done
+  else warn "GCC: несколько версий — только apt"; fi
+fi
+
+if on nvm && [[ ! -d /usr/local/nvm ]]; then
+  log "nvm и n"
+  mkdir -p /usr/local/nvm
+  curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | NVM_DIR=/usr/local/nvm PROFILE=/dev/null bash
+  printf 'export NVM_DIR=/usr/local/nvm\n[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"\n' > /etc/profile.d/nvm.sh
+  have npm && npm install -g n || warn "n не установлен (нужен Node: --node)"
+fi
+
+if on pythons && ! have uv; then
+  log "uv, Python 3.10–3.14, PyPy, Poetry"
+  curl -fsSL https://astral.sh/uv/install.sh | UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh
+  export UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin
+  uv python install 3.10 3.11 3.12 3.13 3.14 pypy3.10 pypy3.11 || warn "часть версий Python не установилась"
+  uv tool install poetry || warn "poetry не установился"
+  printf 'export UV_PYTHON_INSTALL_DIR=/opt/uv-python\n' > /etc/profile.d/uv.sh
+fi
+
+if on phpextras; then
+  log "PHPUnit, Xdebug, PCOV"
+  have apt-get && { pkg_install php-xdebug php-pcov || warn "xdebug/pcov недоступны"; }
+  if have composer; then
+    COMPOSER_HOME=/opt/composer composer global require phpunit/phpunit --no-interaction && ln -sf /opt/composer/vendor/bin/phpunit /usr/local/bin/phpunit
+  else warn "composer не найден (--php)"; fi
+fi
+
+if on codeql && [[ ! -d /opt/codeql ]]; then
+  log "CodeQL bundle (~1 ГБ)"
+  CQ=$(dl_gh_asset github/codeql-action '^codeql-bundle-linux64\.tar\.gz$')
+  [[ -n $CQ ]] && { curl -fsSL "$CQ" | tar -xz -C /opt && ln -sf /opt/codeql/codeql /usr/local/bin/codeql; } || warn "CodeQL не установился"
+fi
+
+if on pwshmodules; then
+  log "Модули PowerShell: Az, Microsoft.Graph"
+  have pwsh && pwsh -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph -Scope AllUsers -Force -SkipPublisherCheck" || warn "pwsh не найден (--pwsh) или модули не установились"
+fi
+
+if on security; then
+  log "Безопасность: trivy, grype, syft, cosign, hadolint, gitleaks"
+  case $AX in x86_64) TA=64bit; HA=x86_64; GA=x64 ;; *) TA=ARM64; HA=arm64; GA=arm64 ;; esac
+  gh_install trivy aquasecurity/trivy "^trivy_[0-9.]+_Linux-$TA\\.tar\\.gz\$"
+  gh_install grype anchore/grype "^grype_[0-9.]+_linux_$ARCH_GO\\.tar\\.gz\$"
+  gh_install syft anchore/syft "^syft_[0-9.]+_linux_$ARCH_GO\\.tar\\.gz\$"
+  gh_install cosign sigstore/cosign "^cosign-linux-$ARCH_GO\$"
+  gh_install hadolint hadolint/hadolint "^hadolint-Linux-$HA\$"
+  gh_install gitleaks gitleaks/gitleaks "^gitleaks_[0-9.]+_linux_$GA\\.tar\\.gz\$"
+fi
+
+if on k8stools; then
+  log "Kubernetes: k9s, argocd, flux, skaffold"
+  gh_install k9s derailed/k9s "^k9s_Linux_$ARCH_GO\\.tar\\.gz\$"
+  gh_install argocd argoproj/argo-cd "^argocd-linux-$ARCH_GO\$"
+  gh_install flux fluxcd/flux2 "^flux_[0-9.]+_linux_$ARCH_GO\\.tar\\.gz\$"
+  gh_install skaffold GoogleContainerTools/skaffold "^skaffold-linux-$ARCH_GO\$"
+fi
+
+if on iactools; then
+  log "IaC: tflint, terragrunt, terraform-docs, checkov"
+  gh_install tflint terraform-linters/tflint "^tflint_linux_$ARCH_GO\\.zip\$"
+  gh_install terragrunt gruntwork-io/terragrunt "^terragrunt_linux_$ARCH_GO\$"
+  gh_install terraform-docs terraform-docs/terraform-docs "^terraform-docs-v[0-9.]+-linux-$ARCH_GO\\.tar\\.gz\$"
+  if ! have checkov; then python3 -m venv /opt/checkov && /opt/checkov/bin/pip install --quiet checkov && ln -sf /opt/checkov/bin/checkov /usr/local/bin/checkov || warn "checkov не установился"; fi
+fi
+
+if on golangci; then
+  log "golangci-lint"; gh_install golangci-lint golangci/golangci-lint "^golangci-lint-[0-9.]+-linux-$ARCH_GO\\.tar\\.gz\$"
+fi
+
+if on buildcache; then
+  log "ccache, sccache"
+  pkg_install ccache || warn "ccache недоступен"
+  gh_install sccache mozilla/sccache "^sccache-v[0-9.]+-$AX-unknown-linux-musl\\.tar\\.gz\$"
+fi
+
+if on webtools; then
+  log "pnpm, Deno, Bun"
+  case $AX in x86_64) WA=x64 ;; *) WA=arm64 ;; esac
+  gh_install pnpm pnpm/pnpm "^pnpm-linux-$WA\$"
+  gh_install deno denoland/deno "^deno-$AX-unknown-linux-gnu\\.zip\$"
+  gh_install bun oven-sh/bun "^bun-linux-$([[ $AX == x86_64 ]] && echo x64 || echo aarch64)\\.zip\$"
+fi
+
+if on zig && ! have zig; then
+  log "Zig"
+  ZU=$(curl -fsSL https://ziglang.org/download/index.json | jq -r --arg a "$AX-linux" 'to_entries|map(select(.key!="master"))|.[0].value[$a].tarball')
+  [[ -n $ZU && $ZU != null ]] && { mkdir -p /opt/zig; curl -fsSL "$ZU" | tar -xJ -C /opt/zig --strip-components=1; ln -sf /opt/zig/zig /usr/local/bin/zig; } || warn "Zig не установился"
+fi
+
+if on lua && ! have lua; then
+  log "Lua, LuaRocks"
+  if have apt-get; then pkg_install lua5.4 luarocks; elif have dnf || have yum || have zypper; then pkg_install lua luarocks; elif have pacman; then pkg_install lua luarocks; fi
+fi
+
+if on erlang && ! have erl; then
+  log "Erlang и Elixir"
+  if have apt-get; then pkg_install erlang elixir; elif have dnf || have yum; then pkg_install erlang elixir; elif have pacman; then pkg_install erlang elixir; elif have zypper; then pkg_install erlang elixir; fi
+fi
+
+if on clojure && ! have clojure; then
+  log "Clojure, Leiningen"; ensure_jdk
+  if have apt-get; then pkg_install clojure leiningen; else warn "Clojure: автоматическая установка только для apt"; fi
+fi
+
+if on ocaml && ! have ocaml; then
+  log "OCaml и opam"
+  if have apt-get; then pkg_install ocaml opam; elif have dnf || have yum || have zypper; then pkg_install ocaml opam; elif have pacman; then pkg_install ocaml opam; fi
+fi
+
+if on flutter && [[ ! -d /opt/flutter ]]; then
+  log "Flutter / Dart (stable)"
+  pkg_install clang cmake ninja-build pkg-config libgtk-3-dev 2>/dev/null || true
+  git clone --depth 1 -b stable https://github.com/flutter/flutter.git /opt/flutter
+  ln -sf /opt/flutter/bin/flutter /usr/local/bin/flutter; ln -sf /opt/flutter/bin/dart /usr/local/bin/dart
+  git config --system --add safe.directory /opt/flutter
+  flutter --disable-analytics >/dev/null 2>&1 || true; flutter precache || warn "flutter precache завершился с ошибкой"
+fi
+
+if on playwright; then
+  log "Playwright (браузеры в /opt/ms-playwright)"
+  if have npm; then
+    npm install -g playwright && PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright playwright install --with-deps chromium firefox webkit || warn "playwright install завершился с ошибкой"
+    echo 'export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright' > /etc/profile.d/playwright.sh
+  else warn "npm не найден (--node)"; fi
+fi
+
+if on redis; then
+  log "Redis (служба отключена)"
+  if have apt-get; then pkg_install redis-server; svc_off redis-server redis; elif have dnf || have yum; then pkg_install redis; svc_off redis; elif have pacman; then pkg_install redis; svc_off redis; fi
+fi
+
+if on mongodb && ! have mongod; then
+  log "MongoDB (служба отключена)"
+  if have apt-get; then
+    . /etc/os-release
+    curl -fsSL https://pgp.mongodb.com/server-8.0.asc | gpg --dearmor -o /usr/share/keyrings/mongodb-server-8.0.gpg
+    echo "deb [signed-by=/usr/share/keyrings/mongodb-server-8.0.gpg] https://repo.mongodb.org/apt/${ID} ${VERSION_CODENAME}/mongodb-org/8.0 $([[ $ID == ubuntu ]] && echo multiverse || echo main)" > /etc/apt/sources.list.d/mongodb-org-8.0.list
+    apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y mongodb-org || warn "MongoDB не установился (проверьте поддержку дистрибутива)"
+    svc_off mongod
+  else warn "MongoDB: автоматическая установка только для apt"; fi
+fi
+
+if on rabbitmq; then
+  log "RabbitMQ (служба отключена)"
+  if have apt-get || have dnf || have yum || have zypper || have pacman; then pkg_install rabbitmq-server || warn "rabbitmq-server недоступен"; svc_off rabbitmq-server; fi
+fi
+
+if on docs; then
+  log "Документация: pandoc, graphviz, doxygen, protobuf, sphinx"
+  pkg_install pandoc graphviz doxygen || warn "часть пакетов документации недоступна"
+  if have apt-get; then pkg_install protobuf-compiler python3-sphinx || true; elif have dnf || have yum; then pkg_install protobuf-compiler python3-sphinx || true; fi
+fi
+
+if on latex; then
+  log "LaTeX (texlive, большой объём)"
+  if have apt-get; then pkg_install texlive-latex-base texlive-latex-extra texlive-fonts-recommended texlive-xetex latexmk
+  elif have dnf || have yum; then pkg_install texlive-scheme-medium latexmk
+  else warn "LaTeX: поддерживаются apt и dnf"; fi
 fi
 
 if [[ $INSTALLERS -eq 1 ]]; then

@@ -70,7 +70,8 @@ done; }
 # Чекбоксы стеков. Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
 # «Full package» = все остальные пункты: нажатие отмечает/снимает все; сам он отмечен, только когда отмечены все.
 STACK_KEYS=(docker node go java dotnet rust cloud installers ruby php terraform aws azure android ndk chrome firefox webdrivers gh utils llvm gradle pwsh podman packer gcloud
-  jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane)
+  jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane pulumi
+  gccs nvm pythons phpextras codeql pwshmodules security k8stools iactools golangci buildcache webtools zig lua erlang clojure ocaml flutter playwright redis mongodb rabbitmq docs latex)
 declare -A STACK_LABEL=(
   [docker]="Docker Engine + compose + buildx"      [node]="Node.js LTS (npm, corepack)"      [go]="Go"
   [java]="OpenJDK 17 + Maven"                       [dotnet]=".NET SDK (LTS)"                  [rust]="Rust (rustup, clippy, rustfmt)"
@@ -90,7 +91,15 @@ declare -A STACK_LABEL=(
   [bicep]="Bicep"                                   [azcopy]="AzCopy"                          [sam]="AWS SAM CLI + Session Manager plugin"
   [kind]="Kind, Minikube, Kustomize"                [azdevops]="Azure CLI: расширение azure-devops"  [selenium]="Selenium server"
   [edge]="Microsoft Edge"                           [imagemagick]="ImageMagick"                [androidextra]="Android: эмулятор, платформы 35/36, build-tools 35/36, CMake"
-  [npmtools]="Node-инструменты: newman, lerna, parcel, yarn"  [fastlane]="Fastlane")
+  [npmtools]="Node-инструменты: newman, lerna, parcel, yarn"  [fastlane]="Fastlane"  [pulumi]="Pulumi"
+  [gccs]="GCC/G++/gfortran 12, 13, 14"             [nvm]="nvm и n (менеджеры Node)"          [pythons]="uv, Python 3.10–3.14, PyPy, Poetry"
+  [phpextras]="PHPUnit, Xdebug, PCOV"               [codeql]="CodeQL bundle (~1 ГБ)"           [pwshmodules]="PowerShell: модули Az, Microsoft.Graph"
+  [security]="trivy, grype, syft, cosign, hadolint, gitleaks"  [k8stools]="k9s, argocd, flux, skaffold"  [iactools]="tflint, terragrunt, terraform-docs, checkov"
+  [golangci]="golangci-lint"                        [buildcache]="ccache, sccache"             [webtools]="pnpm, Deno, Bun"
+  [zig]="Zig"                                       [lua]="Lua, LuaRocks"                      [erlang]="Erlang + Elixir"
+  [clojure]="Clojure, Leiningen"                    [ocaml]="OCaml, opam"                      [flutter]="Flutter / Dart"
+  [playwright]="Playwright + браузеры"              [redis]="Redis (служба выключена)"         [mongodb]="MongoDB (служба выключена)"
+  [rabbitmq]="RabbitMQ (служба выключена)"          [docs]="pandoc, graphviz, doxygen, protobuf, sphinx"  [latex]="LaTeX (texlive)")
 declare -A SEL=()
 all_selected() { local k; for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]:-0} -eq 1 ]] || return 1; done; }
 set_all() { local k; for k in "${STACK_KEYS[@]}"; do SEL[$k]=$1; done; }

@@ -74,6 +74,30 @@
 | Android extra | `--androidextra` / `-Androidextra` | эмулятор, платформы 35/36, build-tools 35/36, CMake (включает Android SDK) |
 | Node-инструменты | `--npmtools` / `-Npmtools` | newman, lerna, parcel, yarn (включает Node) |
 | Fastlane | `--fastlane` / `-Fastlane` | gem fastlane (включает Ruby) |
+| Pulumi | `--pulumi` / `-Pulumi` | Pulumi CLI |
+| GCC 12/13/14 | `--gccs` (только Linux) | дополнительные версии gcc/g++/gfortran (apt) |
+| nvm, n | `--nvm` / `-Nvm` | менеджеры версий Node |
+| Python-версии | `--pythons` / `-Pythons` | uv, Python 3.10–3.14, PyPy 3.10/3.11, Poetry |
+| PHPUnit | `--phpextras` / `-Phpextras` | PHPUnit (+ Xdebug и PCOV на Linux apt); включает PHP |
+| CodeQL | `--codeql` / `-Codeql` | CodeQL bundle (~1 ГБ) |
+| Модули PowerShell | `--pwshmodules` / `-Pwshmodules` | Az, Microsoft.Graph (Windows ещё AWSPowerShell, PSWindowsUpdate, MarkdownPS); включает PowerShell 7 |
+| Безопасность | `--security` / `-Security` | trivy, grype, syft, cosign, hadolint, gitleaks |
+| Kubernetes-инструменты | `--k8stools` / `-K8stools` | k9s, argocd, flux, skaffold |
+| IaC-инструменты | `--iactools` / `-Iactools` | tflint, terragrunt, terraform-docs, checkov |
+| golangci-lint | `--golangci` / `-Golangci` | golangci-lint |
+| Кэш компиляции | `--buildcache` / `-Buildcache` | ccache, sccache |
+| Веб-инструменты | `--webtools` / `-Webtools` | pnpm, Deno, Bun |
+| Zig, Lua, Erlang, Clojure, OCaml | `--zig`, `--lua`, `--erlang`, `--clojure`, `--ocaml` / `-Zig`, `-Erlang` | Zig; Lua+LuaRocks (Linux); Erlang+Elixir; Clojure+Leiningen (Linux); OCaml+opam (Linux) |
+| Flutter | `--flutter` / `-Flutter` | Flutter stable + Dart (`/opt/flutter`, `C:\flutter`) |
+| Playwright | `--playwright` / `-Playwright` | Playwright + chromium/firefox/webkit (`PLAYWRIGHT_BROWSERS_PATH`); включает Node |
+| Redis, MongoDB, RabbitMQ | `--redis`, `--mongodb`, `--rabbitmq` (только Linux) | службы отключены (MongoDB на Windows — в `-Databases`) |
+| Документация | `--docs` / `-Docs` | pandoc, graphviz, doxygen (+ protobuf, sphinx на Linux) |
+| LaTeX | `--latex` / `-Latex` | texlive (Linux) / MiKTeX (Windows) |
+| Windows SDK, Visual Studio | `-Windowssdk`, `-Vs` (только Windows) | Windows 10/11 SDK; Visual Studio 2022 Community с workload'ами (проверьте условия лицензии) |
+| SQL-инструменты, Cosmos DB | `-Sqltools`, `-Cosmosdb` (только Windows) | sqlcmd, SqlPackage, OLE DB, модуль SqlServer, mongosh; Cosmos DB Emulator |
+| Service Fabric | `-Servicefabric` (только Windows) | Runtime + SDK |
+| IE Driver | `-Iedriver` (только Windows) | IEDriverServer |
+| WSL | `-Wsl` (только Windows) | включает компоненты WSL; нужна перезагрузка |
 | Установщики | `--installers` / `-Installers` | Linux: `dpkg-deb` (dpkg-dev, fakeroot) для .deb и `appimagetool` для AppImage. Windows: WiX Toolset (`wix`, MSI), NSIS и Inno Setup (EXE) |
 | Всё | `--full` / `-Full` | все пункты выше |
 
