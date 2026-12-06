@@ -89,4 +89,5 @@ switch ($sys) {
     }
 }
 Write-Step "Запускаю: $script"
-& "$PSScriptRoot\$script" @p
+try { & "$PSScriptRoot\$script" @p }
+finally { Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue }  # не оставляем токен в сессии
