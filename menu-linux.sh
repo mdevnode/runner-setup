@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Интерактивное меню: выбор системы CI, запрос параметров и запуск нужного скрипта.
-# Использование: sudo ./menu.sh
-DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
+# Использование: sudo ./menu-linux.sh
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/linux   # скрипты лежат в linux/ рядом с этим меню
+source "$DIR/common.sh"
 require_root
 
 ask() { # ask "Вопрос" [значение_по_умолчанию] -> REPLY
