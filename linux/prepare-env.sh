@@ -27,7 +27,7 @@ for a in "$@"; do case $a in
   --ruby) RUBY=1 ;; --php) PHP=1 ;; --terraform) TERRAFORM=1 ;; --aws) AWS=1 ;; --azure) AZURE=1 ;;
   --android) ANDROID=1 ;; --chrome) CHROME=1 ;; --firefox) FIREFOX=1 ;;
   --python) ;;  # python входит в базовый набор
-  -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
   *) die "Неизвестный аргумент: $a" ;;
 esac; done
 detect_arch
