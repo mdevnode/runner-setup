@@ -31,6 +31,35 @@
 
 Установка идемпотентна: уже имеющиеся инструменты пропускаются. После установки на Windows перезапустите оболочку (и хост, если ставились Build Tools или Docker). Раннер-пользователь на Linux автоматически добавляется в группу `docker`, если Docker установлен.
 
+## Способ установки, пользователь и каталог
+
+Меню спрашивает это для каждого раннера, те же параметры есть у отдельных скриптов.
+
+**Способ установки**
+
+| | Linux (`--mode`) | Windows (`-Mode`) |
+|---|---|---|
+| `native` / `Native` (по умолчанию) | systemd-сервис | служба Windows (GitHub, GitLab) / задача планировщика (Gitea) |
+| `docker` / `Docker` | контейнер с `--restart unless-stopped` | Linux-контейнер через Docker Desktop |
+
+В Docker-режиме: GitHub — собирается свой образ из `docker/github-runner` (официального нет; внутри Docker CLI, git, Python, сборочные инструменты), GitLab — `gitlab/gitlab-runner`, Gitea — `gitea/act_runner`. Токены передаются через env-файл с правами 0600 в каталоге раннера. `docker.sock` пробрасывается в GitLab (executor `docker`) и Gitea; для GitHub — по флагу `--docker-socket` / `-DockerSocket`. Если Docker не установлен, Linux-скрипты поставят его сами.
+
+**Пользователь**
+
+- Linux: `--user NAME` (по умолчанию `runner`, `gitlab-runner`, `act_runner`); если пользователя нет, он создаётся. Раннер, его файлы и сервис принадлежат этому пользователю; при установленном Docker он добавляется в группу `docker`.
+- Windows: `-ServiceUser DOMAIN\user` и пароль (`-ServicePassword` или `RUNNER_SERVICE_PASSWORD`) — учётная запись службы. Без него: NETWORK SERVICE (GitHub), LocalSystem (GitLab), SYSTEM (Gitea). Для Docker-режима не применяется.
+- Docker-режим: контейнеры GitLab и Gitea работают от root внутри контейнера, а каталог раннера принадлежит выбранному пользователю; контейнер GitHub работает с UID/GID выбранного пользователя.
+
+**Каталог установки** (`~` — домашняя папка выбранного пользователя / профиль учётной записи службы)
+
+| Параметр | Каталог |
+|---|---|
+| по умолчанию | `~/runner` |
+| `--folder NAME` / `-Folder NAME` | `~/git-runner/github-NAME`, `~/git-runner/gitlab-NAME` или `~/git-runner/gitea-NAME` (префикс по площадке) |
+| `--dir PATH` / `-Dir PATH` | любой путь (`~` раскрывается) |
+
+Несколько раннеров на одной машине ставьте в разные каталоги: от имени каталога зависят имена сервиса или задачи (`gitlab-runner-<папка>`, `act_runner-<папка>`). В каталоге лежит файл `.runner-setup` с режимом установки: по нему `remove` понимает, что удалять (сервис или контейнер), поэтому при удалении указывайте тот же `--dir` / `--folder` и `--user`.
+
 ## Быстрый старт: меню
 
 В каждой системе есть скрипт-меню: он спрашивает, к какой системе подключается раннер (GitHub Actions, GitLab Runner, Gitea/Forgejo), запрашивает нужные параметры (URL, токен, имя, метки и т. д.), при желании готовит окружение и запускает соответствующий скрипт. Меню также умеет только подготовить окружение и удалить раннер. Токен вводится скрыто и передаётся через `RUNNER_TOKEN`.
@@ -49,7 +78,7 @@ sudo ./linux/menu.sh          # Linux
 ```bash
 sudo ./linux/prepare-env.sh --full
 sudo RUNNER_TOKEN=XXXX ./linux/github-runner.sh install --url https://github.com/OWNER/REPO --labels build,linux
-sudo RUNNER_TOKEN=glrt-XXXX ./linux/gitlab-runner.sh install --url https://gitlab.example.com --executor docker
+sudo RUNNER_TOKEN=glrt-XXXX ./linux/gitlab-runner.sh install --url https://gitlab.example.com --executor docker --mode docker --folder ci1 --user ci
 sudo RUNNER_TOKEN=XXXX ./linux/gitea-runner.sh install --url https://gitea.example.com
 ```
 
@@ -58,7 +87,7 @@ sudo RUNNER_TOKEN=XXXX ./linux/gitea-runner.sh install --url https://gitea.examp
 ```powershell
 .\windows\Prepare-Env.ps1 -Full
 $env:RUNNER_TOKEN = 'XXXX'
-.\windows\GitHub-Runner.ps1 -Action Install -Url https://github.com/OWNER/REPO -Labels build,win
+.\windows\GitHub-Runner.ps1 -Action Install -Url https://github.com/OWNER/REPO -Labels build,win -Folder main
 .\windows\GitLab-Runner.ps1 -Action Install -Url https://gitlab.example.com
 .\windows\Gitea-Runner.ps1  -Action Install -Url https://gitea.example.com
 ```

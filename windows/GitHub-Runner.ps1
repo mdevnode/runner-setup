@@ -1,50 +1,85 @@
 <#
-.SYNOPSIS  GitHub Actions self-hosted runner на Windows как служба.
+.SYNOPSIS  GitHub Actions self-hosted runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
-  .\GitHub-Runner.ps1 -Action Install -Url https://github.com/OWNER/REPO -Token TOKEN -Labels build,win
-  .\GitHub-Runner.ps1 -Action Remove -Token REMOVE_TOKEN
-.NOTES     Токен можно передать через переменную окружения RUNNER_TOKEN.
+  .\GitHub-Runner.ps1 -Action Install -Url https://github.com/OWNER/REPO -Token TOKEN [-Mode Native|Docker]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Labels a,b] [-Ephemeral] [-DockerSocket]
+  .\GitHub-Runner.ps1 -Action Remove -Token REMOVE_TOKEN [-Dir PATH | -Folder NAME]
+.NOTES
+  Каталог по умолчанию: ~\runner; -Folder NAME => ~\git-runner\github-NAME (~ — профиль учётной записи службы или текущего пользователя).
+  Токен: -Token или RUNNER_TOKEN; пароль учётной записи: -ServicePassword или RUNNER_SERVICE_PASSWORD.
+  Docker-режим запускает Linux-контейнер (Docker Desktop, режим Linux containers).
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
+    [ValidateSet('Native','Docker')][string]$Mode = 'Native',
     [string]$Url,
     [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
     [string]$Labels = '',
     [string]$Group = '',
-    [string]$Dir = 'C:\actions-runner',
-    [switch]$Ephemeral
+    [string]$Dir = '',
+    [string]$Folder = '',
+    [string]$ServiceUser = '',
+    [string]$ServicePassword = $env:RUNNER_SERVICE_PASSWORD,
+    [switch]$Ephemeral,
+    [switch]$DockerSocket
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
 if (-not $Token) { throw 'Нужен -Token (или RUNNER_TOKEN)' }
+$Dir = Resolve-RunnerDir 'github' $Dir $Folder $ServiceUser
+$container = "github-runner-$(Get-SafeName $Name)"
 
 switch ($Action) {
     'Install' {
         if (-not $Url) { throw 'Нужен -Url' }
         New-Item -ItemType Directory -Force $Dir | Out-Null
-        if (-not (Test-Path "$Dir\config.cmd")) {
-            $ver = Get-LatestGitHubTag 'actions/runner'
-            $zip = Join-Path $env:TEMP "actions-runner-$ver.zip"
-            Save-File "https://github.com/actions/runner/releases/download/v$ver/actions-runner-win-$(Get-RunnerArch)-$ver.zip" $zip
-            Expand-Archive $zip -DestinationPath $Dir -Force
-            Remove-Item $zip
+        Write-Step "Каталог раннера: $Dir (режим $Mode)"
+        $ver = Get-LatestGitHubTag 'actions/runner'
+        if ($Mode -eq 'Native') {
+            if (-not (Test-Path "$Dir\config.cmd")) {
+                $zip = Join-Path $env:TEMP "actions-runner-$ver.zip"
+                Save-File "https://github.com/actions/runner/releases/download/v$ver/actions-runner-win-$(Get-RunnerArch)-$ver.zip" $zip
+                Expand-Archive $zip -DestinationPath $Dir -Force; Remove-Item $zip
+            }
+            Grant-DirAccess $Dir $ServiceUser
+            $cfg = @('--unattended','--replace','--url',$Url,'--token',$Token,'--name',$Name,'--runasservice')
+            if ($ServiceUser) { $cfg += @('--windowslogonaccount',$ServiceUser); if ($ServicePassword) { $cfg += @('--windowslogonpassword',$ServicePassword) } }
+            if ($Labels)    { $cfg += @('--labels',$Labels) }
+            if ($Group)     { $cfg += @('--runnergroup',$Group) }
+            if ($Ephemeral) { $cfg += '--ephemeral' }
+            Write-Step 'Регистрирую раннер и устанавливаю службу'
+            Push-Location $Dir
+            try { & .\config.cmd @cfg; if ($LASTEXITCODE) { throw "config.cmd завершился с кодом $LASTEXITCODE" } }
+            finally { Pop-Location }
+            Set-Marker $Dir 'native'
+            Get-Service 'actions.runner.*' | Format-Table Name, Status
+        } else {
+            Assert-Docker
+            $arch = Get-RunnerArch
+            Write-Step "Собираю образ gh-runner:$ver"
+            Invoke-Docker build -t "gh-runner:$ver" --build-arg "RUNNER_VERSION=$ver" --build-arg "ARCH=$arch" (Join-Path $PSScriptRoot '..\docker\github-runner')
+            New-Item -ItemType Directory -Force "$Dir\data" | Out-Null
+            Write-EnvFile "$Dir\.env" @("RUNNER_URL=$Url","RUNNER_TOKEN=$Token","RUNNER_NAME=$Name","RUNNER_LABELS=$Labels","RUNNER_GROUP=$Group","RUNNER_EPHEMERAL=$([int][bool]$Ephemeral)")
+            $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:/data")
+            if ($DockerSocket) { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock','--group-add','0') }
+            docker rm -f $container *> $null
+            Invoke-Docker @run "gh-runner:$ver"
+            Set-Marker $Dir 'docker' $container
+            Write-Step "Готово: docker logs -f $container"
         }
-        $cfg = @('--unattended','--replace','--url',$Url,'--token',$Token,'--name',$Name,'--runasservice')
-        if ($Labels)    { $cfg += @('--labels',$Labels) }
-        if ($Group)     { $cfg += @('--runnergroup',$Group) }
-        if ($Ephemeral) { $cfg += '--ephemeral' }
-        Write-Step 'Регистрирую раннер и устанавливаю службу'
-        Push-Location $Dir
-        try { & .\config.cmd @cfg; if ($LASTEXITCODE) { throw "config.cmd завершился с кодом $LASTEXITCODE" } }
-        finally { Pop-Location }
-        Write-Step 'Готово'
-        Get-Service "actions.runner.*" | Format-Table Name, Status
     }
     'Remove' {
-        Push-Location $Dir
-        try { & .\config.cmd remove --token $Token } finally { Pop-Location }
+        if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
+        if ((Get-Marker $Dir 'MODE') -eq 'docker') {
+            $c = Get-Marker $Dir 'CONTAINER'
+            docker exec -w /actions-runner $c ./config.sh remove --token $Token
+            docker rm -f $c | Out-Null
+        } else {
+            Push-Location $Dir
+            try { & .\config.cmd remove --token $Token } finally { Pop-Location }
+        }
         Write-Step "Раннер удалён (каталог $Dir оставлен)"
     }
 }

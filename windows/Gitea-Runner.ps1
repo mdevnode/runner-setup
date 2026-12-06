@@ -1,51 +1,82 @@
 <#
-.SYNOPSIS  Gitea / Forgejo Actions runner (act_runner) на Windows. Запускается задачей планировщика при старте системы.
+.SYNOPSIS  Gitea / Forgejo Actions runner (act_runner) на Windows: нативно (задача планировщика) или в Docker-контейнере.
 .EXAMPLE
-  .\Gitea-Runner.ps1 -Action Install -Url https://gitea.example.com -Token TOKEN [-Labels "windows:host"]
-  .\Gitea-Runner.ps1 -Action Remove
-.NOTES     Токен можно передать через переменную окружения RUNNER_TOKEN.
-           Docker-метки на Windows обычно недоступны, поэтому по умолчанию метка windows:host.
+  .\Gitea-Runner.ps1 -Action Install -Url https://gitea.example.com -Token TOKEN [-Mode Native|Docker]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Labels "windows:host"]
+  .\Gitea-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
+.NOTES
+  Каталог по умолчанию: ~\runner; -Folder NAME => ~\git-runner\gitea-NAME.
+  Токен: -Token или RUNNER_TOKEN; пароль: -ServicePassword или RUNNER_SERVICE_PASSWORD. Без -ServiceUser — SYSTEM.
+  Нативные метки по умолчанию windows:host; в Docker-режиме (Linux-контейнер) метки по умолчанию задаёт образ.
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
+    [ValidateSet('Native','Docker')][string]$Mode = 'Native',
     [string]$Url,
     [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
-    [string]$Labels = 'windows:host',
-    [string]$Dir = 'C:\act_runner'
+    [string]$Labels = '',
+    [string]$Dir = '',
+    [string]$Folder = '',
+    [string]$ServiceUser = '',
+    [string]$ServicePassword = $env:RUNNER_SERVICE_PASSWORD
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
-$exe = Join-Path $Dir 'act_runner.exe'; $task = 'act_runner'
+$Dir = Resolve-RunnerDir 'gitea' $Dir $Folder $ServiceUser
+$exe = 'C:\act_runner\act_runner.exe'
+$task = "act_runner-$(Get-SafeName (Split-Path $Dir -Leaf))"
+$container = "gitea-runner-$(Get-SafeName $Name)"
 
 switch ($Action) {
     'Install' {
         if (-not $Url -or -not $Token) { throw 'Нужны -Url и -Token' }
         New-Item -ItemType Directory -Force $Dir | Out-Null
-        if (-not (Test-Path $exe)) {
-            $ver  = (Invoke-RestMethod 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
-            $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
-            Save-File "https://dl.gitea.com/act_runner/$ver/act_runner-$ver-windows-$arch.exe" $exe
+        Write-Step "Каталог раннера: $Dir (режим $Mode)"
+        if ($Mode -eq 'Native') {
+            if (-not $Labels) { $Labels = 'windows:host' }
+            if (-not (Test-Path $exe)) {
+                New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
+                $ver  = (Invoke-RestMethod 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
+                $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
+                Save-File "https://dl.gitea.com/act_runner/$ver/act_runner-$ver-windows-$arch.exe" $exe
+            }
+            Grant-DirAccess $Dir $ServiceUser
+            Push-Location $Dir
+            try {
+                & $exe generate-config | Out-File -Encoding utf8 config.yaml
+                & $exe register --no-interactive --instance $Url --token $Token --name $Name --labels $Labels --config config.yaml
+                if ($LASTEXITCODE) { throw 'register не удался' }
+            } finally { Pop-Location }
+            $act = New-ScheduledTaskAction -Execute $exe -Argument 'daemon --config config.yaml' -WorkingDirectory $Dir
+            $trg = New-ScheduledTaskTrigger -AtStartup
+            $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
+            if ($ServiceUser) {
+                if (-not $ServicePassword) { throw 'Для -ServiceUser нужен -ServicePassword (или RUNNER_SERVICE_PASSWORD)' }
+                Register-ScheduledTask -TaskName $task -Action $act -Trigger $trg -Settings $set -User $ServiceUser -Password $ServicePassword -RunLevel Highest -Force | Out-Null
+            } else {
+                $prn = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+                Register-ScheduledTask -TaskName $task -Action $act -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null
+            }
+            Start-ScheduledTask -TaskName $task
+            Set-Marker $Dir 'native'; Write-Step "Готово: задача планировщика $task запущена"
+        } else {
+            Assert-Docker
+            New-Item -ItemType Directory -Force "$Dir\data" | Out-Null
+            Write-EnvFile "$Dir\.env" @("GITEA_INSTANCE_URL=$Url","GITEA_RUNNER_REGISTRATION_TOKEN=$Token","GITEA_RUNNER_NAME=$Name","GITEA_RUNNER_LABELS=$Labels")
+            docker rm -f $container *> $null
+            Invoke-Docker run -d --name $container --restart unless-stopped --env-file "$Dir\.env" -v "$Dir\data:/data" -v /var/run/docker.sock:/var/run/docker.sock gitea/act_runner:latest
+            Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
         }
-        Push-Location $Dir
-        try {
-            & $exe generate-config | Out-File -Encoding utf8 config.yaml
-            & $exe register --no-interactive --instance $Url --token $Token --name $Name --labels $Labels --config config.yaml
-            if ($LASTEXITCODE) { throw 'register не удался' }
-        } finally { Pop-Location }
-        $act = New-ScheduledTaskAction -Execute $exe -Argument 'daemon --config config.yaml' -WorkingDirectory $Dir
-        $trg = New-ScheduledTaskTrigger -AtStartup
-        $prn = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-        $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) `
-               -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
-        Register-ScheduledTask -TaskName $task -Action $act -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null
-        Start-ScheduledTask -TaskName $task
-        Write-Step 'Готово: задача планировщика act_runner запущена'
     }
     'Remove' {
-        Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
-        Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
-        Write-Step "Задача удалена. Удалите раннер в веб-интерфейсе Gitea; данные: $Dir"
+        if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
+        if ((Get-Marker $Dir 'MODE') -eq 'docker') { docker rm -f (Get-Marker $Dir 'CONTAINER') | Out-Null }
+        else {
+            Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
+            Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
+        }
+        Write-Step "Раннер остановлен. Удалите его в веб-интерфейсе Gitea; данные: $Dir"
     }
 }

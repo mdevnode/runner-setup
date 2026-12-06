@@ -29,3 +29,49 @@ function Save-File([string]$Url, [string]$Path) {
     Write-Step "Скачиваю $Url"
     Invoke-WebRequest -Uri $Url -OutFile $Path -UseBasicParsing
 }
+
+# ---------- каталог, учётная запись, Docker ----------
+
+function Get-SafeName([string]$s) { ($s -replace '[^A-Za-z0-9_.-]', '-').Trim('-') }
+
+# Каталог раннера:
+#   -Dir PATH      — явный путь (~ = профиль пользователя)
+#   -Folder NAME   — ~\git-runner\<платформа>-NAME
+#   по умолчанию   — ~\runner
+# «~» — профиль учётной записи службы (если задана), иначе текущего пользователя.
+function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User) {
+    $home_ = $env:USERPROFILE
+    if ($User) { $home_ = Join-Path "$env:SystemDrive\Users" ($User.Split('\')[-1]) }
+    if ($Dir)        { if ($Dir.StartsWith('~')) { return $home_ + $Dir.Substring(1) } else { return $Dir } }
+    if ($Folder)     { return Join-Path $home_ "git-runner\$Platform-$(Get-SafeName $Folder)" }
+    return Join-Path $home_ 'runner'
+}
+
+function Grant-DirAccess([string]$Path, [string]$User) {
+    if ($User) { icacls $Path /grant "${User}:(OI)(CI)F" /T /C | Out-Null }
+}
+
+function Assert-Docker {
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
+        throw 'Docker не найден. Установите: .\Prepare-Env.ps1 -Docker (нужен Docker Desktop в режиме Linux-контейнеров).'
+    }
+    docker info *> $null
+    if ($LASTEXITCODE) { throw 'Docker не запущен. Запустите Docker Desktop.' }
+}
+
+function Invoke-Docker { & docker @args; if ($LASTEXITCODE) { throw "docker $($args[0]) завершился с кодом $LASTEXITCODE" } }
+
+function Write-EnvFile([string]$Path, [string[]]$Lines) {
+    [IO.File]::WriteAllLines($Path, $Lines, (New-Object Text.UTF8Encoding $false))
+    icacls $Path /inheritance:r /grant:r "$($env:USERNAME):F" "SYSTEM:F" "Administrators:F" 2>$null | Out-Null
+}
+
+function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '') {
+    Set-Content -Path (Join-Path $Dir '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container")
+}
+function Get-Marker([string]$Dir, [string]$Key) {
+    $f = Join-Path $Dir '.runner-setup'
+    if (-not (Test-Path $f)) { return '' }
+    $l = Get-Content $f | Where-Object { $_ -like "$Key=*" } | Select-Object -First 1
+    if ($l) { $l.Substring($Key.Length + 1) } else { '' }
+}

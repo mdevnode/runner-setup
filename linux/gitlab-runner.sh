@@ -1,47 +1,81 @@
 #!/usr/bin/env bash
-# GitLab Runner: установка из официального бинарника, сервис systemd.
+# GitLab Runner: нативно (systemd) или в Docker-контейнере.
 #
 #   sudo ./gitlab-runner.sh install --url https://gitlab.example.com --token glrt-XXXX \
+#        [--mode native|docker] [--user gitlab-runner] [--dir PATH | --folder NAME] \
 #        [--executor shell|docker] [--image alpine:latest] [--name NAME]
-#   sudo ./gitlab-runner.sh remove
+#   sudo ./gitlab-runner.sh remove [--user ..] [--dir PATH | --folder NAME]
 #
-# TOKEN — runner authentication token (glrt-...), созданный в GitLab UI.
-# Токен можно передать через переменную окружения RUNNER_TOKEN.
+# Каталог по умолчанию: ~/runner пользователя; --folder NAME => ~/git-runner/gitlab-NAME.
+# В нём хранятся config.toml и (в нативном режиме) каталог сборок.
+# Токен (glrt-...) можно передать через RUNNER_TOKEN.
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
 CMD=${1:-}; shift || true
 URL=https://gitlab.com; TOKEN=${RUNNER_TOKEN:-}; EXECUTOR=shell; IMAGE=alpine:latest; NAME=$(hostname)
+RUNNER_USER=gitlab-runner; OPT_DIR=""; OPT_FOLDER=""; MODE=native
 while [[ $# -gt 0 ]]; do case $1 in
   --url) URL=$2; shift 2 ;; --token) TOKEN=$2; shift 2 ;;
   --executor) EXECUTOR=$2; shift 2 ;; --image) IMAGE=$2; shift 2 ;;
-  --name) NAME=$2; shift 2 ;;
+  --name) NAME=$2; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
+  --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=$2; shift 2 ;;
+  --mode) MODE=$2; shift 2 ;;
   *) die "Неизвестный аргумент: $1" ;;
 esac; done
+[[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
+resolve_runner_dir gitlab
 BIN=/usr/local/bin/gitlab-runner
+SERVICE="gitlab-runner-$(sanitize "$(basename "$RUNNER_DIR")")"
+CONTAINER="gitlab-runner-$(sanitize "$NAME")"
+GL_IMAGE=gitlab/gitlab-runner:latest
 
 case $CMD in
   install)
     [[ -n $TOKEN ]] || die "Нужен --token (или RUNNER_TOKEN)"
     detect_arch; ensure_cmds curl git
-    if [[ ! -x $BIN ]]; then
-      log "Скачиваю gitlab-runner ($ARCH_GO)"
-      curl -fsSL -o "$BIN" "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-${ARCH_GO}"
-      chmod +x "$BIN"
+    ensure_user "$RUNNER_USER" "/home/$RUNNER_USER"
+    prepare_dir; sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/config"
+    log "Каталог раннера: $RUNNER_DIR (пользователь $RUNNER_USER, режим $MODE)"
+    REG=(register --non-interactive --url "$URL" --token "$TOKEN" --executor "$EXECUTOR" --description "$NAME")
+    [[ $EXECUTOR == docker ]] && REG+=(--docker-image "$IMAGE")
+    if [[ $MODE == native ]]; then
+      if [[ ! -x $BIN ]]; then
+        log "Скачиваю gitlab-runner ($ARCH_GO)"
+        curl -fsSL -o "$BIN" "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-${ARCH_GO}"
+        chmod +x "$BIN"
+      fi
+      [[ $EXECUTOR == docker ]] && grant_docker "$RUNNER_USER"
+      CFG=$RUNNER_DIR/config/config.toml
+      log "Регистрирую раннер"
+      sudo -u "$RUNNER_USER" -H "$BIN" "${REG[@]}" --config "$CFG"
+      "$BIN" install --service "$SERVICE" --user "$RUNNER_USER" --working-directory "$RUNNER_DIR" --config "$CFG" || warn "Сервис уже установлен"
+      "$BIN" start --service "$SERVICE" || "$BIN" restart --service "$SERVICE"
+      write_marker native; log "Готово: сервис $SERVICE"
+    else
+      ensure_docker
+      log "Регистрирую раннер в контейнере"
+      docker run --rm -v "$RUNNER_DIR/config:/etc/gitlab-runner" "$GL_IMAGE" "${REG[@]}"
+      DARGS=(-d --name "$CONTAINER" --restart unless-stopped -v "$RUNNER_DIR/config:/etc/gitlab-runner")
+      [[ $EXECUTOR == docker && -S /var/run/docker.sock ]] && DARGS+=(-v /var/run/docker.sock:/var/run/docker.sock)
+      docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
+      docker run "${DARGS[@]}" "$GL_IMAGE"
+      write_marker docker "$CONTAINER"; log "Готово: docker logs -f $CONTAINER"
     fi
-    id gitlab-runner >/dev/null 2>&1 || useradd --comment 'GitLab Runner' --create-home gitlab-runner --shell /bin/bash
-    [[ $EXECUTOR == docker ]] && grant_docker gitlab-runner
-    "$BIN" install --user=gitlab-runner --working-directory=/home/gitlab-runner 2>/dev/null || warn "Сервис уже установлен"
-    ARGS=(register --non-interactive --url "$URL" --token "$TOKEN" --executor "$EXECUTOR" --description "$NAME")
-    [[ $EXECUTOR == docker ]] && ARGS+=(--docker-image "$IMAGE")
-    log "Регистрирую раннер"
-    "$BIN" "${ARGS[@]}"
-    "$BIN" start || "$BIN" restart
-    log "Готово"; "$BIN" status || true
     ;;
   remove)
-    "$BIN" stop || true; "$BIN" unregister --all-runners || true; "$BIN" uninstall || true
-    log "Раннер удалён (бинарник $BIN оставлен)"
+    [[ -d $RUNNER_DIR ]] || die "Каталог $RUNNER_DIR не найден"
+    if [[ $(marker_get MODE) == docker ]]; then
+      C=$(marker_get CONTAINER)
+      docker exec "$C" gitlab-runner unregister --all-runners || warn "Не удалось снять регистрацию"
+      docker rm -f "$C" || true
+    else
+      CFG=$RUNNER_DIR/config/config.toml
+      "$BIN" stop --service "$SERVICE" || true
+      "$BIN" unregister --all-runners --config "$CFG" || true
+      "$BIN" uninstall --service "$SERVICE" || true
+    fi
+    log "Раннер удалён (каталог $RUNNER_DIR оставлен)"
     ;;
-  *) sed -n '2,9p' "$0"; exit 1 ;;
+  *) sed -n '2,10p' "$0"; exit 1 ;;
 esac

@@ -46,3 +46,41 @@ ensure_user() {
 grant_docker() {
   getent group docker >/dev/null && usermod -aG docker "$1" && log "Пользователь $1 добавлен в группу docker" || true
 }
+
+# ---------- пользователь, каталог, Docker ----------
+
+sanitize() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.\n-' '-' | sed 's/-*$//'; }
+
+user_home() { getent passwd "$1" | cut -d: -f6 || true; }
+
+# Определяет RUNNER_DIR. Входные: RUNNER_USER, OPT_DIR, OPT_FOLDER, платформа ($1: github|gitlab|gitea).
+#   --dir PATH       — явный каталог (допускается ~ = домашняя папка пользователя)
+#   --folder NAME    — ~/git-runner/<платформа>-NAME
+#   по умолчанию     — ~/runner
+resolve_runner_dir() {
+  local platform=$1 home; home=$(user_home "$RUNNER_USER")
+  [[ -n $home ]] || home=/home/$RUNNER_USER
+  if [[ -n ${OPT_DIR:-} ]]; then
+    RUNNER_DIR=${OPT_DIR/#\~/$home}
+  elif [[ -n ${OPT_FOLDER:-} ]]; then
+    RUNNER_DIR=$home/git-runner/$platform-$(sanitize "$OPT_FOLDER")
+  else
+    RUNNER_DIR=$home/runner
+  fi
+}
+
+# Создать каталог от имени пользователя (чтобы родительские каталоги тоже принадлежали ему)
+prepare_dir() { sudo -u "$RUNNER_USER" -H mkdir -p "$RUNNER_DIR"; }
+
+ensure_docker() {
+  command -v docker >/dev/null && return 0
+  log "Docker не найден — устанавливаю"
+  "$(dirname "${BASH_SOURCE[0]}")/prepare-env.sh" --docker
+}
+
+# Маркер установки: режим и имя контейнера, нужны для remove
+write_marker() { printf 'MODE=%s\nCONTAINER=%s\n' "$1" "${2:-}" > "$RUNNER_DIR/.runner-setup"; chown "$RUNNER_USER": "$RUNNER_DIR/.runner-setup"; }
+marker_get()   { sed -n "s/^$1=//p" "$RUNNER_DIR/.runner-setup" 2>/dev/null | head -n1; }
+
+# Безопасно записать env-файл (0600) для docker
+write_envfile() { local f=$1; shift; ( umask 077; : > "$f"; for kv in "$@"; do printf '%s\n' "$kv" >> "$f"; done ); chown "$RUNNER_USER": "$f"; }

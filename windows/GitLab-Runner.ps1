@@ -1,46 +1,80 @@
 <#
-.SYNOPSIS  GitLab Runner на Windows как служба.
+.SYNOPSIS  GitLab Runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
-  .\GitLab-Runner.ps1 -Action Install -Url https://gitlab.example.com -Token glrt-XXXX [-Executor shell|docker-windows]
-  .\GitLab-Runner.ps1 -Action Remove
-.NOTES     Токен можно передать через переменную окружения RUNNER_TOKEN.
+  .\GitLab-Runner.ps1 -Action Install -Url https://gitlab.example.com -Token glrt-XXXX [-Mode Native|Docker]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Executor shell|docker-windows|docker]
+  .\GitLab-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
+.NOTES
+  Каталог по умолчанию: ~\runner; -Folder NAME => ~\git-runner\gitlab-NAME. В нём config\config.toml и builds.
+  Токен: -Token или RUNNER_TOKEN; пароль: -ServicePassword или RUNNER_SERVICE_PASSWORD.
+  Без -ServiceUser служба работает от LocalSystem. В Docker-режиме executor: shell или docker (Linux-контейнеры).
 #>
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
+    [ValidateSet('Native','Docker')][string]$Mode = 'Native',
     [string]$Url = 'https://gitlab.com',
     [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
-    [ValidateSet('shell','docker-windows')][string]$Executor = 'shell',
-    [string]$Image = 'mcr.microsoft.com/windows/servercore:ltsc2022',
-    [string]$Dir = 'C:\GitLab-Runner'
+    [ValidateSet('shell','docker-windows','docker')][string]$Executor = 'shell',
+    [string]$Image = '',
+    [string]$Dir = '',
+    [string]$Folder = '',
+    [string]$ServiceUser = '',
+    [string]$ServicePassword = $env:RUNNER_SERVICE_PASSWORD
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
-$exe = Join-Path $Dir 'gitlab-runner.exe'
+$Dir = Resolve-RunnerDir 'gitlab' $Dir $Folder $ServiceUser
+$cfgDir = Join-Path $Dir 'config'; $cfg = Join-Path $cfgDir 'config.toml'
+$service = "gitlab-runner-$(Get-SafeName (Split-Path $Dir -Leaf))"
+$container = "gitlab-runner-$(Get-SafeName $Name)"
+$glImage = 'gitlab/gitlab-runner:latest'
+$exe = 'C:\GitLab-Runner\gitlab-runner.exe'
 
 switch ($Action) {
     'Install' {
         if (-not $Token) { throw 'Нужен -Token (или RUNNER_TOKEN)' }
-        New-Item -ItemType Directory -Force $Dir | Out-Null
-        if (-not (Test-Path $exe)) {
-            $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
-            Save-File "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-windows-$arch.exe" $exe
-        }
+        New-Item -ItemType Directory -Force $cfgDir | Out-Null
+        Write-Step "Каталог раннера: $Dir (режим $Mode)"
+        if (-not $Image) { $Image = if ($Mode -eq 'Docker') { 'alpine:latest' } else { 'mcr.microsoft.com/windows/servercore:ltsc2022' } }
         $reg = @('register','--non-interactive','--url',$Url,'--token',$Token,'--executor',$Executor,'--description',$Name)
-        if ($Executor -eq 'shell') { $reg += @('--shell','powershell') } else { $reg += @('--docker-image',$Image) }
-        Write-Step 'Регистрирую раннер'
-        Push-Location $Dir
-        try {
-            & $exe @reg;                if ($LASTEXITCODE) { throw 'register не удался' }
-            & $exe install;             if ($LASTEXITCODE) { Write-Warn 'Служба уже установлена' }
-            & $exe start;               if ($LASTEXITCODE) { throw 'start не удался' }
-        } finally { Pop-Location }
-        Write-Step 'Готово'; & $exe status
+        if ($Executor -eq 'shell' -and $Mode -eq 'Native') { $reg += @('--shell','powershell') }
+        if ($Executor -like 'docker*') { $reg += @('--docker-image',$Image) }
+        if ($Mode -eq 'Native') {
+            if ($Executor -eq 'docker') { throw 'Для нативного режима используйте executor shell или docker-windows' }
+            if (-not (Test-Path $exe)) {
+                New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
+                $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
+                Save-File "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-windows-$arch.exe" $exe
+            }
+            Grant-DirAccess $Dir $ServiceUser
+            & $exe @reg --config $cfg;  if ($LASTEXITCODE) { throw 'register не удался' }
+            $inst = @('install','--service',$service,'--working-directory',$Dir,'--config',$cfg)
+            if ($ServiceUser) { $inst += @('--user',$ServiceUser); if ($ServicePassword) { $inst += @('--password',$ServicePassword) } }
+            & $exe @inst;               if ($LASTEXITCODE) { Write-Warn 'Служба уже установлена' }
+            & $exe start --service $service; if ($LASTEXITCODE) { throw 'start не удался' }
+            Set-Marker $Dir 'native'; Write-Step "Готово: служба $service"
+        } else {
+            if ($Executor -eq 'docker-windows') { throw 'В Docker-режиме используйте executor shell или docker' }
+            Assert-Docker
+            Invoke-Docker run --rm -v "${cfgDir}:/etc/gitlab-runner" $glImage @reg
+            $run = @('run','-d','--name',$container,'--restart','unless-stopped','-v',"${cfgDir}:/etc/gitlab-runner")
+            if ($Executor -eq 'docker') { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock') }
+            docker rm -f $container *> $null
+            Invoke-Docker @run $glImage
+            Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
+        }
     }
     'Remove' {
-        Push-Location $Dir
-        try { & $exe stop; & $exe unregister --all-runners; & $exe uninstall } finally { Pop-Location }
+        if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
+        if ((Get-Marker $Dir 'MODE') -eq 'docker') {
+            $c = Get-Marker $Dir 'CONTAINER'
+            docker exec $c gitlab-runner unregister --all-runners
+            docker rm -f $c | Out-Null
+        } else {
+            & $exe stop --service $service; & $exe unregister --all-runners --config $cfg; & $exe uninstall --service $service
+        }
         Write-Step "Раннер удалён (каталог $Dir оставлен)"
     }
 }

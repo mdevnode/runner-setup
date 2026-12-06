@@ -11,6 +11,31 @@ ask() { # ask "Вопрос" [значение_по_умолчанию] -> REPLY
 ask_required() { while :; do ask "$@"; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 ask_secret() { while :; do read -r -s -p "$1: " REPLY; echo; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 
+
+# Режим установки, пользователь и каталог -> COMMON_ARGS
+choose_placement() { # $1: github|gitlab|gitea, $2: пользователь по умолчанию, $3: remove|install
+  local plat=$1 defuser=$2 action=${3:-install}
+  COMMON_ARGS=()
+  if [[ $action == install ]]; then
+    echo "Способ установки:  1) Нативно (systemd-сервис)  2) В Docker-контейнере"
+    ask "Выбор" 1
+    case $REPLY in 1) COMMON_ARGS+=(--mode native) ;; 2) COMMON_ARGS+=(--mode docker) ;; *) die "Неизвестный пункт" ;; esac
+  fi
+  ask "Пользователь, от которого ставится раннер (создастся, если нет)" "$defuser"; COMMON_ARGS+=(--user "$REPLY")
+  local u=$REPLY home; home=$(getent passwd "$u" | cut -d: -f6 || true); home=${home:-/home/$u}
+  echo "Каталог раннера:"
+  echo "  1) $home/runner (по умолчанию)"
+  echo "  2) $home/git-runner/$plat-<имя>"
+  echo "  3) Свой путь"
+  ask "Выбор" 1
+  case $REPLY in
+    1) ;;
+    2) ask_required "Имя папки (получится git-runner/$plat-<имя>)"; COMMON_ARGS+=(--folder "$REPLY") ;;
+    3) ask_required "Полный путь"; COMMON_ARGS+=(--dir "$REPLY") ;;
+    *) die "Неизвестный пункт" ;;
+  esac
+}
+
 # Выбор набора инструментов -> ENV_ARGS
 choose_env() {
   echo "Набор инструментов для раннера:"
@@ -51,9 +76,10 @@ if [[ $SYS == 5 ]]; then
   echo "Какой раннер удалить?  1) GitHub  2) GitLab  3) Gitea"
   ask_required "Выбор"
   case $REPLY in
-    1) ask_secret "Remove-токен GitHub"; export RUNNER_TOKEN=$REPLY; exec "$DIR/github-runner.sh" remove ;;
-    2) exec "$DIR/gitlab-runner.sh" remove ;;
-    3) exec "$DIR/gitea-runner.sh" remove ;;
+    1) choose_placement github runner remove; ask_secret "Remove-токен GitHub"; export RUNNER_TOKEN=$REPLY
+       exec "$DIR/github-runner.sh" remove "${COMMON_ARGS[@]}" ;;
+    2) choose_placement gitlab gitlab-runner remove; exec "$DIR/gitlab-runner.sh" remove "${COMMON_ARGS[@]}" ;;
+    3) choose_placement gitea act_runner remove; exec "$DIR/gitea-runner.sh" remove "${COMMON_ARGS[@]}" ;;
     *) die "Неизвестный пункт" ;;
   esac
 fi
@@ -66,13 +92,18 @@ fi
 ARGS=()
 case $SYS in
   1)
+    choose_placement github runner; ARGS+=("${COMMON_ARGS[@]}")
     ask_required "URL репозитория или организации (https://github.com/OWNER[/REPO])"; ARGS+=(--url "$REPLY")
     ask_secret "Registration-токен"; export RUNNER_TOKEN=$REPLY
     ask "Имя раннера" "$(hostname)"; ARGS+=(--name "$REPLY")
     ask "Метки через запятую (необязательно)"; [[ -n $REPLY ]] && ARGS+=(--labels "$REPLY")
     ask "Одноразовый (ephemeral)? (y/N)" n; [[ $REPLY =~ ^[yYдД] ]] && ARGS+=(--ephemeral)
+    if [[ " ${ARGS[*]} " == *" docker "* ]]; then
+      ask "Пробросить docker.sock в контейнер (для docker-задач в workflow)? (y/N)" n; [[ $REPLY =~ ^[yYдД] ]] && ARGS+=(--docker-socket)
+    fi
     SCRIPT=github-runner.sh ;;
   2)
+    choose_placement gitlab gitlab-runner; ARGS+=("${COMMON_ARGS[@]}")
     ask "URL GitLab" "https://gitlab.com"; ARGS+=(--url "$REPLY")
     ask_secret "Runner-токен (glrt-...)"; export RUNNER_TOKEN=$REPLY
     ask "Имя раннера" "$(hostname)"; ARGS+=(--name "$REPLY")
@@ -80,6 +111,7 @@ case $SYS in
     if [[ $REPLY == docker ]]; then ask "Docker-образ по умолчанию" alpine:latest; ARGS+=(--image "$REPLY"); fi
     SCRIPT=gitlab-runner.sh ;;
   3)
+    choose_placement gitea act_runner; ARGS+=("${COMMON_ARGS[@]}")
     ask_required "URL Gitea/Forgejo"; ARGS+=(--url "$REPLY")
     ask_secret "Registration-токен"; export RUNNER_TOKEN=$REPLY
     ask "Имя раннера" "$(hostname)"; ARGS+=(--name "$REPLY")

@@ -45,6 +45,37 @@ function Invoke-PrepareEnv {
     & "$PSScriptRoot\Prepare-Env.ps1" @e
 }
 
+
+# Режим установки, учётная запись службы и каталог -> хэш-таблица параметров
+function Read-Placement([string]$Platform, [string]$Action = 'Install') {
+    $r = @{}
+    if ($Action -eq 'Install') {
+        Write-Host 'Способ установки:  1) Нативно (служба / задача планировщика)  2) В Docker-контейнере (Linux-контейнер)'
+        $m = Read-Value 'Выбор' '1'
+        if ($m -eq '2') { $r.Mode = 'Docker' } elseif ($m -eq '1') { $r.Mode = 'Native' } else { throw 'Неизвестный пункт' }
+    }
+    $isDocker = ($r.Mode -eq 'Docker')
+    if (-not $isDocker) {
+        $u = Read-Value 'Учётная запись службы (DOMAIN\user; пусто = по умолчанию)'
+        if ($u) {
+            $r.ServiceUser = $u
+            if ($Action -eq 'Install') { $env:RUNNER_SERVICE_PASSWORD = Read-Secret 'Пароль этой учётной записи' }
+        }
+    }
+    $profile_ = if ($r.ServiceUser) { Join-Path "$env:SystemDrive\Users" ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
+    Write-Host 'Каталог раннера:'
+    Write-Host "  1) $profile_\runner (по умолчанию)"
+    Write-Host "  2) $profile_\git-runner\$Platform-<имя>"
+    Write-Host '  3) Свой путь'
+    switch (Read-Value 'Выбор' '1') {
+        '1' { }
+        '2' { $r.Folder = Read-Value "Имя папки (получится git-runner\$Platform-<имя>)" -Required }
+        '3' { $r.Dir = Read-Value 'Полный путь' -Required }
+        default { throw 'Неизвестный пункт' }
+    }
+    return $r
+}
+
 Write-Host '=== Настройка раннера (Windows) ==='
 Write-Host 'Куда подключаем раннер?'
 Write-Host '  1) GitHub Actions'
@@ -64,9 +95,10 @@ switch ($sys) {
     '5' {
         $r = Read-Value 'Какой раннер удалить? 1) GitHub 2) GitLab 3) Gitea' -Required
         switch ($r) {
-            '1' { $env:RUNNER_TOKEN = Read-Secret 'Remove-токен GitHub'; & "$PSScriptRoot\GitHub-Runner.ps1" -Action Remove }
-            '2' { & "$PSScriptRoot\GitLab-Runner.ps1" -Action Remove }
-            '3' { & "$PSScriptRoot\Gitea-Runner.ps1" -Action Remove }
+            '1' { $pl = Read-Placement 'github' 'Remove'; $env:RUNNER_TOKEN = Read-Secret 'Remove-токен GitHub'
+                  try { & "$PSScriptRoot\GitHub-Runner.ps1" -Action Remove @pl } finally { Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue } }
+            '2' { $pl = Read-Placement 'gitlab' 'Remove'; & "$PSScriptRoot\GitLab-Runner.ps1" -Action Remove @pl }
+            '3' { $pl = Read-Placement 'gitea' 'Remove'; & "$PSScriptRoot\Gitea-Runner.ps1" -Action Remove @pl }
             default { throw 'Неизвестный пункт' }
         }
         return
@@ -78,6 +110,9 @@ switch ($sys) {
 if (Read-YesNo 'Подготовить окружение (инструменты сборки и CI) сначала?' $true) { Invoke-PrepareEnv }
 
 $p = @{ Action = 'Install' }
+$plat = @{ '1'='github'; '2'='gitlab'; '3'='gitea' }[$sys]
+$pl = Read-Placement $plat
+foreach ($k in $pl.Keys) { $p[$k] = $pl[$k] }
 switch ($sys) {
     '1' {
         $p.Url = Read-Value 'URL репозитория или организации (https://github.com/OWNER[/REPO])' -Required
@@ -85,23 +120,24 @@ switch ($sys) {
         $p.Name = Read-Value 'Имя раннера' $env:COMPUTERNAME
         $l = Read-Value 'Метки через запятую (необязательно)'; if ($l) { $p.Labels = $l }
         if (Read-YesNo 'Одноразовый (ephemeral)?') { $p.Ephemeral = $true }
+        if ($p.Mode -eq 'Docker' -and (Read-YesNo 'Пробросить docker.sock в контейнер (для docker-задач в workflow)?')) { $p.DockerSocket = $true }
         $script = 'GitHub-Runner.ps1'
     }
     '2' {
         $p.Url = Read-Value 'URL GitLab' 'https://gitlab.com'
         $env:RUNNER_TOKEN = Read-Secret 'Runner-токен (glrt-...)'
         $p.Name = Read-Value 'Имя раннера' $env:COMPUTERNAME
-        $p.Executor = Read-Value 'Executor (shell/docker-windows)' 'shell'
+        $p.Executor = if ($p.Mode -eq 'Docker') { Read-Value 'Executor (shell/docker)' 'shell' } else { Read-Value 'Executor (shell/docker-windows)' 'shell' }
         $script = 'GitLab-Runner.ps1'
     }
     '3' {
         $p.Url = Read-Value 'URL Gitea/Forgejo' -Required
         $env:RUNNER_TOKEN = Read-Secret 'Registration-токен'
         $p.Name = Read-Value 'Имя раннера' $env:COMPUTERNAME
-        $p.Labels = Read-Value 'Метки' 'windows:host'
+        $p.Labels = if ($p.Mode -eq 'Docker') { Read-Value 'Метки (пусто = по умолчанию образа)' } else { Read-Value 'Метки' 'windows:host' }
         $script = 'Gitea-Runner.ps1'
     }
 }
 Write-Step "Запускаю: $script"
 try { & "$PSScriptRoot\$script" @p }
-finally { Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue }  # не оставляем токен в сессии
+finally { Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue }  # не оставляем секреты в сессии
