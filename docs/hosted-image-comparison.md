@@ -190,28 +190,15 @@
 | WiX Toolset | да (3.14) | 🟡 `-Installers` ставит WiX v4+ (`wix`), не v3.14 (`candle`/`light`): старые проекты на WiX 3 не соберутся |
 | NSIS | нет | ✅ (`-Installers`) |
 
-## Что добавить, если нужен паритет
+## Что добавлено после сравнения
 
-Приоритет **высокий** (часто вызывается из workflow напрямую):
+По итогам этого сравнения добавлены (высокий и средний приоритет): GitHub CLI (`--gh`), утилиты (`--utils`: yq, shellcheck, zstd, xvfb, rpm, autotools, dev-библиотеки), Clang/LLVM (`--llvm`), Clippy и Rustfmt в `--rust`, Gradle (`--gradle`), PowerShell 7 с Pester и PSScriptAnalyzer (`--pwsh`), ChromeDriver и Geckodriver (`--webdrivers`), Podman/Buildah/Skopeo (`--podman`), Packer (`--packer`), Google Cloud CLI (`--gcloud`), Android NDK (`--ndk`); только Windows: MinGW через MSYS2 (`-Mingw`), Chocolatey (`-Chocolatey`), WiX 3.14 (`-Wix3`). Строки таблиц выше отражают состояние **до** этого добавления: для перечисленных инструментов «❌» теперь означает «есть под соответствующим флагом».
 
-1. GitHub CLI (`gh`), на обеих ОС.
-2. Linux: `yq`, `shellcheck`, `zstd`, `xvfb`, `libicu-dev`/`libsqlite3-dev`/`libyaml-dev`, autotools (`autoconf automake libtool m4 bison flex`), `rpm`.
-3. Clang/LLVM на обеих ОС; на Windows ещё MinGW/MSYS2 (gcc, gdb) и полный Windows SDK вместе с Build Tools.
-4. Rust: добавить компоненты `clippy` и `rustfmt` в `--rust` (сейчас профиль minimal).
-5. Gradle (Linux и Windows); Ant, sbt по необходимости.
-6. PowerShell 7 с модулями Pester и PSScriptAnalyzer (на Windows и Linux).
-7. Chocolatey и Windows-версия WiX 3.14, если есть старые MSI-проекты.
+## Что по-прежнему отсутствует
 
-Приоритет **средний**:
+Средний приоритет: несколько версий Java и .NET SDK (обычно закрывается `actions/setup-*`), Selenium server, Edge на Linux, дополнительные build-tools и платформы Android, эмулятор, Kind/Minikube/Kustomize, Ansible, Bicep, AzCopy, AWS SAM, расширение azure-devops, pipx, Miniconda, Vcpkg.
 
-8. Несколько версий Java (8, 11, 21), несколько .NET SDK (если не полагаться на `setup-*`).
-9. Драйверы браузеров: ChromeDriver, Geckodriver, Selenium; Edge на Linux.
-10. Android: NDK, эмулятор, дополнительные build-tools и платформы (36, 37).
-11. Podman/Buildah/Skopeo, Kind/Minikube/Kustomize, Packer, Pulumi, Ansible, Bicep.
-12. Google Cloud CLI, AzCopy, AWS SAM, расширение azure-devops.
-13. pipx, Miniconda, Vcpkg.
-
-Приоритет **низкий** (нишевые): Kotlin, Swift, Julia, Haskell, R, Fortran, Bazel, Homebrew, базы данных (PostgreSQL, MySQL, MongoDB) и веб-серверы (nginx, Apache), Service Fabric, WSL, ImageMagick.
+Низкий приоритет: Kotlin, Swift, Julia, Haskell, R, Fortran, Bazel, Homebrew, базы данных, веб-серверы, Service Fabric, WSL, ImageMagick.
 
 ## Чего нет в hosted, но есть у нас
 

@@ -14,7 +14,7 @@
 
 ## Стек, который подготавливается для раннера
 
-Меню предлагает «Полный» (рекомендуется), «Базовый» или «Выборочно» набор; то же делают флаги `prepare-env`. Версии — последние доступные на момент установки (Node — текущий LTS, .NET — LTS, JDK — 17).
+Меню показывает стеки чекбоксами (см. ниже); те же наборы выбираются флагами `prepare-env`. Версии — последние доступные на момент установки (Node — текущий LTS, .NET — LTS, JDK — 17).
 
 | Компонент | Флаг Linux / Windows | Что ставится |
 |---|---|---|
@@ -25,7 +25,7 @@
 | Go | `--go` / `-Go` | последний Go |
 | Java | `--java` / `-Java` | OpenJDK 17 (Windows: Temurin) + Maven |
 | .NET | `--dotnet` / `-Dotnet` | .NET SDK (Linux — LTS, Windows — 8) |
-| Rust | `--rust` / `-Rust` | rustup + stable toolchain (на Linux — глобально в `/usr/local`) |
+| Rust | `--rust` / `-Rust` | rustup + stable toolchain с clippy и rustfmt (на Linux — глобально в `/usr/local`) |
 | Cloud | `--cloud` / `-Cloud` | kubectl, Helm |
 | Ruby | `--ruby` / `-Ruby` | Linux: ruby-full (ruby + dev-заголовки); Windows: Ruby + MSYS2 DevKit 3.3 |
 | PHP | `--php` / `-Php` | PHP 8 CLI с mbstring/xml/curl/zip + Composer |
@@ -35,6 +35,19 @@
 | Android SDK | `--android` / `-Android` | cmdline-tools, platform-tools, build-tools 34.0.0, платформа android-34, принятые лицензии; ставит JDK 17, если Java нет. `ANDROID_HOME`: `/opt/android-sdk` (Linux, только x86_64) / `C:\Android\sdk`. Для systemd-раннера добавьте переменные из `/etc/profile.d/android-sdk.sh` в окружение сервиса |
 | Chrome | `--chrome` / `-Chrome` | Google Chrome (Linux: x86_64 через deb/rpm, на других архитектурах — Chromium) |
 | Firefox | `--firefox` / `-Firefox` | Firefox (Linux: официальный архив Mozilla в `/opt/firefox`) |
+| GitHub CLI | `--gh` / `-Gh` | `gh` |
+| Утилиты | `--utils` / `-Utils` | Linux: yq, shellcheck, zstd, xvfb, rpm, autoconf/automake/libtool/m4/bison/flex, libicu/sqlite/yaml-dev, sqlite3, p7zip, parallel. Windows: yq, shellcheck, zstd |
+| LLVM | `--llvm` / `-Llvm` | clang, clang-format, clang-tidy, lld, llvm (Windows: LLVM) |
+| MinGW | `-Mingw` (только Windows) | MSYS2 + gcc, gdb, make (ucrt64) |
+| Gradle | `--gradle` / `-Gradle` | последний Gradle (ставит JDK, если нужно) |
+| PowerShell 7 | `--pwsh` / `-Pwsh` | PowerShell 7 + модули Pester и PSScriptAnalyzer |
+| Веб-драйверы | `--webdrivers` / `-Webdrivers` | ChromeDriver (Stable) и Geckodriver; переменные `CHROMEWEBDRIVER`, `GECKOWEBDRIVER` |
+| Podman | `--podman` / `-Podman` | Podman, Buildah, Skopeo (Windows: Podman) |
+| Packer | `--packer` / `-Packer` | HashiCorp Packer |
+| Google Cloud CLI | `--gcloud` / `-Gcloud` | gcloud, gsutil, bq |
+| Android NDK | `--ndk` / `-Ndk` | NDK 27.3.13750724 (включает `--android`); `ANDROID_NDK_HOME` |
+| Chocolatey | `-Chocolatey` (только Windows) | Chocolatey |
+| WiX 3.14 | `-Wix3` (только Windows) | WiX Toolset 3.14 (`candle`/`light`); нужен .NET Framework 3.5 |
 | Установщики | `--installers` / `-Installers` | Linux: `dpkg-deb` (dpkg-dev, fakeroot) для .deb и `appimagetool` для AppImage. Windows: WiX Toolset (`wix`, MSI), NSIS и Inno Setup (EXE) |
 | Всё | `--full` / `-Full` | все пункты выше |
 
@@ -77,7 +90,13 @@
 
 ## Быстрый старт: меню
 
-В каждой системе есть скрипт-меню: он спрашивает, к какой системе подключается раннер (GitHub Actions, GitLab Runner, Gitea/Forgejo), запрашивает нужные параметры (URL, токен, имя, метки и т. д.), при желании готовит окружение и запускает соответствующий скрипт. Меню также умеет только подготовить окружение и удалить раннер. Токен вводится скрыто и передаётся через `RUNNER_TOKEN`.
+В каждой системе есть скрипт-меню: он спрашивает, к какой системе подключается раннер (GitHub Actions, GitLab Runner, Gitea/Forgejo), запрашивает нужные параметры (URL, токен, имя, метки и т. д.), при желании готовит окружение и запускает соответствующий скрипт. Меню также умеет только подготовить окружение и удалить раннер.
+
+**Чекбоксы стеков.** Перед установкой меню показывает список стеков: номер переключает пункт (можно несколько через пробел), Enter — продолжить.
+
+- **Базовая группа** (подготовка окружения: git, jq, сборка, Python и т. п., и установка выбранного раннера) всегда отмечена и заблокирована: снять её нельзя, «Full package» её тоже не затрагивает.
+- **Full package** (`0`) зависит от остальных пунктов: отмечен, только когда отмечены все; ввод `0` отмечает все пункты, а повторный ввод снимает все. Если снять любой пункт, «Full package» снимается автоматически; если отметить все вручную, он отмечается сам.
+- По умолчанию отмечено всё (Full package). Если отмечены все стеки, скрипту передаётся `--full` / `-Full`, иначе — флаги отмеченных стеков. Токен вводится скрыто и передаётся через `RUNNER_TOKEN`.
 
 ```bash
 sudo ./linux/menu.sh          # Linux

@@ -66,21 +66,50 @@ recheck_names() { local i j; for ((i=1; i<=$#; i++)); do
   if [[ ${!i} == --folder ]]; then j=$((i+1)); validate_name "${!j:-}" || die "Имя раннера не прошло проверку — установка/удаление отменены"; fi
 done; }
 # Выбор набора инструментов -> ENV_ARGS
+# Чекбоксы стеков. Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
+# «Full package» = все остальные пункты: нажатие отмечает/снимает все; сам он отмечен, только когда отмечены все.
+STACK_KEYS=(docker node go java dotnet rust cloud installers ruby php terraform aws azure android ndk chrome firefox webdrivers gh utils llvm gradle pwsh podman packer gcloud)
+declare -A STACK_LABEL=(
+  [docker]="Docker Engine + compose + buildx"      [node]="Node.js LTS (npm, corepack)"      [go]="Go"
+  [java]="OpenJDK 17 + Maven"                       [dotnet]=".NET SDK (LTS)"                  [rust]="Rust (rustup, clippy, rustfmt)"
+  [cloud]="kubectl + Helm"                          [installers]="Установщики: dpkg-deb, appimagetool" [ruby]="Ruby"
+  [php]="PHP + Composer"                            [terraform]="Terraform"                    [aws]="AWS CLI v2"
+  [azure]="Azure CLI"                               [android]="Android SDK"                    [ndk]="Android NDK (включает Android SDK)"
+  [chrome]="Google Chrome"                          [firefox]="Firefox"                        [webdrivers]="ChromeDriver + Geckodriver"
+  [gh]="GitHub CLI"                                 [utils]="yq, shellcheck, zstd, xvfb, rpm, autotools"  [llvm]="Clang / LLVM"
+  [gradle]="Gradle (включает JDK)"                  [pwsh]="PowerShell 7 + Pester + PSScriptAnalyzer"     [podman]="Podman, Buildah, Skopeo"
+  [packer]="Packer"                                 [gcloud]="Google Cloud CLI")
+declare -A SEL=()
+all_selected() { local k; for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]:-0} -eq 1 ]] || return 1; done; }
+set_all() { local k; for k in "${STACK_KEYS[@]}"; do SEL[$k]=$1; done; }
+
 choose_env() {
-  echo "Набор инструментов для раннера:"
-  echo "  1) Полный: git, сборка, Python, Node, Go, Java, .NET, Rust, Docker, kubectl/helm, инструменты пакетов .deb/AppImage, Ruby, PHP, Terraform, AWS/Azure CLI, Android SDK, Chrome, Firefox (рекомендуется)"
-  echo "  2) Базовый: git, git-lfs, jq, компиляторы, cmake, Python"
-  echo "  3) Выборочно"
-  ask "Выбор" 1
+  local i k mark line n
+  set_all 1                                   # по умолчанию отмечено всё (Full package)
+  while :; do
+    echo
+    echo "Набор инструментов (номер — переключить, несколько через пробел; Enter — продолжить):"
+    echo "  [x] (заблокировано) Базовая группа: подготовка окружения (git, jq, сборка, Python…) и установка раннера"
+    all_selected && mark=x || mark=' '
+    echo "   0) [$mark] Full package (все остальные пункты)"
+    for i in "${!STACK_KEYS[@]}"; do
+      k=${STACK_KEYS[i]}; [[ ${SEL[$k]} -eq 1 ]] && mark=x || mark=' '
+      printf '  %2d) [%s] %s\n' $((i+1)) "$mark" "${STACK_LABEL[$k]}"
+    done
+    read -r -p "Выбор: " line; line=${line//,/ }
+    [[ -z ${line// /} ]] && break
+    for n in $line; do
+      if [[ $n == 0 ]]; then all_selected && set_all 0 || set_all 1
+      elif [[ $n =~ ^[0-9]+$ && $n -le ${#STACK_KEYS[@]} ]]; then
+        k=${STACK_KEYS[n-1]}; SEL[$k]=$(( 1 - SEL[$k] ))
+      elif [[ $n == b || $n == B ]]; then warn "Базовую группу снять нельзя"
+      else warn "Неизвестный пункт: $n"; fi
+    done
+  done
   ENV_ARGS=()
-  case $REPLY in
-    1) ENV_ARGS=(--full) ;;
-    2) ;;
-    3) local t; for t in docker node go java dotnet rust cloud installers ruby php terraform aws azure android chrome firefox; do
-         ask "  Установить $t? (y/N)" n; [[ $REPLY =~ ^[yYдД] ]] && ENV_ARGS+=("--$t")
-       done ;;
-    *) die "Неизвестный пункт" ;;
-  esac
+  if all_selected; then ENV_ARGS=(--full)
+  else for k in "${STACK_KEYS[@]}"; do if [[ ${SEL[$k]} -eq 1 ]]; then ENV_ARGS+=("--$k"); fi; done; fi
+  return 0
 }
 
 echo "=== Настройка раннера (Linux) ==="
@@ -113,10 +142,8 @@ if [[ $SYS == 5 ]]; then
   esac
 fi
 
-ask "Подготовить окружение (инструменты сборки и CI) сначала? (Y/n)" y
-if [[ $REPLY =~ ^[yYдД] ]]; then
-  choose_env; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}"
-fi
+# Базовая группа заблокирована: окружение готовится всегда (выбор стеков — в чекбоксах)
+choose_env; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}"
 
 ARGS=()
 case $SYS in

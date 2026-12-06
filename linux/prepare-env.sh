@@ -2,6 +2,7 @@
 # Подготовка Linux-хоста к работе раннера.
 # Использование: sudo ./prepare-env.sh [--full] [--docker] [--node] [--python] [--go] [--java] [--dotnet] [--rust] [--cloud] [--installers]
 #                         [--ruby] [--php] [--terraform] [--aws] [--azure] [--android] [--chrome] [--firefox]
+#                         [--gh] [--utils] [--llvm] [--gradle] [--pwsh] [--webdrivers] [--podman] [--packer] [--gcloud] [--ndk]
 #   (без флагов) базовый набор: git, git-lfs, curl, jq, сборочные инструменты, cmake, python3+pip+venv
 #   --full       всё перечисленное ниже
 #   --docker     Docker Engine + compose + buildx
@@ -15,21 +16,30 @@
 #   --android    Android SDK (cmdline-tools, platform-tools, build-tools 34, platform 34; ставит JDK при необходимости), x86_64
 #   --chrome / --firefox  браузеры (Chrome: x86_64, иначе Chromium; Firefox — архив Mozilla)
 #   --installers инструменты создания пакетов: dpkg-deb (dpkg-dev, fakeroot) для .deb и appimagetool для AppImage
+#   --gh GitHub CLI | --utils yq, shellcheck, zstd, xvfb, rpm, autotools, libicu/sqlite/yaml-dev | --llvm clang, clang-format, clang-tidy, lld
+#   --gradle | --pwsh PowerShell 7 + Pester + PSScriptAnalyzer | --webdrivers ChromeDriver + Geckodriver | --podman (+buildah, skopeo)
+#   --packer | --gcloud Google Cloud CLI | --ndk Android NDK (подразумевает --android)
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
 DOCKER=0 NODE=0 GO=0 JAVA=0 DOTNET=0 RUST=0 CLOUD=0 INSTALLERS=0
 RUBY=0 PHP=0 TERRAFORM=0 AWS=0 AZURE=0 ANDROID=0 CHROME=0 FIREFOX=0
+GH=0 UTILS=0 LLVM=0 GRADLE=0 PWSH=0 WEBDRIVERS=0 PODMAN=0 PACKER=0 GCLOUD=0 NDK=0
 for a in "$@"; do case $a in
-  --full) DOCKER=1 NODE=1 GO=1 JAVA=1 DOTNET=1 RUST=1 CLOUD=1 INSTALLERS=1 RUBY=1 PHP=1 TERRAFORM=1 AWS=1 AZURE=1 ANDROID=1 CHROME=1 FIREFOX=1 ;;
+  --full) DOCKER=1 NODE=1 GO=1 JAVA=1 DOTNET=1 RUST=1 CLOUD=1 INSTALLERS=1 RUBY=1 PHP=1 TERRAFORM=1 AWS=1 AZURE=1 ANDROID=1 CHROME=1 FIREFOX=1 \
+         GH=1 UTILS=1 LLVM=1 GRADLE=1 PWSH=1 WEBDRIVERS=1 PODMAN=1 PACKER=1 GCLOUD=1 NDK=1 ;;
   --docker) DOCKER=1 ;; --node) NODE=1 ;; --go) GO=1 ;; --java) JAVA=1 ;;
   --dotnet) DOTNET=1 ;; --rust) RUST=1 ;; --cloud) CLOUD=1 ;; --installers) INSTALLERS=1 ;;
   --ruby) RUBY=1 ;; --php) PHP=1 ;; --terraform) TERRAFORM=1 ;; --aws) AWS=1 ;; --azure) AZURE=1 ;;
   --android) ANDROID=1 ;; --chrome) CHROME=1 ;; --firefox) FIREFOX=1 ;;
+  --gh) GH=1 ;; --utils) UTILS=1 ;; --llvm) LLVM=1 ;; --gradle) GRADLE=1 ;; --pwsh) PWSH=1 ;;
+  --webdrivers) WEBDRIVERS=1 ;; --podman) PODMAN=1 ;; --packer) PACKER=1 ;; --gcloud) GCLOUD=1 ;; --ndk) NDK=1 ;;
   --python) ;;  # python входит в базовый набор
-  -h|--help) sed -n '2,17p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
   *) die "Неизвестный аргумент: $a" ;;
 esac; done
+[[ $GRADLE -eq 1 ]] && JAVA=1     # Gradle требует JDK
+[[ $NDK -eq 1 ]] && ANDROID=1    # NDK ставится через sdkmanager
 detect_arch
 have() { command -v "$1" >/dev/null 2>&1; }
 
@@ -91,7 +101,7 @@ fi
 if [[ $RUST -eq 1 ]] && ! have rustc; then
   log "Rust"
   export RUSTUP_HOME=/usr/local/rustup CARGO_HOME=/usr/local/cargo
-  curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal --no-modify-path
+  curl -fsSL https://sh.rustup.rs | sh -s -- -y --profile minimal -c clippy -c rustfmt --no-modify-path
   for b in "$CARGO_HOME"/bin/*; do ln -sf "$b" "/usr/local/bin/$(basename "$b")"; done
 fi
 
@@ -164,6 +174,13 @@ if [[ $ANDROID -eq 1 ]]; then
       "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" > /etc/profile.d/android-sdk.sh
     log "ANDROID_HOME=$ANDROID_HOME (переменные в /etc/profile.d/android-sdk.sh; для systemd-раннера добавьте их в окружение сервиса)"
   fi
+  if [[ $NDK -eq 1 && -x $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager ]]; then
+    log "Android NDK 27.3.13750724"
+    yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
+    "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.3.13750724"
+    grep -q ANDROID_NDK_HOME /etc/profile.d/android-sdk.sh 2>/dev/null || \
+      printf 'export ANDROID_NDK_HOME=%s/ndk/27.3.13750724\nexport ANDROID_NDK_ROOT=%s/ndk/27.3.13750724\n' "$ANDROID_HOME" "$ANDROID_HOME" >> /etc/profile.d/android-sdk.sh
+  fi
 fi
 
 if [[ $CHROME -eq 1 ]] && ! have google-chrome && ! have google-chrome-stable; then
@@ -187,6 +204,97 @@ if [[ $FIREFOX -eq 1 ]] && ! have firefox; then
     curl -fsSL "https://download.mozilla.org/?product=firefox-latest&os=$FO&lang=en-US" | tar -xJ -C /opt
     ln -sf /opt/firefox/firefox /usr/local/bin/firefox
   else warn "Firefox: неподдерживаемая архитектура $(uname -m)"; fi
+fi
+
+if [[ $GH -eq 1 ]] && ! have gh; then
+  log "GitHub CLI"
+  case $ARCH_GO in arm) GHA=armv6 ;; *) GHA=$ARCH_GO ;; esac
+  GHV=$(curl -fsSL https://api.github.com/repos/cli/cli/releases/latest | jq -r .tag_name | sed 's/^v//')
+  rm -rf /tmp/gh-dl; mkdir -p /tmp/gh-dl
+  curl -fsSL "https://github.com/cli/cli/releases/download/v$GHV/gh_${GHV}_linux_${GHA}.tar.gz" | tar -xz -C /tmp/gh-dl
+  install -m 0755 /tmp/gh-dl/gh_*/bin/gh /usr/local/bin/gh; rm -rf /tmp/gh-dl
+fi
+
+if [[ $UTILS -eq 1 ]]; then
+  log "Утилиты: yq, shellcheck, zstd, xvfb, rpm, autotools, dev-библиотеки"
+  if have apt-get; then
+    pkg_install shellcheck zstd xvfb rpm autoconf automake libtool m4 bison flex libicu-dev libsqlite3-dev libyaml-dev sqlite3 p7zip-full parallel
+  elif have dnf || have yum; then
+    pkg_install ShellCheck zstd xorg-x11-server-Xvfb rpm-build autoconf automake libtool m4 bison flex libicu-devel sqlite-devel libyaml-devel sqlite p7zip parallel
+  elif have zypper; then
+    pkg_install ShellCheck zstd xvfb-run rpm-build autoconf automake libtool m4 bison flex libicu-devel sqlite3-devel libyaml-devel sqlite3
+  elif have pacman; then
+    pkg_install shellcheck zstd xorg-server-xvfb rpm-tools autoconf automake libtool m4 bison flex icu sqlite libyaml
+  else warn "utils: неизвестный пакетный менеджер"; fi
+  if ! have yq; then
+    curl -fsSL -o /usr/local/bin/yq "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${ARCH_GO}"; chmod +x /usr/local/bin/yq
+  fi
+fi
+
+if [[ $LLVM -eq 1 ]] && ! have clang; then
+  log "Clang / LLVM (clang-format, clang-tidy, lld)"
+  if have apt-get; then pkg_install clang clang-format clang-tidy lld llvm
+  elif have dnf || have yum; then pkg_install clang clang-tools-extra lld llvm
+  elif have zypper; then pkg_install clang clang-tools lld llvm
+  elif have pacman; then pkg_install clang lld llvm
+  else warn "LLVM: неизвестный пакетный менеджер"; fi
+fi
+
+if [[ $GRADLE -eq 1 ]] && ! have gradle; then
+  log "Gradle"
+  GRV=$(curl -fsSL https://services.gradle.org/versions/current | jq -r .version)
+  curl -fsSL -o /tmp/gradle.zip "https://services.gradle.org/distributions/gradle-$GRV-bin.zip"
+  rm -rf "/opt/gradle-$GRV"; unzip -oq /tmp/gradle.zip -d /opt; rm -f /tmp/gradle.zip
+  ln -sfn "/opt/gradle-$GRV" /opt/gradle; ln -sf /opt/gradle/bin/gradle /usr/local/bin/gradle
+fi
+
+if [[ $PWSH -eq 1 ]] && ! have pwsh; then
+  log "PowerShell 7 + модули Pester, PSScriptAnalyzer"
+  case $ARCH_GH in x64) PA=x64 ;; arm64) PA=arm64 ;; *) PA=arm32 ;; esac
+  PV=$(curl -fsSL https://api.github.com/repos/PowerShell/PowerShell/releases/latest | jq -r .tag_name | sed 's/^v//')
+  mkdir -p /opt/microsoft/powershell/7
+  curl -fsSL "https://github.com/PowerShell/PowerShell/releases/download/v$PV/powershell-$PV-linux-$PA.tar.gz" | tar -xz -C /opt/microsoft/powershell/7
+  chmod +x /opt/microsoft/powershell/7/pwsh; ln -sf /opt/microsoft/powershell/7/pwsh /usr/local/bin/pwsh
+  if have apt-get; then pkg_install libicu-dev; elif have dnf || have yum; then pkg_install libicu; fi
+  pwsh -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Pester,PSScriptAnalyzer -Scope AllUsers -Force -SkipPublisherCheck" || warn "Модули PowerShell не установились"
+fi
+
+if [[ $PODMAN -eq 1 ]] && ! have podman; then
+  log "Podman, Buildah, Skopeo"; pkg_install podman buildah skopeo
+fi
+
+if [[ $PACKER -eq 1 ]] && ! have packer; then
+  log "Packer"
+  PKV=$(curl -fsSL https://checkpoint-api.hashicorp.com/v1/check/packer | jq -r .current_version)
+  curl -fsSL -o /tmp/packer.zip "https://releases.hashicorp.com/packer/$PKV/packer_${PKV}_linux_${ARCH_GO}.zip"
+  unzip -oq /tmp/packer.zip packer -d /usr/local/bin; rm -f /tmp/packer.zip
+fi
+
+if [[ $GCLOUD -eq 1 ]] && ! have gcloud; then
+  log "Google Cloud CLI"
+  case $(uname -m) in x86_64) GA=x86_64 ;; aarch64) GA=arm ;; *) GA="" ;; esac
+  if [[ -n $GA ]]; then
+    curl -fsSL "https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-linux-$GA.tar.gz" | tar -xz -C /opt
+    /opt/google-cloud-sdk/install.sh --quiet --usage-reporting=false --path-update=false --command-completion=false
+    for b in gcloud gsutil bq; do ln -sf /opt/google-cloud-sdk/bin/$b /usr/local/bin/$b; done
+  else warn "gcloud: неподдерживаемая архитектура $(uname -m)"; fi
+fi
+
+if [[ $WEBDRIVERS -eq 1 ]]; then
+  log "ChromeDriver и Geckodriver"
+  if [[ $(uname -m) == x86_64 ]] && ! have chromedriver; then
+    CDU=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json | jq -r '.channels.Stable.downloads.chromedriver[]|select(.platform=="linux64").url')
+    rm -rf /tmp/cd; mkdir -p /tmp/cd; curl -fsSL -o /tmp/cd.zip "$CDU"; unzip -oq /tmp/cd.zip -d /tmp/cd
+    install -m 0755 /tmp/cd/chromedriver-linux64/chromedriver /usr/local/bin/chromedriver; rm -rf /tmp/cd /tmp/cd.zip
+  elif [[ $(uname -m) != x86_64 ]]; then warn "ChromeDriver для Linux — только x86_64"; fi
+  if ! have geckodriver; then
+    case $(uname -m) in x86_64) GK=linux64 ;; aarch64) GK=linux-aarch64 ;; *) GK="" ;; esac
+    if [[ -n $GK ]]; then
+      GKV=$(curl -fsSL https://api.github.com/repos/mozilla/geckodriver/releases/latest | jq -r .tag_name)
+      curl -fsSL "https://github.com/mozilla/geckodriver/releases/download/$GKV/geckodriver-$GKV-$GK.tar.gz" | tar -xz -C /usr/local/bin geckodriver
+    else warn "Geckodriver: неподдерживаемая архитектура $(uname -m)"; fi
+  fi
+  printf 'export CHROMEWEBDRIVER=/usr/local/bin\nexport GECKOWEBDRIVER=/usr/local/bin\n' > /etc/profile.d/webdrivers.sh
 fi
 
 if [[ $INSTALLERS -eq 1 ]]; then

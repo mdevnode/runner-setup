@@ -56,19 +56,43 @@ function Read-YesNo([string]$Prompt, [bool]$Default = $false) {
     return $v -match '^[yYдД]'
 }
 
+# Чекбоксы стеков. Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
+# «Full package» = все остальные пункты: ввод 0 отмечает/снимает все; сам он отмечен, только когда отмечены все.
+$script:Stacks = [ordered]@{
+    BuildTools='Visual Studio Build Tools (MSVC)'; Docker='Docker Desktop'; Node='Node.js LTS'; Go='Go'
+    Java='Temurin JDK 17 + Maven'; Dotnet='.NET SDK 8'; Rust='Rust (rustup)'; Cloud='kubectl + Helm'
+    Installers='Установщики: WiX v4+, NSIS, Inno Setup'; Wix3='WiX Toolset 3.14'; Ruby='Ruby + DevKit'; Php='PHP + Composer'
+    Terraform='Terraform'; Aws='AWS CLI v2'; Azure='Azure CLI'; Android='Android SDK'; Ndk='Android NDK (включает Android SDK)'
+    Chrome='Google Chrome'; Firefox='Firefox'; Webdrivers='ChromeDriver + Geckodriver'; Gh='GitHub CLI'
+    Utils='yq, shellcheck, zstd'; Llvm='Clang / LLVM'; Mingw='MSYS2 (gcc, gdb)'; Gradle='Gradle (включает JDK)'
+    Pwsh='PowerShell 7 + Pester + PSScriptAnalyzer'; Podman='Podman'; Packer='Packer'; Gcloud='Google Cloud CLI'
+    Chocolatey='Chocolatey'
+}
 function Invoke-PrepareEnv {
-    Write-Host 'Набор инструментов для раннера:'
-    Write-Host '  1) Полный: git, сборка (MSVC), Python, Node, Go, Java, .NET, Rust, Docker, kubectl/helm, WiX/NSIS/Inno Setup, Ruby, PHP, Terraform, AWS/Azure CLI, Android SDK, Chrome, Firefox (рекомендуется)'
-    Write-Host '  2) Базовый: git, git-lfs, jq, 7-Zip, CMake, Ninja, Python'
-    Write-Host '  3) Выборочно'
-    $c = Read-Value 'Выбор' '1'
-    $e = @{}
-    switch ($c) {
-        '1' { $e.Full = $true }
-        '2' { }
-        '3' { foreach ($t in 'BuildTools','Docker','Node','Go','Java','Dotnet','Rust','Cloud','Installers','Ruby','Php','Terraform','Aws','Azure','Android','Chrome','Firefox') { if (Read-YesNo "  Установить $t?") { $e[$t] = $true } } }
-        default { throw 'Неизвестный пункт' }
+    $keys = @($script:Stacks.Keys)
+    $sel = @{}; foreach ($k in $keys) { $sel[$k] = $true }     # по умолчанию отмечено всё (Full package)
+    $allOn = { foreach ($k in $keys) { if (-not $sel[$k]) { return $false } }; return $true }
+    while ($true) {
+        Write-Host ''
+        Write-Host 'Набор инструментов (номер — переключить, несколько через пробел; Enter — продолжить):'
+        Write-Host '  [x] (заблокировано) Базовая группа: подготовка окружения (Git, jq, CMake, Python…) и установка раннера' -ForegroundColor DarkGray
+        $mark = if (& $allOn) { 'x' } else { ' ' }
+        Write-Host ("   0) [{0}] Full package (все остальные пункты)" -f $mark)
+        for ($i = 0; $i -lt $keys.Count; $i++) {
+            $m = if ($sel[$keys[$i]]) { 'x' } else { ' ' }
+            Write-Host ("  {0,2}) [{1}] {2}" -f ($i + 1), $m, $script:Stacks[$keys[$i]])
+        }
+        $line = (Read-Host 'Выбор') -replace ',', ' '
+        if (-not $line.Trim()) { break }
+        foreach ($n in ($line -split '\s+' | Where-Object { $_ })) {
+            if ($n -eq '0') { $v = -not (& $allOn); foreach ($k in $keys) { $sel[$k] = $v } }
+            elseif ($n -match '^\d+$' -and [int]$n -ge 1 -and [int]$n -le $keys.Count) { $k = $keys[[int]$n - 1]; $sel[$k] = -not $sel[$k] }
+            elseif ($n -in 'b','B') { Write-Warn 'Базовую группу снять нельзя' }
+            else { Write-Warn "Неизвестный пункт: $n" }
+        }
     }
+    $e = @{}
+    if (& $allOn) { $e.Full = $true } else { foreach ($k in $keys) { if ($sel[$k]) { $e[$k] = $true } } }
     & "$PSScriptRoot\Prepare-Env.ps1" @e
 }
 
@@ -134,7 +158,8 @@ switch ($sys) {
     default { throw "Неизвестный пункт: $sys" }
 }
 
-if (Read-YesNo 'Подготовить окружение (инструменты сборки и CI) сначала?' $true) { Invoke-PrepareEnv }
+# Базовая группа заблокирована: окружение готовится всегда (выбор стеков — в чекбоксах)
+Invoke-PrepareEnv
 
 $p = @{ Action = 'Install' }
 $plat = @{ '1'='github'; '2'='gitlab'; '3'='gitea' }[$sys]
