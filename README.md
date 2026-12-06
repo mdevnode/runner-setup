@@ -48,6 +48,32 @@
 | Android NDK | `--ndk` / `-Ndk` | NDK 27.3.13750724 (включает `--android`); `ANDROID_NDK_HOME` |
 | Chocolatey | `-Chocolatey` (только Windows) | Chocolatey |
 | WiX 3.14 | `-Wix3` (только Windows) | WiX Toolset 3.14 (`candle`/`light`); нужен .NET Framework 3.5 |
+| JDK 8/11/17/21/25 | `--jdks` / `-Jdks` | Temurin; Linux: `/usr/lib/jvm/temurin-N-jdk` и `JAVA_HOME_N_X64` в `/etc/profile.d/java-homes.sh` |
+| .NET SDK 8/9/10 | `--dotnetall` / `-Dotnetall` | несколько SDK параллельно |
+| Kotlin | `--kotlin` / `-Kotlin` | компилятор kotlinc (ставит JDK, если нужно) |
+| Swift | `--swift` / `-Swift` | Linux: swift.org (только Ubuntu); Windows: Swift toolchain |
+| Bazel | `--bazel` / `-Bazel` | Bazelisk (`bazel`, `bazelisk`) |
+| Homebrew | `--homebrew` (только Linux) | в `/home/linuxbrew`, пользователь `linuxbrew`; в PATH не добавляется |
+| Haskell | `--haskell` / `-Haskell` | GHC, Cabal, Stack (Linux: ghcup в `/opt/ghcup`; Windows: через Chocolatey) |
+| Julia, R | `--julia`, `--r` / `-Julia`, `-R` | Julia; R |
+| Perl | `-Perl` (только Windows) | Strawberry Perl (на Linux Perl обычно уже есть в системе) |
+| Fortran | `--fortran` (только Linux) | gfortran (на Windows — gfortran в MSYS2 через `-Mingw`) |
+| Miniconda, pipx, vcpkg | `--miniconda`, `--pipx`, `--vcpkg` / `-Miniconda`, `-Pipx`, `-Vcpkg` | Miniconda в `/usr/share/miniconda` (не в PATH); vcpkg в `/usr/local/share/vcpkg` или `C:\vcpkg` (`VCPKG_INSTALLATION_ROOT`) |
+| Ant, sbt | `--ant`, `--sbt` / `-Ant`, `-Sbt` | Apache Ant, sbt (ставят JDK, если нужно) |
+| Базы данных | `--databases` / `-Databases` | PostgreSQL, MySQL, sqlite3 (Windows: PostgreSQL, MySQL, MongoDB + mongosh). **Службы остановлены и отключены**, как в hosted-образах; запускайте в job: `systemctl start postgresql` / `mysql` |
+| Веб-серверы | `--webservers` / `-Webservers` | nginx и Apache; службы отключены (Windows — через Chocolatey) |
+| Ansible | `--ansible` (только Linux) | в venv `/opt/ansible` |
+| Bicep, AzCopy | `--bicep`, `--azcopy` / `-Bicep`, `-Azcopy` | Bicep CLI; AzCopy (`azcopy`, `azcopy10`) |
+| AWS SAM | `--sam` / `-Sam` | SAM CLI + Session Manager plugin (на Linux плагин — только apt) |
+| Kind и др. | `--kind` / `-Kind` | kind, minikube, kustomize |
+| azure-devops | `--azdevops` / `-Azdevops` | расширение Azure CLI (включает `--azure`) |
+| Selenium server | `--selenium` / `-Selenium` | `selenium-server.jar`, `SELENIUM_JAR_PATH` (ставит JDK) |
+| Edge | `--edge` / `-Edge` | Microsoft Edge (Linux: apt/x86_64; на Windows он встроен, пункт обновляет) |
+| ImageMagick | `--imagemagick` / `-Imagemagick` | ImageMagick |
+| WinAppDriver | `-Winappdriver` (только Windows) | WinAppDriver |
+| Android extra | `--androidextra` / `-Androidextra` | эмулятор, платформы 35/36, build-tools 35/36, CMake (включает Android SDK) |
+| Node-инструменты | `--npmtools` / `-Npmtools` | newman, lerna, parcel, yarn (включает Node) |
+| Fastlane | `--fastlane` / `-Fastlane` | gem fastlane (включает Ruby) |
 | Установщики | `--installers` / `-Installers` | Linux: `dpkg-deb` (dpkg-dev, fakeroot) для .deb и `appimagetool` для AppImage. Windows: WiX Toolset (`wix`, MSI), NSIS и Inno Setup (EXE) |
 | Всё | `--full` / `-Full` | все пункты выше |
 
