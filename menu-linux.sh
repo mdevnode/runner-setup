@@ -69,7 +69,8 @@ done; }
 # Выбор набора инструментов -> ENV_ARGS
 # Чекбоксы стеков. Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
 # «Full package» = все остальные пункты: нажатие отмечает/снимает все; сам он отмечен, только когда отмечены все.
-STACK_KEYS=(docker node go java dotnet rust cloud installers ruby php terraform aws azure android ndk chrome firefox webdrivers gh utils llvm gradle pwsh podman packer gcloud)
+STACK_KEYS=(docker node go java dotnet rust cloud installers ruby php terraform aws azure android ndk chrome firefox webdrivers gh utils llvm gradle pwsh podman packer gcloud
+  jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane)
 declare -A STACK_LABEL=(
   [docker]="Docker Engine + compose + buildx"      [node]="Node.js LTS (npm, corepack)"      [go]="Go"
   [java]="OpenJDK 17 + Maven"                       [dotnet]=".NET SDK (LTS)"                  [rust]="Rust (rustup, clippy, rustfmt)"
@@ -79,7 +80,17 @@ declare -A STACK_LABEL=(
   [chrome]="Google Chrome"                          [firefox]="Firefox"                        [webdrivers]="ChromeDriver + Geckodriver"
   [gh]="GitHub CLI"                                 [utils]="yq, shellcheck, zstd, xvfb, rpm, autotools"  [llvm]="Clang / LLVM"
   [gradle]="Gradle (включает JDK)"                  [pwsh]="PowerShell 7 + Pester + PSScriptAnalyzer"     [podman]="Podman, Buildah, Skopeo"
-  [packer]="Packer"                                 [gcloud]="Google Cloud CLI")
+  [packer]="Packer"                                 [gcloud]="Google Cloud CLI"
+  [jdks]="JDK 8, 11, 17, 21, 25 (Temurin)"          [dotnetall]=".NET SDK 8, 9, 10"            [kotlin]="Kotlin"
+  [swift]="Swift (только Ubuntu)"                   [bazel]="Bazel (Bazelisk)"                 [homebrew]="Homebrew"
+  [haskell]="Haskell: GHC, Cabal, Stack (ghcup)"    [julia]="Julia"                            [r]="R"
+  [fortran]="Fortran (gfortran)"                    [miniconda]="Miniconda"                    [pipx]="pipx"
+  [vcpkg]="vcpkg"                                   [ant]="Apache Ant"                         [sbt]="sbt"
+  [databases]="PostgreSQL, MySQL, sqlite3 (службы выключены)"  [webservers]="nginx, Apache (службы выключены)"  [ansible]="Ansible"
+  [bicep]="Bicep"                                   [azcopy]="AzCopy"                          [sam]="AWS SAM CLI + Session Manager plugin"
+  [kind]="Kind, Minikube, Kustomize"                [azdevops]="Azure CLI: расширение azure-devops"  [selenium]="Selenium server"
+  [edge]="Microsoft Edge"                           [imagemagick]="ImageMagick"                [androidextra]="Android: эмулятор, платформы 35/36, build-tools 35/36, CMake"
+  [npmtools]="Node-инструменты: newman, lerna, parcel, yarn"  [fastlane]="Fastlane")
 declare -A SEL=()
 all_selected() { local k; for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]:-0} -eq 1 ]] || return 1; done; }
 set_all() { local k; for k in "${STACK_KEYS[@]}"; do SEL[$k]=$1; done; }

@@ -68,6 +68,13 @@ $script:Stacks = [ordered]@{
     Utils='yq, shellcheck, zstd'; Llvm='Clang / LLVM'; Mingw='MSYS2 (gcc, gdb)'; Gradle='Gradle (включает JDK)'
     Pwsh='PowerShell 7 + Pester + PSScriptAnalyzer'; Podman='Podman'; Packer='Packer'; Gcloud='Google Cloud CLI'
     Chocolatey='Chocolatey'
+    Jdks='JDK 8, 11, 17, 21, 25 (Temurin)'; Dotnetall='.NET SDK 8, 9, 10'; Kotlin='Kotlin'; Swift='Swift'; Bazel='Bazel (Bazelisk)'
+    Haskell='Haskell: GHC, Cabal, Stack (через Chocolatey)'; Julia='Julia'; R='R'; Perl='Strawberry Perl'; Miniconda='Miniconda'
+    Pipx='pipx'; Vcpkg='vcpkg'; Ant='Apache Ant'; Sbt='sbt'; Databases='PostgreSQL, MySQL, MongoDB (службы выключены)'
+    Webservers='nginx, Apache (через Chocolatey; службы выключены)'; Bicep='Bicep'; Azcopy='AzCopy'; Sam='AWS SAM CLI + Session Manager plugin'
+    Kind='Kind, Minikube, Kustomize'; Azdevops='Azure CLI: расширение azure-devops'; Selenium='Selenium server'; Edge='Microsoft Edge'
+    Imagemagick='ImageMagick'; Winappdriver='WinAppDriver'; Androidextra='Android: эмулятор, платформы 35/36, build-tools 35/36, CMake'
+    Npmtools='Node-инструменты: newman, lerna, parcel, yarn'; Fastlane='Fastlane'
 }
 function Invoke-PrepareEnv {
     $keys = @($script:Stacks.Keys)

@@ -192,13 +192,19 @@
 
 ## Что добавлено после сравнения
 
-По итогам этого сравнения добавлены (высокий и средний приоритет): GitHub CLI (`--gh`), утилиты (`--utils`: yq, shellcheck, zstd, xvfb, rpm, autotools, dev-библиотеки), Clang/LLVM (`--llvm`), Clippy и Rustfmt в `--rust`, Gradle (`--gradle`), PowerShell 7 с Pester и PSScriptAnalyzer (`--pwsh`), ChromeDriver и Geckodriver (`--webdrivers`), Podman/Buildah/Skopeo (`--podman`), Packer (`--packer`), Google Cloud CLI (`--gcloud`), Android NDK (`--ndk`); только Windows: MinGW через MSYS2 (`-Mingw`), Chocolatey (`-Chocolatey`), WiX 3.14 (`-Wix3`). Строки таблиц выше отражают состояние **до** этого добавления: для перечисленных инструментов «❌» теперь означает «есть под соответствующим флагом».
+Строки таблиц выше отражают состояние **до** добавления: для перечисленных ниже инструментов «❌» и «🟡» теперь означают «есть под соответствующим флагом» (см. таблицу стека в README).
+
+- **Первая волна** (высокий и средний приоритет): GitHub CLI (`--gh`), утилиты (`--utils`), Clang/LLVM (`--llvm`), Clippy и Rustfmt в `--rust`, Gradle (`--gradle`), PowerShell 7 с Pester и PSScriptAnalyzer (`--pwsh`), ChromeDriver и Geckodriver (`--webdrivers`), Podman/Buildah/Skopeo (`--podman`), Packer (`--packer`), Google Cloud CLI (`--gcloud`), Android NDK (`--ndk`); только Windows: MinGW через MSYS2 (`-Mingw`), Chocolatey (`-Chocolatey`), WiX 3.14 (`-Wix3`).
+- **Вторая волна** (оставшееся, включая низкий приоритет): несколько JDK (`--jdks`), несколько .NET SDK (`--dotnetall`), Kotlin, Swift, Bazel, Homebrew, Haskell, Julia, R, Fortran, Miniconda, pipx, vcpkg, Ant, sbt, PostgreSQL/MySQL(/MongoDB) и nginx/Apache с **отключёнными службами**, Ansible, Bicep, AzCopy, AWS SAM + Session Manager plugin, Kind/Minikube/Kustomize, расширение azure-devops, Selenium server, Edge, ImageMagick, эмулятор и дополнительные платформы Android, Newman/Lerna/Parcel/Yarn, Fastlane, Perl и WinAppDriver (Windows). Всё включается через `--full` / `-Full`.
 
 ## Что по-прежнему отсутствует
 
-Средний приоритет: несколько версий Java и .NET SDK (обычно закрывается `actions/setup-*`), Selenium server, Edge на Linux, дополнительные build-tools и платформы Android, эмулятор, Kind/Minikube/Kustomize, Ansible, Bicep, AzCopy, AWS SAM, расширение azure-devops, pipx, Miniconda, Vcpkg.
+Сознательно не добавлено (нужны специальные условия или нет смысла на self-hosted раннере):
 
-Низкий приоритет: Kotlin, Swift, Julia, Haskell, R, Fortran, Bazel, Homebrew, базы данных, веб-серверы, Service Fabric, WSL, ImageMagick.
+- WSL, Service Fabric Runtime/SDK, Azure Cosmos DB emulator, SQL OLEDB-драйверы, IE Driver, полный Visual Studio Enterprise (у нас Build Tools): требуют перезагрузки/лицензий/GUI-установщиков или специфичны для hosted-образов.
+- Предустановленный «кэш инструментов» с несколькими версиями Go/Node/Python/PyPy/Ruby: закрывается `actions/setup-*`.
+- Perl на Linux (есть в системе), Haskell/Swift на дистрибутивах, не поддерживаемых их официальными установщиками, Swift и Edge вне Ubuntu/apt, Android-инструменты на ARM Linux.
+- Прочие Linux-пакеты из списка apt hosted-образа (mercurial, sshpass, telnet, netcat и т. п.): ставятся вручную через пакетный менеджер.
 
 ## Чего нет в hosted, но есть у нас
 

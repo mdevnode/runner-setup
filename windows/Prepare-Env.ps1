@@ -20,14 +20,24 @@
   -Chocolatey   Chocolatey
   -Wix3         WiX Toolset 3.14 (для старых проектов; WiX v4+ ставит -Installers)
   -Ndk          Android NDK (подразумевает -Android)
+  Дополнительно (паритет с GitHub-hosted): -Jdks (JDK 8/11/17/21/25) -Dotnetall (.NET 8/9/10) -Kotlin -Swift -Bazel -Haskell (choco) -Julia -R -Perl
+    -Miniconda -Pipx -Vcpkg -Ant -Sbt -Databases (PostgreSQL, MySQL, MongoDB; службы отключены) -Webservers (nginx, Apache через choco; службы отключены)
+    -Bicep -Azcopy -Sam (SAM CLI + Session Manager plugin) -Kind (kind, minikube, kustomize) -Azdevops -Selenium -Edge -Imagemagick -Winappdriver
+    -Androidextra (эмулятор, платформы 35/36, build-tools 35/36, CMake) -Npmtools (newman, lerna, parcel, yarn) -Fastlane
   -Installers   создание установщиков: WiX Toolset (MSI), NSIS и Inno Setup (EXE)
 .EXAMPLE   .\Prepare-Env.ps1 -Full
 #>
 [CmdletBinding()]
-param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk)
+param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver)
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
-if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$Ruby=$Php=$Terraform=$Aws=$Azure=$Android=$Chrome=$Firefox=$Gh=$Utils=$Llvm=$Mingw=$Gradle=$Podman=$Packer=$Gcloud=$Pwsh=$Webdrivers=$Chocolatey=$Wix3=$Ndk=$true }
+if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$Ruby=$Php=$Terraform=$Aws=$Azure=$Android=$Chrome=$Firefox=$Gh=$Utils=$Llvm=$Mingw=$Gradle=$Podman=$Packer=$Gcloud=$Pwsh=$Webdrivers=$Chocolatey=$Wix3=$Ndk=$Jdks=$Dotnetall=$Kotlin=$Swift=$Bazel=$Haskell=$Julia=$R=$Perl=$Miniconda=$Pipx=$Vcpkg=$Ant=$Sbt=$Databases=$Webservers=$Bicep=$Azcopy=$Sam=$Kind=$Azdevops=$Selenium=$Edge=$Imagemagick=$Androidextra=$Npmtools=$Fastlane=$Winappdriver=$true }
+# зависимости между флагами (до установки)
+if ($Ndk) { $Android = $true }
+if ($Androidextra) { $Android = $true }
+if ($Npmtools) { $Node = $true }
+if ($Fastlane) { $Ruby = $true }
+if ($Azdevops) { $Azure = $true }
 
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
     throw 'winget не найден. Установите «App Installer» из Microsoft Store (Windows 10 1809+ / Server 2025).'
@@ -54,7 +64,7 @@ if ($Dotnet)     { Install-Pkg 'Microsoft.DotNet.SDK.8' }
 if ($Rust)       { Install-Pkg 'Rustlang.Rustup' }
 if ($Cloud)      { Install-Pkg 'Kubernetes.kubectl'; Install-Pkg 'Helm.Helm' }
 
-if ($Ndk) { $Android = $true }
+
 if ($Gh)         { Install-Pkg 'GitHub.cli' }
 if ($Utils)      { Install-Pkg 'MikeFarah.yq'; Install-Pkg 'koalaman.shellcheck'; Install-Pkg 'Meta.Zstandard' }
 if ($Llvm)       { Install-Pkg 'LLVM.LLVM' }
@@ -147,6 +157,82 @@ if ($Ndk -and (Test-Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat
     if ($LASTEXITCODE) { Write-Warn "sdkmanager (ndk) вернул код $LASTEXITCODE" }
     [Environment]::SetEnvironmentVariable('ANDROID_NDK_HOME', 'C:\Android\sdk\ndk\27.3.13750724', 'Machine')
     [Environment]::SetEnvironmentVariable('ANDROID_NDK_ROOT', 'C:\Android\sdk\ndk\27.3.13750724', 'Machine')
+}
+
+function Ensure-Jdk { if (-not (Get-Command java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' } }
+function Ensure-Choco {
+    if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
+        Write-Step 'Устанавливаю Chocolatey'
+        Set-ExecutionPolicy Bypass -Scope Process -Force
+        Invoke-Expression ((New-Object Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+        $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    }
+}
+function Disable-Svc([string[]]$Patterns) {
+    foreach ($p in $Patterns) { Get-Service -Name $p -ErrorAction SilentlyContinue | ForEach-Object { Stop-Service $_ -Force -ErrorAction SilentlyContinue; Set-Service $_ -StartupType Disabled } }
+}
+function Get-GhAsset([string]$Repo, [string]$Pattern) {
+    ((Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest").assets | Where-Object name -match $Pattern | Select-Object -First 1).browser_download_url
+}
+
+if ($Jdks)      { foreach ($v in 8,11,17,21,25) { Install-Pkg "EclipseAdoptium.Temurin.$v.JDK" } }
+if ($Dotnetall) { Install-Pkg 'Microsoft.DotNet.SDK.8'; Install-Pkg 'Microsoft.DotNet.SDK.9'; Install-Pkg 'Microsoft.DotNet.SDK.10' }
+if ($Kotlin)    { Ensure-Jdk; Install-Pkg 'JetBrains.Kotlin.Compiler' }
+if ($Swift)     { Install-Pkg 'Swift.Toolchain' }
+if ($Bazel)     { Install-Pkg 'Bazel.Bazelisk' }
+if ($Haskell)   { Ensure-Choco; choco install ghc cabal haskell-stack -y --no-progress; if ($LASTEXITCODE) { Write-Warn "choco (haskell) вернул код $LASTEXITCODE" } }
+if ($Julia)     { Install-Pkg 'Julialang.Julia' }
+if ($R)         { Install-Pkg 'RProject.R' }
+if ($Perl)      { Install-Pkg 'StrawberryPerl.StrawberryPerl' }
+if ($Miniconda) { Install-Pkg 'Anaconda.Miniconda3' }
+if ($Pipx)      { python -m pip install --quiet pipx; if ($LASTEXITCODE) { Write-Warn 'pipx не установился (перезапустите оболочку, чтобы python был в PATH)' } }
+if ($Vcpkg -and -not (Test-Path 'C:\vcpkg')) {
+    Write-Step 'Устанавливаю vcpkg (C:\vcpkg)'
+    git clone --depth 1 https://github.com/microsoft/vcpkg C:\vcpkg
+    & C:\vcpkg\bootstrap-vcpkg.bat -disableMetrics
+    [Environment]::SetEnvironmentVariable('VCPKG_INSTALLATION_ROOT', 'C:\vcpkg', 'Machine')
+}
+if ($Ant)       { Ensure-Jdk; Install-Pkg 'Apache.Ant' }
+if ($Sbt)       { Ensure-Jdk; Install-Pkg 'sbt.sbt' }
+if ($Databases) {
+    Install-Pkg 'PostgreSQL.PostgreSQL.17'; Install-Pkg 'Oracle.MySQL'; Install-Pkg 'MongoDB.Server'; Install-Pkg 'MongoDB.Shell'
+    Disable-Svc @('postgresql*','MySQL*','MongoDB')
+    Write-Step 'Службы баз данных остановлены и отключены (запуск: Set-Service ... -StartupType Manual; Start-Service ...)'
+}
+if ($Webservers) {
+    Ensure-Choco; choco install nginx apache-httpd -y --no-progress
+    if ($LASTEXITCODE) { Write-Warn "choco (веб-серверы) вернул код $LASTEXITCODE" }
+    Disable-Svc @('nginx','Apache*')
+}
+if ($Bicep)     { Install-Pkg 'Microsoft.Bicep' }
+if ($Azcopy)    { Install-Pkg 'Microsoft.Azure.AZCopy.10' }
+if ($Sam)       { Install-Pkg 'Amazon.SAM-CLI'; Install-Pkg 'Amazon.SessionManagerPlugin' }
+if ($Kind)      { Install-Pkg 'Kubernetes.kind'; Install-Pkg 'Kubernetes.minikube'; Install-Pkg 'Kubernetes.kustomize' }
+if ($Azdevops) {
+    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    if (Get-Command az -ErrorAction SilentlyContinue) { az extension add -n azure-devops --yes } else { Write-Warn 'az не найден — перезапустите оболочку и выполните: az extension add -n azure-devops' }
+}
+if ($Selenium) {
+    Ensure-Jdk
+    Write-Step 'Устанавливаю Selenium server (C:\selenium)'
+    New-Item -ItemType Directory -Force 'C:\selenium' | Out-Null
+    Save-File (Get-GhAsset 'SeleniumHQ/selenium' '^selenium-server-[0-9.]+\.jar$') 'C:\selenium\selenium-server.jar'
+    [Environment]::SetEnvironmentVariable('SELENIUM_JAR_PATH', 'C:\selenium\selenium-server.jar', 'Machine')
+}
+if ($Edge)         { Install-Pkg 'Microsoft.Edge' }
+if ($Imagemagick)  { Install-Pkg 'ImageMagick.ImageMagick' }
+if ($Winappdriver) { Install-Pkg 'Microsoft.WinAppDriver' }
+if ($Npmtools) {
+    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    if (Get-Command npm -ErrorAction SilentlyContinue) { npm install -g newman lerna parcel yarn } else { Write-Warn 'npm не найден — перезапустите оболочку и повторите' }
+}
+if ($Fastlane) {
+    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    if (Get-Command gem -ErrorAction SilentlyContinue) { gem install fastlane --no-document } else { Write-Warn 'gem не найден — перезапустите оболочку и выполните: gem install fastlane' }
+}
+if ($Androidextra -and (Test-Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat')) {
+    Write-Step 'Android: дополнительные платформы, build-tools, CMake и эмулятор'
+    & 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' 'emulator' 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'cmake;3.31.5'
 }
 
 if ($Installers) {

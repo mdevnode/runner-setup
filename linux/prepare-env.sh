@@ -19,15 +19,23 @@
 #   --gh GitHub CLI | --utils yq, shellcheck, zstd, xvfb, rpm, autotools, libicu/sqlite/yaml-dev | --llvm clang, clang-format, clang-tidy, lld
 #   --gradle | --pwsh PowerShell 7 + Pester + PSScriptAnalyzer | --webdrivers ChromeDriver + Geckodriver | --podman (+buildah, skopeo)
 #   --packer | --gcloud Google Cloud CLI | --ndk Android NDK (подразумевает --android)
+#   Дополнительно (паритет с GitHub-hosted): --jdks (JDK 8/11/17/21/25) --dotnetall (.NET 8/9/10) --kotlin --swift --bazel --homebrew
+#     --haskell (ghcup: GHC, Cabal, Stack) --julia --r --fortran --miniconda --pipx --vcpkg --ant --sbt
+#     --databases (PostgreSQL, MySQL, sqlite3; службы отключены) --webservers (nginx, Apache; службы отключены)
+#     --ansible --bicep --azcopy --sam (SAM CLI + Session Manager plugin) --kind (kind, minikube, kustomize) --azdevops
+#     --selenium --edge --imagemagick --androidextra (эмулятор, платформы 35/36, build-tools 35/36, CMake) --npmtools (newman, lerna, parcel, yarn) --fastlane
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
 DOCKER=0 NODE=0 GO=0 JAVA=0 DOTNET=0 RUST=0 CLOUD=0 INSTALLERS=0
 RUBY=0 PHP=0 TERRAFORM=0 AWS=0 AZURE=0 ANDROID=0 CHROME=0 FIREFOX=0
 GH=0 UTILS=0 LLVM=0 GRADLE=0 PWSH=0 WEBDRIVERS=0 PODMAN=0 PACKER=0 GCLOUD=0 NDK=0
+NEW_FLAGS="jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane"
+declare -A ON=()
 for a in "$@"; do case $a in
   --full) DOCKER=1 NODE=1 GO=1 JAVA=1 DOTNET=1 RUST=1 CLOUD=1 INSTALLERS=1 RUBY=1 PHP=1 TERRAFORM=1 AWS=1 AZURE=1 ANDROID=1 CHROME=1 FIREFOX=1 \
-         GH=1 UTILS=1 LLVM=1 GRADLE=1 PWSH=1 WEBDRIVERS=1 PODMAN=1 PACKER=1 GCLOUD=1 NDK=1 ;;
+         GH=1 UTILS=1 LLVM=1 GRADLE=1 PWSH=1 WEBDRIVERS=1 PODMAN=1 PACKER=1 GCLOUD=1 NDK=1
+         for n in $NEW_FLAGS; do ON[$n]=1; done ;;
   --docker) DOCKER=1 ;; --node) NODE=1 ;; --go) GO=1 ;; --java) JAVA=1 ;;
   --dotnet) DOTNET=1 ;; --rust) RUST=1 ;; --cloud) CLOUD=1 ;; --installers) INSTALLERS=1 ;;
   --ruby) RUBY=1 ;; --php) PHP=1 ;; --terraform) TERRAFORM=1 ;; --aws) AWS=1 ;; --azure) AZURE=1 ;;
@@ -35,9 +43,17 @@ for a in "$@"; do case $a in
   --gh) GH=1 ;; --utils) UTILS=1 ;; --llvm) LLVM=1 ;; --gradle) GRADLE=1 ;; --pwsh) PWSH=1 ;;
   --webdrivers) WEBDRIVERS=1 ;; --podman) PODMAN=1 ;; --packer) PACKER=1 ;; --gcloud) GCLOUD=1 ;; --ndk) NDK=1 ;;
   --python) ;;  # python входит в базовый набор
-  -h|--help) sed -n '2,21p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,/^DIR=/p' "$0" | sed '$d'; exit 0 ;;
+  --*) n=${a#--}
+       if [[ " $NEW_FLAGS " == *" $n "* ]]; then ON[$n]=1; else die "Неизвестный аргумент: $a"; fi ;;
   *) die "Неизвестный аргумент: $a" ;;
 esac; done
+# зависимости между флагами
+on() { [[ ${ON[$1]:-0} -eq 1 ]]; }
+on npmtools && NODE=1
+on fastlane && RUBY=1
+on azdevops && AZURE=1
+on androidextra && ANDROID=1
 [[ $GRADLE -eq 1 ]] && JAVA=1     # Gradle требует JDK
 [[ $NDK -eq 1 ]] && ANDROID=1    # NDK ставится через sdkmanager
 detect_arch
@@ -295,6 +311,226 @@ if [[ $WEBDRIVERS -eq 1 ]]; then
     else warn "Geckodriver: неподдерживаемая архитектура $(uname -m)"; fi
   fi
   printf 'export CHROMEWEBDRIVER=/usr/local/bin\nexport GECKOWEBDRIVER=/usr/local/bin\n' > /etc/profile.d/webdrivers.sh
+fi
+
+# ---------- дополнительные стеки (паритет с GitHub-hosted образами) ----------
+ensure_jdk() { have java || { warn "JDK не найден — ставлю OpenJDK 17"; pkg_install $(have apt-get && echo openjdk-17-jdk || echo java-17-openjdk-devel); }; }
+dl_gh_asset() { # repo, шаблон имени (grep -E) -> URL последнего релиза
+  curl -fsSL "https://api.github.com/repos/$1/releases/latest" | jq -r --arg re "$2" '.assets[]|select(.name|test($re))|.browser_download_url' | head -n1
+}
+svc_off() { have systemctl && systemctl disable --now "$@" >/dev/null 2>&1 || true; }
+
+if on jdks; then
+  log "JDK 8, 11, 17, 21, 25 (Temurin) в /usr/lib/jvm"
+  case $(uname -m) in x86_64) JA=x64; JS=X64 ;; aarch64) JA=aarch64; JS=ARM64 ;; *) JA=""; JS="" ;; esac
+  if [[ -n $JA ]]; then
+    : > /etc/profile.d/java-homes.sh
+    for v in 8 11 17 21 25; do
+      d=/usr/lib/jvm/temurin-$v-jdk
+      if [[ ! -d $d ]]; then
+        mkdir -p "$d"
+        curl -fsSL "https://api.adoptium.net/v3/binary/latest/$v/ga/linux/$JA/jdk/hotspot/normal/eclipse" | tar -xz -C "$d" --strip-components=1 || warn "JDK $v не скачался"
+      fi
+      echo "export JAVA_HOME_${v}_${JS}=$d" >> /etc/profile.d/java-homes.sh
+    done
+  else warn "JDK: неподдерживаемая архитектура $(uname -m)"; fi
+fi
+
+if on dotnetall; then
+  log ".NET SDK 8.0, 9.0, 10.0"
+  curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
+  for ch in 8.0 9.0 10.0; do bash /tmp/dotnet-install.sh --channel "$ch" --install-dir /usr/share/dotnet || warn ".NET $ch не установился"; done
+  rm -f /tmp/dotnet-install.sh; ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet
+fi
+
+if on kotlin && ! have kotlinc; then
+  log "Kotlin"; ensure_jdk
+  KU=$(dl_gh_asset JetBrains/kotlin '^kotlin-compiler-[0-9.]+\.zip$')
+  curl -fsSL -o /tmp/kotlin.zip "$KU"; rm -rf /opt/kotlinc; unzip -oq /tmp/kotlin.zip -d /opt; rm -f /tmp/kotlin.zip
+  for b in kotlinc kotlin kotlin-dce-js; do [[ -x /opt/kotlinc/bin/$b ]] && ln -sf /opt/kotlinc/bin/$b /usr/local/bin/$b; done
+fi
+
+if on swift && ! have swift; then
+  log "Swift (swift.org, только Ubuntu)"
+  . /etc/os-release
+  if [[ ${ID:-} == ubuntu ]]; then
+    pkg_install binutils libcurl4-openssl-dev libxml2-dev libedit-dev libsqlite3-dev libncurses-dev libpython3-dev tzdata unzip zlib1g-dev git gnupg2 || true
+    SV=$(curl -fsSL https://www.swift.org/api/v1/install/releases.json | jq -r '.[-1].name')
+    [[ $(uname -m) == aarch64 ]] && SUF=-aarch64 || SUF=""
+    DIRP=ubuntu${VERSION_ID//./}$SUF; FILEP=ubuntu$VERSION_ID$SUF
+    curl -fsSL "https://download.swift.org/swift-$SV-release/$DIRP/swift-$SV-RELEASE/swift-$SV-RELEASE-$FILEP.tar.gz" | tar -xz -C /opt \
+      && ln -sfn "/opt/swift-$SV-RELEASE-$FILEP/usr/bin" /opt/swift-bin \
+      || warn "Swift не установился (проверьте поддержку вашей версии Ubuntu на swift.org)"
+    [[ -d /opt/swift-bin ]] && for b in /opt/swift-bin/*; do ln -sf "$b" "/usr/local/bin/$(basename "$b")"; done
+  else warn "Swift: автоматическая установка только для Ubuntu"; fi
+fi
+
+if on bazel && ! have bazelisk; then
+  log "Bazelisk (bazel)"
+  BU=$(dl_gh_asset bazelbuild/bazelisk "^bazelisk-linux-$ARCH_GO\$")
+  curl -fsSL -o /usr/local/bin/bazelisk "$BU"; chmod +x /usr/local/bin/bazelisk; ln -sf /usr/local/bin/bazelisk /usr/local/bin/bazel
+fi
+
+if on homebrew && [[ ! -x /home/linuxbrew/.linuxbrew/bin/brew ]]; then
+  log "Homebrew (пользователь linuxbrew; в PATH не добавляется)"
+  id linuxbrew >/dev/null 2>&1 || useradd -m -s /bin/bash linuxbrew
+  pkg_install procps file
+  sudo -u linuxbrew -H env NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)" || warn "Homebrew не установился"
+  echo 'Для использования: eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"'
+fi
+
+if on haskell && [[ ! -x /opt/ghcup/.ghcup/bin/ghc && ! -x /opt/ghcup/.ghcup/bin/ghcup ]]; then
+  log "Haskell (ghcup: GHC, Cabal, Stack)"
+  if have apt-get; then pkg_install libgmp-dev libffi-dev libncurses-dev zlib1g-dev; elif have dnf || have yum; then pkg_install gmp-devel libffi-devel ncurses-devel zlib-devel; fi
+  export GHCUP_INSTALL_BASE_PREFIX=/opt/ghcup BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_INSTALL_STACK=1 BOOTSTRAP_HASKELL_ADJUST_BASHRC=0
+  curl -fsSL https://get-ghcup.haskell.org | sh || warn "ghcup не установился"
+  for b in /opt/ghcup/.ghcup/bin/*; do [[ -x $b ]] && ln -sf "$b" "/usr/local/bin/$(basename "$b" | sed 's/-[0-9][0-9.]*$//')"; done
+fi
+
+if on julia && ! have julia; then
+  log "Julia"
+  case $(uname -m) in x86_64) JU=x64; JF=x86_64 ;; aarch64) JU=aarch64; JF=aarch64 ;; *) JU="" ;; esac
+  if [[ -n $JU ]]; then
+    JV=$(curl -fsSL https://api.github.com/repos/JuliaLang/julia/releases/latest | jq -r .tag_name | sed 's/^v//'); JM=${JV%.*}
+    mkdir -p /opt/julia; curl -fsSL "https://julialang-s3.julialang.org/bin/linux/$JU/$JM/julia-$JV-linux-$JF.tar.gz" | tar -xz -C /opt/julia --strip-components=1
+    ln -sf /opt/julia/bin/julia /usr/local/bin/julia
+  else warn "Julia: неподдерживаемая архитектура"; fi
+fi
+
+if on r && ! have R; then
+  log "R"
+  if have apt-get; then pkg_install r-base r-base-dev
+  elif have dnf || have yum; then pkg_install R
+  elif have zypper; then pkg_install R-base
+  elif have pacman; then pkg_install r
+  else warn "R: неизвестный пакетный менеджер"; fi
+fi
+
+if on fortran && ! have gfortran; then
+  log "Fortran (gfortran)"
+  if have apt-get; then pkg_install gfortran; elif have dnf || have yum || have zypper; then pkg_install gcc-gfortran; elif have pacman; then pkg_install gcc-fortran; fi
+fi
+
+if on miniconda && [[ ! -d /usr/share/miniconda ]]; then
+  log "Miniconda (/usr/share/miniconda, в PATH не добавляется)"
+  case $(uname -m) in x86_64) MA=x86_64 ;; aarch64) MA=aarch64 ;; *) MA="" ;; esac
+  if [[ -n $MA ]]; then
+    curl -fsSL -o /tmp/miniconda.sh "https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-$MA.sh"
+    bash /tmp/miniconda.sh -b -p /usr/share/miniconda; rm -f /tmp/miniconda.sh
+    echo 'export CONDA=/usr/share/miniconda' > /etc/profile.d/conda-home.sh
+  else warn "Miniconda: неподдерживаемая архитектура"; fi
+fi
+
+if on pipx && ! have pipx; then
+  log "pipx"
+  if have apt-get; then pkg_install pipx; elif have dnf || have yum; then pkg_install pipx; else python3 -m pip install --break-system-packages pipx || pip3 install pipx; fi
+fi
+
+if on vcpkg && [[ ! -d /usr/local/share/vcpkg ]]; then
+  log "vcpkg (/usr/local/share/vcpkg)"
+  git clone --depth 1 https://github.com/microsoft/vcpkg /usr/local/share/vcpkg
+  /usr/local/share/vcpkg/bootstrap-vcpkg.sh -disableMetrics && ln -sf /usr/local/share/vcpkg/vcpkg /usr/local/bin/vcpkg
+  echo 'export VCPKG_INSTALLATION_ROOT=/usr/local/share/vcpkg' > /etc/profile.d/vcpkg.sh
+fi
+
+if on ant && ! have ant; then log "Apache Ant"; ensure_jdk; pkg_install ant; fi
+
+if on sbt && ! have sbt; then
+  log "sbt"; ensure_jdk
+  SU=$(dl_gh_asset sbt/sbt '^sbt-[0-9.]+\.tgz$')
+  curl -fsSL "$SU" | tar -xz -C /opt && ln -sf /opt/sbt/bin/sbt /usr/local/bin/sbt
+fi
+
+if on databases; then
+  log "PostgreSQL, MySQL, sqlite3 (службы отключены; запуск: systemctl start postgresql / mysql)"
+  if have apt-get; then pkg_install postgresql mysql-server sqlite3
+  elif have dnf || have yum; then pkg_install postgresql-server mysql-server sqlite
+  else warn "Базы данных: поддерживаются apt и dnf/yum"; fi
+  svc_off postgresql mysql mysqld
+fi
+
+if on webservers; then
+  log "nginx, Apache (службы отключены)"
+  if have apt-get; then pkg_install nginx apache2; svc_off nginx apache2
+  elif have dnf || have yum; then pkg_install nginx httpd; svc_off nginx httpd
+  else warn "Веб-серверы: поддерживаются apt и dnf/yum"; fi
+fi
+
+if on ansible && ! have ansible; then
+  log "Ansible (venv /opt/ansible)"
+  python3 -m venv /opt/ansible && /opt/ansible/bin/pip install --quiet ansible
+  for b in ansible ansible-playbook ansible-galaxy ansible-vault; do ln -sf /opt/ansible/bin/$b /usr/local/bin/$b; done
+fi
+
+if on bicep && ! have bicep; then
+  log "Bicep"
+  case $(uname -m) in x86_64) BA=x64 ;; aarch64) BA=arm64 ;; *) BA="" ;; esac
+  [[ -n $BA ]] && { curl -fsSL -o /usr/local/bin/bicep "https://github.com/Azure/bicep/releases/latest/download/bicep-linux-$BA"; chmod +x /usr/local/bin/bicep; } || warn "Bicep: неподдерживаемая архитектура"
+fi
+
+if on azcopy && ! have azcopy; then
+  log "AzCopy"
+  AU=https://aka.ms/downloadazcopy-v10-linux; [[ $(uname -m) == aarch64 ]] && AU=https://aka.ms/downloadazcopy-v10-linux-arm64
+  rm -rf /tmp/azcopy-dl; mkdir -p /tmp/azcopy-dl; curl -fsSL "$AU" | tar -xz -C /tmp/azcopy-dl
+  install -m 0755 /tmp/azcopy-dl/azcopy_linux_*/azcopy /usr/local/bin/azcopy; ln -sf /usr/local/bin/azcopy /usr/local/bin/azcopy10; rm -rf /tmp/azcopy-dl
+fi
+
+if on sam && ! have sam; then
+  log "AWS SAM CLI + Session Manager plugin"
+  case $(uname -m) in x86_64) SA=x86_64; SP=ubuntu_64bit ;; aarch64) SA=arm64; SP=ubuntu_arm64 ;; *) SA=""; SP="" ;; esac
+  if [[ -n $SA ]]; then
+    curl -fsSL -o /tmp/sam.zip "https://github.com/aws/aws-sam-cli/releases/latest/download/aws-sam-cli-linux-$SA.zip"
+    rm -rf /tmp/sam-install; unzip -oq /tmp/sam.zip -d /tmp/sam-install; /tmp/sam-install/install --update; rm -rf /tmp/sam-install /tmp/sam.zip
+    if have apt-get; then
+      curl -fsSL -o /tmp/ssm.deb "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/$SP/session-manager-plugin.deb"
+      DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/ssm.deb || warn "session-manager-plugin не установился"; rm -f /tmp/ssm.deb
+    else warn "Session Manager plugin: автоматическая установка только для apt"; fi
+  else warn "SAM CLI: неподдерживаемая архитектура"; fi
+fi
+
+if on kind; then
+  log "Kind, Minikube, Kustomize"
+  have kind || { KU=$(dl_gh_asset kubernetes-sigs/kind "^kind-linux-$ARCH_GO\$"); curl -fsSL -o /usr/local/bin/kind "$KU"; chmod +x /usr/local/bin/kind; }
+  have minikube || { curl -fsSL -o /usr/local/bin/minikube "https://storage.googleapis.com/minikube/releases/latest/minikube-linux-$ARCH_GO"; chmod +x /usr/local/bin/minikube; }
+  have kustomize || (cd /usr/local/bin && curl -fsSL https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh | bash)
+fi
+
+if on azdevops; then
+  log "Расширение azure-devops для Azure CLI"
+  have az && az extension add -n azure-devops --yes || warn "az не найден — расширение не установлено"
+fi
+
+if on selenium; then
+  log "Selenium server (/usr/share/java/selenium-server.jar)"; ensure_jdk
+  SJ=$(dl_gh_asset SeleniumHQ/selenium '^selenium-server-[0-9.]+\.jar$')
+  mkdir -p /usr/share/java; curl -fsSL -o /usr/share/java/selenium-server.jar "$SJ"
+  echo 'export SELENIUM_JAR_PATH=/usr/share/java/selenium-server.jar' > /etc/profile.d/selenium.sh
+fi
+
+if on edge && ! have microsoft-edge && ! have microsoft-edge-stable; then
+  log "Microsoft Edge"
+  if [[ $(uname -m) == x86_64 ]] && have apt-get; then
+    curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor -o /usr/share/keyrings/microsoft-edge.gpg
+    echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-edge.gpg] https://packages.microsoft.com/repos/edge stable main" > /etc/apt/sources.list.d/microsoft-edge.list
+    apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y microsoft-edge-stable
+  else warn "Edge: автоматическая установка только для apt/x86_64"; fi
+fi
+
+if on imagemagick && ! have convert && ! have magick; then log "ImageMagick"; pkg_install imagemagick || pkg_install ImageMagick; fi
+
+if on androidextra && [[ -x /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager ]]; then
+  log "Android: дополнительные платформы, build-tools, CMake и эмулятор"
+  yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null || true
+  /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager "emulator" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "cmake;3.31.5"
+fi
+
+if on npmtools; then
+  log "Node-инструменты: newman, lerna, parcel, yarn"
+  have npm && npm install -g newman lerna parcel yarn || warn "npm не найден"
+fi
+
+if on fastlane && ! have fastlane; then
+  log "Fastlane"; have gem && gem install fastlane --no-document || warn "gem не найден"
 fi
 
 if [[ $INSTALLERS -eq 1 ]]; then
