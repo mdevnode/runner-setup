@@ -27,6 +27,7 @@
 | .NET | `--dotnet` / `-Dotnet` | .NET SDK (Linux — LTS, Windows — 8) |
 | Rust | `--rust` / `-Rust` | rustup + stable toolchain (на Linux — глобально в `/usr/local`) |
 | Cloud | `--cloud` / `-Cloud` | kubectl, Helm |
+| Установщики | `--installers` / `-Installers` | Linux: `dpkg-deb` (dpkg-dev, fakeroot) для .deb и `appimagetool` для AppImage. Windows: WiX Toolset (`wix`, MSI), NSIS и Inno Setup (EXE) |
 | Всё | `--full` / `-Full` | все пункты выше |
 
 Установка идемпотентна: уже имеющиеся инструменты пропускаются. После установки на Windows перезапустите оболочку (и хост, если ставились Build Tools или Docker). Раннер-пользователь на Linux автоматически добавляется в группу `docker`, если Docker установлен.

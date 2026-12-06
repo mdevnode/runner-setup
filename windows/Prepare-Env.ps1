@@ -11,13 +11,14 @@
   -Dotnet       .NET SDK 8
   -Rust         Rustup
   -Cloud        kubectl + Helm
+  -Installers   создание установщиков: WiX Toolset (MSI), NSIS и Inno Setup (EXE)
 .EXAMPLE   .\Prepare-Env.ps1 -Full
 #>
 [CmdletBinding()]
-param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud)
+param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers)
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
-if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$true }
+if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$true }
 
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
     throw 'winget не найден. Установите «App Installer» из Microsoft Store (Windows 10 1809+ / Server 2025).'
@@ -44,5 +45,19 @@ if ($Dotnet)     { Install-Pkg 'Microsoft.DotNet.SDK.8' }
 if ($Rust)       { Install-Pkg 'Rustlang.Rustup' }
 if ($Cloud)      { Install-Pkg 'Kubernetes.kubectl'; Install-Pkg 'Helm.Helm' }
 
-try { & git lfs install --system } catch { Write-Warn 'git lfs install не выполнен (появится после перезапуска оболочки)' }
+try { & if ($Installers) {
+    Install-Pkg 'NSIS.NSIS'
+    Install-Pkg 'JRSoftware.InnoSetup'
+    # WiX v4+ ставится как глобальный .NET-инструмент (нужен .NET SDK)
+    Install-Pkg 'Microsoft.DotNet.SDK.8'
+    $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
+    $wixDir = Join-Path $env:ProgramFiles 'WiX-CLI'
+    Write-Step 'Устанавливаю WiX Toolset (wix)'
+    if (Test-Path (Join-Path $wixDir 'wix.exe')) { & $dotnet tool update wix --tool-path $wixDir } else { & $dotnet tool install wix --tool-path $wixDir }
+    if ($LASTEXITCODE) { Write-Warn "dotnet tool вернул код $LASTEXITCODE для wix" }
+    $machinePath = [Environment]::GetEnvironmentVariable('Path','Machine')
+    if ($machinePath -notlike "*$wixDir*") { [Environment]::SetEnvironmentVariable('Path', "$machinePath;$wixDir", 'Machine') }
+}
+
+git lfs install --system } catch { Write-Warn 'git lfs install не выполнен (появится после перезапуска оболочки)' }
 Write-Step 'Готово. Перезапустите оболочку, чтобы обновился PATH (и перезагрузите хост, если ставились Build Tools или Docker).'
