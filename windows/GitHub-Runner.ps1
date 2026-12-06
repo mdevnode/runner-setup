@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS  GitHub Actions self-hosted runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitHub-Runner.ps1 -Action Install -Url https://github.com/OWNER/REPO -Token TOKEN [-Mode Native|Docker]
@@ -28,6 +28,7 @@ param(
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
 if (-not $Token) { throw 'Нужен -Token (или RUNNER_TOKEN)' }
+if ($Folder) { Assert-RunnerName $Folder }
 if ($Action -eq 'Install') { Assert-RunnerNotExists 'github' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
 $Dir = Resolve-RunnerDir 'github' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')

@@ -1,4 +1,4 @@
-# Общие функции для скриптов раннеров. Подключается через dot-sourcing: . "$PSScriptRoot\Common.ps1"
+﻿# Общие функции для скриптов раннеров. Подключается через dot-sourcing: . "$PSScriptRoot\Common.ps1"
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
@@ -32,6 +32,15 @@ function Save-File([string]$Url, [string]$Path) {
 
 # ---------- каталог, учётная запись, Docker ----------
 
+# Имя раннера (-Folder): только строчная кириллица, цифры и тире (\u0430-\u044f = а-я, \u0451 = ё)
+$script:NameRegex = '^[\u0430-\u044f\u0451' + '0-9-]+$'
+function Test-RunnerName([string]$Name) { $Name -cmatch $script:NameRegex }
+function Assert-RunnerName([string]$Name) {
+    if (-not (Test-RunnerName $Name)) {
+        throw "Недопустимое имя раннера «$Name»: разрешены только строчные кириллические буквы, цифры и тире (без латиницы, заглавных букв, пробелов и других символов)."
+    }
+}
+
 function Get-SafeName([string]$s) { ($s -replace '[^A-Za-z0-9_.-]', '-').Trim('-') }
 
 # Каталог раннера (нативный — BASE, файлы Docker-режима — BASE\docker):
@@ -41,7 +50,7 @@ function Get-SafeName([string]$s) { ($s -replace '[^A-Za-z0-9_.-]', '-').Trim('-
 # «~» — профиль учётной записи службы (если задана), иначе текущего пользователя.
 function Get-RunnerId([string]$Dir, [string]$Folder) {
     if ($Dir) { return Get-SafeName $Dir }
-    if ($Folder) { return Get-SafeName $Folder }
+    if ($Folder) { return $Folder }   # уже проверено Assert-RunnerName
     return 'default'
 }
 function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [bool]$Docker, [bool]$Remove) {

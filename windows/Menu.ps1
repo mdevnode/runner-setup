@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS  Интерактивное меню: выбор системы CI, запрос параметров и запуск нужного скрипта.
 .EXAMPLE   .\Menu.ps1   (PowerShell от администратора)
 #>
@@ -12,6 +12,13 @@ function Read-Value([string]$Prompt, [string]$Default = '', [switch]$Required) {
         if (-not $v) { $v = $Default }
         if ($v -or -not $Required) { return $v }
         Write-Warn 'Поле обязательно'
+    }
+}
+function Read-RunnerName([string]$Prompt) {
+    while ($true) {
+        $v = Read-Value $Prompt -Required
+        if (Test-RunnerName $v) { return $v }
+        Write-Warn 'Недопустимое имя: разрешены только строчные кириллические буквы, цифры и тире.'
     }
 }
 function Read-Secret([string]$Prompt) {
@@ -69,7 +76,7 @@ function Read-Placement([string]$Platform, [string]$Action = 'Install') {
     Write-Host '  3) Свой путь'
     switch (Read-Value 'Выбор' '1') {
         '1' { }
-        '2' { $r.Folder = Read-Value "Имя (получится git-runner\<имя>\$Platform)" -Required }
+        '2' { $r.Folder = Read-RunnerName "Имя — строчная кириллица, цифры, тире (git-runner\<имя>\$Platform)" }
         '3' { $r.Dir = Read-Value 'Полный путь' -Required }
         default { throw 'Неизвестный пункт' }
     }
@@ -147,7 +154,7 @@ while ($true) {
     Write-Host '  2) Удалить текущий раннер и установить заново'
     Write-Host '  0) Выход'
     switch (Read-Value 'Выбор' -Required) {
-        '1' { $p.Remove('Dir'); $p.Folder = Read-Value "Новое имя (получится git-runner\<имя>\$plat)" -Required }
+        '1' { $p.Remove('Dir'); $p.Folder = Read-RunnerName 'Новое имя — строчная кириллица, цифры, тире' }
         '2' {
             $rm = @{ Action = 'Remove' }
             foreach ($k in 'Dir','Folder','ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }

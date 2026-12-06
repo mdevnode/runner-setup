@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS  GitLab Runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitLab-Runner.ps1 -Action Install -Url https://gitlab.example.com -Token glrt-XXXX [-Mode Native|Docker]
@@ -25,6 +25,7 @@ param(
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
+if ($Folder) { Assert-RunnerName $Folder }
 if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitlab' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
 $Dir = Resolve-RunnerDir 'gitlab' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')

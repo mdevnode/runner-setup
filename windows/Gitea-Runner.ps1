@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS  Gitea / Forgejo Actions runner (act_runner) на Windows: нативно (задача планировщика) или в Docker-контейнере.
 .EXAMPLE
   .\Gitea-Runner.ps1 -Action Install -Url https://gitea.example.com -Token TOKEN [-Mode Native|Docker]
@@ -24,6 +24,7 @@ param(
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
+if ($Folder) { Assert-RunnerName $Folder }
 if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitea' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
 $Dir = Resolve-RunnerDir 'gitea' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')

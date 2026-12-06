@@ -1,4 +1,4 @@
-<#
+﻿<#
 .SYNOPSIS  Подготовка Windows-хоста к работе раннера через winget.
 .DESCRIPTION
   Без флагов — базовый набор: Git, Git LFS, jq, 7-Zip, CMake, Ninja, Python 3.

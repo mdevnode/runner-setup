@@ -9,6 +9,8 @@ ask() { # ask "Вопрос" [значение_по_умолчанию] -> REPLY
   read -r -p "$p${d:+ [$d]}: " REPLY; REPLY=${REPLY:-$d}
 }
 ask_required() { while :; do ask "$@"; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
+# Имя раннера: только строчная кириллица, цифры и тире
+ask_name() { while :; do ask_required "$1"; validate_name "$REPLY" && return; done; }
 ask_secret() { while :; do read -r -s -p "$1: " REPLY; echo; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 
 
@@ -30,7 +32,7 @@ choose_placement() { # $1: github|gitlab|gitea, $2: пользователь п�
   ask "Выбор" 1
   case $REPLY in
     1) ;;
-    2) ask_required "Имя (получится git-runner/<имя>/$plat)"; COMMON_ARGS+=(--folder "$REPLY") ;;
+    2) ask_name "Имя — строчная кириллица, цифры, тире (git-runner/<имя>/$plat)"; COMMON_ARGS+=(--folder "$REPLY") ;;
     3) ask_required "Полный путь"; COMMON_ARGS+=(--dir "$REPLY") ;;
     *) die "Неизвестный пункт" ;;
   esac
@@ -138,7 +140,7 @@ while :; do
   echo "  0) Выход"
   ask_required "Выбор"
   case $REPLY in
-    1) ask_required "Новое имя (получится git-runner/<имя>/<площадка>)"; set_folder "$REPLY" ;;
+    1) ask_name "Новое имя — строчная кириллица, цифры, тире"; set_folder "$REPLY" ;;
     2) place_args; RT=${RUNNER_TOKEN}
        if [[ $SYS == 1 ]]; then ask_secret "Remove-токен GitHub для удаления текущего раннера"; RT=$REPLY; fi
        RUNNER_TOKEN=$RT "$DIR/$SCRIPT" remove "${PLACE[@]}" || die "Не удалось удалить текущий раннер" ;;
