@@ -29,6 +29,22 @@ function Read-YesNo([string]$Prompt, [bool]$Default = $false) {
     return $v -match '^[yYдД]'
 }
 
+function Invoke-PrepareEnv {
+    Write-Host 'Набор инструментов для раннера:'
+    Write-Host '  1) Полный: git, сборка (MSVC), Python, Node, Go, Java, .NET, Rust, Docker, kubectl/helm (рекомендуется)'
+    Write-Host '  2) Базовый: git, git-lfs, jq, 7-Zip, CMake, Ninja, Python'
+    Write-Host '  3) Выборочно'
+    $c = Read-Value 'Выбор' '1'
+    $e = @{}
+    switch ($c) {
+        '1' { $e.Full = $true }
+        '2' { }
+        '3' { foreach ($t in 'BuildTools','Docker','Node','Go','Java','Dotnet','Rust','Cloud') { if (Read-YesNo "  Установить $t?") { $e[$t] = $true } } }
+        default { throw 'Неизвестный пункт' }
+    }
+    & "$PSScriptRoot\Prepare-Env.ps1" @e
+}
+
 Write-Host '=== Настройка раннера (Windows) ==='
 Write-Host 'Куда подключаем раннер?'
 Write-Host '  1) GitHub Actions'
@@ -42,7 +58,7 @@ $sys = Read-Value 'Выбор' -Required
 switch ($sys) {
     '0' { return }
     '4' {
-        if (Read-YesNo 'Установить Docker?') { & "$PSScriptRoot\Prepare-Env.ps1" -Docker } else { & "$PSScriptRoot\Prepare-Env.ps1" }
+        Invoke-PrepareEnv
         return
     }
     '5' {
@@ -59,9 +75,7 @@ switch ($sys) {
     default { throw "Неизвестный пункт: $sys" }
 }
 
-if (Read-YesNo 'Подготовить окружение (git, jq) сначала?' $true) {
-    if (Read-YesNo 'Установить также Docker?') { & "$PSScriptRoot\Prepare-Env.ps1" -Docker } else { & "$PSScriptRoot\Prepare-Env.ps1" }
-}
+if (Read-YesNo 'Подготовить окружение (инструменты сборки и CI) сначала?' $true) { Invoke-PrepareEnv }
 
 $p = @{ Action = 'Install' }
 switch ($sys) {

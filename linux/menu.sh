@@ -11,6 +11,24 @@ ask() { # ask "Вопрос" [значение_по_умолчанию] -> REPLY
 ask_required() { while :; do ask "$@"; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 ask_secret() { while :; do read -r -s -p "$1: " REPLY; echo; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 
+# Выбор набора инструментов -> ENV_ARGS
+choose_env() {
+  echo "Набор инструментов для раннера:"
+  echo "  1) Полный: git, сборка, Python, Node, Go, Java, .NET, Rust, Docker, kubectl/helm (рекомендуется)"
+  echo "  2) Базовый: git, git-lfs, jq, компиляторы, cmake, Python"
+  echo "  3) Выборочно"
+  ask "Выбор" 1
+  ENV_ARGS=()
+  case $REPLY in
+    1) ENV_ARGS=(--full) ;;
+    2) ;;
+    3) local t; for t in docker node go java dotnet rust cloud; do
+         ask "  Установить $t? (y/N)" n; [[ $REPLY =~ ^[yYдД] ]] && ENV_ARGS+=("--$t")
+       done ;;
+    *) die "Неизвестный пункт" ;;
+  esac
+}
+
 echo "=== Настройка раннера (Linux) ==="
 echo "Куда подключаем раннер?"
 echo "  1) GitHub Actions"
@@ -24,9 +42,7 @@ ask_required "Выбор"; SYS=$REPLY
 case $SYS in
   0) exit 0 ;;
   4)
-    ask "Установить Docker? (y/N)" n
-    [[ $REPLY =~ ^[yYдД] ]] && exec "$DIR/prepare-env.sh" --docker
-    exec "$DIR/prepare-env.sh" ;;
+    choose_env; exec "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" ;;
   1|2|3|5) ;;
   *) die "Неизвестный пункт: $SYS" ;;
 esac
@@ -42,10 +58,9 @@ if [[ $SYS == 5 ]]; then
   esac
 fi
 
-ask "Подготовить окружение (git, jq, сборочные пакеты) сначала? (Y/n)" y
+ask "Подготовить окружение (инструменты сборки и CI) сначала? (Y/n)" y
 if [[ $REPLY =~ ^[yYдД] ]]; then
-  ask "Установить также Docker? (y/N)" n
-  if [[ $REPLY =~ ^[yYдД] ]]; then "$DIR/prepare-env.sh" --docker; else "$DIR/prepare-env.sh"; fi
+  choose_env; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}"
 fi
 
 ARGS=()
