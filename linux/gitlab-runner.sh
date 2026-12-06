@@ -6,8 +6,8 @@
 #        [--executor shell|docker] [--image alpine:latest] [--name NAME]
 #   sudo ./gitlab-runner.sh remove [--user ..] [--dir PATH | --folder NAME]
 #
-# Каталог по умолчанию: ~/runner пользователя; --folder NAME => ~/git-runner/gitlab-NAME.
-# В нём хранятся config.toml и (в нативном режиме) каталог сборок.
+# Каталог: --folder NAME => ~/git-runner/NAME/gitlab (по умолчанию NAME=default); Docker-файлы — в .../gitlab/docker.
+# В нём хранятся config/config.toml и (в нативном режиме) каталог сборок.
 # Токен (glrt-...) можно передать через RUNNER_TOKEN.
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
@@ -26,7 +26,7 @@ esac; done
 [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
 resolve_runner_dir gitlab
 BIN=/usr/local/bin/gitlab-runner
-SERVICE="gitlab-runner-$(sanitize "$(basename "$RUNNER_DIR")")"
+SERVICE="gitlab-runner-$RUNNER_ID"
 CONTAINER="gitlab-runner-$(sanitize "$NAME")"
 GL_IMAGE=gitlab/gitlab-runner:latest
 

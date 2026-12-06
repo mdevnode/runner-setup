@@ -5,7 +5,7 @@
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Labels a,b] [-Ephemeral] [-DockerSocket]
   .\GitHub-Runner.ps1 -Action Remove -Token REMOVE_TOKEN [-Dir PATH | -Folder NAME]
 .NOTES
-  Каталог по умолчанию: ~\runner; -Folder NAME => ~\git-runner\github-NAME (~ — профиль учётной записи службы или текущего пользователя).
+  Каталог: -Folder NAME => ~\git-runner\NAME\github (по умолчанию NAME=default); файлы Docker-режима — в ...\github\docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN; пароль учётной записи: -ServicePassword или RUNNER_SERVICE_PASSWORD.
   Docker-режим запускает Linux-контейнер (Docker Desktop, режим Linux containers).
 #>
@@ -28,7 +28,8 @@ param(
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
 if (-not $Token) { throw 'Нужен -Token (или RUNNER_TOKEN)' }
-$Dir = Resolve-RunnerDir 'github' $Dir $Folder $ServiceUser
+$id = Get-RunnerId $Dir $Folder
+$Dir = Resolve-RunnerDir 'github' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')
 $container = "github-runner-$(Get-SafeName $Name)"
 
 switch ($Action) {
@@ -59,7 +60,9 @@ switch ($Action) {
             Assert-Docker
             $arch = Get-RunnerArch
             Write-Step "Собираю образ gh-runner:$ver"
-            Invoke-Docker build -t "gh-runner:$ver" --build-arg "RUNNER_VERSION=$ver" --build-arg "ARCH=$arch" (Join-Path $PSScriptRoot '..\docker\github-runner')
+            New-Item -ItemType Directory -Force "$Dir\build" | Out-Null
+            Copy-Item (Join-Path $PSScriptRoot '..\docker\github-runner\*') "$Dir\build" -Force
+            Invoke-Docker build -t "gh-runner:$ver" --build-arg "RUNNER_VERSION=$ver" --build-arg "ARCH=$arch" "$Dir\build"
             New-Item -ItemType Directory -Force "$Dir\data" | Out-Null
             Write-EnvFile "$Dir\.env" @("RUNNER_URL=$Url","RUNNER_TOKEN=$Token","RUNNER_NAME=$Name","RUNNER_LABELS=$Labels","RUNNER_GROUP=$Group","RUNNER_EPHEMERAL=$([int][bool]$Ephemeral)")
             $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:/data")

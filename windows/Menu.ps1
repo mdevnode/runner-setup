@@ -63,13 +63,13 @@ function Read-Placement([string]$Platform, [string]$Action = 'Install') {
         }
     }
     $profile_ = if ($r.ServiceUser) { Join-Path "$env:SystemDrive\Users" ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
-    Write-Host 'Каталог раннера:'
-    Write-Host "  1) $profile_\runner (по умолчанию)"
-    Write-Host "  2) $profile_\git-runner\$Platform-<имя>"
+    Write-Host 'Каталог раннера (в Docker-режиме файлы лежат в подпапке docker):'
+    Write-Host "  1) $profile_\git-runner\default\$Platform (по умолчанию)"
+    Write-Host "  2) $profile_\git-runner\<имя>\$Platform"
     Write-Host '  3) Свой путь'
     switch (Read-Value 'Выбор' '1') {
         '1' { }
-        '2' { $r.Folder = Read-Value "Имя папки (получится git-runner\$Platform-<имя>)" -Required }
+        '2' { $r.Folder = Read-Value "Имя (получится git-runner\<имя>\$Platform)" -Required }
         '3' { $r.Dir = Read-Value 'Полный путь' -Required }
         default { throw 'Неизвестный пункт' }
     }

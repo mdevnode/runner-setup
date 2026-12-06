@@ -34,17 +34,25 @@ function Save-File([string]$Url, [string]$Path) {
 
 function Get-SafeName([string]$s) { ($s -replace '[^A-Za-z0-9_.-]', '-').Trim('-') }
 
-# Каталог раннера:
+# Каталог раннера (нативный — BASE, файлы Docker-режима — BASE\docker):
+#   -Folder NAME   — ~\git-runner\NAME\<платформа>
 #   -Dir PATH      — явный путь (~ = профиль пользователя)
-#   -Folder NAME   — ~\git-runner\<платформа>-NAME
-#   по умолчанию   — ~\runner
+#   по умолчанию   — ~\git-runner\default\<платформа>
 # «~» — профиль учётной записи службы (если задана), иначе текущего пользователя.
-function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User) {
+function Get-RunnerId([string]$Dir, [string]$Folder) {
+    if ($Dir) { return Get-SafeName $Dir }
+    if ($Folder) { return Get-SafeName $Folder }
+    return 'default'
+}
+function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [bool]$Docker, [bool]$Remove) {
     $home_ = $env:USERPROFILE
     if ($User) { $home_ = Join-Path "$env:SystemDrive\Users" ($User.Split('\')[-1]) }
-    if ($Dir)        { if ($Dir.StartsWith('~')) { return $home_ + $Dir.Substring(1) } else { return $Dir } }
-    if ($Folder)     { return Join-Path $home_ "git-runner\$Platform-$(Get-SafeName $Folder)" }
-    return Join-Path $home_ 'runner'
+    if ($Dir) { $base = if ($Dir.StartsWith('~')) { $home_ + $Dir.Substring(1) } else { $Dir } }
+    else      { $base = Join-Path $home_ "git-runner\$(Get-RunnerId '' $Folder)\$Platform" }
+    $dockerDir = Join-Path $base 'docker'
+    if ($Remove) { if (Test-Path (Join-Path $dockerDir '.runner-setup')) { return $dockerDir } else { return $base } }
+    if ($Docker) { return $dockerDir }
+    return $base
 }
 
 function Grant-DirAccess([string]$Path, [string]$User) {

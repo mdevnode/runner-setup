@@ -6,7 +6,7 @@
 #        [--name NAME] [--labels a,b] [--group G] [--ephemeral] [--docker-socket]
 #   sudo ./github-runner.sh remove --token REMOVE_TOKEN [--user ..] [--dir PATH | --folder NAME]
 #
-# Каталог по умолчанию: ~/runner пользователя; --folder NAME => ~/git-runner/github-NAME.
+# Каталог: --folder NAME => ~/git-runner/NAME/github (по умолчанию NAME=default); Docker-файлы — в .../github/docker.
 # Токен можно передать через RUNNER_TOKEN. --docker-socket пробрасывает docker.sock в контейнер.
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
@@ -60,8 +60,10 @@ case $CMD in
     else
       ensure_docker; VER=$(latest_ver)
       log "Собираю образ gh-runner:$VER"
+      sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/build"
+      cp "$DIR/../docker/github-runner/"{Dockerfile,entrypoint.sh} "$RUNNER_DIR/build/"; chown -R "$RUNNER_USER": "$RUNNER_DIR/build"
       docker build -t "gh-runner:$VER" --build-arg RUNNER_VERSION="$VER" --build-arg ARCH="$ARCH_GH" \
-        --build-arg UID="$(id -u "$RUNNER_USER")" --build-arg GID="$(id -g "$RUNNER_USER")" "$DIR/../docker/github-runner"
+        --build-arg UID="$(id -u "$RUNNER_USER")" --build-arg GID="$(id -g "$RUNNER_USER")" "$RUNNER_DIR/build"
       sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/data"
       write_envfile "$RUNNER_DIR/.env" "RUNNER_URL=$URL" "RUNNER_TOKEN=$TOKEN" "RUNNER_NAME=$NAME" \
         "RUNNER_LABELS=$LABELS" "RUNNER_GROUP=$GROUP" "RUNNER_EPHEMERAL=$EPHEMERAL"

@@ -5,7 +5,7 @@
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Executor shell|docker-windows|docker]
   .\GitLab-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
-  Каталог по умолчанию: ~\runner; -Folder NAME => ~\git-runner\gitlab-NAME. В нём config\config.toml и builds.
+  Каталог: -Folder NAME => ~\git-runner\NAME\gitlab (по умолчанию NAME=default); файлы Docker-режима — в ...\gitlab\docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN; пароль: -ServicePassword или RUNNER_SERVICE_PASSWORD.
   Без -ServiceUser служба работает от LocalSystem. В Docker-режиме executor: shell или docker (Linux-контейнеры).
 #>
@@ -25,9 +25,10 @@ param(
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
-$Dir = Resolve-RunnerDir 'gitlab' $Dir $Folder $ServiceUser
+$id = Get-RunnerId $Dir $Folder
+$Dir = Resolve-RunnerDir 'gitlab' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')
 $cfgDir = Join-Path $Dir 'config'; $cfg = Join-Path $cfgDir 'config.toml'
-$service = "gitlab-runner-$(Get-SafeName (Split-Path $Dir -Leaf))"
+$service = "gitlab-runner-$id"
 $container = "gitlab-runner-$(Get-SafeName $Name)"
 $glImage = 'gitlab/gitlab-runner:latest'
 $exe = 'C:\GitLab-Runner\gitlab-runner.exe'

@@ -53,19 +53,26 @@ sanitize() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.\n-' '-' | sed 's/-*$//'; }
 
 user_home() { getent passwd "$1" | cut -d: -f6 || true; }
 
-# Определяет RUNNER_DIR. Входные: RUNNER_USER, OPT_DIR, OPT_FOLDER, платформа ($1: github|gitlab|gitea).
-#   --dir PATH       — явный каталог (допускается ~ = домашняя папка пользователя)
-#   --folder NAME    — ~/git-runner/<платформа>-NAME
-#   по умолчанию     — ~/runner
+# Определяет RUNNER_ID, BASE_DIR и RUNNER_DIR. Входные: RUNNER_USER, OPT_DIR, OPT_FOLDER, MODE, CMD, платформа ($1: github|gitlab|gitea).
+#   --folder NAME    — ~/git-runner/NAME/<платформа>
+#   --dir PATH       — явный каталог (~ = домашняя папка пользователя)
+#   по умолчанию     — ~/git-runner/default/<платформа>
+# Нативный раннер лежит в BASE_DIR, файлы Docker-режима (build, data, config, .env) — в BASE_DIR/docker.
 resolve_runner_dir() {
   local platform=$1 home; home=$(user_home "$RUNNER_USER")
   [[ -n $home ]] || home=/home/$RUNNER_USER
   if [[ -n ${OPT_DIR:-} ]]; then
-    RUNNER_DIR=${OPT_DIR/#\~/$home}
-  elif [[ -n ${OPT_FOLDER:-} ]]; then
-    RUNNER_DIR=$home/git-runner/$platform-$(sanitize "$OPT_FOLDER")
+    BASE_DIR=${OPT_DIR/#\~/$home}; RUNNER_ID=$(sanitize "$BASE_DIR")
   else
-    RUNNER_DIR=$home/runner
+    RUNNER_ID=$(sanitize "${OPT_FOLDER:-default}")
+    BASE_DIR=$home/git-runner/$RUNNER_ID/$platform
+  fi
+  if [[ ${CMD:-} == remove ]]; then
+    [[ -f $BASE_DIR/docker/.runner-setup ]] && RUNNER_DIR=$BASE_DIR/docker || RUNNER_DIR=$BASE_DIR
+  elif [[ ${MODE:-native} == docker ]]; then
+    RUNNER_DIR=$BASE_DIR/docker
+  else
+    RUNNER_DIR=$BASE_DIR
   fi
 }
 

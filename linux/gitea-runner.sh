@@ -6,7 +6,7 @@
 #        [--name NAME] [--labels "ubuntu-latest:docker://node:20-bookworm"]
 #   sudo ./gitea-runner.sh remove [--user ..] [--dir PATH | --folder NAME]
 #
-# Каталог по умолчанию: ~/runner пользователя; --folder NAME => ~/git-runner/gitea-NAME.
+# Каталог: --folder NAME => ~/git-runner/NAME/gitea (по умолчанию NAME=default); Docker-файлы — в .../gitea/docker.
 # Токен можно передать через RUNNER_TOKEN.
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
@@ -23,7 +23,7 @@ esac; done
 [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
 resolve_runner_dir gitea
 BIN=/usr/local/bin/act_runner
-UNIT_NAME="act_runner-$(sanitize "$(basename "$RUNNER_DIR")")"; UNIT=/etc/systemd/system/$UNIT_NAME.service
+UNIT_NAME="act_runner-$RUNNER_ID"; UNIT=/etc/systemd/system/$UNIT_NAME.service
 CONTAINER="gitea-runner-$(sanitize "$NAME")"
 
 case $CMD in

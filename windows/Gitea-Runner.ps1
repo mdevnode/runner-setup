@@ -5,7 +5,7 @@
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Labels "windows:host"]
   .\Gitea-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
-  Каталог по умолчанию: ~\runner; -Folder NAME => ~\git-runner\gitea-NAME.
+  Каталог: -Folder NAME => ~\git-runner\NAME\gitea (по умолчанию NAME=default); файлы Docker-режима — в ...\gitea\docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN; пароль: -ServicePassword или RUNNER_SERVICE_PASSWORD. Без -ServiceUser — SYSTEM.
   Нативные метки по умолчанию windows:host; в Docker-режиме (Linux-контейнер) метки по умолчанию задаёт образ.
 #>
@@ -24,9 +24,10 @@ param(
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
-$Dir = Resolve-RunnerDir 'gitea' $Dir $Folder $ServiceUser
+$id = Get-RunnerId $Dir $Folder
+$Dir = Resolve-RunnerDir 'gitea' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')
 $exe = 'C:\act_runner\act_runner.exe'
-$task = "act_runner-$(Get-SafeName (Split-Path $Dir -Leaf))"
+$task = "act_runner-$id"
 $container = "gitea-runner-$(Get-SafeName $Name)"
 
 switch ($Action) {
