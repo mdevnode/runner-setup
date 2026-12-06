@@ -125,3 +125,69 @@ check_exists() {
     exit 3
   fi
 }
+
+# ---------- пароль пользователя и проверка входа ----------
+# Пароль никогда не передаётся аргументом командной строки: только через переменную окружения
+# RUNNER_USER_PASSWORD или файл --password-file (права 0600/0400, владелец root).
+USER_PASSWORD=""
+read_user_password() {
+  if [[ -n ${OPT_PASSWORD_FILE:-} ]]; then
+    [[ -f $OPT_PASSWORD_FILE ]] || die "Файл с паролем не найден: $OPT_PASSWORD_FILE"
+    local perm owner; perm=$(stat -c %a "$OPT_PASSWORD_FILE"); owner=$(stat -c %u "$OPT_PASSWORD_FILE")
+    [[ $perm == 600 || $perm == 400 ]] || die "Файл с паролем должен иметь права 0600 или 0400 (сейчас $perm): chmod 600 $OPT_PASSWORD_FILE"
+    [[ $owner -eq 0 ]] || die "Файл с паролем должен принадлежать root"
+    IFS= read -r USER_PASSWORD < "$OPT_PASSWORD_FILE" || true
+  elif [[ -n ${RUNNER_USER_PASSWORD:-} ]]; then
+    USER_PASSWORD=$RUNNER_USER_PASSWORD
+  fi
+  unset RUNNER_USER_PASSWORD
+}
+
+# Проверка пароля через PAM: `su` под непривилегированным пользователем (root вводить пароль не просят)
+# в псевдотерминале. Код возврата 0 — пароль верный и вход выполнен.
+check_password() { # $1 пользователь; пароль в USER_PASSWORD
+  command -v python3 >/dev/null || { warn "python3 не найден — проверка пароля невозможна"; return 2; }
+  PW=$USER_PASSWORD python3 - "$1" <<'PYEOF'
+import os, pty, sys, time, select
+user = sys.argv[1]; pw = os.environ["PW"]
+pid, fd = pty.fork()
+if pid == 0:
+    os.execvp("sudo", ["sudo", "-n", "-u", "nobody", "su", user, "-c", "true"])
+buf = b""; sent = False; end = time.time() + 20
+while time.time() < end:
+    r, _, _ = select.select([fd], [], [], 0.5)
+    if r:
+        try: data = os.read(fd, 1024)
+        except OSError: break
+        if not data: break
+        buf += data
+        if not sent and b"assword" in buf:
+            os.write(fd, (pw + "\n").encode()); sent = True
+_, status = os.waitpid(pid, 0)
+sys.exit(0 if os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0 else 1)
+PYEOF
+}
+
+# Создать пользователя при необходимости, задать пароль (если указан) и проверить вход.
+setup_runner_user() { # $1 пользователь
+  local u=$1 existed=1
+  id "$u" >/dev/null 2>&1 || existed=0
+  ensure_user "$u" "/home/$u"
+  read_user_password
+  if [[ -n $USER_PASSWORD ]]; then
+    if [[ $existed -eq 0 ]]; then
+      printf '%s:%s\n' "$u" "$USER_PASSWORD" | chpasswd || die "Не удалось задать пароль пользователю $u"
+      log "Пароль пользователя $u задан"
+    fi
+  fi
+  # 1) вход без пароля от root: sudo -u
+  sudo -u "$u" -H true || die "Не удалось выполнить команду от имени $u (sudo -u). Проверьте оболочку пользователя (не nologin)."
+  # 2) вход по паролю (PAM), если пароль указан
+  if [[ -n $USER_PASSWORD ]]; then
+    if check_password "$u"; then log "Вход пользователя $u по паролю проверен"
+    else die "Неверный пароль пользователя $u (или вход по паролю запрещён: оболочка nologin, заблокирована учётная запись)"; fi
+  else
+    log "Пароль не задан: проверен только вход через sudo -u (для сервисных пользователей этого достаточно)"
+  fi
+  unset USER_PASSWORD
+}

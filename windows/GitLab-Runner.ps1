@@ -2,11 +2,11 @@
 .SYNOPSIS  GitLab Runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitLab-Runner.ps1 -Action Install -Url https://gitlab.example.com -Token glrt-XXXX [-Mode Native|Docker]
-        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Executor shell|docker-windows|docker]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker]
   .\GitLab-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitlab; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
-  Токен: -Token или RUNNER_TOKEN; пароль: -ServicePassword или RUNNER_SERVICE_PASSWORD.
+  Токен: -Token или RUNNER_TOKEN; пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
   Без -ServiceUser служба работает от LocalSystem. В Docker-режиме executor: shell или docker (Linux-контейнеры).
 #>
 [CmdletBinding()]
@@ -21,10 +21,11 @@ param(
     [string]$Dir = '',
     [string]$Folder = '',
     [string]$ServiceUser = '',
-    [string]$ServicePassword = $env:RUNNER_SERVICE_PASSWORD
+    [string]$ServicePasswordFile = ''
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
+$ServicePassword = Get-ServicePassword $ServicePasswordFile
 if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
 if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitlab' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
@@ -37,6 +38,7 @@ $exe = 'C:\GitLab-Runner\gitlab-runner.exe'
 
 switch ($Action) {
     'Install' {
+        if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
         if (-not $Token) { throw 'Нужен -Token (или RUNNER_TOKEN)' }
         New-Item -ItemType Directory -Force $cfgDir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"

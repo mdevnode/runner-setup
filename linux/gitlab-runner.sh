@@ -8,6 +8,7 @@
 #
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/gitlab; Docker-файлы — в подпапке docker.
 # В нём хранятся config/config.toml и (в нативном режиме) каталог сборок.
+# Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
 # Токен (glrt-...) можно передать через RUNNER_TOKEN.
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
@@ -20,6 +21,7 @@ while [[ $# -gt 0 ]]; do case $1 in
   --executor) EXECUTOR=$2; shift 2 ;; --image) IMAGE=$2; shift 2 ;;
   --name) NAME=$2; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
   --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:-}; FOLDER_GIVEN=1; shift 2 ;;
+  --password-file) OPT_PASSWORD_FILE=${2:-}; shift 2 ;;
   --mode) MODE=$2; shift 2 ;;
   *) die "Неизвестный аргумент: $1" ;;
 esac; done
@@ -35,7 +37,7 @@ case $CMD in
     check_exists
     [[ -n $TOKEN ]] || die "Нужен --token (или RUNNER_TOKEN)"
     detect_arch; ensure_cmds curl git
-    ensure_user "$RUNNER_USER" "/home/$RUNNER_USER"
+    setup_runner_user "$RUNNER_USER"
     prepare_dir; sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/config"
     log "Каталог раннера: $RUNNER_DIR (пользователь $RUNNER_USER, режим $MODE)"
     REG=(register --non-interactive --url "$URL" --token "$TOKEN" --executor "$EXECUTOR" --description "$NAME")

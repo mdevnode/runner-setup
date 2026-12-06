@@ -35,6 +35,22 @@ ask_name() {
     warn "Имя не может быть пустым: допустимы строчные кириллические буквы, цифры и тире"
   done
 }
+ask_secret_opt() { read -r -s -p "$1: " REPLY; echo; }   # скрытый ввод, можно пустое
+# Пароль пользователя (необязателен): вводится скрыто, передаётся скрипту через RUNNER_USER_PASSWORD (не аргументом);
+# для существующего пользователя пароль проверяется сразу, с тремя попытками.
+ask_user_password() { # $1 пользователь
+  local u=$1 i
+  unset RUNNER_USER_PASSWORD
+  for i in 1 2 3; do
+    ask_secret_opt "Пароль пользователя $u (Enter — пропустить: тогда проверка входа только через sudo -u)"
+    [[ -z $REPLY ]] && return 0
+    if ! id "$u" >/dev/null 2>&1; then export RUNNER_USER_PASSWORD=$REPLY; log "Пользователь будет создан с этим паролем"; return 0; fi
+    USER_PASSWORD=$REPLY
+    if check_password "$u"; then export RUNNER_USER_PASSWORD=$REPLY; log "Вход пользователя $u проверен"; USER_PASSWORD=""; return 0; fi
+    USER_PASSWORD=""; warn "Неверный пароль (попытка $i из 3)"
+  done
+  die "Не удалось войти от имени $u"
+}
 ask_secret() { while :; do read -r -s -p "$1: " REPLY; echo; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 
 
@@ -48,7 +64,9 @@ choose_placement() { # $1: github|gitlab|gitea, $2: пользователь п�
     case $REPLY in 1) COMMON_ARGS+=(--mode native) ;; 2) COMMON_ARGS+=(--mode docker) ;; *) die "Неизвестный пункт" ;; esac
   fi
   ask "Пользователь, от которого ставится раннер (создастся, если нет)" "$defuser"; COMMON_ARGS+=(--user "$REPLY")
-  local u=$REPLY home; home=$(getent passwd "$u" | cut -d: -f6 || true); home=${home:-/home/$u}
+  local u=$REPLY home
+  [[ $action == install ]] && ask_user_password "$u"
+   home=$(getent passwd "$u" | cut -d: -f6 || true); home=${home:-/home/$u}
   echo "Каталог раннера (в Docker-режиме файлы лежат в подпапке docker):"
   echo "  1) $home/runner (по умолчанию)"
   echo "  2) $home/git-runner/<имя>/$plat"

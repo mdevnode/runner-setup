@@ -7,6 +7,7 @@
 #   sudo ./github-runner.sh remove --token REMOVE_TOKEN [--user ..] [--dir PATH | --folder NAME]
 #
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/github; Docker-файлы — в подпапке docker.
+# Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
 # Токен можно передать через RUNNER_TOKEN. --docker-socket пробрасывает docker.sock в контейнер.
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
@@ -19,6 +20,7 @@ while [[ $# -gt 0 ]]; do case $1 in
   --name) NAME=$2; shift 2 ;; --labels) LABELS=$2; shift 2 ;;
   --group) GROUP=$2; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
   --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:-}; FOLDER_GIVEN=1; shift 2 ;;
+  --password-file) OPT_PASSWORD_FILE=${2:-}; shift 2 ;;
   --mode) MODE=$2; shift 2 ;; --ephemeral) EPHEMERAL=1; shift ;;
   --docker-socket) SOCK=1; shift ;;
   *) die "Неизвестный аргумент: $1" ;;
@@ -39,7 +41,7 @@ case $CMD in
     check_exists
     [[ -n $URL ]] || die "Нужен --url"
     detect_arch; ensure_cmds curl tar jq
-    ensure_user "$RUNNER_USER" "/home/$RUNNER_USER"
+    setup_runner_user "$RUNNER_USER"
     prepare_dir
     log "Каталог раннера: $RUNNER_DIR (пользователь $RUNNER_USER, режим $MODE)"
     if [[ $MODE == native ]]; then
