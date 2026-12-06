@@ -5,7 +5,7 @@
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Executor shell|docker-windows|docker]
   .\GitLab-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
-  Каталог: -Folder NAME => ~\git-runner\NAME\gitlab (по умолчанию NAME=default); файлы Docker-режима — в ...\gitlab\docker. ~ — профиль учётной записи службы или текущего пользователя.
+  Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitlab; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN; пароль: -ServicePassword или RUNNER_SERVICE_PASSWORD.
   Без -ServiceUser служба работает от LocalSystem. В Docker-режиме executor: shell или docker (Linux-контейнеры).
 #>

@@ -54,7 +54,7 @@
 
 | Параметр | Нативный раннер | Файлы Docker-режима |
 |---|---|---|
-| по умолчанию | `~/git-runner/default/<площадка>` | `~/git-runner/default/<площадка>/docker` |
+| по умолчанию | `~/runner` | `~/runner/docker` |
 | `--folder NAME` / `-Folder NAME` | `~/git-runner/NAME/<площадка>` | `~/git-runner/NAME/<площадка>/docker` |
 | `--dir PATH` / `-Dir PATH` | `PATH` (`~` раскрывается) | `PATH/docker` |
 

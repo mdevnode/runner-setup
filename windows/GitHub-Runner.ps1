@@ -5,7 +5,7 @@
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Labels a,b] [-Ephemeral] [-DockerSocket]
   .\GitHub-Runner.ps1 -Action Remove -Token REMOVE_TOKEN [-Dir PATH | -Folder NAME]
 .NOTES
-  Каталог: -Folder NAME => ~\git-runner\NAME\github (по умолчанию NAME=default); файлы Docker-режима — в ...\github\docker. ~ — профиль учётной записи службы или текущего пользователя.
+  Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\github; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN; пароль учётной записи: -ServicePassword или RUNNER_SERVICE_PASSWORD.
   Docker-режим запускает Linux-контейнер (Docker Desktop, режим Linux containers).
 #>

@@ -24,7 +24,7 @@ choose_placement() { # $1: github|gitlab|gitea, $2: пользователь п�
   ask "Пользователь, от которого ставится раннер (создастся, если нет)" "$defuser"; COMMON_ARGS+=(--user "$REPLY")
   local u=$REPLY home; home=$(getent passwd "$u" | cut -d: -f6 || true); home=${home:-/home/$u}
   echo "Каталог раннера (в Docker-режиме файлы лежат в подпапке docker):"
-  echo "  1) $home/git-runner/default/$plat (по умолчанию)"
+  echo "  1) $home/runner (по умолчанию)"
   echo "  2) $home/git-runner/<имя>/$plat"
   echo "  3) Свой путь"
   ask "Выбор" 1

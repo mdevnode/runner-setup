@@ -5,7 +5,7 @@
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Labels "windows:host"]
   .\Gitea-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
-  Каталог: -Folder NAME => ~\git-runner\NAME\gitea (по умолчанию NAME=default); файлы Docker-режима — в ...\gitea\docker. ~ — профиль учётной записи службы или текущего пользователя.
+  Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitea; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN; пароль: -ServicePassword или RUNNER_SERVICE_PASSWORD. Без -ServiceUser — SYSTEM.
   Нативные метки по умолчанию windows:host; в Docker-режиме (Linux-контейнер) метки по умолчанию задаёт образ.
 #>

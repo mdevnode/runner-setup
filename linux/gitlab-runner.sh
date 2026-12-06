@@ -6,7 +6,7 @@
 #        [--executor shell|docker] [--image alpine:latest] [--name NAME]
 #   sudo ./gitlab-runner.sh remove [--user ..] [--dir PATH | --folder NAME]
 #
-# Каталог: --folder NAME => ~/git-runner/NAME/gitlab (по умолчанию NAME=default); Docker-файлы — в .../gitlab/docker.
+# Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/gitlab; Docker-файлы — в подпапке docker.
 # В нём хранятся config/config.toml и (в нативном режиме) каталог сборок.
 # Токен (glrt-...) можно передать через RUNNER_TOKEN.
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"

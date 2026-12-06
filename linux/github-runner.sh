@@ -6,7 +6,7 @@
 #        [--name NAME] [--labels a,b] [--group G] [--ephemeral] [--docker-socket]
 #   sudo ./github-runner.sh remove --token REMOVE_TOKEN [--user ..] [--dir PATH | --folder NAME]
 #
-# Каталог: --folder NAME => ~/git-runner/NAME/github (по умолчанию NAME=default); Docker-файлы — в .../github/docker.
+# Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/github; Docker-файлы — в подпапке docker.
 # Токен можно передать через RUNNER_TOKEN. --docker-socket пробрасывает docker.sock в контейнер.
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
