@@ -23,20 +23,26 @@
   Дополнительно (паритет с GitHub-hosted): -Jdks (JDK 8/11/17/21/25) -Dotnetall (.NET 8/9/10) -Kotlin -Swift -Bazel -Haskell (choco) -Julia -R -Perl
     -Miniconda -Pipx -Vcpkg -Ant -Sbt -Databases (PostgreSQL, MySQL, MongoDB; службы отключены) -Webservers (nginx, Apache через choco; службы отключены)
     -Bicep -Azcopy -Sam (SAM CLI + Session Manager plugin) -Kind (kind, minikube, kustomize) -Azdevops -Selenium -Edge -Imagemagick -Winappdriver
-    -Androidextra (эмулятор, платформы 35/36, build-tools 35/36, CMake) -Npmtools (newman, lerna, parcel, yarn) -Fastlane
+    -Androidextra (эмулятор, платформы 35/36, build-tools 35/36, CMake) -Npmtools (newman, lerna, parcel, yarn) -Fastlane -Pulumi
+  Третья волна: -Nvm -Pythons (uv, Python 3.10–3.14, PyPy, Poetry) -Phpextras (PHPUnit) -Codeql -Pwshmodules (Az, Graph, AWSPowerShell) -Security (trivy, grype, syft, cosign, hadolint, gitleaks)
+    -K8stools (k9s, argocd, flux, skaffold) -Iactools (tflint, terragrunt, terraform-docs, checkov) -Golangci -Buildcache (sccache, ccache) -Webtools (pnpm, deno, bun) -Zig -Erlang (+Elixir)
+    -Flutter -Playwright -Docs (pandoc, graphviz, doxygen) -Latex (MiKTeX) -Windowssdk -Vs (Visual Studio 2022 Community) -Sqltools -Cosmosdb -Servicefabric -Iedriver -Wsl
   -Installers   создание установщиков: WiX Toolset (MSI), NSIS и Inno Setup (EXE)
 .EXAMPLE   .\Prepare-Env.ps1 -Full
 #>
 [CmdletBinding()]
-param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver)
+param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver,[switch]$Pulumi,[switch]$Nvm,[switch]$Pythons,[switch]$Phpextras,[switch]$Codeql,[switch]$Pwshmodules,[switch]$Security,[switch]$K8stools,[switch]$Iactools,[switch]$Golangci,[switch]$Buildcache,[switch]$Webtools,[switch]$Zig,[switch]$Erlang,[switch]$Flutter,[switch]$Playwright,[switch]$Docs,[switch]$Latex,[switch]$Windowssdk,[switch]$Vs,[switch]$Sqltools,[switch]$Cosmosdb,[switch]$Servicefabric,[switch]$Iedriver,[switch]$Wsl)
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
-if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$Ruby=$Php=$Terraform=$Aws=$Azure=$Android=$Chrome=$Firefox=$Gh=$Utils=$Llvm=$Mingw=$Gradle=$Podman=$Packer=$Gcloud=$Pwsh=$Webdrivers=$Chocolatey=$Wix3=$Ndk=$Jdks=$Dotnetall=$Kotlin=$Swift=$Bazel=$Haskell=$Julia=$R=$Perl=$Miniconda=$Pipx=$Vcpkg=$Ant=$Sbt=$Databases=$Webservers=$Bicep=$Azcopy=$Sam=$Kind=$Azdevops=$Selenium=$Edge=$Imagemagick=$Androidextra=$Npmtools=$Fastlane=$Winappdriver=$true }
+if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$Ruby=$Php=$Terraform=$Aws=$Azure=$Android=$Chrome=$Firefox=$Gh=$Utils=$Llvm=$Mingw=$Gradle=$Podman=$Packer=$Gcloud=$Pwsh=$Webdrivers=$Chocolatey=$Wix3=$Ndk=$Jdks=$Dotnetall=$Kotlin=$Swift=$Bazel=$Haskell=$Julia=$R=$Perl=$Miniconda=$Pipx=$Vcpkg=$Ant=$Sbt=$Databases=$Webservers=$Bicep=$Azcopy=$Sam=$Kind=$Azdevops=$Selenium=$Edge=$Imagemagick=$Androidextra=$Npmtools=$Fastlane=$Winappdriver=$Pulumi=$Nvm=$Pythons=$Phpextras=$Codeql=$Pwshmodules=$Security=$K8stools=$Iactools=$Golangci=$Buildcache=$Webtools=$Zig=$Erlang=$Flutter=$Playwright=$Docs=$Latex=$Windowssdk=$Vs=$Sqltools=$Cosmosdb=$Servicefabric=$Iedriver=$Wsl=$true }
 # зависимости между флагами (до установки)
 if ($Ndk) { $Android = $true }
 if ($Androidextra) { $Android = $true }
 if ($Npmtools) { $Node = $true }
 if ($Fastlane) { $Ruby = $true }
+if ($Phpextras) { $Php = $true }
+if ($Pwshmodules) { $Pwsh = $true }
+if ($Playwright) { $Node = $true }
 if ($Azdevops) { $Azure = $true }
 
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
@@ -55,18 +61,23 @@ function Install-Pkg([string]$Id, [string]$Override = '') {
 }
 
 foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
-if ($BuildTools) { Install-Pkg 'Microsoft.VisualStudio.2022.BuildTools' '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended' }
+if ($BuildTools) { Install-Pkg 'Microsoft.VisualStudio.Locator'; Install-Pkg 'Microsoft.VisualStudio.2022.BuildTools' '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended' }
 if ($Docker)     { Install-Pkg 'Docker.DockerDesktop' }
 if ($Node)       { Install-Pkg 'OpenJS.NodeJS.LTS' }
 if ($Go)         { Install-Pkg 'GoLang.Go' }
 if ($Java)       { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK'; Install-Pkg 'Apache.Maven' }
-if ($Dotnet)     { Install-Pkg 'Microsoft.DotNet.SDK.8' }
-if ($Rust)       { Install-Pkg 'Rustlang.Rustup' }
+if ($Dotnet)     { Install-Pkg 'Microsoft.DotNet.SDK.8'; Install-Pkg 'Microsoft.DotNet.Framework.DeveloperPack_4' }
+if ($Rust) {
+    Install-Pkg 'Rustlang.Rustup'
+    $rustup = Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe'
+    if (Test-Path $rustup) { & $rustup default stable; & $rustup component add clippy rustfmt }
+    else { Write-Warn 'rustup не найден — после перезапуска оболочки: rustup default stable; rustup component add clippy rustfmt' }
+}
 if ($Cloud)      { Install-Pkg 'Kubernetes.kubectl'; Install-Pkg 'Helm.Helm' }
 
 
 if ($Gh)         { Install-Pkg 'GitHub.cli' }
-if ($Utils)      { Install-Pkg 'MikeFarah.yq'; Install-Pkg 'koalaman.shellcheck'; Install-Pkg 'Meta.Zstandard' }
+if ($Utils)      { Install-Pkg 'MikeFarah.yq'; Install-Pkg 'koalaman.shellcheck'; Install-Pkg 'Meta.Zstandard'; Install-Pkg 'aria2.aria2'; Install-Pkg 'ShiningLight.OpenSSL.Light'; Install-Pkg 'SWIG.SWIG'; Install-Pkg 'Microsoft.NuGet' }
 if ($Llvm)       { Install-Pkg 'LLVM.LLVM' }
 if ($Gradle) {
     if (-not (Get-Command java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' }
@@ -109,6 +120,12 @@ if ($Webdrivers) {
     Expand-Archive $gz -DestinationPath "$wd\GeckoDriver" -Force
     [Environment]::SetEnvironmentVariable('CHROMEWEBDRIVER', "$wd\ChromeDriver", 'Machine')
     [Environment]::SetEnvironmentVariable('GECKOWEBDRIVER', "$wd\GeckoDriver", 'Machine')
+    try {
+        $ev = (Invoke-WebRequest 'https://msedgedriver.microsoft.com/LATEST_STABLE' -UseBasicParsing).Content.Trim([char]0xFEFF).Trim()
+        $ez = Join-Path $env:TEMP 'edgedriver.zip'; Save-File "https://msedgedriver.microsoft.com/$ev/edgedriver_win64.zip" $ez
+        New-Item -ItemType Directory -Force "$wd\EdgeDriver" | Out-Null; Expand-Archive $ez -DestinationPath "$wd\EdgeDriver" -Force
+        [Environment]::SetEnvironmentVariable('EDGEWEBDRIVER', "$wd\EdgeDriver", 'Machine')
+    } catch { Write-Warn 'Edge WebDriver не установился' }
 }
 if ($Wix3) {
     Write-Step 'Устанавливаю WiX Toolset 3.14 (нужен компонент Windows «.NET Framework 3.5»)'
@@ -176,7 +193,11 @@ function Get-GhAsset([string]$Repo, [string]$Pattern) {
 }
 
 if ($Jdks)      { foreach ($v in 8,11,17,21,25) { Install-Pkg "EclipseAdoptium.Temurin.$v.JDK" } }
-if ($Dotnetall) { Install-Pkg 'Microsoft.DotNet.SDK.8'; Install-Pkg 'Microsoft.DotNet.SDK.9'; Install-Pkg 'Microsoft.DotNet.SDK.10' }
+if ($Dotnetall) {
+    Install-Pkg 'Microsoft.DotNet.SDK.8'; Install-Pkg 'Microsoft.DotNet.SDK.9'; Install-Pkg 'Microsoft.DotNet.SDK.10'; Install-Pkg 'Microsoft.DotNet.SDK.Preview'
+    $dn = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
+    if (Test-Path $dn) { & $dn tool install nbgv --tool-path (Join-Path $env:ProgramFiles 'dotnet-tools') }
+}
 if ($Kotlin)    { Ensure-Jdk; Install-Pkg 'JetBrains.Kotlin.Compiler' }
 if ($Swift)     { Install-Pkg 'Swift.Toolchain' }
 if ($Bazel)     { Install-Pkg 'Bazel.Bazelisk' }
@@ -219,6 +240,7 @@ if ($Selenium) {
     Save-File (Get-GhAsset 'SeleniumHQ/selenium' '^selenium-server-[0-9.]+\.jar$') 'C:\selenium\selenium-server.jar'
     [Environment]::SetEnvironmentVariable('SELENIUM_JAR_PATH', 'C:\selenium\selenium-server.jar', 'Machine')
 }
+if ($Pulumi)       { Install-Pkg 'Pulumi.Pulumi' }
 if ($Edge)         { Install-Pkg 'Microsoft.Edge' }
 if ($Imagemagick)  { Install-Pkg 'ImageMagick.ImageMagick' }
 if ($Winappdriver) { Install-Pkg 'Microsoft.WinAppDriver' }
@@ -232,7 +254,89 @@ if ($Fastlane) {
 }
 if ($Androidextra -and (Test-Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat')) {
     Write-Step 'Android: дополнительные платформы, build-tools, CMake и эмулятор'
-    & 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' 'emulator' 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'cmake;3.31.5'
+    & 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' 'emulator' 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'cmake;3.31.5' 'extras;google;m2repository' 'extras;android;m2repository' 'extras;google;google_play_services'
+}
+
+# ---------- третья волна: остальное из hosted-образов и инструменты сверх них ----------
+if ($Nvm)        { Install-Pkg 'CoreyButler.NVMforWindows' }
+if ($Pythons) {
+    Install-Pkg 'astral-sh.uv'
+    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    if (Get-Command uv -ErrorAction SilentlyContinue) {
+        uv python install 3.10 3.11 3.12 3.13 3.14 pypy3.10 pypy3.11
+        uv tool install poetry
+    } else { Write-Warn 'uv не найден — перезапустите оболочку и выполните: uv python install 3.10 3.11 3.12 3.13 3.14' }
+}
+if ($Phpextras) {
+    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    if (Get-Command composer -ErrorAction SilentlyContinue) { composer global require phpunit/phpunit --no-interaction } else { Write-Warn 'composer не найден (-Php) — перезапустите оболочку' }
+}
+if ($Codeql -and -not (Test-Path 'C:\codeql')) {
+    Write-Step 'Устанавливаю CodeQL bundle (около 1 ГБ)'
+    $cq = Get-GhAsset 'github/codeql-action' '^codeql-bundle-win64\.tar\.gz$'
+    $tgz = Join-Path $env:TEMP 'codeql-bundle.tar.gz'; Save-File $cq $tgz
+    tar -xzf $tgz -C C:\; Remove-Item $tgz
+    $mp = [Environment]::GetEnvironmentVariable('Path','Machine'); if ($mp -notlike '*C:\codeql*') { [Environment]::SetEnvironmentVariable('Path', "$mp;C:\codeql", 'Machine') }
+}
+if ($Pwshmodules) {
+    $pwshExe = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
+    if (Test-Path $pwshExe) { & $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph,AWSPowerShell.NetCore -Scope AllUsers -Force -SkipPublisherCheck' }
+    try { Install-Module PSWindowsUpdate,MarkdownPS -Scope AllUsers -Force } catch { Write-Warn 'PSWindowsUpdate/MarkdownPS не установились' }
+    else { Write-Warn 'pwsh.exe не найден (-Pwsh) — модули не установлены' }
+}
+if ($Security)   { foreach ($id in 'AquaSecurity.Trivy','Anchore.Grype','Anchore.Syft','Sigstore.Cosign','Hadolint.Hadolint','Gitleaks.Gitleaks') { Install-Pkg $id } }
+if ($K8stools)   { foreach ($id in 'Derailed.k9s','Argoproj.ArgoCD','FluxCD.Flux','GoogleContainerTools.Skaffold') { Install-Pkg $id } }
+if ($Iactools) {
+    foreach ($id in 'TerraformLinters.tflint','Gruntwork.Terragrunt','Hashicorp.TerraformDocs') { Install-Pkg $id }
+    if (Get-Command python -ErrorAction SilentlyContinue) { python -m pip install --quiet checkov } else { Write-Warn 'python не найден — checkov не установлен' }
+}
+if ($Golangci)   { Install-Pkg 'GolangCI.golangci-lint' }
+if ($Buildcache) { Install-Pkg 'Mozilla.sccache'; Ensure-Choco; choco install ccache -y --no-progress }
+if ($Webtools)   { Install-Pkg 'pnpm.pnpm'; Install-Pkg 'DenoLand.Deno'; Install-Pkg 'Oven-sh.Bun' }
+if ($Zig)        { Install-Pkg 'zig.zig' }
+if ($Erlang)     { Install-Pkg 'Erlang.ErlangOTP'; Ensure-Choco; choco install elixir -y --no-progress }
+if ($Flutter -and -not (Test-Path 'C:\flutter')) {
+    Write-Step 'Устанавливаю Flutter (C:\flutter)'
+    git clone --depth 1 -b stable https://github.com/flutter/flutter.git C:\flutter
+    $mp = [Environment]::GetEnvironmentVariable('Path','Machine'); if ($mp -notlike '*C:\flutter\bin*') { [Environment]::SetEnvironmentVariable('Path', "$mp;C:\flutter\bin", 'Machine') }
+    & C:\flutter\bin\flutter.bat precache
+}
+if ($Playwright) {
+    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    if (Get-Command npm -ErrorAction SilentlyContinue) {
+        npm install -g playwright
+        [Environment]::SetEnvironmentVariable('PLAYWRIGHT_BROWSERS_PATH', 'C:\ms-playwright', 'Machine'); $env:PLAYWRIGHT_BROWSERS_PATH = 'C:\ms-playwright'
+        playwright install chromium firefox webkit
+    } else { Write-Warn 'npm не найден (-Node) — перезапустите оболочку и повторите' }
+}
+if ($Docs)       { foreach ($id in 'JohnMacFarlane.Pandoc','Graphviz.Graphviz','DimitriVanHeesch.Doxygen') { Install-Pkg $id } }
+if ($Latex)      { Install-Pkg 'MiKTeX.MiKTeX' }
+if ($Windowssdk) { Install-Pkg 'Microsoft.WindowsSDK.10.0.26100' }
+if ($Vs) {
+    Write-Warn 'Visual Studio Community: проверьте условия лицензии (индивидуальные разработчики, OSS, малые команды). Для Enterprise установите свою лицензию вручную.'
+    Install-Pkg 'Microsoft.VisualStudio.2022.Community' '--wait --quiet --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.NetWeb --add Microsoft.VisualStudio.Workload.Azure --includeRecommended'
+}
+if ($Sqltools)   { try { Install-Module SqlServer -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; foreach ($id in 'Microsoft.Sqlcmd','Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id }; Install-Pkg 'MongoDB.Shell' }
+if ($Cosmosdb)   { Install-Pkg 'Microsoft.Azure.CosmosEmulator' }
+if ($Servicefabric) {
+    Write-Step 'Устанавливаю Service Fabric Runtime и SDK'
+    foreach ($u in @('https://aka.ms/servicefabricruntime','https://aka.ms/servicefabricsdk')) {
+        $f = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName() + '.msi')
+        try { Save-File $u $f; Start-Process msiexec.exe -ArgumentList "/i `"$f`" /quiet /norestart" -Wait } catch { Write-Warn "Service Fabric: не удалось установить $u" }
+    }
+}
+if ($Iedriver) {
+    $wd = 'C:\SeleniumWebDrivers'; New-Item -ItemType Directory -Force "$wd\IEDriver" | Out-Null
+    $iu = Get-GhAsset 'SeleniumHQ/selenium' '^IEDriverServer_Win32_[0-9.]+\.zip$'
+    if ($iu) { $z = Join-Path $env:TEMP 'iedriver.zip'; Save-File $iu $z; Expand-Archive $z -DestinationPath "$wd\IEDriver" -Force; [Environment]::SetEnvironmentVariable('IEWEBDRIVER', "$wd\IEDriver", 'Machine') }
+    else { Write-Warn 'IEDriverServer не найден в релизах Selenium' }
+}
+if ($Wsl) {
+    Write-Step 'Включаю WSL (может потребоваться перезагрузка)'
+    dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart | Out-Null
+    dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart | Out-Null
+    wsl --install --no-distribution 2>$null
+    Write-Warn 'Для завершения установки WSL перезагрузите хост.'
 }
 
 if ($Installers) {
