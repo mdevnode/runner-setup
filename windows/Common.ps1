@@ -108,3 +108,48 @@ function Assert-RunnerNotExists([string]$Platform, [string]$Dir, [string]$Folder
         throw "Раннер с таким именем и площадкой уже существует: $e. Выберите другое имя (-Folder NAME) или сначала удалите текущий раннер (-Action Remove)."
     }
 }
+
+# ---------- учётная запись службы: пароль и проверка входа ----------
+# Пароль никогда не передаётся параметром: только переменная окружения RUNNER_SERVICE_PASSWORD
+# или файл -ServicePasswordFile (доступ только у владельца, Administrators и SYSTEM).
+function Get-ServicePassword([string]$File) {
+    if ($File) {
+        if (-not (Test-Path $File)) { throw "Файл с паролем не найден: $File" }
+        $allowed = @('NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators', [Security.Principal.WindowsIdentity]::GetCurrent().Name)
+        $extra = (Get-Acl $File).Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $allowed -notcontains $_.IdentityReference.Value }
+        if ($extra) { throw "Файл с паролем доступен другим пользователям ($($extra[0].IdentityReference)). Оставьте доступ только владельцу, Administrators и SYSTEM (аналог chmod 600)." }
+        return (Get-Content $File -TotalCount 1)
+    }
+    return $env:RUNNER_SERVICE_PASSWORD
+}
+
+# Проверка пары логин/пароль через LogonUser (advapi32); тип 3 — сетевой вход, права «вход как служба» не нужны.
+function Test-WindowsLogon([string]$User, [string]$Password) {
+    if (-not ('RunnerSetup.NativeLogon' -as [type])) {
+        Add-Type -Namespace RunnerSetup -Name NativeLogon -MemberDefinition @'
+[DllImport("advapi32.dll", SetLastError = true, CharSet = CharSet.Unicode)]
+public static extern bool LogonUser(string user, string domain, string password, int logonType, int provider, out IntPtr token);
+[DllImport("kernel32.dll", SetLastError = true)]
+public static extern bool CloseHandle(IntPtr handle);
+'@
+    }
+    $domain = '.'; $name = $User
+    if ($User -match '^(?<d>[^\\]+)\\(?<n>.+)$') { $domain = $Matches.d; $name = $Matches.n; if ($domain -eq $env:COMPUTERNAME) { $domain = '.' } }
+    elseif ($User -match '@') { $domain = $null }
+    $token = [IntPtr]::Zero
+    $ok = [RunnerSetup.NativeLogon]::LogonUser($name, $domain, $Password, 3, 0, [ref]$token)
+    if ($ok) { [void][RunnerSetup.NativeLogon]::CloseHandle($token) }
+    return $ok
+}
+
+# Встроенные учётные записи не требуют пароля.
+function Test-BuiltinAccount([string]$User) { $User -match '^(NT AUTHORITY\\|NT SERVICE\\)|^(LocalSystem|SYSTEM|LocalService|NetworkService)$' }
+
+# Проверка учётной записи службы перед установкой: пароль обязателен, вход должен проходить.
+function Assert-ServiceAccount([string]$User, [string]$Password) {
+    if (-not $User) { return }
+    if (Test-BuiltinAccount $User) { Write-Step "Учётная запись $User встроенная: пароль и проверка входа не нужны"; return }
+    if (-not $Password) { throw "Для учётной записи $User нужен пароль: переменная RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки)." }
+    if (-not (Test-WindowsLogon $User $Password)) { throw "Не удалось войти от имени $User: неверный пароль, учётная запись не существует, отключена или заблокирована." }
+    Write-Step "Вход от имени $User проверен"
+}

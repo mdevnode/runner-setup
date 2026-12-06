@@ -2,11 +2,11 @@
 .SYNOPSIS  GitHub Actions self-hosted runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitHub-Runner.ps1 -Action Install -Url https://github.com/OWNER/REPO -Token TOKEN [-Mode Native|Docker]
-        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Labels a,b] [-Ephemeral] [-DockerSocket]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral] [-DockerSocket]
   .\GitHub-Runner.ps1 -Action Remove -Token REMOVE_TOKEN [-Dir PATH | -Folder NAME]
 .NOTES
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\github; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
-  Токен: -Token или RUNNER_TOKEN; пароль учётной записи: -ServicePassword или RUNNER_SERVICE_PASSWORD.
+  Токен: -Token или RUNNER_TOKEN; пароль учётной записи: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
   Docker-режим запускает Linux-контейнер (Docker Desktop, режим Linux containers).
 #>
 [CmdletBinding()]
@@ -21,12 +21,13 @@ param(
     [string]$Dir = '',
     [string]$Folder = '',
     [string]$ServiceUser = '',
-    [string]$ServicePassword = $env:RUNNER_SERVICE_PASSWORD,
+    [string]$ServicePasswordFile = '',
     [switch]$Ephemeral,
     [switch]$DockerSocket
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
+$ServicePassword = Get-ServicePassword $ServicePasswordFile
 if (-not $Token) { throw 'Нужен -Token (или RUNNER_TOKEN)' }
 if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
 if ($Action -eq 'Install') { Assert-RunnerNotExists 'github' $Dir $Folder $ServiceUser }
@@ -36,6 +37,7 @@ $container = "github-runner-$(Get-SafeName $Name)"
 
 switch ($Action) {
     'Install' {
+        if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
         if (-not $Url) { throw 'Нужен -Url' }
         New-Item -ItemType Directory -Force $Dir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"

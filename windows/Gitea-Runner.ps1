@@ -2,11 +2,11 @@
 .SYNOPSIS  Gitea / Forgejo Actions runner (act_runner) на Windows: нативно (задача планировщика) или в Docker-контейнере.
 .EXAMPLE
   .\Gitea-Runner.ps1 -Action Install -Url https://gitea.example.com -Token TOKEN [-Mode Native|Docker]
-        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePassword ...] [-Labels "windows:host"]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "windows:host"]
   .\Gitea-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitea; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
-  Токен: -Token или RUNNER_TOKEN; пароль: -ServicePassword или RUNNER_SERVICE_PASSWORD. Без -ServiceUser — SYSTEM.
+  Токен: -Token или RUNNER_TOKEN; пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки). Без -ServiceUser — SYSTEM.
   Нативные метки по умолчанию windows:host; в Docker-режиме (Linux-контейнер) метки по умолчанию задаёт образ.
 #>
 [CmdletBinding()]
@@ -20,10 +20,11 @@ param(
     [string]$Dir = '',
     [string]$Folder = '',
     [string]$ServiceUser = '',
-    [string]$ServicePassword = $env:RUNNER_SERVICE_PASSWORD
+    [string]$ServicePasswordFile = ''
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
+$ServicePassword = Get-ServicePassword $ServicePasswordFile
 if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
 if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitea' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
@@ -34,6 +35,7 @@ $container = "gitea-runner-$(Get-SafeName $Name)"
 
 switch ($Action) {
     'Install' {
+        if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
         if (-not $Url -or -not $Token) { throw 'Нужны -Url и -Token' }
         New-Item -ItemType Directory -Force $Dir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"
@@ -55,8 +57,8 @@ switch ($Action) {
             $act = New-ScheduledTaskAction -Execute $exe -Argument 'daemon --config config.yaml' -WorkingDirectory $Dir
             $trg = New-ScheduledTaskTrigger -AtStartup
             $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
-            if ($ServiceUser) {
-                if (-not $ServicePassword) { throw 'Для -ServiceUser нужен -ServicePassword (или RUNNER_SERVICE_PASSWORD)' }
+            if ($ServiceUser -and -not (Test-BuiltinAccount $ServiceUser)) {
+                if (-not $ServicePassword) { throw 'Для -ServiceUser нужен пароль (RUNNER_SERVICE_PASSWORD или -ServicePasswordFile)' }
                 Register-ScheduledTask -TaskName $task -Action $act -Trigger $trg -Settings $set -User $ServiceUser -Password $ServicePassword -RunLevel Highest -Force | Out-Null
             } else {
                 $prn = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest

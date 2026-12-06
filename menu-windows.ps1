@@ -125,7 +125,19 @@ function Read-Placement([string]$Platform, [string]$Action = 'Install') {
         $u = Read-Value 'Учётная запись службы (DOMAIN\user; пусто = по умолчанию)'
         if ($u) {
             $r.ServiceUser = $u
-            if ($Action -eq 'Install') { $env:RUNNER_SERVICE_PASSWORD = Read-Secret 'Пароль этой учётной записи' }
+            if ($Action -eq 'Install') {
+                if (Test-BuiltinAccount $u) { Write-Step "Учётная запись $u встроенная: пароль не нужен" }
+                else {
+                    # Пароль вводится скрыто, передаётся скриптам через RUNNER_SERVICE_PASSWORD (не параметром); вход проверяется через LogonUser, три попытки
+                    $okLogon = $false
+                    for ($try = 1; $try -le 3 -and -not $okLogon; $try++) {
+                        $pw = Read-Secret "Пароль учётной записи $u"
+                        if (Test-WindowsLogon $u $pw) { $env:RUNNER_SERVICE_PASSWORD = $pw; $okLogon = $true; Write-Step "Вход от имени $u проверен" }
+                        else { Write-Warn "Не удалось войти от имени ${u}: неверный пароль или учётная запись недоступна (попытка $try из 3)" }
+                    }
+                    if (-not $okLogon) { throw "Не удалось войти от имени $u" }
+                }
+            }
         }
     }
     $profile_ = if ($r.ServiceUser) { Join-Path "$env:SystemDrive\Users" ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
