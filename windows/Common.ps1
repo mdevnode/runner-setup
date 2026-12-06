@@ -84,3 +84,18 @@ function Get-Marker([string]$Dir, [string]$Key) {
     $l = Get-Content $f | Where-Object { $_ -like "$Key=*" } | Select-Object -First 1
     if ($l) { $l.Substring($Key.Length + 1) } else { '' }
 }
+
+# Путь уже установленного раннера с тем же именем и площадкой (нативного или Docker), иначе $null.
+function Find-ExistingRunner([string]$Platform, [string]$Dir, [string]$Folder, [string]$User) {
+    $base = Resolve-RunnerDir $Platform $Dir $Folder $User $false $false
+    foreach ($d in @($base, (Join-Path $base 'docker'))) {
+        if (Test-Path (Join-Path $d '.runner-setup')) { return $base }
+    }
+    return $null
+}
+function Assert-RunnerNotExists([string]$Platform, [string]$Dir, [string]$Folder, [string]$User) {
+    $e = Find-ExistingRunner $Platform $Dir $Folder $User
+    if ($e) {
+        throw "Раннер с таким именем и площадкой уже существует: $e. Выберите другое имя (-Folder NAME) или сначала удалите текущий раннер (-Action Remove)."
+    }
+}

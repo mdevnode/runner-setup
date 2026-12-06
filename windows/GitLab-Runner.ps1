@@ -25,6 +25,7 @@ param(
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
+if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitlab' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
 $Dir = Resolve-RunnerDir 'gitlab' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')
 $cfgDir = Join-Path $Dir 'config'; $cfg = Join-Path $cfgDir 'config.toml'

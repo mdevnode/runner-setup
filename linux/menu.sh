@@ -119,5 +119,29 @@ case $SYS in
     SCRIPT=gitea-runner.sh ;;
 esac
 
-log "Запускаю: $SCRIPT install ${ARGS[*]}"
-exec "$DIR/$SCRIPT" install "${ARGS[@]}"
+# Оставить только --user/--dir/--folder (параметры размещения)
+place_args() { PLACE=(); local i; for ((i=0; i<${#ARGS[@]}; i++)); do
+  case ${ARGS[i]} in --user|--dir|--folder) PLACE+=("${ARGS[i]}" "${ARGS[i+1]}") ;; esac; done; }
+# Заменить размещение на --folder NAME
+set_folder() { local new=() i; for ((i=0; i<${#ARGS[@]}; i++)); do
+  case ${ARGS[i]} in --dir|--folder) i=$((i+1)) ;; *) new+=("${ARGS[i]}") ;; esac; done
+  ARGS=("${new[@]}" --folder "$1"); }
+
+while :; do
+  log "Запускаю: $SCRIPT install ${ARGS[*]}"
+  rc=0; "$DIR/$SCRIPT" install "${ARGS[@]}" || rc=$?
+  [[ $rc -eq 0 ]] && exit 0
+  [[ $rc -eq 3 ]] || exit "$rc"
+  echo "Такой раннер (имя + площадка) уже существует. Что делаем?"
+  echo "  1) Выбрать другое имя"
+  echo "  2) Удалить текущий раннер и установить заново"
+  echo "  0) Выход"
+  ask_required "Выбор"
+  case $REPLY in
+    1) ask_required "Новое имя (получится git-runner/<имя>/<площадка>)"; set_folder "$REPLY" ;;
+    2) place_args; RT=${RUNNER_TOKEN}
+       if [[ $SYS == 1 ]]; then ask_secret "Remove-токен GitHub для удаления текущего раннера"; RT=$REPLY; fi
+       RUNNER_TOKEN=$RT "$DIR/$SCRIPT" remove "${PLACE[@]}" || die "Не удалось удалить текущий раннер" ;;
+    *) exit 1 ;;
+  esac
+done

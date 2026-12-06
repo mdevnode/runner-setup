@@ -24,6 +24,7 @@ param(
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
+if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitea' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
 $Dir = Resolve-RunnerDir 'gitea' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')
 $exe = 'C:\act_runner\act_runner.exe'

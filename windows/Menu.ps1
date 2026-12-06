@@ -138,6 +138,26 @@ switch ($sys) {
         $script = 'Gitea-Runner.ps1'
     }
 }
+# Раннер с таким именем и площадкой уже существует? Предлагаем другое имя или удаление текущего.
+while ($true) {
+    $existing = Find-ExistingRunner $plat $p.Dir $p.Folder $p.ServiceUser
+    if (-not $existing) { break }
+    Write-Warn "Раннер с таким именем и площадкой уже существует: $existing"
+    Write-Host '  1) Выбрать другое имя'
+    Write-Host '  2) Удалить текущий раннер и установить заново'
+    Write-Host '  0) Выход'
+    switch (Read-Value 'Выбор' -Required) {
+        '1' { $p.Remove('Dir'); $p.Folder = Read-Value "Новое имя (получится git-runner\<имя>\$plat)" -Required }
+        '2' {
+            $rm = @{ Action = 'Remove' }
+            foreach ($k in 'Dir','Folder','ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
+            $saved = $env:RUNNER_TOKEN
+            if ($sys -eq '1') { $env:RUNNER_TOKEN = Read-Secret 'Remove-токен GitHub для удаления текущего раннера' }
+            try { & "$PSScriptRoot\$script" @rm } finally { $env:RUNNER_TOKEN = $saved }
+        }
+        default { return }
+    }
+}
 Write-Step "Запускаю: $script"
 try { & "$PSScriptRoot\$script" @p }
 finally { Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue }  # не оставляем секреты в сессии

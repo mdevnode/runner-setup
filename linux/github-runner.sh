@@ -36,6 +36,7 @@ latest_ver() {
 
 case $CMD in
   install)
+    check_exists
     [[ -n $URL ]] || die "Нужен --url"
     detect_arch; ensure_cmds curl tar jq
     ensure_user "$RUNNER_USER" "/home/$RUNNER_USER"

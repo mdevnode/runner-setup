@@ -32,6 +32,7 @@ GL_IMAGE=gitlab/gitlab-runner:latest
 
 case $CMD in
   install)
+    check_exists
     [[ -n $TOKEN ]] || die "Нужен --token (или RUNNER_TOKEN)"
     detect_arch; ensure_cmds curl git
     ensure_user "$RUNNER_USER" "/home/$RUNNER_USER"

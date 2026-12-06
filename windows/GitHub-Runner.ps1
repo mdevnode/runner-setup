@@ -28,6 +28,7 @@ param(
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
 if (-not $Token) { throw 'Нужен -Token (или RUNNER_TOKEN)' }
+if ($Action -eq 'Install') { Assert-RunnerNotExists 'github' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
 $Dir = Resolve-RunnerDir 'github' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')
 $container = "github-runner-$(Get-SafeName $Name)"
