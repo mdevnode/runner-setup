@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Подготовка Linux-хоста к работе раннера.
 # Использование: sudo ./prepare-env.sh [--full] [--docker] [--node] [--python] [--go] [--java] [--dotnet] [--rust] [--cloud] [--installers]
+#                         [--ruby] [--php] [--terraform] [--aws] [--azure] [--android] [--chrome] [--firefox]
 #   (без флагов) базовый набор: git, git-lfs, curl, jq, сборочные инструменты, cmake, python3+pip+venv
 #   --full       всё перечисленное ниже
 #   --docker     Docker Engine + compose + buildx
@@ -10,17 +11,23 @@
 #   --dotnet     .NET SDK (LTS)
 #   --rust       Rust (rustup, stable) — глобально в /usr/local
 #   --cloud      kubectl + Helm
+#   --ruby / --php (+composer) / --terraform / --aws (CLI v2) / --azure (CLI)
+#   --android    Android SDK (cmdline-tools, platform-tools, build-tools 34, platform 34; ставит JDK при необходимости), x86_64
+#   --chrome / --firefox  браузеры (Chrome: x86_64, иначе Chromium; Firefox — архив Mozilla)
 #   --installers инструменты создания пакетов: dpkg-deb (dpkg-dev, fakeroot) для .deb и appimagetool для AppImage
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
 DOCKER=0 NODE=0 GO=0 JAVA=0 DOTNET=0 RUST=0 CLOUD=0 INSTALLERS=0
+RUBY=0 PHP=0 TERRAFORM=0 AWS=0 AZURE=0 ANDROID=0 CHROME=0 FIREFOX=0
 for a in "$@"; do case $a in
-  --full) DOCKER=1 NODE=1 GO=1 JAVA=1 DOTNET=1 RUST=1 CLOUD=1 INSTALLERS=1 ;;
+  --full) DOCKER=1 NODE=1 GO=1 JAVA=1 DOTNET=1 RUST=1 CLOUD=1 INSTALLERS=1 RUBY=1 PHP=1 TERRAFORM=1 AWS=1 AZURE=1 ANDROID=1 CHROME=1 FIREFOX=1 ;;
   --docker) DOCKER=1 ;; --node) NODE=1 ;; --go) GO=1 ;; --java) JAVA=1 ;;
   --dotnet) DOTNET=1 ;; --rust) RUST=1 ;; --cloud) CLOUD=1 ;; --installers) INSTALLERS=1 ;;
+  --ruby) RUBY=1 ;; --php) PHP=1 ;; --terraform) TERRAFORM=1 ;; --aws) AWS=1 ;; --azure) AZURE=1 ;;
+  --android) ANDROID=1 ;; --chrome) CHROME=1 ;; --firefox) FIREFOX=1 ;;
   --python) ;;  # python входит в базовый набор
-  -h|--help) sed -n '2,14p' "$0"; exit 0 ;;
+  -h|--help) sed -n '2,18p' "$0"; exit 0 ;;
   *) die "Неизвестный аргумент: $a" ;;
 esac; done
 detect_arch
@@ -98,6 +105,90 @@ if [[ $CLOUD -eq 1 ]]; then
     log "Helm"; curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
   fi
 fi
+if [[ $RUBY -eq 1 ]] && ! have ruby; then
+  log "Ruby"
+  if have apt-get; then pkg_install ruby-full
+  elif have dnf || have yum || have zypper; then pkg_install ruby ruby-devel
+  elif have pacman; then pkg_install ruby
+  else warn "Ruby: неизвестный пакетный менеджер"; fi
+fi
+
+if [[ $PHP -eq 1 ]] && ! have php; then
+  log "PHP + Composer"
+  if have apt-get; then pkg_install php-cli php-mbstring php-xml php-curl php-zip
+  elif have dnf || have yum || have zypper; then pkg_install php-cli php-mbstring php-xml php-zip
+  elif have pacman; then pkg_install php
+  else warn "PHP: неизвестный пакетный менеджер"; fi
+  have composer || pkg_install composer || warn "composer не найден в репозиториях"
+fi
+
+if [[ $TERRAFORM -eq 1 ]] && ! have terraform; then
+  log "Terraform"
+  TV=$(curl -fsSL https://checkpoint-api.hashicorp.com/v1/check/terraform | jq -r .current_version)
+  curl -fsSL -o /tmp/terraform.zip "https://releases.hashicorp.com/terraform/$TV/terraform_${TV}_linux_${ARCH_GO}.zip"
+  unzip -oq /tmp/terraform.zip terraform -d /usr/local/bin; rm -f /tmp/terraform.zip
+fi
+
+if [[ $AWS -eq 1 ]] && ! have aws; then
+  log "AWS CLI v2"
+  case $(uname -m) in x86_64) AA=x86_64 ;; aarch64) AA=aarch64 ;; *) AA="" ;; esac
+  if [[ -n $AA ]]; then
+    curl -fsSL -o /tmp/awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-$AA.zip"
+    rm -rf /tmp/aws-install; unzip -oq /tmp/awscliv2.zip -d /tmp/aws-install
+    /tmp/aws-install/aws/install --update; rm -rf /tmp/aws-install /tmp/awscliv2.zip
+  else warn "AWS CLI: неподдерживаемая архитектура $(uname -m)"; fi
+fi
+
+if [[ $AZURE -eq 1 ]] && ! have az; then
+  log "Azure CLI"
+  if have apt-get; then curl -fsSL https://aka.ms/InstallAzureCLIDeb | bash
+  else
+    python3 -m venv /opt/azure-cli && /opt/azure-cli/bin/pip install --quiet azure-cli && ln -sf /opt/azure-cli/bin/az /usr/local/bin/az
+  fi
+fi
+
+if [[ $ANDROID -eq 1 ]]; then
+  log "Android SDK (command-line tools, platform-tools, build-tools 34, platform 34)"
+  have java || { warn "JDK не найден — ставлю OpenJDK 17"; pkg_install $(have apt-get && echo openjdk-17-jdk || echo java-17-openjdk-devel); }
+  export ANDROID_HOME=/opt/android-sdk
+  if [[ $(uname -m) != x86_64 ]]; then warn "Android command-line tools для Linux доступны только для x86_64 — пропускаю"
+  elif [[ ! -x $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager ]]; then
+    mkdir -p "$ANDROID_HOME/cmdline-tools"
+    curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+    unzip -oq /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"; rm -f /tmp/cmdline-tools.zip
+    rm -rf "$ANDROID_HOME/cmdline-tools/latest"; mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+    SDKM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
+    yes | "$SDKM" --licenses >/dev/null || true
+    "$SDKM" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+    printf 'export ANDROID_HOME=%s\nexport ANDROID_SDK_ROOT=%s\nexport PATH="$PATH:%s/cmdline-tools/latest/bin:%s/platform-tools"\n' \
+      "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" > /etc/profile.d/android-sdk.sh
+    log "ANDROID_HOME=$ANDROID_HOME (переменные в /etc/profile.d/android-sdk.sh; для systemd-раннера добавьте их в окружение сервиса)"
+  fi
+fi
+
+if [[ $CHROME -eq 1 ]] && ! have google-chrome && ! have google-chrome-stable; then
+  log "Google Chrome"
+  if [[ $(uname -m) == x86_64 ]] && have apt-get; then
+    curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/chrome.deb; rm -f /tmp/chrome.deb
+  elif [[ $(uname -m) == x86_64 ]] && { have dnf || have yum; }; then
+    pkg_install https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm
+  else
+    warn "Chrome доступен только для x86_64 (apt/dnf) — ставлю Chromium из репозитория"
+    pkg_install chromium || pkg_install chromium-browser || warn "Chromium не установлен"
+  fi
+fi
+
+if [[ $FIREFOX -eq 1 ]] && ! have firefox; then
+  log "Firefox (официальный архив Mozilla)"
+  case $(uname -m) in x86_64) FO=linux64 ;; aarch64) FO=linux64-aarch64 ;; *) FO="" ;; esac
+  if [[ -n $FO ]]; then
+    if have apt-get; then pkg_install libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libx11-xcb1 2>/dev/null || pkg_install libgtk-3-0 libdbus-glib-1-2 libasound2 libx11-xcb1 || true; fi
+    curl -fsSL "https://download.mozilla.org/?product=firefox-latest&os=$FO&lang=en-US" | tar -xJ -C /opt
+    ln -sf /opt/firefox/firefox /usr/local/bin/firefox
+  else warn "Firefox: неподдерживаемая архитектура $(uname -m)"; fi
+fi
+
 if [[ $INSTALLERS -eq 1 ]]; then
   log "Инструменты создания пакетов (.deb, AppImage)"
   if have apt-get; then pkg_install dpkg-dev fakeroot file squashfs-tools desktop-file-utils libfuse2 2>/dev/null || pkg_install dpkg-dev fakeroot file squashfs-tools desktop-file-utils libfuse2t64

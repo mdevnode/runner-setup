@@ -58,7 +58,7 @@ function Read-YesNo([string]$Prompt, [bool]$Default = $false) {
 
 function Invoke-PrepareEnv {
     Write-Host 'Набор инструментов для раннера:'
-    Write-Host '  1) Полный: git, сборка (MSVC), Python, Node, Go, Java, .NET, Rust, Docker, kubectl/helm, WiX/NSIS/Inno Setup (рекомендуется)'
+    Write-Host '  1) Полный: git, сборка (MSVC), Python, Node, Go, Java, .NET, Rust, Docker, kubectl/helm, WiX/NSIS/Inno Setup, Ruby, PHP, Terraform, AWS/Azure CLI, Android SDK, Chrome, Firefox (рекомендуется)'
     Write-Host '  2) Базовый: git, git-lfs, jq, 7-Zip, CMake, Ninja, Python'
     Write-Host '  3) Выборочно'
     $c = Read-Value 'Выбор' '1'
@@ -66,7 +66,7 @@ function Invoke-PrepareEnv {
     switch ($c) {
         '1' { $e.Full = $true }
         '2' { }
-        '3' { foreach ($t in 'BuildTools','Docker','Node','Go','Java','Dotnet','Rust','Cloud','Installers') { if (Read-YesNo "  Установить $t?") { $e[$t] = $true } } }
+        '3' { foreach ($t in 'BuildTools','Docker','Node','Go','Java','Dotnet','Rust','Cloud','Installers','Ruby','Php','Terraform','Aws','Azure','Android','Chrome','Firefox') { if (Read-YesNo "  Установить $t?") { $e[$t] = $true } } }
         default { throw 'Неизвестный пункт' }
     }
     & "$PSScriptRoot\Prepare-Env.ps1" @e

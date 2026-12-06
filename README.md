@@ -27,6 +27,14 @@
 | .NET | `--dotnet` / `-Dotnet` | .NET SDK (Linux — LTS, Windows — 8) |
 | Rust | `--rust` / `-Rust` | rustup + stable toolchain (на Linux — глобально в `/usr/local`) |
 | Cloud | `--cloud` / `-Cloud` | kubectl, Helm |
+| Ruby | `--ruby` / `-Ruby` | Linux: ruby-full (ruby + dev-заголовки); Windows: Ruby + MSYS2 DevKit 3.3 |
+| PHP | `--php` / `-Php` | PHP 8 CLI с mbstring/xml/curl/zip + Composer |
+| Terraform | `--terraform` / `-Terraform` | последний Terraform |
+| AWS CLI | `--aws` / `-Aws` | AWS CLI v2 |
+| Azure CLI | `--azure` / `-Azure` | Azure CLI (Linux не-apt: в venv `/opt/azure-cli`) |
+| Android SDK | `--android` / `-Android` | cmdline-tools, platform-tools, build-tools 34.0.0, платформа android-34, принятые лицензии; ставит JDK 17, если Java нет. `ANDROID_HOME`: `/opt/android-sdk` (Linux, только x86_64) / `C:\Android\sdk`. Для systemd-раннера добавьте переменные из `/etc/profile.d/android-sdk.sh` в окружение сервиса |
+| Chrome | `--chrome` / `-Chrome` | Google Chrome (Linux: x86_64 через deb/rpm, на других архитектурах — Chromium) |
+| Firefox | `--firefox` / `-Firefox` | Firefox (Linux: официальный архив Mozilla в `/opt/firefox`) |
 | Установщики | `--installers` / `-Installers` | Linux: `dpkg-deb` (dpkg-dev, fakeroot) для .deb и `appimagetool` для AppImage. Windows: WiX Toolset (`wix`, MSI), NSIS и Inno Setup (EXE) |
 | Всё | `--full` / `-Full` | все пункты выше |
 

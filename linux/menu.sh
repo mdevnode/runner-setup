@@ -68,7 +68,7 @@ done; }
 # Выбор набора инструментов -> ENV_ARGS
 choose_env() {
   echo "Набор инструментов для раннера:"
-  echo "  1) Полный: git, сборка, Python, Node, Go, Java, .NET, Rust, Docker, kubectl/helm, инструменты пакетов .deb/AppImage (рекомендуется)"
+  echo "  1) Полный: git, сборка, Python, Node, Go, Java, .NET, Rust, Docker, kubectl/helm, инструменты пакетов .deb/AppImage, Ruby, PHP, Terraform, AWS/Azure CLI, Android SDK, Chrome, Firefox (рекомендуется)"
   echo "  2) Базовый: git, git-lfs, jq, компиляторы, cmake, Python"
   echo "  3) Выборочно"
   ask "Выбор" 1
@@ -76,7 +76,7 @@ choose_env() {
   case $REPLY in
     1) ENV_ARGS=(--full) ;;
     2) ;;
-    3) local t; for t in docker node go java dotnet rust cloud installers; do
+    3) local t; for t in docker node go java dotnet rust cloud installers ruby php terraform aws azure android chrome firefox; do
          ask "  Установить $t? (y/N)" n; [[ $REPLY =~ ^[yYдД] ]] && ENV_ARGS+=("--$t")
        done ;;
     *) die "Неизвестный пункт" ;;
