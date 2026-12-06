@@ -10,7 +10,30 @@ ask() { # ask "Вопрос" [значение_по_умолчанию] -> REPLY
 }
 ask_required() { while :; do ask "$@"; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 # Имя раннера: только строчная кириллица, цифры и тире
-ask_name() { while :; do ask_required "$1"; REPLY=${REPLY,,}; validate_name "$REPLY" && return; done; }
+# Ввод имени с «живой» очисткой: недопустимые символы стираются сразу при наборе, заглавные становятся строчными.
+ask_name() {
+  local prompt=$1 buf="" c
+  while :; do
+    if [[ -t 0 ]]; then
+      printf '%s: ' "$prompt" >&2
+      buf=""
+      while IFS= read -rsn1 c; do
+        if [[ -z $c ]]; then break                                   # Enter
+        elif [[ $c == $'\x7f' || $c == $'\b' ]]; then              # Backspace
+          [[ -n $buf ]] && { buf=${buf%?}; printf '\b \b' >&2; }
+        else
+          c=$(clean_name "$c")                                       # lower + фильтр
+          [[ -n $c ]] && { buf+=$c; printf '%s' "$c" >&2; }
+        fi
+      done
+      echo >&2
+    else
+      read -r -p "$prompt: " buf; buf=$(clean_name "$buf")
+    fi
+    [[ -n $buf ]] && { REPLY=$buf; return; }
+    warn "Имя не может быть пустым: допустимы строчные кириллические буквы, цифры и тире"
+  done
+}
 ask_secret() { while :; do read -r -s -p "$1: " REPLY; echo; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 
 

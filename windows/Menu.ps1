@@ -14,11 +14,29 @@ function Read-Value([string]$Prompt, [string]$Default = '', [switch]$Required) {
         Write-Warn 'Поле обязательно'
     }
 }
+# Ввод имени с «живой» очисткой: недопустимые символы стираются сразу при наборе, заглавные становятся строчными.
 function Read-RunnerName([string]$Prompt) {
     while ($true) {
-        $v = (Read-Value $Prompt -Required).ToLowerInvariant()   # заглавные -> строчные
-        if (Test-RunnerName $v) { return $v }
-        Write-Warn 'Недопустимое имя: разрешены только строчные кириллические буквы, цифры и тире.'
+        $buf = ''
+        try {
+            Write-Host "${Prompt}: " -NoNewline
+            while ($true) {
+                $k = [Console]::ReadKey($true)
+                if ($k.Key -eq 'Enter') { break }
+                if ($k.Key -eq 'Backspace') {
+                    if ($buf.Length) { $buf = $buf.Substring(0, $buf.Length - 1); Write-Host "`b `b" -NoNewline }
+                    continue
+                }
+                $c = ([string]$k.KeyChar).ToLowerInvariant()
+                if ($c.Length -eq 1 -and (Test-RunnerName $c)) { $buf += $c; Write-Host $c -NoNewline }
+            }
+            Write-Host ''
+        } catch [InvalidOperationException] {
+            # ввод перенаправлен (не консоль): читаем строку и чистим целиком
+            $buf = (-join ((Read-Host $Prompt).ToLowerInvariant().ToCharArray() | Where-Object { Test-RunnerName ([string]$_) }))
+        }
+        if ($buf) { return $buf }
+        Write-Warn 'Имя не может быть пустым: допустимы строчные кириллические буквы, цифры и тире.'
     }
 }
 function Read-Secret([string]$Prompt) {
