@@ -1,8 +1,9 @@
 ﻿<#
 .SYNOPSIS  Интерактивное меню: выбор системы CI, запрос параметров и запуск нужного скрипта.
-.EXAMPLE   .\Menu.ps1   (PowerShell от администратора)
+.EXAMPLE   .\menu-windows.ps1   (PowerShell от администратора)
 #>
-. "$PSScriptRoot\Common.ps1"
+$WinDir = Join-Path $PSScriptRoot 'windows'   # скрипты лежат в windows\ рядом с этим меню
+. "$WinDir\Common.ps1"
 Assert-Admin
 
 function Read-Value([string]$Prompt, [string]$Default = '', [switch]$Required) {
@@ -93,7 +94,7 @@ function Invoke-PrepareEnv {
     }
     $e = @{}
     if (& $allOn) { $e.Full = $true } else { foreach ($k in $keys) { if ($sel[$k]) { $e[$k] = $true } } }
-    & "$PSScriptRoot\Prepare-Env.ps1" @e
+    & "$WinDir\Prepare-Env.ps1" @e
 }
 
 
@@ -147,9 +148,9 @@ switch ($sys) {
         $r = Read-Value 'Какой раннер удалить? 1) GitHub 2) GitLab 3) Gitea' -Required
         switch ($r) {
             '1' { $pl = Read-Placement 'github' 'Remove'; Assert-Placement $pl; $env:RUNNER_TOKEN = Read-Secret 'Remove-токен GitHub'
-                  try { & "$PSScriptRoot\GitHub-Runner.ps1" -Action Remove @pl } finally { Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue } }
-            '2' { $pl = Read-Placement 'gitlab' 'Remove'; Assert-Placement $pl; & "$PSScriptRoot\GitLab-Runner.ps1" -Action Remove @pl }
-            '3' { $pl = Read-Placement 'gitea' 'Remove'; Assert-Placement $pl; & "$PSScriptRoot\Gitea-Runner.ps1" -Action Remove @pl }
+                  try { & "$WinDir\GitHub-Runner.ps1" -Action Remove @pl } finally { Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue } }
+            '2' { $pl = Read-Placement 'gitlab' 'Remove'; Assert-Placement $pl; & "$WinDir\GitLab-Runner.ps1" -Action Remove @pl }
+            '3' { $pl = Read-Placement 'gitea' 'Remove'; Assert-Placement $pl; & "$WinDir\Gitea-Runner.ps1" -Action Remove @pl }
             default { throw 'Неизвестный пункт' }
         }
         return
@@ -207,11 +208,11 @@ while ($true) {
             foreach ($k in 'Dir','Folder','ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
             $saved = $env:RUNNER_TOKEN
             if ($sys -eq '1') { $env:RUNNER_TOKEN = Read-Secret 'Remove-токен GitHub для удаления текущего раннера' }
-            try { & "$PSScriptRoot\$script" @rm } finally { $env:RUNNER_TOKEN = $saved }
+            try { & "$WinDir\$script" @rm } finally { $env:RUNNER_TOKEN = $saved }
         }
         default { return }
     }
 }
 Write-Step "Запускаю: $script"
-try { & "$PSScriptRoot\$script" @p }
+try { & "$WinDir\$script" @p }
 finally { Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue }  # не оставляем секреты в сессии
