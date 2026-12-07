@@ -150,6 +150,6 @@ function Assert-ServiceAccount([string]$User, [string]$Password) {
     if (-not $User) { return }
     if (Test-BuiltinAccount $User) { Write-Step "Учётная запись $User встроенная: пароль и проверка входа не нужны"; return }
     if (-not $Password) { throw "Для учётной записи $User нужен пароль: переменная RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки)." }
-    if (-not (Test-WindowsLogon $User $Password)) { throw "Не удалось войти от имени $User: неверный пароль, учётная запись не существует, отключена или заблокирована." }
+    if (-not (Test-WindowsLogon $User $Password)) { throw "Не удалось войти от имени ${User}: неверный пароль, учётная запись не существует, отключена или заблокирована." }
     Write-Step "Вход от имени $User проверен"
 }
