@@ -153,3 +153,40 @@ function Assert-ServiceAccount([string]$User, [string]$Password) {
     if (-not (Test-WindowsLogon $User $Password)) { throw "Не удалось войти от имени ${User}: неверный пароль, учётная запись не существует, отключена или заблокирована." }
     Write-Step "Вход от имени $User проверен"
 }
+# Выдать учётной записи право «Вход в качестве службы» (SeServiceLogonRight) через secedit
+function Grant-LogonAsService([string]$Account) {
+    $sid = (New-Object Security.Principal.NTAccount($Account)).Translate([Security.Principal.SecurityIdentifier]).Value
+    $cfg = Join-Path $env:TEMP "rs-sec-$PID.inf"; $db = Join-Path $env:TEMP "rs-sec-$PID.sdb"
+    try {
+        secedit /export /cfg $cfg /areas USER_RIGHTS | Out-Null
+        [string[]]$lines = @(Get-Content $cfg -Encoding Unicode)
+        $i = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l -match '^SeServiceLogonRight' })
+        if ($i -ge 0) {
+            if ($lines[$i] -match [regex]::Escape($sid)) { return }
+            $lines[$i] = $lines[$i].TrimEnd() + ",*$sid"
+        } else {
+            $p = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l -match '^\[Privilege Rights\]' })
+            if ($p -lt 0) { throw 'Не удалось изменить права: нет секции Privilege Rights' }
+            $lines = $lines[0..$p] + "SeServiceLogonRight = *$sid" + $lines[($p + 1)..($lines.Count - 1)]
+        }
+        Set-Content $cfg $lines -Encoding Unicode
+        secedit /configure /db $db /cfg $cfg /areas USER_RIGHTS | Out-Null
+        if ($LASTEXITCODE) { throw "secedit завершился с кодом $LASTEXITCODE" }
+        Write-Step "Право «Вход в качестве службы» выдано: $Account"
+    } finally { Remove-Item $cfg, $db -Force -ErrorAction SilentlyContinue }
+}
+# Создать локального пользователя для раннера. Пароль — SecureString. Группы: Administrators / docker-users по флагам.
+function New-RunnerUser([string]$Name, [Security.SecureString]$Password, [bool]$Admin, [bool]$DockerUsers) {
+    if (Get-LocalUser -Name $Name -ErrorAction SilentlyContinue) { throw "Пользователь $Name уже существует" }
+    Write-Step "Создаю локального пользователя $Name"
+    New-LocalUser -Name $Name -Password $Password -PasswordNeverExpires -UserMayNotChangePassword -Description 'CI runner' | Out-Null
+    if ($Admin) {
+        $adm = ([Security.Principal.SecurityIdentifier]'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
+        Add-LocalGroupMember -Group $adm -Member $Name; Write-Step "Добавлен в $adm"
+    }
+    if ($DockerUsers) {
+        if (Get-LocalGroup -Name 'docker-users' -ErrorAction SilentlyContinue) { Add-LocalGroupMember -Group 'docker-users' -Member $Name; Write-Step 'Добавлен в docker-users' }
+        else { Write-Warn 'Группа docker-users не найдена (Docker Desktop ещё не установлен): добавьте пользователя позже' }
+    }
+    Grant-LogonAsService "$env:COMPUTERNAME\$Name"
+}

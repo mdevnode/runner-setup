@@ -35,6 +35,31 @@ ensure_cmds() {
   [[ ${#missing[@]} -eq 0 ]] || { log "Устанавливаю: ${missing[*]}"; pkg_install "${missing[@]}"; }
 }
 
+# ── WSL ──
+is_wsl() { [[ -n ${WSL_DISTRO_NAME:-} ]] || grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null; }
+has_systemd() { [[ -d /run/systemd/system ]]; }
+# Включить systemd в WSL через /etc/wsl.conf (вступает в силу после `wsl --shutdown`)
+enable_wsl_systemd() {
+  local f=${WSL_CONF:-/etc/wsl.conf}
+  grep -qE '^\s*systemd\s*=\s*true' "$f" 2>/dev/null && return 0
+  if grep -q '^\[boot\]' "$f" 2>/dev/null; then sed -i '/^\[boot\]/a systemd=true' "$f"
+  else printf '\n[boot]\nsystemd=true\n' >> "$f"; fi
+  log "В $f включён systemd"
+}
+# Проверка окружения перед установкой. $1 — режим (native|docker). Код 4 — нужен перезапуск WSL.
+check_platform() {
+  is_wsl || return 0
+  log "Обнаружен WSL (${WSL_DISTRO_NAME:-?})"
+  if [[ $1 == native ]] && ! has_systemd; then
+    warn "Нативный режим использует systemd, а в этом WSL он не запущен."
+    enable_wsl_systemd
+    warn "Выполните в Windows: wsl --shutdown, затем снова откройте дистрибутив и повторите установку."
+    exit 4
+  fi
+  has_systemd || warn "systemd в WSL выключен: службы Docker запускаются через 'service'."
+  return 0
+}
+
 # Создать системного пользователя для раннера, если его нет
 ensure_user() {
   local u=$1 home=$2
@@ -108,6 +133,7 @@ ensure_docker() {
   command -v docker >/dev/null && return 0
   log "Docker не найден — устанавливаю"
   "$(dirname "${BASH_SOURCE[0]}")/prepare-env.sh" --docker
+  if is_wsl && ! has_systemd && ! docker info >/dev/null 2>&1; then service docker start || warn "Не удалось запустить dockerd: service docker start"; fi
 }
 
 # Маркер установки: режим и имя контейнера, нужны для remove

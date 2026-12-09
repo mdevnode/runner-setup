@@ -39,6 +39,7 @@ latest_ver() {
 case $CMD in
   install)
     check_exists
+    check_platform "$MODE"
     [[ -n $URL ]] || die "Нужен --url"
     detect_arch; ensure_cmds curl tar jq
     setup_runner_user "$RUNNER_USER"

@@ -31,6 +31,7 @@ CONTAINER="gitea-runner-$(sanitize "$NAME")"
 case $CMD in
   install)
     check_exists
+    check_platform "$MODE"
     [[ -n $URL && -n $TOKEN ]] || die "Нужны --url и --token"
     detect_arch; ensure_cmds curl jq
     setup_runner_user "$RUNNER_USER"
