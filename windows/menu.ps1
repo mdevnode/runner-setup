@@ -65,7 +65,7 @@ function Read-RunnerName([string]$Prompt) {
             $buf = (-join ((Read-Host $Prompt).ToLowerInvariant().ToCharArray() | Where-Object { Test-RunnerName ([string]$_) }))
         }
         if ($buf) { return $buf }
-        Write-Warn 'Имя не может быть пустым: допустимы строчные кириллические буквы, цифры и тире.'
+        Write-Warn 'Имя не может быть пустым: допустимы строчные латинские буквы, цифры и тире.'
     }
 }
 # Повторная проверка перед запуском: имя не пустое и соответствует правилу
@@ -319,7 +319,7 @@ function Step-Place {
     Write-Host '  3) Свой путь'
     $w.DirDesc = "$profile_\runner"
     switch (Read-Value 'Выбор' '1') {
-        '2' { $r.Folder = Read-RunnerName 'Имя — строчная кириллица, цифры, тире'; $w.DirDesc = "$profile_\git-runner\$($r.Folder)\$($w.Plat)" }
+        '2' { $r.Folder = Read-RunnerName 'Имя — строчная латиница, цифры, тире'; $w.DirDesc = "$profile_\git-runner\$($r.Folder)\$($w.Plat)" }
         '3' { $r.Dir = Read-Value 'Полный путь' -Required; $w.DirDesc = $r.Dir }
     }
     $w.Place = $r
@@ -488,7 +488,7 @@ function Invoke-Plan {
             Write-Warn "Раннер с таким именем и площадкой уже существует: $existing"
             Write-Host '  1) Выбрать другое имя'; Write-Host '  2) Удалить текущий раннер и установить заново'; Write-Host '  0) Выход'
             switch (Read-Value 'Выбор' -Required) {
-                '1' { $p.Remove('Dir'); $p.Folder = Read-RunnerName 'Новое имя — строчная кириллица, цифры, тире' }
+                '1' { $p.Remove('Dir'); $p.Folder = Read-RunnerName 'Новое имя — строчная латиница, цифры, тире' }
                 '2' {
                     Assert-Placement $p
                     $rm = @{ Action = 'Remove' }

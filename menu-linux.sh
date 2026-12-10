@@ -40,7 +40,7 @@ ask() { # ask "Вопрос" [значение_по_умолчанию] -> REPLY
 }
 ask_required() { while :; do ask "$@"; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
 ask_secret() { while :; do read -r -s -p "${B}›${RS} $1 ${D}(ввод скрыт)${RS}: " REPLY; echo; [[ -n $REPLY ]] && return; warn "Поле обязательно"; done; }
-# Имя раннера: только строчная кириллица, цифры и тире
+# Имя раннера: только строчная латиница, цифры и тире
 # Ввод имени с «живой» очисткой: недопустимые символы стираются сразу при наборе, заглавные становятся строчными.
 ask_name() {
   local prompt=$1 buf="" c
@@ -62,7 +62,7 @@ ask_name() {
       read -r -p "$prompt: " buf; buf=$(clean_name "$buf")
     fi
     [[ -n $buf ]] && { REPLY=$buf; return; }
-    warn "Имя не может быть пустым: допустимы строчные кириллические буквы, цифры и тире"
+    warn "Имя не может быть пустым: допустимы строчные латинские буквы, цифры и тире"
   done
 }
 ask_secret_opt() { read -r -s -p "${B}›${RS} $1: " REPLY; echo; }   # скрытый ввод, можно пустое
@@ -331,7 +331,7 @@ step_place() {
   DIRDESC="$home/runner"
   ask "Выбор" 1
   case $REPLY in
-    2) ask_name "Имя — строчная кириллица, цифры, тире"; COMMON_ARGS+=(--folder "$REPLY"); DIRDESC="$home/git-runner/$REPLY/$PLAT" ;;
+    2) ask_name "Имя — строчная латиница, цифры, тире"; COMMON_ARGS+=(--folder "$REPLY"); DIRDESC="$home/git-runner/$REPLY/$PLAT" ;;
     3) ask_required "Полный путь"; COMMON_ARGS+=(--dir "$REPLY"); DIRDESC=$REPLY ;;
   esac
   return 0
@@ -454,7 +454,7 @@ while :; do
   echo "  0) Выход"
   ask_required "Выбор"
   case $REPLY in
-    1) ask_name "Новое имя — строчная кириллица, цифры, тире"; set_folder "$REPLY" ;;
+    1) ask_name "Новое имя — строчная латиница, цифры, тире"; set_folder "$REPLY" ;;
     2) place_args; recheck_names "${PLACE[@]}"; RT=${RUNNER_TOKEN}
        if [[ $SYS == 1 ]]; then ask_secret "Remove-токен GitHub для удаления текущего раннера"; RT=$REPLY; fi
        RUNNER_TOKEN=$RT "$DIR/$SCRIPT" remove "${PLACE[@]}" || die "Не удалось удалить текущий раннер" ;;
