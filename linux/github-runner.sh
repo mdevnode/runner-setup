@@ -51,7 +51,7 @@ case $CMD in
       grant_docker "$RUNNER_USER"
       if [[ ! -x $RUNNER_DIR/config.sh ]]; then
         VER=$(latest_ver); log "Скачиваю runner $VER ($ARCH_GH)"
-        curl -fsSL "https://github.com/actions/runner/releases/download/v${VER}/actions-runner-linux-${ARCH_GH}-${VER}.tar.gz" | tar xz -C "$RUNNER_DIR"
+        run_sh "curl -fsSL 'https://github.com/actions/runner/releases/download/v${VER}/actions-runner-linux-${ARCH_GH}-${VER}.tar.gz' | tar xz -C '$RUNNER_DIR'"
       fi
       chown -R "$RUNNER_USER": "$RUNNER_DIR"
       "$RUNNER_DIR/bin/installdependencies.sh" || warn "installdependencies.sh завершился с ошибкой"
@@ -68,7 +68,7 @@ case $CMD in
       log "Собираю образ gh-runner:$VER"
       sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/build"
       cp "$DIR/../docker/github-runner/"{Dockerfile,entrypoint.sh} "$RUNNER_DIR/build/"; chown -R "$RUNNER_USER": "$RUNNER_DIR/build"
-      docker build -t "gh-runner:$VER" --build-arg RUNNER_VERSION="$VER" --build-arg ARCH="$ARCH_GH" \
+      run docker build -t "gh-runner:$VER" --build-arg RUNNER_VERSION="$VER" --build-arg ARCH="$ARCH_GH" \
         --build-arg UID="$(id -u "$RUNNER_USER")" --build-arg GID="$(id -g "$RUNNER_USER")" "$RUNNER_DIR/build"
       sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/data"
       write_envfile "$RUNNER_DIR/.env" "RUNNER_URL=$URL" "RUNNER_TOKEN=$TOKEN" "RUNNER_NAME=$NAME" \
@@ -78,7 +78,7 @@ case $CMD in
         DARGS+=(-v /var/run/docker.sock:/var/run/docker.sock --group-add "$(stat -c %g /var/run/docker.sock)")
       fi
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-      docker run "${DARGS[@]}" "gh-runner:$VER"
+      run docker run "${DARGS[@]}" "gh-runner:$VER"
       write_marker docker "$CONTAINER"
       log "Готово: docker logs -f $CONTAINER"
     fi

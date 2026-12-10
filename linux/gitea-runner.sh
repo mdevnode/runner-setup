@@ -43,7 +43,7 @@ case $CMD in
       if [[ ! -x $BIN ]]; then
         VER=$(curl -fsSL https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest | jq -r .tag_name | sed 's/^v//')
         [[ -n $VER && $VER != null ]] || die "Не удалось получить версию"
-        curl -fsSL -o "$BIN" "https://dl.gitea.com/act_runner/${VER}/act_runner-${VER}-linux-${ARCH_GO}"
+        run curl -fsSL -o "$BIN" "https://dl.gitea.com/act_runner/${VER}/act_runner-${VER}-linux-${ARCH_GO}"
         chmod +x "$BIN"
       fi
       grant_docker "$RUNNER_USER"
@@ -79,7 +79,7 @@ UNITEOF
       if [[ $SOCK -eq 1 && -S /var/run/docker.sock ]]; then DARGS+=(-v /var/run/docker.sock:/var/run/docker.sock)
       else warn "docker.sock не проброшен (нужен флаг --docker-socket): задания в контейнерах работать не будут"; fi
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-      docker run "${DARGS[@]}" gitea/act_runner:latest
+      run docker run "${DARGS[@]}" gitea/act_runner:latest
       write_marker docker "$CONTAINER"; log "Готово: docker logs -f $CONTAINER"
     fi
     ;;
