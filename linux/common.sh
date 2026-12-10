@@ -124,11 +124,20 @@ resolve_runner_dir() {
 # Создать каталог от имени пользователя (чтобы родительские каталоги тоже принадлежали ему)
 prepare_dir() { sudo -u "$RUNNER_USER" -H mkdir -p "$RUNNER_DIR"; }
 
+# Docker установлен и демон отвечает
+docker_ready() { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; }
+
 ensure_docker() {
-  command -v docker >/dev/null && return 0
-  log "Docker не найден — устанавливаю"
-  "$(dirname "${BASH_SOURCE[0]}")/prepare-env.sh" --docker
-  if is_wsl && ! has_systemd && ! docker info >/dev/null 2>&1; then service docker start || warn "Не удалось запустить dockerd: service docker start"; fi
+  if ! command -v docker >/dev/null; then
+    log "Docker не найден — устанавливаю"
+    "$(dirname "${BASH_SOURCE[0]}")/prepare-env.sh" --docker || warn "Установка Docker завершилась с ошибкой"
+    command -v docker >/dev/null || die "Docker не установлен. Установите вручную (https://docs.docker.com/engine/install/) или запустите: sudo ./linux/prepare-env.sh --docker. Либо используйте нативный режим: --mode native."
+  fi
+  if ! docker info >/dev/null 2>&1; then
+    if is_wsl && ! has_systemd; then service docker start || warn "Не удалось запустить dockerd: service docker start"
+    else systemctl start docker 2>/dev/null || true; fi
+    docker info >/dev/null 2>&1 || die "Docker установлен, но демон не запущен. Запустите: sudo systemctl start docker (в WSL без systemd: sudo service docker start)."
+  fi
 }
 
 # Маркер установки: режим и имя контейнера, нужны для remove

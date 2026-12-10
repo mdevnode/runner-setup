@@ -1,7 +1,7 @@
 ﻿<#
 .SYNOPSIS  GitLab Runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
-  .\GitLab-Runner.ps1 -Action Install -Url https://gitlab.example.com -Token glrt-XXXX [-Mode Native|Docker]
+  .\GitLab-Runner.ps1 -Action Install -Url https://gitlab.example.com -Token glrt-XXXX [-Mode Native|Docker] [-ContainerOs Linux|Windows]
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker] [-DockerSocket]
   .\GitLab-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
@@ -14,6 +14,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
     [ValidateSet('Native','Docker')][string]$Mode = 'Native',
+    [ValidateSet('Linux','Windows')][string]$ContainerOs = 'Linux',
     [string]$Url = 'https://gitlab.com',
     [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
@@ -51,6 +52,7 @@ switch ($Action) {
         if ($Executor -like 'docker*') { $reg += @('--docker-image',$Image) }
         if ($Mode -eq 'Native') {
             if ($Executor -eq 'docker') { throw 'Для нативного режима используйте executor shell или docker-windows' }
+            if ($Executor -eq 'docker-windows') { Assert-Docker }   # нужен Docker Desktop в режиме Windows-контейнеров; без него — executor shell
             if (-not (Test-Path $exe)) {
                 New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
                 $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
@@ -66,7 +68,22 @@ switch ($Action) {
             Set-Marker $Dir 'native'; Write-Step "Готово: служба $service"
         } else {
             if ($Executor -eq 'docker-windows') { throw 'В Docker-режиме используйте executor shell или docker' }
-            Assert-Docker
+            if ($ContainerOs -eq 'Windows') {
+                if ($Executor -ne 'shell') { throw 'Для Windows-контейнера доступен только executor shell (PowerShell внутри контейнера)' }
+                Assert-Docker 'windows'
+                Write-Step 'Собираю образ gl-runner-win (Windows-контейнер)'
+                New-Item -ItemType Directory -Force "$Dir\build", "$Dir\data" | Out-Null
+                Copy-Item (Join-Path $PSScriptRoot '..\docker\gitlab-runner-windows\*') "$Dir\build" -Force
+                $garch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
+                Invoke-Docker build -t gl-runner-win --build-arg "ARCH=$garch" "$Dir\build"
+                Write-EnvFile "$Dir\.env" @("CI_SERVER_URL=$Url","CI_SERVER_TOKEN=$Token","RUNNER_NAME=$Name")
+                docker rm -f $container *> $null
+                Invoke-Docker run -d --name $container --restart unless-stopped --env-file "$Dir\.env" -v "$Dir\data:C:\data" gl-runner-win
+                Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
+                Remove-Item Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
+                return
+            }
+            Assert-Docker 'linux'
             Invoke-Docker run --rm -e CI_SERVER_TOKEN -v "${cfgDir}:/etc/gitlab-runner" $glImage @reg
             $run = @('run','-d','--name',$container,'--restart','unless-stopped','-v',"${cfgDir}:/etc/gitlab-runner")
             if ($Executor -eq 'docker') {
@@ -82,8 +99,10 @@ switch ($Action) {
         if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
             $c = Get-Marker $Dir 'CONTAINER'
-            docker exec $c gitlab-runner unregister --all-runners
-            docker rm -f $c | Out-Null
+            if (Test-DockerReady) {
+                docker exec $c gitlab-runner unregister --all-runners
+                docker rm -f $c | Out-Null
+            } else { Write-Warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе" }
         } else {
             & $exe stop --service $service; & $exe unregister --all-runners --config $cfg; & $exe uninstall --service $service
         }

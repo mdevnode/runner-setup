@@ -77,8 +77,10 @@ case $CMD in
     [[ -d $RUNNER_DIR ]] || die "Каталог $RUNNER_DIR не найден"
     if [[ $(marker_get MODE) == docker ]]; then
       C=$(marker_get CONTAINER)
-      docker exec "$C" gitlab-runner unregister --all-runners || warn "Не удалось снять регистрацию"
-      docker rm -f "$C" || true
+      if docker_ready; then
+        docker exec "$C" gitlab-runner unregister --all-runners || warn "Не удалось снять регистрацию"
+        docker rm -f "$C" || true
+      else warn "Docker не установлен или не запущен: контейнер $C не остановлен, регистрацию удалите вручную в веб-интерфейсе"; fi
     else
       CFG=$RUNNER_DIR/config/config.toml
       "$BIN" stop --service "$SERVICE" || true

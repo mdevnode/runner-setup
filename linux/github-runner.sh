@@ -87,8 +87,10 @@ case $CMD in
     [[ -d $RUNNER_DIR ]] || die "Каталог $RUNNER_DIR не найден"
     if [[ $(marker_get MODE) == docker ]]; then
       C=$(marker_get CONTAINER)
-      ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner "$C" ./config.sh remove || warn "Не удалось снять регистрацию"
-      docker rm -f "$C" || true
+      if docker_ready; then
+        ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner "$C" ./config.sh remove || warn "Не удалось снять регистрацию"
+        docker rm -f "$C" || true
+      else warn "Docker не установлен или не запущен: контейнер $C не остановлен, регистрацию удалите вручную в веб-интерфейсе"; fi
     else
       cd "$RUNNER_DIR"; ./svc.sh stop || true; ./svc.sh uninstall || true
       ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh remove
