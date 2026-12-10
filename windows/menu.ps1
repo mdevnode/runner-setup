@@ -123,7 +123,7 @@ function Read-YesNo([string]$Prompt, [bool]$Default = $false) {
 # Чекбоксы стеков. Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
 # «Full package» = все остальные пункты: ввод 0 отмечает/снимает все; сам он отмечен, только когда отмечены все.
 $script:Stacks = [ordered]@{
-    BuildTools='Visual Studio Build Tools (MSVC)'; Docker='Docker Desktop'; Node='Node.js LTS'; Go='Go'
+    BuildTools='Visual Studio Build Tools (MSVC)'; Docker='Docker Desktop'; Node='Node.js'; Go='Go'
     Java='Temurin JDK 17 + Maven'; Dotnet='.NET SDK 8'; Rust='Rust (rustup)'; Cloud='kubectl + Helm'
     Installers='Установщики: WiX v4+, NSIS, Inno Setup'; Wix3='WiX Toolset 3.14'; Ruby='Ruby + DevKit'; Php='PHP + Composer'
     Terraform='Terraform'; Aws='AWS CLI v2'; Azure='Azure CLI'; Android='Android SDK'; Ndk='Android NDK (включает Android SDK)'
@@ -131,14 +131,14 @@ $script:Stacks = [ordered]@{
     Utils='yq, shellcheck, zstd'; Llvm='Clang / LLVM'; Mingw='MSYS2 (gcc, gdb)'; Gradle='Gradle (включает JDK)'
     Pwsh='PowerShell 7 + Pester + PSScriptAnalyzer'; Podman='Podman'; Packer='Packer'; Gcloud='Google Cloud CLI'
     Chocolatey='Chocolatey'
-    Jdks='JDK 8, 11, 17, 21, 25 (Temurin)'; Dotnetall='.NET SDK 8, 9, 10'; Kotlin='Kotlin'; Swift='Swift'; Bazel='Bazel (Bazelisk)'
+    Jdks='Temurin JDK (несколько версий)'; Dotnetall='.NET SDK (несколько версий)'; Kotlin='Kotlin'; Swift='Swift'; Bazel='Bazel (Bazelisk)'
     Haskell='Haskell: GHC, Cabal, Stack (через Chocolatey)'; Julia='Julia'; R='R'; Perl='Strawberry Perl'; Miniconda='Miniconda'
     Pipx='pipx'; Vcpkg='vcpkg'; Ant='Apache Ant'; Sbt='sbt'; Databases='PostgreSQL, MySQL, MongoDB (службы выключены)'
     Webservers='nginx, Apache (через Chocolatey; службы выключены)'; Bicep='Bicep'; Azcopy='AzCopy'; Sam='AWS SAM CLI + Session Manager plugin'
     Kind='Kind, Minikube, Kustomize'; Azdevops='Azure CLI: расширение azure-devops'; Selenium='Selenium server'; Edge='Microsoft Edge'
     Imagemagick='ImageMagick'; Winappdriver='WinAppDriver'; Androidextra='Android: эмулятор, платформы 35/36, build-tools 35/36, CMake'
     Npmtools='Node-инструменты: newman, lerna, parcel, yarn'; Fastlane='Fastlane'; Pulumi='Pulumi'
-    Nvm='nvm-windows'; Pythons='uv, Python 3.10–3.14, PyPy, Poetry'; Phpextras='PHPUnit'; Codeql='CodeQL bundle (~1 ГБ)'
+    Nvm='nvm-windows'; Pythons='Python (py launcher), PyPy, Poetry'; Phpextras='PHPUnit'; Codeql='CodeQL bundle (~1 ГБ)'
     Pwshmodules='PowerShell: модули Az, Microsoft.Graph, AWSPowerShell'; Security='trivy, grype, syft, cosign, hadolint, gitleaks'
     K8stools='k9s, argocd, flux, skaffold'; Iactools='tflint, terragrunt, terraform-docs, checkov'; Golangci='golangci-lint'
     Buildcache='sccache, ccache'; Webtools='pnpm, Deno, Bun'; Zig='Zig'; Erlang='Erlang + Elixir'; Flutter='Flutter / Dart'
@@ -154,6 +154,7 @@ if ($script:Lang -eq 'en') {
         Androidextra='Android: emulator, platforms 35/36, build-tools 35/36, CMake'; Npmtools='Node tools: newman, lerna, parcel, yarn'
         Codeql='CodeQL bundle (~1 GB)'; Pwshmodules='PowerShell: Az, Microsoft.Graph, AWSPowerShell modules'; Playwright='Playwright + browsers'
         Vs='Visual Studio 2022 Community (check the license)'; Wsl='WSL (reboot required)'
+        Jdks='Temurin JDK (several versions)'; Dotnetall='.NET SDK (several versions)'
     }
     foreach ($k in $en.Keys) { $script:Stacks[$k] = $en[$k] }
 }
@@ -161,6 +162,61 @@ $script:GroupEn = @{
     'Языки и рантаймы' = 'Languages and runtimes'; 'Сборка и компиляторы' = 'Build and compilers'; 'Контейнеры и облако' = 'Containers and cloud'
     'Базы и сервисы' = 'Databases and services'; 'Android и мобильные' = 'Android and mobile'; 'Браузеры и тесты' = 'Browsers and testing'
     'Установщики' = 'Installers'; 'Безопасность' = 'Security'; 'Инструменты' = 'Tools'
+}
+# ───────────────────────── версии: несколько рядом ─────────────────────────
+# Стеки с выбором версий: VerOpts — что можно выбрать, VerSel — отмечено, VerDef — версия по умолчанию (PATH, py.ini, JAVA_HOME).
+# В Prepare-Env.ps1 уходят как -PythonVersion '3.9,3.12' -PythonDefault 3.12. Пустой VerSel — прежнее поведение стека.
+$script:VerOpts = [ordered]@{ Pythons = '3.8 3.9 3.10 3.11 3.12 3.13 3.14'; Node = '18 20 22 24 26'; Jdks = '8 11 17 21 25'; Go = '1.23 1.24 1.25 1.26 1.27'; Dotnetall = '6 8 9 10 11' }
+$script:VerSel = @{ Pythons = @('3.9', '3.10', '3.11', '3.12', '3.13', '3.14'); Node = @('22', '24', '26'); Jdks = @('8', '11', '17', '21', '25'); Go = @('1.25', '1.26'); Dotnetall = @('8', '9', '10') }
+$script:VerDef = @{ Pythons = '3.12'; Node = '24'; Jdks = '17'; Go = '1.26'; Dotnetall = '' }
+$script:VerName = @{ Pythons = 'Python'; Node = 'Node.js'; Jdks = 'JDK'; Go = 'Go'; Dotnetall = '.NET' }
+$script:VerParam = @{ Pythons = 'Python'; Node = 'Node'; Jdks = 'Java'; Go = 'Go'; Dotnetall = 'Dotnet' }
+function Test-HasVers([string]$k) { $script:VerOpts.Contains($k) }
+function Test-VerOn([string]$k, [string]$v) { @($script:VerSel[$k]) -contains $v }
+function Switch-Version([string]$k, [string]$v) {   # отметить/снять версию (порядок — как в VerOpts)
+    $on = -not (Test-VerOn $k $v)
+    $script:VerSel[$k] = @(($script:VerOpts[$k] -split ' ') | Where-Object { if ($_ -eq $v) { $on } else { Test-VerOn $k $_ } })
+    if ($k -ne 'Dotnetall' -and -not (Test-VerOn $k $script:VerDef[$k])) {   # по умолчанию — новейшая из оставшихся
+        $script:VerDef[$k] = $(if (@($script:VerSel[$k]).Count) { @($script:VerSel[$k])[-1] } else { '' })
+    }
+    if (@($script:VerSel[$k]).Count) { $script:Sel[$k] = $true }
+}
+function Set-DefaultVersion([string]$k, [string]$v) { if ($k -eq 'Dotnetall') { return }; if (-not (Test-VerOn $k $v)) { Switch-Version $k $v }; $script:VerDef[$k] = $v }
+function Get-VerSummary([string]$k) {
+    $s = @($script:VerSel[$k]); if (-not $s.Count) { return (T 'набор по умолчанию' 'default set') }
+    $t = $s -join ' '; if ($k -ne 'Dotnetall' -and $script:VerDef[$k]) { $t += " ★$($script:VerDef[$k])" }; return $t
+}
+function Get-StackLabel([string]$k) { if (Test-HasVers $k) { "$($script:Stacks[$k]) · $(Get-VerSummary $k)" } else { $script:Stacks[$k] } }
+function Get-EnvArgs {   # аргументы Prepare-Env.ps1 по отметкам и версиям
+    $e = @{}
+    if (Test-AllSelected) { $e.Full = $true } else { foreach ($k in $script:Stacks.Keys) { if ($script:Sel[$k]) { $e[$k] = $true } } }
+    foreach ($k in $script:VerOpts.Keys) {
+        if (-not $script:Sel[$k] -or -not @($script:VerSel[$k]).Count) { continue }
+        $p = $script:VerParam[$k]; $e["$($p)Version"] = (@($script:VerSel[$k]) -join ',')
+        if ($k -ne 'Dotnetall' -and $script:VerDef[$k]) { $e["$($p)Default"] = $script:VerDef[$k] }
+    }
+    return $e
+}
+# Экран версий в режиме «вопрос — ответ»: номер — переключить, dN — версия по умолчанию
+function Show-VersionScreen([string]$k) {
+    $opts = @($script:VerOpts[$k] -split ' ')
+    while ($true) {
+        Show-Header 3 "$(T 'Инструменты' 'Tools') · $($script:VerName[$k]) · $(T 'версии' 'versions')"
+        for ($i = 0; $i -lt $opts.Count; $i++) {
+            $m = if (Test-VerOn $k $opts[$i]) { 'x' } else { ' ' }
+            Write-Host ('  {0,2}) [{1}] {2} {3}' -f ($i + 1), $m, $script:VerName[$k], $opts[$i]) -NoNewline
+            if ($k -ne 'Dotnetall' -and $opts[$i] -eq $script:VerDef[$k]) { Write-Host "  ★ $(T 'по умолчанию' 'default')" -ForegroundColor White } else { Write-Host '' }
+        }
+        Write-Host ''; Write-Rule
+        if ($k -eq 'Dotnetall') { Write-Hint (T 'Номер — отметить/снять (несколько через пробел) · Enter — назад' 'Number — toggle (several separated by spaces) · Enter — back') }
+        else { Write-Hint (T 'Номер — отметить/снять (несколько через пробел) · dN — версия по умолчанию · Enter — назад' 'Number — toggle (several separated by spaces) · dN — default version · Enter — back') }
+        $line = (Read-Host ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
+        if (-not $line.Trim()) { return }
+        foreach ($t in ($line -split '\s+' | Where-Object { $_ })) {
+            if ($t -match '^[dDвВ](\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le $opts.Count) { Set-DefaultVersion $k $opts[[int]$Matches[1] - 1] }
+            elseif ($t -match '^\d+$' -and [int]$t -ge 1 -and [int]$t -le $opts.Count) { Switch-Version $k $opts[[int]$t - 1] }
+        }
+    }
 }
 function Get-GroupLabel([string]$g) { if ($script:Lang -eq 'en' -and $script:GroupEn.ContainsKey($g)) { $script:GroupEn[$g] } else { $g } }
 
@@ -206,16 +262,18 @@ function Show-GroupScreen([string]$g) {
             $line = ''
             for ($n = $i; $n -lt $i + $step -and $n -lt $keys.Count; $n++) {
                 $m = if ($script:Sel[$keys[$n]]) { 'x' } else { ' ' }
-                $line += ('  {0,2}) [{1}] ' -f ($n + 1), $m) + (Get-Pad $script:Stacks[$keys[$n]] ($colw - 10))
+                $line += ('  {0,2}) [{1}] ' -f ($n + 1), $m) + (Get-Pad (Get-StackLabel $keys[$n]) ($colw - 10))
             }
             Write-Host $line
         }
         Write-Host ''; Write-Rule
         Write-Hint (T 'Номер — переключить (можно несколько через пробел) · a — все в группе · Enter — назад к группам' 'Number — toggle (several separated by spaces) · a — whole group · Enter — back to groups')
+        if (@($keys | Where-Object { Test-HasVers $_ }).Count) { Write-Hint (T 'vN — выбрать версии (Python, Node.js, JDK, Go, .NET)' 'vN — choose versions (Python, Node.js, JDK, Go, .NET)') }
         $line = (Read-Host ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
         if (-not $line.Trim()) { return }
         foreach ($t in ($line -split '\s+' | Where-Object { $_ })) {
             if ($t -in 'a', 'A', 'ф', 'Ф') { Switch-Group $g }
+            elseif ($t -match '^[vVмМ](\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le $keys.Count -and (Test-HasVers $keys[[int]$Matches[1] - 1])) { Show-VersionScreen $keys[[int]$Matches[1] - 1] }
             elseif ($t -match '^\d+$' -and [int]$t -ge 1 -and [int]$t -le $keys.Count) { $k = $keys[[int]$t - 1]; $script:Sel[$k] = -not $script:Sel[$k] }
         }
     }
@@ -246,9 +304,7 @@ function Select-Tools {
             else { $msg = "$(T 'Неизвестный пункт' 'Unknown option'): $t" }
         }
     }
-    $e = @{}
-    if (Test-AllSelected) { $e.Full = $true } else { foreach ($k in $script:Stacks.Keys) { if ($script:Sel[$k]) { $e[$k] = $true } } }
-    $script:EnvArgs = $e
+    $script:EnvArgs = Get-EnvArgs
 }
 
 # ───────────────────────── общий интерфейс шагов: TUI или «вопрос — ответ» ─────────────────────────
@@ -345,13 +401,18 @@ function Invoke-HelperTask([string]$Title, [string]$Code, [scriptblock]$Plain) {
 }
 
 # ───────────────────────── инструменты: дерево групп (TUI) ─────────────────────────
-$script:Exp = @{}
+$script:Exp = @{}; $script:ExpK = @{}   # ExpK — раскрытые списки версий у стеков
 function Update-ToolRows {
     $rows = New-Object System.Collections.Generic.List[string]
     $rows.Add('base'); $rows.Add('full')
     foreach ($g in $script:Groups.Keys) {
         $rows.Add("g:$g")
-        if ($script:Exp[$g]) { foreach ($k in (Get-GroupKeys $g)) { $rows.Add("k:$g|$k") } }
+        if ($script:Exp[$g]) {
+            foreach ($k in (Get-GroupKeys $g)) {
+                $rows.Add("k:$g|$k")
+                if ($script:ExpK[$k] -and (Test-HasVers $k)) { foreach ($v in ($script:VerOpts[$k] -split ' ')) { $rows.Add("v:$g|$k|$v") } }
+            }
+        }
     }
     $script:TRows = $rows.ToArray(); $script:ListN = $script:TRows.Count
 }
@@ -360,7 +421,7 @@ function Select-ToolsTui {
     Initialize-Groups
     $script:TuiStep = 3; $script:TuiTitle = T 'Набор инструментов' 'Tool set'
     $script:TuiInfo.Clear(); Add-TuiInfo (T 'Отметьте группы или отдельные инструменты. Базовая группа ставится всегда.' 'Select groups or single tools. The base group is always installed.') 'D'
-    $script:TuiFoot = T 'Пробел — отметить · → ← — раскрыть/свернуть · a — всё · + − — все группы · Enter — далее · Esc — назад' 'Space — toggle · → ← — expand/collapse · a — all · + − — all groups · Enter — next · Esc — back'
+    $script:TuiFoot = T 'Пробел — отметить · → ← — раскрыть/свернуть (у ▸ стека — версии) · d — версия по умолчанию · a — всё · + − — все группы · Enter — далее · Esc — назад' 'Space — toggle · → ← — expand/collapse (▸ stack — versions) · d — default version · a — all · + − — all groups · Enter — next · Esc — back'
     Update-ToolRows
     $row = { param($i)
         $r = $script:TRows[$i]
@@ -371,8 +432,16 @@ function Select-ToolsTui {
             $arrow = $(if ($script:Exp[$g]) { '▾' } else { '▸' })
             return @{ Mark = "[$(Get-GroupMark $g)]"; Text = "$arrow $(Get-GroupLabel $g)"; Note = "$($s.On)/$($s.Total)" }
         }
+        if ($r.StartsWith('v:')) {
+            $p = $r.Split('|'); $k = $p[1]; $v = $p[2]
+            $h = @{ Mark = $(if (Test-VerOn $k $v) { '        [x]' } else { '        [ ]' }); Text = "$($script:VerName[$k]) $v" }
+            if ($k -ne 'Dotnetall' -and $v -eq $script:VerDef[$k]) { $h.Note = "★ $(T 'по умолчанию' 'default')" }
+            return $h
+        }
         $k = $r.Split('|')[1]
-        return @{ Mark = $(if ($script:Sel[$k]) { '    [x]' } else { '    [ ]' }); Text = $script:Stacks[$k] }
+        $h = @{ Mark = $(if ($script:Sel[$k]) { '    [x]' } else { '    [ ]' }); Text = $script:Stacks[$k] }
+        if (Test-HasVers $k) { $h.Text = $(if ($script:ExpK[$k]) { '▾ ' } else { '▸ ' }) + $h.Text; $h.Note = Get-VerSummary $k }
+        return $h
     }
     $keys = {
         $r = $script:TRows[$script:Cur]
@@ -383,18 +452,25 @@ function Select-ToolsTui {
                 if ($r -eq 'full') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
                 elseif ($r.StartsWith('g:')) { Switch-Group $r.Substring(2) }
                 elseif ($r.StartsWith('k:')) { $k = $r.Split('|')[1]; $script:Sel[$k] = -not $script:Sel[$k] }
+                elseif ($r.StartsWith('v:')) { $p = $r.Split('|'); Switch-Version $p[1] $p[2] }
             }
-            'RIGHT' { if ($r.StartsWith('g:')) { $script:Exp[$r.Substring(2)] = $true; Update-ToolRows } }
+            'RIGHT' {
+                if ($r.StartsWith('g:')) { $script:Exp[$r.Substring(2)] = $true; Update-ToolRows }
+                elseif ($r.StartsWith('k:') -and (Test-HasVers $r.Split('|')[1])) { $script:ExpK[$r.Split('|')[1]] = $true; Update-ToolRows }
+            }
             'LEFT' {
                 if ($r.StartsWith('g:')) { $script:Exp[$r.Substring(2)] = $false; Update-ToolRows }
+                elseif ($r.StartsWith('v:')) { $p = $r.Split('|'); $script:ExpK[$p[1]] = $false; Update-ToolRows; Find-ToolRow ('k:' + $p[0].Substring(2) + '|' + $p[1]) }
+                elseif ($r.StartsWith('k:') -and $script:ExpK[$r.Split('|')[1]]) { $script:ExpK[$r.Split('|')[1]] = $false; Update-ToolRows }
                 elseif ($r.StartsWith('k:')) { $g = $r.Substring(2).Split('|')[0]; $script:Exp[$g] = $false; Update-ToolRows; Find-ToolRow "g:$g" }
             }
             'CHAR' {
-                if ($script:KCh -in 'a', 'A', 'ф', 'Ф') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
+                if ($script:KCh -in 'd', 'D', 'в', 'В', '*') { if ($r.StartsWith('v:')) { $p = $r.Split('|'); Set-DefaultVersion $p[1] $p[2] } }
+                elseif ($script:KCh -in 'a', 'A', 'ф', 'Ф') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
                 elseif ($script:KCh -in '+', '=') { foreach ($g in $script:Groups.Keys) { $script:Exp[$g] = $true }; Update-ToolRows }
                 elseif ($script:KCh -in '-', '_') {
-                    if ($r.StartsWith('k:')) { $r = 'g:' + $r.Substring(2).Split('|')[0] }
-                    foreach ($g in @($script:Groups.Keys)) { $script:Exp[$g] = $false }; Update-ToolRows; Find-ToolRow $r
+                    if ($r.StartsWith('k:') -or $r.StartsWith('v:')) { $r = 'g:' + $r.Substring(2).Split('|')[0] }
+                    foreach ($g in @($script:Groups.Keys)) { $script:Exp[$g] = $false }; $script:ExpK = @{}; Update-ToolRows; Find-ToolRow $r
                 }
             }
         }
@@ -403,9 +479,7 @@ function Select-ToolsTui {
     $ok = Show-TuiList $row $script:TRows.Count $keys 1
     $script:TuiFoot = ''; $script:TuiInfo.Clear()
     if (-not $ok) { return $false }
-    $e = @{}
-    if (Test-AllSelected) { $e.Full = $true } else { foreach ($k in $script:Stacks.Keys) { if ($script:Sel[$k]) { $e[$k] = $true } } }
-    $script:EnvArgs = $e
+    $script:EnvArgs = Get-EnvArgs
     return $true
 }
 # Шаг «Инструменты»: в TUI — дерево с чекбоксами, иначе прежний экран с номерами групп. $false — назад.

@@ -28,6 +28,15 @@
 #     --security (trivy, grype, syft, cosign, hadolint, gitleaks) --k8stools (k9s, argocd, flux, skaffold) --iactools (tflint, terragrunt, terraform-docs, checkov)
 #     --golangci --buildcache (ccache, sccache) --webtools (pnpm, deno, bun) --zig --lua --erlang (+Elixir) --clojure --ocaml --flutter --playwright
 #     --redis --mongodb --rabbitmq (службы отключены) --docs (pandoc, graphviz, doxygen, protobuf, sphinx) --latex
+#   Несколько версий рядом (кэш инструментов раннера $AGENT_TOOLSDIRECTORY, по умолчанию /opt/hostedtoolcache:
+#   их находят actions/setup-python, setup-node, setup-java, setup-go). Список — через запятую, «=» или пробел:
+#     --python 3.9,3.12   CPython через uv (3.8–3.14), то же что --pythons СПИСОК; без списка --pythons = 3.9–3.14
+#     --node 22,24        Node.js (последний выпуск каждой major-версии, SHA-256 из SHASUMS256.txt)
+#     --java 8,17,21      Temurin JDK, то же что --jdks СПИСОК (без списка: 8, 11, 17, 21, 25); --java без списка — OpenJDK 17 + Maven
+#     --go 1.25,1.26      Go (последний патч каждой версии, SHA-256 из go.dev)
+#     --dotnet 8.0,10.0   .NET SDK рядом в /usr/share/dotnet, то же что --dotnetall СПИСОК (без списка: 8.0, 9.0, 10.0)
+#     --python-default 3.12 | --node-default 24 | --java-default 17 | --go-default 1.26   версия «по умолчанию» в PATH
+#       (без флага: 3.12 / 24 / 17 / новейшая из списка; --python-default system — не трогать python/python3 системы)
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 # Рабочий каталог для загрузок: непредсказуемое имя вместо фиксированных путей в /tmp (защита от подмены файлов под root)
@@ -38,7 +47,37 @@ RUBY=0 PHP=0 TERRAFORM=0 AWS=0 AZURE=0 ANDROID=0 CHROME=0 FIREFOX=0
 GH=0 UTILS=0 LLVM=0 GRADLE=0 PWSH=0 WEBDRIVERS=0 PODMAN=0 PACKER=0 GCLOUD=0 NDK=0
 NEW_FLAGS="jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane pulumi gccs nvm pythons phpextras codeql pwshmodules security k8stools iactools golangci buildcache webtools zig lua erlang clojure ocaml flutter playwright redis mongodb rabbitmq docs latex"
 declare -A ON=()
-for a in "$@"; do case $a in
+# Версии: VERS[ключ]="3.9,3.12", DEFV[ключ]=версия по умолчанию. Ключи — стеки, у которых есть выбор версий.
+declare -A VERS=() DEFV=()
+declare -A VER_ALIAS=([python]=pythons [pythons]=pythons [node]=node [java]=jdks [jdks]=jdks [go]=go [dotnet]=dotnetall [dotnetall]=dotnetall)
+VER_RE='^[0-9][0-9.]*(,[0-9][0-9.]*)*$'
+# Списки по умолчанию (для --pythons/--jdks/--dotnetall без списка) и предпочтительная версия «по умолчанию»
+declare -A DEF_LIST=([pythons]="3.9,3.10,3.11,3.12,3.13,3.14" [jdks]="8,11,17,21,25" [dotnetall]="8.0,9.0,10.0")
+declare -A DEF_PREF=([pythons]=3.12 [node]=24 [jdks]=17)
+ARGV=("$@"); i=0
+while (( i < ${#ARGV[@]} )); do
+  a=${ARGV[i]}; i=$((i+1)); val=""; hasval=0
+  if [[ $a == --*=* ]]; then val=${a#*=}; a=${a%%=*}; hasval=1
+  else n=${a#--}; n=${n%-default}
+    # значение — следующим аргументом, если это список версий (или system для --python-default)
+    if [[ $a == --* && -n ${VER_ALIAS[$n]:-} && ( ${ARGV[i]:-} =~ $VER_RE || ( $a == *-default && ${ARGV[i]:-} == system ) ) ]]; then val=${ARGV[i]}; i=$((i+1)); hasval=1; fi
+  fi
+  n=${a#--}
+  if [[ $n == *-default ]]; then
+    b=${VER_ALIAS[${n%-default}]:-}
+    [[ -n $b && $b != dotnetall ]] || die "$(_l 'Неизвестный аргумент' 'Unknown argument'): $a"
+    [[ $val =~ ^[0-9][0-9.]*$ || ( $b == pythons && $val == system ) ]] || die "$a: $(_l 'нужна версия, например' 'needs a version, e.g.') $a ${DEF_PREF[$b]:-3.12}"
+    DEFV[$b]=$val; continue
+  fi
+  if (( hasval )); then
+    b=${VER_ALIAS[$n]:-}
+    [[ -n $b ]] || die "$(_l 'Флаг не принимает список версий' 'This flag takes no version list'): $a=$val"
+    [[ $val =~ $VER_RE ]] || die "$a: $(_l 'неверный список версий' 'invalid version list') '$val' ($(_l 'пример' 'example'): 3.9,3.12)"
+    VERS[$b]=$val
+    case $b in node) NODE=1 ;; go) GO=1 ;; *) ON[$b]=1 ;; esac
+    continue
+  fi
+  case $a in
   --full) DOCKER=1 NODE=1 GO=1 JAVA=1 DOTNET=1 RUST=1 CLOUD=1 INSTALLERS=1 RUBY=1 PHP=1 TERRAFORM=1 AWS=1 AZURE=1 ANDROID=1 CHROME=1 FIREFOX=1 \
          GH=1 UTILS=1 LLVM=1 GRADLE=1 PWSH=1 WEBDRIVERS=1 PODMAN=1 PACKER=1 GCLOUD=1 NDK=1
          for n in $NEW_FLAGS; do ON[$n]=1; done ;;
@@ -48,12 +87,13 @@ for a in "$@"; do case $a in
   --android) ANDROID=1 ;; --chrome) CHROME=1 ;; --firefox) FIREFOX=1 ;;
   --gh) GH=1 ;; --utils) UTILS=1 ;; --llvm) LLVM=1 ;; --gradle) GRADLE=1 ;; --pwsh) PWSH=1 ;;
   --webdrivers) WEBDRIVERS=1 ;; --podman) PODMAN=1 ;; --packer) PACKER=1 ;; --gcloud) GCLOUD=1 ;; --ndk) NDK=1 ;;
-  --python) ;;  # python входит в базовый набор
+  --python) ;;  # python входит в базовый набор; со списком версий — см. выше
   -h|--help) sed -n '2,/^DIR=/p' "$0" | sed '$d'; exit 0 ;;
   --*) n=${a#--}
        if [[ " $NEW_FLAGS " == *" $n "* ]]; then ON[$n]=1; else die "Неизвестный аргумент: $a"; fi ;;
   *) die "Неизвестный аргумент: $a" ;;
-esac; done
+  esac
+done
 # зависимости между флагами
 on() { [[ ${ON[$1]:-0} -eq 1 ]]; }
 on npmtools && NODE=1
@@ -66,8 +106,82 @@ on nvm && NODE=1
 on androidextra && ANDROID=1
 [[ $GRADLE -eq 1 ]] && JAVA=1     # Gradle требует JDK
 [[ $NDK -eq 1 ]] && ANDROID=1    # NDK ставится через sdkmanager
+# версии: списки по умолчанию, сортировка, версия по умолчанию (входит в список)
+for b in pythons jdks dotnetall; do on $b && [[ -z ${VERS[$b]:-} ]] && VERS[$b]=${DEF_LIST[$b]}; done
+[[ -n ${VERS[dotnetall]:-} ]] && DOTNET=0     # SDK из списка ставит шаг dotnetall
+for b in "${!VERS[@]}"; do
+  d=${DEFV[$b]:-}
+  [[ -n $d && $d != system ]] && VERS[$b]+=",$d"
+  VERS[$b]=$(tr ',' '\n' <<<"${VERS[$b]}" | sort -uV | paste -sd, -)
+  if [[ -z $d ]]; then
+    p=${DEF_PREF[$b]:-}
+    if [[ -n $p && ,${VERS[$b]}, == *",$p,"* ]]; then d=$p; else d=${VERS[$b]##*,}; fi
+  fi
+  DEFV[$b]=$d
+done
+vlist() { local v=${VERS[$1]:-}; printf '%s' "${v//,/ }"; }   # список версий через пробел
+vtitle() { # подпись шага: «3.9 3.10 … (по умолчанию 3.12)»
+  local t; t=$(vlist "$1")
+  [[ $1 != dotnetall && -n ${DEFV[$1]:-} ]] && t+=" ($(_l 'по умолчанию' 'default') ${DEFV[$1]})"
+  printf '%s' "$t"
+}
 detect_arch
 have() { command -v "$1" >/dev/null 2>&1; }
+
+# ── кэш инструментов раннера (tool cache) ──
+# Раскладка как у GitHub-hosted: $TOOLCACHE/<Инструмент>/<версия>/<arch> + файл <arch>.complete.
+# setup-python/node/java/go сначала ищут версию здесь и только потом скачивают.
+TOOLCACHE=${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}
+case $ARCH_GH in x64) TCA=x64 ;; arm64) TCA=arm64 ;; *) TCA=arm ;; esac
+TC_READY=0
+tc_init() { # каталог и переменные окружения (раннер читает их при старте; github-runner.sh пишет их и в .env)
+  (( TC_READY )) && return 0; TC_READY=1
+  mkdir -p "$TOOLCACHE"; chmod 755 "$TOOLCACHE"
+  printf 'export AGENT_TOOLSDIRECTORY=%s\nexport RUNNER_TOOL_CACHE=%s\n' "$TOOLCACHE" "$TOOLCACHE" > /etc/profile.d/toolcache.sh
+  local k; for k in AGENT_TOOLSDIRECTORY RUNNER_TOOL_CACHE; do
+    sed -i "/^$k=/d" /etc/environment 2>/dev/null || true; echo "$k=$TOOLCACHE" >> /etc/environment
+  done
+}
+tc_has() { [[ -f $TOOLCACHE/$1/$2/$TCA.complete ]]; }   # tc_has Инструмент версия
+tc_put() { # tc_put Инструмент версия КАТАЛОГ [copy|move|link] — положить готовый каталог в кэш
+  local dst=$TOOLCACHE/$1/$2/$TCA
+  tc_init; rm -rf "$dst" "$dst.complete"; mkdir -p "$(dirname "$dst")"
+  case ${4:-move} in copy) cp -a "$3" "$dst" ;; link) ln -sfn "$3" "$dst" ;; *) mv "$3" "$dst" ;; esac
+  touch "$dst.complete"; log "$(_l 'в кэше инструментов' 'in the tool cache'): $1 $2 → $dst"
+}
+# uv — закреплённая версия с проверкой SHA-256 (хэши сверены с релизом astral-sh/uv)
+UV_VERSION=0.11.32
+declare -A UV_SHA=([x86_64]=aab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49f1371b528a4b967 [aarch64]=4d4fa08d95b06642e5800df6a22bd71455f23f988269e18da2847971d8c0bf31)
+install_uv() {
+  have uv && return 0
+  local a; a=$(uname -m)
+  [[ -n ${UV_SHA[$a]:-} ]] || { warn "uv: $(_l 'неподдерживаемая архитектура' 'unsupported architecture') $a"; return 1; }
+  local t="uv-$a-unknown-linux-gnu"
+  run curl -fsSL -o "$TMPD/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$t.tar.gz" || return 1
+  sha256_check "$TMPD/uv.tar.gz" "${UV_SHA[$a]}"
+  tar -xzf "$TMPD/uv.tar.gz" -C "$TMPD"; install -m 0755 "$TMPD/$t/uv" "$TMPD/$t/uvx" /usr/local/bin/; rm -rf "$TMPD/$t" "$TMPD/uv.tar.gz"
+}
+NODE_INDEX='[]'
+node_resolve() { # 22 → v22.x.y (последний выпуск major-версии); NODE_INDEX загружается заранее
+  jq -r --arg m "v$1." '[.[]|select(.version|startswith($m))][0].version // empty' <<<"$NODE_INDEX"
+}
+node_fetch() { # node_fetch vX.Y.Z КАТАЛОГ — скачать, проверить SHA-256, распаковать
+  local NA; case $ARCH_GH in x64) NA=x64 ;; arm64) NA=arm64 ;; *) NA=armv7l ;; esac
+  local f="node-$1-linux-$NA.tar.xz"
+  run curl -fsSL -o "$TMPD/$f" "https://nodejs.org/dist/$1/$f" || return 1
+  sha256_check "$TMPD/$f" "$(sums_lookup "https://nodejs.org/dist/$1/SHASUMS256.txt" "$f")"
+  mkdir -p "$2"; tar -xJ -C "$2" --strip-components=1 -f "$TMPD/$f"; rm -f "$TMPD/$f"
+}
+GO_JSON='[]'
+go_resolve() { # 1.26 → go1.26.x (последний патч; «1.26.3» — точная версия); GO_JSON загружается заранее
+  jq -r --arg v "go$1" '[.[]|select(.stable and (.version==$v or (.version|startswith($v+"."))))][0].version // empty' <<<"$GO_JSON"
+}
+go_fetch() { # go_fetch go1.X.Y КАТАЛОГ (содержимое архивного каталога go/)
+  local f="$1.linux-$ARCH_GO.tar.gz"
+  run curl -fsSL -o "$TMPD/$f" "https://go.dev/dl/$f" || return 1
+  sha256_check "$TMPD/$f" "$(jq -r --arg f "$f" '.[].files[]|select(.filename==$f)|.sha256' <<<"$GO_JSON" | head -n1)"
+  mkdir -p "$2"; tar -xz -C "$2" --strip-components=1 -f "$TMPD/$f"; rm -f "$TMPD/$f"
+}
 
 BASE=1
 plan_init "$0"
@@ -94,25 +208,56 @@ if section DOCKER "Docker" && ! present docker; then
   systemctl enable --now docker 2>/dev/null || true
 fi
 
-if section NODE "Node.js LTS" && ! present node; then
-  case $ARCH_GH in x64) NA=x64 ;; arm64) NA=arm64 ;; *) NA=armv7l ;; esac
-  NV=$(curl -fsSL https://nodejs.org/dist/index.json | jq -r '[.[]|select(.lts!=false)][0].version')
-  run curl -fsSL -o $TMPD/node.tar.xz "https://nodejs.org/dist/$NV/node-$NV-linux-$NA.tar.xz"
-  sha256_check $TMPD/node.tar.xz "$(sums_lookup "https://nodejs.org/dist/$NV/SHASUMS256.txt" "node-$NV-linux-$NA.tar.xz")"
-  tar -xJ -C /usr/local --strip-components=1 -f $TMPD/node.tar.xz; rm -f $TMPD/node.tar.xz
-  corepack enable 2>/dev/null || true
+if section NODE "Node.js $([[ -n ${VERS[node]:-} ]] && vtitle node || echo LTS)"; then
+  if [[ -n ${VERS[node]:-} ]]; then
+    NODE_INDEX=$(curl -fsSL https://nodejs.org/dist/index.json) || NODE_INDEX='[]'   # один раз: node_resolve вызывается в $(...)
+    for v in $(vlist node); do
+      NV=$(node_resolve "$v"); [[ -n $NV ]] || { warn "Node.js $v: $(_l 'версия не найдена на nodejs.org' 'version not found on nodejs.org')"; continue; }
+      tc_has node "${NV#v}" && { log "Node.js $NV: $(_l 'уже в кэше инструментов' 'already in the tool cache')"; continue; }
+      rm -rf "$TMPD/node-x"; node_fetch "$NV" "$TMPD/node-x" && tc_put node "${NV#v}" "$TMPD/node-x" || warn "Node.js $NV $(_l 'не установился' 'failed to install')"
+    done
+    # версия по умолчанию — в /usr/local (как раньше), если там другая major-версия или Node нет
+    NV=$(node_resolve "${DEFV[node]}")
+    if [[ -n $NV ]] && [[ $(node -v 2>/dev/null | cut -d. -f1) != "v${DEFV[node]}" ]]; then
+      log "$(_l 'Node.js по умолчанию' 'Default Node.js'): $NV"
+      if tc_has node "${NV#v}"; then cp -a "$TOOLCACHE/node/${NV#v}/$TCA/." /usr/local/
+      else node_fetch "$NV" /usr/local; fi
+      corepack enable 2>/dev/null || true
+    elif [[ -n $NV ]]; then present node; fi
+  elif ! present node; then
+    NV=$(curl -fsSL https://nodejs.org/dist/index.json | jq -r '[.[]|select(.lts!=false)][0].version')
+    node_fetch "$NV" /usr/local
+    corepack enable 2>/dev/null || true
+  fi
 fi
 
-if section GO "Go" && ! present go; then
-  GJ=$(curl -fsSL 'https://go.dev/dl/?mode=json'); GV=$(jq -r '.[0].version' <<<"$GJ")
-  run curl -fsSL -o $TMPD/go.tar.gz "https://go.dev/dl/$GV.linux-$ARCH_GO.tar.gz"
-  sha256_check $TMPD/go.tar.gz "$(jq -r --arg f "$GV.linux-$ARCH_GO.tar.gz" '.[0].files[]|select(.filename==$f)|.sha256' <<<"$GJ")"
-  tar -xz -C /usr/local -f $TMPD/go.tar.gz; rm -f $TMPD/go.tar.gz
-  ln -sf /usr/local/go/bin/go /usr/local/bin/go; ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
+if section GO "Go ${VERS[go]:+$(vtitle go)}"; then
+  if [[ -n ${VERS[go]:-} ]]; then
+    GO_JSON=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all') || GO_JSON='[]'   # один раз: нужен и для SHA-256 в go_fetch
+    for v in $(vlist go); do
+      GV=$(go_resolve "$v"); [[ -n $GV ]] || { warn "Go $v: $(_l 'версия не найдена на go.dev' 'version not found on go.dev')"; continue; }
+      tc_has go "${GV#go}" && { log "Go $GV: $(_l 'уже в кэше инструментов' 'already in the tool cache')"; continue; }
+      rm -rf "$TMPD/go-x"; go_fetch "$GV" "$TMPD/go-x" && tc_put go "${GV#go}" "$TMPD/go-x" || warn "Go $GV $(_l 'не установился' 'failed to install')"
+    done
+    GV=$(go_resolve "${DEFV[go]}")
+    if [[ -n $GV && $(/usr/local/go/bin/go env GOVERSION 2>/dev/null) != "$GV" ]]; then
+      log "$(_l 'Go по умолчанию' 'Default Go'): $GV"
+      rm -rf /usr/local/go
+      if tc_has go "${GV#go}"; then cp -a "$TOOLCACHE/go/${GV#go}/$TCA" /usr/local/go; else go_fetch "$GV" /usr/local/go; fi
+    elif [[ -n $GV ]]; then present /usr/local/go/bin/go; fi
+  elif ! present go; then
+    GJ=$(curl -fsSL 'https://go.dev/dl/?mode=json'); GV=$(jq -r '.[0].version' <<<"$GJ")
+    run curl -fsSL -o $TMPD/go.tar.gz "https://go.dev/dl/$GV.linux-$ARCH_GO.tar.gz"
+    sha256_check $TMPD/go.tar.gz "$(jq -r --arg f "$GV.linux-$ARCH_GO.tar.gz" '.[0].files[]|select(.filename==$f)|.sha256' <<<"$GJ")"
+    tar -xz -C /usr/local -f $TMPD/go.tar.gz; rm -f $TMPD/go.tar.gz
+  fi
+  [[ -x /usr/local/go/bin/go ]] && { ln -sf /usr/local/go/bin/go /usr/local/bin/go; ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt; }
 fi
 
-if section JAVA "OpenJDK 17 + Maven" && ! present java; then
-  if have apt-get; then pkg_install openjdk-17-jdk maven
+if section JAVA "$([[ -n ${VERS[jdks]:-} ]] && echo Maven || echo 'OpenJDK 17 + Maven')"; then
+  if [[ -n ${VERS[jdks]:-} ]]; then { have mvn && present mvn; } || pkg_install maven   # JDK — на шаге jdks (Temurin)
+  elif present java; then :
+  elif have apt-get; then pkg_install openjdk-17-jdk maven
   elif have dnf || have yum; then pkg_install java-17-openjdk-devel maven
   elif have zypper; then pkg_install java-17-openjdk-devel maven
   elif have pacman; then pkg_install jdk17-openjdk maven
@@ -327,25 +472,40 @@ dl_gh_asset() { # repo, шаблон имени (grep -E) -> URL последн�
 }
 svc_off() { have systemctl && systemctl disable --now "$@" >/dev/null 2>&1 || true; }
 
-if section jdks "JDK 8, 11, 17, 21, 25 (Temurin) в /usr/lib/jvm"; then
+if section jdks "Temurin JDK $(vtitle jdks)"; then
   case $(uname -m) in x86_64) JA=x64; JS=X64 ;; aarch64) JA=aarch64; JS=ARM64 ;; *) JA=""; JS="" ;; esac
   if [[ -n $JA ]]; then
     : > /etc/profile.d/java-homes.sh
-    for v in 8 11 17 21 25; do
+    for v in $(vlist jdks); do
       d=/usr/lib/jvm/temurin-$v-jdk
-      if [[ ! -d $d ]]; then
-        mkdir -p "$d"
-        run_sh "curl -fsSL 'https://api.adoptium.net/v3/binary/latest/$v/ga/linux/$JA/jdk/hotspot/normal/eclipse' | tar -xz -C '$d' --strip-components=1" || { rm -rf "$d"; warn "JDK $v не скачался"; }
+      if [[ ! -x $d/bin/java ]]; then
+        JJ=$(curl -fsSL "https://api.adoptium.net/v3/assets/latest/$v/hotspot?architecture=$JA&image_type=jdk&os=linux&vendor=eclipse") || JJ='[]'
+        JU=$(jq -r '.[0].binary.package.link // empty' <<<"$JJ"); JH=$(jq -r '.[0].binary.package.checksum // empty' <<<"$JJ")
+        if [[ -z $JU ]]; then warn "JDK $v: $(_l 'нет сборки Temurin' 'no Temurin build')"; continue; fi
+        run curl -fsSL -o "$TMPD/jdk.tar.gz" "$JU" || { warn "JDK $v $(_l 'не скачался' 'download failed')"; continue; }
+        sha256_check "$TMPD/jdk.tar.gz" "$JH"
+        rm -rf "$d"; mkdir -p "$d"; tar -xz -C "$d" --strip-components=1 -f "$TMPD/jdk.tar.gz"; rm -f "$TMPD/jdk.tar.gz"
       fi
       echo "export JAVA_HOME_${v}_${JS}=$d" >> /etc/profile.d/java-homes.sh
+      # версия для кэша: 17.0.13+11 → 17.0.13-11, 1.8.0_432-b06 → 8.0.432-6 (как у setup-java)
+      JR=$(sed -n 's/^JAVA_RUNTIME_VERSION="\(.*\)"/\1/p' "$d/release" 2>/dev/null); JR=${JR%-LTS}
+      if [[ $JR =~ ^1\.8\.0_([0-9]+)-b0*([0-9]+) ]]; then JR="8.0.${BASH_REMATCH[1]}-${BASH_REMATCH[2]}"
+      elif [[ $JR =~ ^([0-9][0-9.]*)\+([0-9]+) ]]; then m=${BASH_REMATCH[1]}; [[ $m == *.* ]] || m="$m.0.0"; JR="$m-${BASH_REMATCH[2]}"
+      else JR=""; fi
+      [[ -n $JR ]] && { tc_has Java_Temurin-Hotspot_jdk "$JR" || tc_put Java_Temurin-Hotspot_jdk "$JR" "$d" link; }
+      if [[ $v == "${DEFV[jdks]}" ]]; then
+        log "$(_l 'JDK по умолчанию' 'Default JDK'): $v ($d)"
+        echo "export JAVA_HOME=$d" >> /etc/profile.d/java-homes.sh
+        sed -i '/^JAVA_HOME=/d' /etc/environment 2>/dev/null || true; echo "JAVA_HOME=$d" >> /etc/environment
+        for b in java javac jar jarsigner javadoc jshell keytool jcmd jps; do [[ -x $d/bin/$b ]] && ln -sf "$d/bin/$b" "/usr/local/bin/$b"; done
+      fi
     done
   else warn "JDK: неподдерживаемая архитектура $(uname -m)"; fi
 fi
 
-if section dotnetall ".NET SDK 8.0, 9.0, 10.0"; then
+if section dotnetall ".NET SDK $(vtitle dotnetall)"; then
   curl -fsSL https://dot.net/v1/dotnet-install.sh -o $TMPD/dotnet-install.sh
-  run bash $TMPD/dotnet-install.sh --channel 11.0 --quality preview --install-dir /usr/share/dotnet || true
-  for ch in 8.0 9.0 10.0; do run bash $TMPD/dotnet-install.sh --channel "$ch" --install-dir /usr/share/dotnet || warn ".NET $ch не установился"; done
+  for ch in $(vlist dotnetall); do run bash $TMPD/dotnet-install.sh --channel "$ch" --install-dir /usr/share/dotnet || warn ".NET $ch не установился"; done
   rm -f $TMPD/dotnet-install.sh; ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet
   /usr/share/dotnet/dotnet tool install nbgv --tool-path /usr/local/bin 2>/dev/null || true
 fi
@@ -554,12 +714,29 @@ if section nvm "nvm и n" && ! present /usr/local/nvm; then
   have npm && run npm install -g --no-fund --no-audit n || warn "n не установлен (нужен Node: --node)"
 fi
 
-if section pythons "uv, Python 3.10–3.14, PyPy, Poetry" && ! present uv; then
-  run_sh 'curl -fsSL https://astral.sh/uv/install.sh | UV_INSTALL_DIR=/usr/local/bin UV_NO_MODIFY_PATH=1 sh'
+if section pythons "Python $(vtitle pythons) (uv), PyPy, Poetry"; then
+  install_uv || warn "uv $(_l 'не установлен' 'not installed')"
   export UV_PYTHON_INSTALL_DIR=/opt/uv-python UV_TOOL_DIR=/opt/uv-tools UV_TOOL_BIN_DIR=/usr/local/bin
-  run uv python install 3.10 3.11 3.12 3.13 3.14 pypy3.10 pypy3.11 || warn "часть версий Python не установилась"
-  run uv tool install poetry || warn "poetry не установился"
   printf 'export UV_PYTHON_INSTALL_DIR=/opt/uv-python\n' > /etc/profile.d/uv.sh
+  if have uv; then
+    for v in $(vlist pythons); do
+      run uv python install "$v" || { warn "Python $v $(_l 'не установился' 'failed to install')"; continue; }
+      PX=$(uv python find --managed-python "$v" 2>/dev/null) || { warn "Python $v: $(_l 'не найден после установки' 'not found after install')"; continue; }
+      PX=$(readlink -f "$PX"); PR=$(dirname "$(dirname "$PX")"); PF=$("$PX" -c 'import platform; print(platform.python_version())')
+      # копия в кэш инструментов без пометки EXTERNALLY-MANAGED: в задачах pip install работает как на GitHub-hosted
+      if ! tc_has Python "$PF"; then
+        tc_put Python "$PF" "$PR" copy
+        rm -f "$TOOLCACHE/Python/$PF/$TCA"/lib/python*/EXTERNALLY-MANAGED
+      fi
+      ln -sf "$TOOLCACHE/Python/$PF/$TCA/bin/python$v" "/usr/local/bin/python$v"
+      if [[ $v == "${DEFV[pythons]}" ]]; then
+        log "$(_l 'Python по умолчанию' 'Default Python'): $PF (/usr/local/bin/python, python3, pip, pip3)"
+        for b in python python3 pip pip3; do ln -sf "$TOOLCACHE/Python/$PF/$TCA/bin/$b" "/usr/local/bin/$b"; done
+      fi
+    done
+    run uv python install pypy3.10 pypy3.11 || warn "PyPy $(_l 'не установился' 'failed to install')"
+    have poetry || run uv tool install poetry || warn "poetry не установился"
+  fi
 fi
 
 if section phpextras "PHPUnit, Xdebug, PCOV"; then

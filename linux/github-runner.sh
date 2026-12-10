@@ -84,11 +84,13 @@ ACTIONS_RUNNER_INPUT_TOKEN=\$(<.reg-token); rm -f .reg-token; export ACTIONS_RUN
 ./config.sh $(printf '%q ' "${ARGS[@]}")
 unset ACTIONS_RUNNER_INPUT_TOKEN
 exec ./run.sh"
+        toolcache_env "$RUNNER_DIR/.env"   # run.sh читает .env: кэш инструментов для setup-*
         eph_install "$EPH_UNIT" "$RUNNER_USER" "$RUNNER_DIR" "$PRE" "$BODY" "${EPH_KV[@]}"
         write_marker native "" "$EPH_UNIT"
       else
         log "Регистрирую раннер"
         ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh "${ARGS[@]}"
+        toolcache_env "$RUNNER_DIR/.env"
         (cd "$RUNNER_DIR" && ./svc.sh install "$RUNNER_USER" && ./svc.sh start)
         write_marker native
       fi

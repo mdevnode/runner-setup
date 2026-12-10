@@ -28,10 +28,22 @@
     -K8stools (k9s, argocd, flux, skaffold) -Iactools (tflint, terragrunt, terraform-docs, checkov) -Golangci -Buildcache (sccache, ccache) -Webtools (pnpm, deno, bun) -Zig -Erlang (+Elixir)
     -Flutter -Playwright -Docs (pandoc, graphviz, doxygen) -Latex (MiKTeX) -Windowssdk -Vs (Visual Studio 2022 Community) -Sqltools -Cosmosdb -Servicefabric -Iedriver -Wsl
   -Installers   создание установщиков: WiX Toolset (MSI), NSIS и Inno Setup (EXE)
+  Несколько версий рядом — в кэше инструментов раннера (%AGENT_TOOLSDIRECTORY%, по умолчанию C:\hostedtoolcache\windows),
+  где их находят actions/setup-python, setup-node, setup-java, setup-go. Список — через запятую:
+  -PythonVersion 3.9,3.12   CPython через winget (Python.Python.3.X, все пользователи) + py launcher; включает -Pythons
+  -NodeVersion 22,24        Node.js (zip с nodejs.org, SHA-256 из SHASUMS256.txt); включает -Node
+  -JavaVersion 8,17,21      Temurin JDK через winget; включает -Jdks (без списка: 8, 11, 17, 21, 25)
+  -GoVersion 1.25,1.26      Go (zip с go.dev, SHA-256 из go.dev); включает -Go
+  -DotnetVersion 8,10       .NET SDK через winget рядом друг с другом; включает -Dotnetall (без списка: 8, 9, 10)
+  -PythonDefault 3.12 | -NodeDefault 24 | -JavaDefault 17 | -GoDefault 1.26   версия «по умолчанию» (PATH, py.ini, JAVA_HOME)
+    без флага: 3.12 / 24 / 17 / новейшая из списка; -Pythons без списка — 3.9–3.14
 .EXAMPLE   .\Prepare-Env.ps1 -Full
+.EXAMPLE   .\Prepare-Env.ps1 -PythonVersion 3.8,3.10,3.12,3.13 -PythonDefault 3.12 -NodeVersion 22,24
 #>
 [CmdletBinding()]
-param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver,[switch]$Pulumi,[switch]$Nvm,[switch]$Pythons,[switch]$Phpextras,[switch]$Codeql,[switch]$Pwshmodules,[switch]$Security,[switch]$K8stools,[switch]$Iactools,[switch]$Golangci,[switch]$Buildcache,[switch]$Webtools,[switch]$Zig,[switch]$Erlang,[switch]$Flutter,[switch]$Playwright,[switch]$Docs,[switch]$Latex,[switch]$Windowssdk,[switch]$Vs,[switch]$Sqltools,[switch]$Cosmosdb,[switch]$Servicefabric,[switch]$Iedriver,[switch]$Wsl)
+param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver,[switch]$Pulumi,[switch]$Nvm,[switch]$Pythons,[switch]$Phpextras,[switch]$Codeql,[switch]$Pwshmodules,[switch]$Security,[switch]$K8stools,[switch]$Iactools,[switch]$Golangci,[switch]$Buildcache,[switch]$Webtools,[switch]$Zig,[switch]$Erlang,[switch]$Flutter,[switch]$Playwright,[switch]$Docs,[switch]$Latex,[switch]$Windowssdk,[switch]$Vs,[switch]$Sqltools,[switch]$Cosmosdb,[switch]$Servicefabric,[switch]$Iedriver,[switch]$Wsl,
+      [string[]]$PythonVersion,[string]$PythonDefault,[string[]]$NodeVersion,[string]$NodeDefault,[string[]]$JavaVersion,[string]$JavaDefault,
+      [string[]]$GoVersion,[string]$GoDefault,[string[]]$DotnetVersion)
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
 if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$Ruby=$Php=$Terraform=$Aws=$Azure=$Android=$Chrome=$Firefox=$Gh=$Utils=$Llvm=$Mingw=$Gradle=$Podman=$Packer=$Gcloud=$Pwsh=$Webdrivers=$Chocolatey=$Wix3=$Ndk=$Jdks=$Dotnetall=$Kotlin=$Swift=$Bazel=$Haskell=$Julia=$R=$Perl=$Miniconda=$Pipx=$Vcpkg=$Ant=$Sbt=$Databases=$Webservers=$Bicep=$Azcopy=$Sam=$Kind=$Azdevops=$Selenium=$Edge=$Imagemagick=$Androidextra=$Npmtools=$Fastlane=$Winappdriver=$Pulumi=$Nvm=$Pythons=$Phpextras=$Codeql=$Pwshmodules=$Security=$K8stools=$Iactools=$Golangci=$Buildcache=$Webtools=$Zig=$Erlang=$Flutter=$Playwright=$Docs=$Latex=$Windowssdk=$Vs=$Sqltools=$Cosmosdb=$Servicefabric=$Iedriver=$Wsl=$true }
@@ -45,6 +57,39 @@ if ($Pwshmodules) { $Pwsh = $true }
 if ($Playwright) { $Node = $true }
 if ($Azdevops) { $Azure = $true }
 
+# ── несколько версий рядом: списки, версия по умолчанию ──
+function ConvertTo-VersionKey([string]$v) { $p = @($v -split '\.'); while ($p.Count -lt 3) { $p += '0' }; [version](($p[0..2]) -join '.') }
+function Get-VersionList($Given, [string]$Default, [string]$Flag, [string]$Extra = '') {
+    $l = @(@($Given) | ForEach-Object { "$_" -split '[,\s]+' } | Where-Object { $_ })
+    if (-not $l.Count -and $Default) { $l = @($Default -split ',') }
+    if ($Extra) { $l += $Extra }
+    foreach ($v in $l) { if ($v -notmatch '^\d+(\.\d+)*$') { throw "-$Flag`: $(L 'неверная версия' 'invalid version') '$v' ($(L 'пример' 'example'): 3.9,3.12)" } }
+    return ,@($l | Select-Object -Unique | Sort-Object { ConvertTo-VersionKey $_ })
+}
+function Get-DefaultVersion([string[]]$List, [string]$Given, [string]$Preferred) {
+    if ($Given) { return $Given }
+    if ($Preferred -and $List -contains $Preferred) { return $Preferred }
+    if ($List.Count) { return $List[-1] }
+    return ''
+}
+if ($PythonVersion) { $Pythons = $true }
+if ($NodeVersion) { $Node = $true }
+if ($JavaVersion) { $Jdks = $true }
+if ($GoVersion) { $Go = $true }
+if ($DotnetVersion) { $Dotnetall = $true }
+# списки (версия по умолчанию всегда входит в список); -Pythons, -Jdks, -Dotnetall без списка — набор по умолчанию
+$PyList = @(); $NodeList = @(); $JdkList = @(); $GoList = @(); $DotnetList = @()
+if ($Pythons) { $PyList = Get-VersionList $PythonVersion '3.9,3.10,3.11,3.12,3.13,3.14' 'PythonVersion' $PythonDefault }
+if ($NodeVersion) { $NodeList = Get-VersionList $NodeVersion '' 'NodeVersion' $NodeDefault }
+if ($Jdks) { $JdkList = Get-VersionList $JavaVersion '8,11,17,21,25' 'JavaVersion' $JavaDefault }
+if ($GoVersion) { $GoList = Get-VersionList $GoVersion '' 'GoVersion' $GoDefault }
+if ($Dotnetall) { $DotnetList = @((Get-VersionList $DotnetVersion '8,9,10' 'DotnetVersion') | ForEach-Object { ($_ -split '\.')[0] } | Select-Object -Unique) }
+$PyDef = Get-DefaultVersion $PyList $PythonDefault '3.12'
+$NodeDef = Get-DefaultVersion $NodeList $NodeDefault '24'
+$JdkDef = Get-DefaultVersion $JdkList $JavaDefault '17'
+$GoDef = Get-DefaultVersion $GoList $GoDefault ''
+function Format-VersionTitle([string[]]$List, [string]$Def) { $t = $List -join ' '; if ($Def) { $t += " ($(L 'по умолчанию' 'default') $Def)" }; return $t }
+
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
     throw 'winget не найден. Установите «App Installer» из Microsoft Store (Windows 10 1809+ / Server 2025).'
 }
@@ -52,6 +97,60 @@ if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
 function Install-Pkg([string]$Id, [string]$Override = '') {
     Write-Step (L "Устанавливаю $Id" "Installing $Id")
     [void](Invoke-WingetInstall $Id $Override)
+}
+
+# ── кэш инструментов раннера (tool cache): <Инструмент>\<версия>\<arch> + <arch>.complete, как на GitHub-hosted ──
+$script:ToolCache = if ($env:AGENT_TOOLSDIRECTORY) { $env:AGENT_TOOLSDIRECTORY } else { 'C:\hostedtoolcache\windows' }
+$script:TcArch = try { Get-RunnerArch } catch { 'x64' }
+$script:TcReady = $false
+function Initialize-ToolCache {
+    if ($script:TcReady) { return }; $script:TcReady = $true
+    New-Item -ItemType Directory -Force $script:ToolCache | Out-Null
+    # раннер-служба получает переменные машины после перезапуска службы
+    foreach ($n in 'AGENT_TOOLSDIRECTORY', 'RUNNER_TOOL_CACHE') { [Environment]::SetEnvironmentVariable($n, $script:ToolCache, 'Machine') }
+}
+function Test-ToolCache([string]$Tool, [string]$Ver) { Test-Path (Join-Path $script:ToolCache "$Tool\$Ver\$($script:TcArch).complete") }
+function Remove-DirOrLink([string]$Path) {
+    if (-not (Test-Path -LiteralPath $Path)) { return }
+    $it = Get-Item -LiteralPath $Path -Force
+    # у ссылки (junction) удаляем только саму ссылку: Remove-Item -Recurse в PowerShell 5.1 удалил бы и содержимое цели
+    if ($it.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($Path) } else { Remove-Item -LiteralPath $Path -Recurse -Force }
+}
+# Add-ToolCache Инструмент Версия Каталог [move|link] — положить каталог в кэш (link — junction на установленный каталог)
+function Add-ToolCache([string]$Tool, [string]$Ver, [string]$Src, [string]$Mode = 'move') {
+    Initialize-ToolCache
+    $dst = Join-Path $script:ToolCache "$Tool\$Ver\$($script:TcArch)"
+    Remove-DirOrLink $dst; Remove-Item -LiteralPath "$dst.complete" -Force -ErrorAction SilentlyContinue
+    New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+    if ($Mode -eq 'link') { New-Item -ItemType Junction -Path $dst -Target $Src | Out-Null } else { Move-Item -LiteralPath $Src -Destination $dst }
+    New-Item -ItemType File -Force "$dst.complete" | Out-Null
+    Write-Step "$(L 'в кэше инструментов' 'in the tool cache'): $Tool $Ver → $dst"
+}
+# Поставить каталог первым в PATH машины, убрав из PATH прежние каталоги, подходящие под $DropPattern (другие версии того же инструмента)
+function Set-MachinePathFirst([string[]]$Dirs, [string]$DropPattern) {
+    $cur = @([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' | Where-Object { $_ -and $Dirs -notcontains $_ -and ($_ -notmatch $DropPattern) })
+    [Environment]::SetEnvironmentVariable('Path', ((@($Dirs) + $cur) -join ';'), 'Machine')
+    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+}
+# Скачать zip и проверить SHA-256; распаковать во временный каталог; вернуть путь к единственному вложенному каталогу
+function Get-VerifiedZip([string]$Url, [string]$Sha, [string]$Name) {
+    $zip = Join-Path $env:TEMP "$Name.zip"; $x = Join-Path $env:TEMP "$Name-x"
+    Save-File $Url $zip
+    Assert-Sha256 $zip $Sha
+    Remove-DirOrLink $x; Expand-Archive -LiteralPath $zip -DestinationPath $x -Force; Remove-Item -LiteralPath $zip -Force
+    $inner = @(Get-ChildItem -LiteralPath $x -Directory)
+    if ($inner.Count -eq 1) { return $inner[0].FullName } else { return $x }
+}
+# Версия JDK для кэша, как у setup-java: 17.0.13+11 → 17.0.13-11, 1.8.0_432-b06 → 8.0.432-6
+function Get-JdkCacheVersion([string]$JdkDir) {
+    $rel = Join-Path $JdkDir 'release'
+    if (-not (Test-Path $rel)) { return '' }
+    $m = Select-String -LiteralPath $rel -Pattern '^JAVA_RUNTIME_VERSION="([^"]+)"' | Select-Object -First 1
+    if (-not $m) { return '' }
+    $r = $m.Matches[0].Groups[1].Value -replace '-LTS$', ''
+    if ($r -match '^1\.8\.0_(\d+)-b0*(\d+)') { return "8.0.$($Matches[1])-$($Matches[2])" }
+    if ($r -match '^(\d[\d.]*)\+(\d+)') { $v = $Matches[1]; $b = $Matches[2]; if ($v -notmatch '\.') { $v = "$v.0.0" }; return "$v-$b" }
+    return ''
 }
 
 $Base = $true
@@ -68,8 +167,56 @@ if (Section 'Docker' 'Docker Desktop') {
     Install-Pkg 'Docker.DockerDesktop'
     Write-Warn 'Docker Desktop: после установки перезагрузите хост и запустите Docker Desktop один раз; группа docker-users появится после установки.'
 }
-if (Section 'Node' 'Node.js LTS')       { Install-Pkg 'OpenJS.NodeJS.LTS' }
-if (Section 'Go' 'Go')         { Install-Pkg 'GoLang.Go' }
+if (Section 'Node' "Node.js $(if ($NodeList.Count) { Format-VersionTitle $NodeList $NodeDef } else { 'LTS' })") {
+    if (-not $NodeList.Count) { Install-Pkg 'OpenJS.NodeJS.LTS' }
+    else {
+        $na = $(if ($script:TcArch -eq 'arm64') { 'arm64' } else { 'x64' })
+        $idx = Invoke-RestMethod 'https://nodejs.org/dist/index.json'
+        foreach ($v in $NodeList) {
+            $nv = (@($idx | Where-Object { $_.version.StartsWith("v$v.") }) | Select-Object -First 1).version
+            if (-not $nv) { Write-Warn "Node.js $v`: $(L 'версия не найдена на nodejs.org' 'version not found on nodejs.org')"; continue }
+            $ver = $nv.TrimStart('v')
+            if (Test-ToolCache 'node' $ver) { Write-Step "Node.js $nv`: $(L 'уже в кэше инструментов' 'already in the tool cache')" }
+            else {
+                try {
+                    $f = "node-$nv-win-$na.zip"
+                    $sha = ((Invoke-WebRequest "https://nodejs.org/dist/$nv/SHASUMS256.txt" -UseBasicParsing).Content -split "`n" | Where-Object { $_ -match "\s$([regex]::Escape($f))$" } | Select-Object -First 1) -replace '\s.*$', ''
+                    $dir = Get-VerifiedZip "https://nodejs.org/dist/$nv/$f" $sha "node-$ver"
+                    Add-ToolCache 'node' $ver $dir
+                } catch { Write-Warn "Node.js $nv $(L 'не установился' 'failed to install'): $($_.Exception.Message)"; continue }
+            }
+            if ($v -eq $NodeDef) {
+                Write-Step "$(L 'Node.js по умолчанию' 'Default Node.js'): $nv"
+                Set-MachinePathFirst @((Join-Path $script:ToolCache "node\$ver\$($script:TcArch)")) '\\node\\[\d.]+\\(x64|arm64)\\?$'
+            }
+        }
+    }
+}
+if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
+    if (-not $GoList.Count) { Install-Pkg 'GoLang.Go' }
+    else {
+        $ga = $(if ($script:TcArch -eq 'arm64') { 'arm64' } else { 'amd64' })
+        $gj = Invoke-RestMethod 'https://go.dev/dl/?mode=json&include=all'
+        foreach ($v in $GoList) {
+            $rel = @($gj | Where-Object { $_.stable -and ($_.version -eq "go$v" -or $_.version.StartsWith("go$v.")) }) | Select-Object -First 1
+            if (-not $rel) { Write-Warn "Go $v`: $(L 'версия не найдена на go.dev' 'version not found on go.dev')"; continue }
+            $ver = $rel.version.Substring(2)
+            if (Test-ToolCache 'go' $ver) { Write-Step "Go $ver`: $(L 'уже в кэше инструментов' 'already in the tool cache')" }
+            else {
+                try {
+                    $file = @($rel.files | Where-Object { $_.filename -eq "$($rel.version).windows-$ga.zip" }) | Select-Object -First 1
+                    if (-not $file) { throw "$($rel.version).windows-$ga.zip" }
+                    $dir = Get-VerifiedZip "https://go.dev/dl/$($file.filename)" $file.sha256 "go-$ver"
+                    Add-ToolCache 'go' $ver $dir
+                } catch { Write-Warn "Go $ver $(L 'не установился' 'failed to install'): $($_.Exception.Message)"; continue }
+            }
+            if ($v -eq $GoDef) {
+                Write-Step "$(L 'Go по умолчанию' 'Default Go'): $ver"
+                Set-MachinePathFirst @((Join-Path $script:ToolCache "go\$ver\$($script:TcArch)\bin")) '\\go\\[\d.]+\\(x64|arm64)\\bin\\?$'
+            }
+        }
+    }
+}
 if (Section 'Java' 'Temurin JDK 17 + Maven')       { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK'; Install-Pkg 'Apache.Maven' }
 if (Section 'Dotnet' '.NET SDK 8')     { Install-Pkg 'Microsoft.DotNet.SDK.8'; Install-Pkg 'Microsoft.DotNet.Framework.DeveloperPack_4' }
 if (Section 'Rust' 'Rust (rustup)') {
@@ -195,9 +342,26 @@ function Get-GhAsset([string]$Repo, [string]$Pattern) {
     ((Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest").assets | Where-Object name -match $Pattern | Select-Object -First 1).browser_download_url
 }
 
-if (Section 'Jdks' 'Temurin JDK 8, 11, 17, 21, 25')      { foreach ($v in 8,11,17,21,25) { Install-Pkg "EclipseAdoptium.Temurin.$v.JDK" } }
-if (Section 'Dotnetall' '.NET SDK 8, 9, 10, preview') {
-    Install-Pkg 'Microsoft.DotNet.SDK.8'; Install-Pkg 'Microsoft.DotNet.SDK.9'; Install-Pkg 'Microsoft.DotNet.SDK.10'; Install-Pkg 'Microsoft.DotNet.SDK.Preview'
+if (Section 'Jdks' "Temurin JDK $(Format-VersionTitle $JdkList $JdkDef)") {
+    $jroot = Join-Path $env:ProgramFiles 'Eclipse Adoptium'
+    foreach ($v in $JdkList) {
+        Install-Pkg "EclipseAdoptium.Temurin.$v.JDK"
+        $d = @(Get-ChildItem -LiteralPath $jroot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "^jdk-$([regex]::Escape($v))[.+_-]" } |
+               Sort-Object { ConvertTo-VersionKey (($_.Name -replace '^jdk-', '' -replace '[^\d.].*$', '').TrimEnd('.')) } | Select-Object -Last 1)
+        if (-not $d) { Write-Warn "JDK $v`: $(L 'каталог не найден в' 'folder not found in') $jroot"; continue }
+        $jh = $d[0].FullName
+        [Environment]::SetEnvironmentVariable("JAVA_HOME_$($v)_$($script:TcArch.ToUpperInvariant())", $jh, 'Machine')
+        $jv = Get-JdkCacheVersion $jh
+        if ($jv -and -not (Test-ToolCache 'Java_Temurin-Hotspot_jdk' $jv)) { Add-ToolCache 'Java_Temurin-Hotspot_jdk' $jv $jh 'link' }
+        if ($v -eq $JdkDef) {
+            Write-Step "$(L 'JDK по умолчанию' 'Default JDK'): $v ($jh)"
+            [Environment]::SetEnvironmentVariable('JAVA_HOME', $jh, 'Machine')
+            Set-MachinePathFirst @((Join-Path $jh 'bin')) '\\Eclipse Adoptium\\jdk-[^\\]+\\bin\\?$'
+        }
+    }
+}
+if (Section 'Dotnetall' ".NET SDK $($DotnetList -join ' ')") {
+    foreach ($v in $DotnetList) { Install-Pkg "Microsoft.DotNet.SDK.$v" }
     $dn = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
     if (Test-Path $dn) { Invoke-Cmd $dn tool install nbgv --tool-path (Join-Path $env:ProgramFiles 'dotnet-tools') }
 }
@@ -261,13 +425,42 @@ if (Section 'Androidextra' 'Android: emulator, API 35/36, CMake' -Skip (-not (Te
 
 # ---------- третья волна: остальное из hosted-образов и инструменты сверх них ----------
 if (Section 'Nvm' 'NVM for Windows')        { Install-Pkg 'CoreyButler.NVMforWindows' }
-if (Section 'Pythons' 'uv, Python 3.10-3.14, PyPy, Poetry') {
+if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher, PyPy, Poetry") {
+    # CPython из winget для всех пользователей (C:\Program Files\Python3XX), без правки PATH: PATH и py.ini задаёт версия по умолчанию
+    function Find-PythonDir([string]$v) {
+        $n = "Python" + ($v -replace '\.', '')
+        foreach ($d in (Join-Path $env:ProgramFiles $n), (Join-Path $env:LOCALAPPDATA "Programs\Python\$n")) { if (Test-Path (Join-Path $d 'python.exe')) { return $d } }
+        if (Get-Command py -ErrorAction SilentlyContinue) {   # установлен иначе — спрашиваем py launcher
+            $p = try { (& py "-$v" -c 'import sys; print(sys.prefix)' 2>$null | Select-Object -First 1) } catch { '' }
+            if ($p -and (Test-Path (Join-Path $p.Trim() 'python.exe'))) { return $p.Trim() }
+        }
+        return ''
+    }
+    foreach ($v in $PyList) {
+        $pdir = Find-PythonDir $v
+        if (-not $pdir) {
+            $pdir = Join-Path $env:ProgramFiles ("Python" + ($v -replace '\.', ''))
+            Install-Pkg "Python.Python.$v" "/quiet InstallAllUsers=1 PrependPath=0 Include_launcher=1 InstallLauncherAllUsers=1 Include_test=0 TargetDir=`"$pdir`""
+            $pdir = Find-PythonDir $v
+        }
+        if (-not $pdir) { Write-Warn "Python $v`: $(L 'не найден после установки' 'not found after install')"; continue }
+        if ($pdir.StartsWith($env:LOCALAPPDATA)) { Write-Warn "Python $v $(L 'установлен только для текущего пользователя' 'is installed for the current user only'): $pdir" }
+        $exe = Join-Path $pdir 'python.exe'
+        $full = ([string](& $exe -c 'import platform; print(platform.python_version())' | Select-Object -First 1)).Trim()
+        if ($full -and -not (Test-ToolCache 'Python' $full)) { Add-ToolCache 'Python' $full $pdir 'link' }
+        if ($v -eq $PyDef) {
+            Write-Step "$(L 'Python по умолчанию' 'Default Python'): $full (PATH, py.ini, PY_PYTHON)"
+            Set-MachinePathFirst @($pdir, (Join-Path $pdir 'Scripts')) '\\Python3\d+(\\Scripts)?\\?$'
+            Set-Content -LiteralPath (Join-Path $env:WINDIR 'py.ini') -Value "[defaults]`r`npython=$v" -Encoding ASCII
+            [Environment]::SetEnvironmentVariable('PY_PYTHON', $v, 'Machine')
+        }
+    }
     Install-Pkg 'astral-sh.uv'
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
     if (Get-Command uv -ErrorAction SilentlyContinue) {
-        Invoke-Cmd uv python install 3.10 3.11 3.12 3.13 3.14 pypy3.10 pypy3.11
-        Invoke-Cmd uv tool install poetry
-    } else { Write-Warn 'uv не найден — перезапустите оболочку и выполните: uv python install 3.10 3.11 3.12 3.13 3.14' }
+        Invoke-Cmd uv python install pypy3.10 pypy3.11
+        if (-not (Get-Command poetry -ErrorAction SilentlyContinue)) { Invoke-Cmd uv tool install poetry }
+    } else { Write-Warn (L 'uv не найден — перезапустите оболочку: uv python install pypy3.10 pypy3.11; uv tool install poetry' 'uv not found: restart the shell, then run uv python install pypy3.10 pypy3.11; uv tool install poetry') }
 }
 if (Section 'Phpextras' 'PHPUnit') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')

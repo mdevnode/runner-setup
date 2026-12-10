@@ -1,4 +1,4 @@
-# runner-setup
+﻿# runner-setup
 
 Скрипты установки self-hosted раннеров CI на Linux и Windows. Поддерживаются:
 
@@ -14,7 +14,7 @@
 
 ## Стек, который подготавливается для раннера
 
-Меню показывает стеки чекбоксами (см. ниже); те же наборы выбираются флагами `prepare-env`. Версии — последние доступные на момент установки (Node — текущий LTS, .NET — LTS, JDK — 17).
+Меню показывает стеки чекбоксами (см. ниже); те же наборы выбираются флагами `prepare-env`. Версии — последние доступные на момент установки (Node — текущий LTS, .NET — LTS, JDK — 17). Для Python, Node.js, JDK, Go и .NET можно поставить **несколько версий рядом** (см. [«Несколько версий»](#несколько-версий-python-nodejs-jdk-go-net)).
 
 **Вывод установки.** Подготовка идёт по шагам `[n/N] Название`: для каждого шага видно, какая команда выполняется (`$ winget install ...`, `$ apt-get install ...`; токены и пароли скрыты), и одна строка результата со временем (`[OK]`, `[=] уже установлено`, `[!!] ошибка, код ...` с последними строками вывода). В конце — таблица «Итог»: установлено / уже было / с предупреждениями / ошибки / пропущено. Полный вывод команд (без кадров прогресс-баров и спиннеров winget/choco) пишется в лог: Windows — `%TEMP%\runner-setup\install-*.log`, Linux — `/var/log/runner-setup/install-*.log`; путь показывается в начале, в итоге и при ошибке. Язык этих сообщений совпадает с выбранным в меню (`MENU_LANG=ru|en`).
 
@@ -23,8 +23,8 @@
 | **Базовый** (всегда) | — | git, git-lfs, curl/wget, jq, zip/unzip/tar/xz (Windows: 7-Zip), rsync, ssh-клиент, компиляторы gcc/g++ и make, cmake, ninja, pkg-config, OpenSSL dev, Python 3 + pip + venv |
 | MSVC | `-BuildTools` (только Windows) | Visual Studio 2022 Build Tools, workload «Разработка на C++» (на Linux компиляторы входят в базовый набор) |
 | Docker | `--docker` / `-Docker` | Linux: Docker Engine + compose + buildx; Windows: Docker Desktop |
-| Node.js | `--node` / `-Node` | Node.js LTS, npm, corepack (yarn/pnpm) |
-| Go | `--go` / `-Go` | последний Go |
+| Node.js | `--node` / `-Node` | Node.js LTS, npm, corepack (yarn/pnpm); со списком версий — см. ниже |
+| Go | `--go` / `-Go` | последний Go; со списком версий — см. ниже |
 | Java | `--java` / `-Java` | OpenJDK 17 (Windows: Temurin) + Maven |
 | .NET | `--dotnet` / `-Dotnet` | .NET SDK (Linux — LTS, Windows — 8) |
 | Rust | `--rust` / `-Rust` | rustup + stable toolchain с clippy и rustfmt (на Linux — глобально в `/usr/local`) |
@@ -50,8 +50,8 @@
 | Android NDK | `--ndk` / `-Ndk` | NDK 27.3.13750724 (включает `--android`); `ANDROID_NDK_HOME` |
 | Chocolatey | `-Chocolatey` (только Windows) | Chocolatey |
 | WiX 3.14 | `-Wix3` (только Windows) | WiX Toolset 3.14 (`candle`/`light`); нужен .NET Framework 3.5 |
-| JDK 8/11/17/21/25 | `--jdks` / `-Jdks` | Temurin; Linux: `/usr/lib/jvm/temurin-N-jdk` и `JAVA_HOME_N_X64` в `/etc/profile.d/java-homes.sh` |
-| .NET SDK 8/9/10 | `--dotnetall` / `-Dotnetall` | несколько SDK параллельно |
+| JDK (несколько) | `--jdks` / `-Jdks`, список: `--java 8,17` / `-JavaVersion 8,17` | Temurin, по умолчанию 8/11/17/21/25; Linux: `/usr/lib/jvm/temurin-N-jdk`, `JAVA_HOME_N_X64` в `/etc/profile.d/java-homes.sh`; Windows: `JAVA_HOME_N_X64` машины. JDK по умолчанию — 17 |
+| .NET SDK (несколько) | `--dotnetall` / `-Dotnetall`, список: `--dotnet 8.0,10.0` / `-DotnetVersion 8,10` | несколько SDK параллельно, по умолчанию 8/9/10 |
 | Kotlin | `--kotlin` / `-Kotlin` | компилятор kotlinc (ставит JDK, если нужно) |
 | Swift | `--swift` / `-Swift` | Linux: swift.org (только Ubuntu); Windows: Swift toolchain |
 | Bazel | `--bazel` / `-Bazel` | Bazelisk (`bazel`, `bazelisk`) |
@@ -79,7 +79,7 @@
 | Pulumi | `--pulumi` / `-Pulumi` | Pulumi CLI |
 | GCC 12/13/14 | `--gccs` (только Linux) | дополнительные версии gcc/g++/gfortran (apt) |
 | nvm, n | `--nvm` / `-Nvm` | менеджеры версий Node |
-| Python-версии | `--pythons` / `-Pythons` | uv, Python 3.10–3.14, PyPy 3.10/3.11, Poetry |
+| Python (несколько) | `--pythons` / `-Pythons`, список: `--python 3.9,3.12` / `-PythonVersion 3.9,3.12` | CPython 3.9–3.14 по умолчанию (на выбор 3.8–3.14), PyPy 3.10/3.11, Poetry. Linux: uv; Windows: winget + py launcher. Python по умолчанию — 3.12 |
 | PHPUnit | `--phpextras` / `-Phpextras` | PHPUnit (+ Xdebug и PCOV на Linux apt); включает PHP |
 | CodeQL | `--codeql` / `-Codeql` | CodeQL bundle (~1 ГБ) |
 | Модули PowerShell | `--pwshmodules` / `-Pwshmodules` | Az, Microsoft.Graph (Windows ещё AWSPowerShell, PSWindowsUpdate, MarkdownPS); включает PowerShell 7 |
@@ -105,7 +105,25 @@
 
 Установка идемпотентна: уже имеющиеся инструменты пропускаются. После установки на Windows перезапустите оболочку (и хост, если ставились Build Tools или Docker). Раннер-пользователь на Linux автоматически добавляется в группу `docker`, если Docker установлен.
 
-Сопоставление нашего стека с образами GitHub-hosted раннеров (Ubuntu 24.04, Windows Server 2025): [docs/hosted-image-comparison.md](docs/hosted-image-comparison.md).
+### Несколько версий: Python, Node.js, JDK, Go, .NET
+
+Старым и новым проектам нужны разные версии, поэтому эти стеки ставятся **рядом**, и одна версия назначается версией по умолчанию (в `PATH`). Все версии кладутся в **кэш инструментов раннера** с той же раскладкой, что на GitHub-hosted (`<Инструмент>/<версия>/<arch>` + `<arch>.complete`): `actions/setup-python`, `setup-node`, `setup-java`, `setup-go` находят их там и ничего не скачивают. Каталог — `AGENT_TOOLSDIRECTORY` (по умолчанию `/opt/hostedtoolcache` на Linux и `C:\hostedtoolcache\windows` на Windows); скрипт записывает `AGENT_TOOLSDIRECTORY` и `RUNNER_TOOL_CACHE` в `/etc/environment` (Windows — в переменные машины), а `linux/github-runner.sh` — ещё и в `.env` раннера. Раннер, установленный раньше, увидит кэш после перезапуска службы.
+
+| Стек | Linux | Windows | По умолчанию в меню | Версия по умолчанию |
+|---|---|---|---|---|
+| Python | `--python 3.9,3.12` (= `--pythons СПИСОК`), `--python-default 3.12` | `-PythonVersion 3.9,3.12`, `-PythonDefault 3.12` | 3.9–3.14 (на выбор 3.8–3.14) | 3.12 |
+| Node.js | `--node 22,24`, `--node-default 24` | `-NodeVersion 22,24`, `-NodeDefault 24` | 22, 24, 26 (на выбор 18–26) | 24 |
+| JDK (Temurin) | `--java 8,17` (= `--jdks СПИСОК`), `--java-default 17` | `-JavaVersion 8,17`, `-JavaDefault 17` | 8, 11, 17, 21, 25 | 17 |
+| Go | `--go 1.25,1.26`, `--go-default 1.26` | `-GoVersion 1.25,1.26`, `-GoDefault 1.26` | 1.25, 1.26 (на выбор 1.23–1.27) | новейшая из списка |
+| .NET SDK | `--dotnet 8.0,10.0` (= `--dotnetall СПИСОК`) | `-DotnetVersion 8,10` | 8, 9, 10 (на выбор 6–11) | — (выбирает `global.json`) |
+
+- Версия в списке — линия (`3.12`, `22`, `1.26`): ставится последний выпуск этой линии на момент установки. Значение можно писать через `=` или пробел: `--python=3.9,3.12`.
+- **Как ставится.** Linux: Python — через [uv](https://github.com/astral-sh/uv) (закреплённая версия 0.11.32 с проверкой SHA-256; сборки python-build-standalone uv проверяет сам), в кэш кладётся копия без пометки `EXTERNALLY-MANAGED`, чтобы `pip install` в задачах работал как на GitHub-hosted; `python3.X` — в `/usr/local/bin`. Node.js и Go — архивы с nodejs.org и go.dev с проверкой SHA-256 из `SHASUMS256.txt` и манифеста go.dev. JDK — API Adoptium с проверкой SHA-256. .NET — `dotnet-install.sh` в `/usr/share/dotnet`. Windows: Python — winget `Python.Python.3.X` для всех пользователей (`C:\Program Files\Python3XX`) и py launcher; Node.js и Go — zip с проверкой SHA-256; JDK и .NET — winget. Для Python и JDK в кэш на Windows кладётся ссылка (junction) на установленный каталог, Node.js и Go распаковываются прямо в кэш.
+- **Версия по умолчанию.** Linux: `python`/`python3`/`pip` (`--python-default system` оставляет системный Python), `node`/`npm` в `/usr/local`, `/usr/local/go`, `java`/`javac` и `JAVA_HOME`. Windows: первым в `PATH` машины, для Python ещё `py.ini` и `PY_PYTHON`, для JDK — `JAVA_HOME`.
+- Без списка флаги работают как раньше (`--node` — текущий LTS, `--go` — последний Go, `--java` — OpenJDK 17 + Maven); `--pythons`, `--jdks`, `--dotnetall` без списка ставят набор по умолчанию из таблицы. `--full` / `-Full` тоже ставит эти наборы.
+- В меню у этих стеков рядом показаны выбранные версии (`3.9 3.10 … ★3.12`). В полноэкранном режиме `→` на стеке раскрывает список версий, `Пробел` отмечает версию, `d` делает её версией по умолчанию; в режиме «вопрос — ответ» в открытой группе `vN` открывает версии стека N (номер — отметить, `dN` — по умолчанию).
+
+Сопоставление нашего стека с образами GitHub-hosted раннеров (Ubuntu 24.04, Windows Server 2025): [docs/hosted-image-comparison.md](docs/hosted-image-comparison.md). Карта файлов, флагов и точек входа: [docs/INDEX.md](docs/INDEX.md).
 
 ## Раннер по ссылке на репозиторий (путь по умолчанию)
 
@@ -228,7 +246,7 @@
 | Где | Клавиши |
 |---|---|
 | Списки и меню | `↑` `↓` `PgUp` `PgDn` `Home` `End` — перемещение, `Enter` — выбрать, цифра — сразу пункт с этим номером, `Esc` — на шаг назад (на первом экране — выход) |
-| Инструменты | `Пробел` — отметить пункт или группу целиком, `→` / `←` — раскрыть / свернуть группу, `a` — всё (Full package), `+` / `−` — раскрыть / свернуть все группы, `Enter` — дальше |
+| Инструменты | `Пробел` — отметить пункт или группу целиком, `→` / `←` — раскрыть / свернуть группу (на стеке со значком `▸` — список версий), `d` — версия по умолчанию, `a` — всё (Full package), `+` / `−` — раскрыть / свернуть все группы, `Enter` — дальше |
 | Формы | ввод текста, `←` `→` `Home` `End` `Backspace` `Del` `Ctrl+U` — правка, `Enter` / `↓` / `Tab` — следующее поле (в последнем поле `Enter` отправляет форму), `↑` / `Shift+Tab` — предыдущее, `Пробел` — флажок, `←` `→` — вариант выбора |
 | Ход установки | `L` — развернуть вывод на весь экран и обратно, `Ctrl+C` — прервать текущий этап (останавливается вся группа процессов; на Windows — дерево процессов через `taskkill /T`) |
 | Итог | `L` — пролистать весь экранный вывод, `Enter` — выйти |
@@ -256,7 +274,8 @@
 
 - **Базовая группа** (подготовка окружения: git, jq, сборка, Python и т. п., и установка выбранного раннера) всегда отмечена и заблокирована: снять её нельзя, «Full package» её тоже не затрагивает.
 - **Full package** (`0`) зависит от остальных пунктов: отмечен, только когда отмечены все; `0` отмечает все пункты, повторно — снимает все.
-- По умолчанию отмечено всё. Если отмечены все стеки, скрипту передаётся `--full` / `-Full`, иначе — флаги отмеченных стеков.
+- По умолчанию отмечено всё. Если отмечены все стеки, скрипту передаётся `--full` / `-Full`, иначе — флаги отмеченных стеков; для стеков с версиями добавляются списки (`--python 3.9,3.12 --python-default 3.12` / `-PythonVersion '3.9,3.12' -PythonDefault 3.12`).
+- `vN` в открытой группе — выбор версий стека N (Python, Node.js, JDK, Go, .NET).
 
 ### WSL
 
@@ -277,6 +296,7 @@ menu-windows.cmd             # Windows: двойной клик или cmd, са
 
 ```bash
 sudo ./linux/prepare-env.sh --full
+sudo ./linux/prepare-env.sh --python 3.8,3.10,3.12,3.13 --python-default 3.12 --node 22,24 --java 11,17,21
 sudo RUNNER_API_TOKEN=github_pat_XXXX ./linux/github-runner.sh install --repo owner/repo --ephemeral --mode docker
 sudo ./linux/github-runner.sh install --repo https://github.com/owner/repo      # токен — через gh (gh auth login)
 sudo RUNNER_API_TOKEN=glpat-XXXX ./linux/gitlab-runner.sh install --repo https://gitlab.example.com/group/project --executor docker
@@ -289,6 +309,7 @@ sudo RUNNER_TOKEN=XXXX ./linux/gitea-runner.sh install --url https://gitea.examp
 
 ```powershell
 .\windows\Prepare-Env.ps1 -Full
+.\windows\Prepare-Env.ps1 -PythonVersion 3.8,3.10,3.12,3.13 -PythonDefault 3.12 -NodeVersion 22,24 -JavaVersion 11,17,21
 $env:RUNNER_API_TOKEN = 'github_pat_XXXX'
 .\windows\GitHub-Runner.ps1 -Action Install -Repo owner/repo -Ephemeral
 Remove-Item Env:\RUNNER_API_TOKEN
