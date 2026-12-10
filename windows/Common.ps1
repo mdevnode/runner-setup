@@ -12,9 +12,17 @@ $script:Sec = $null      # текущий шаг
 $script:SecN = 0; $script:PlanTotal = 0
 $script:SumRows = New-Object System.Collections.Generic.List[object]
 
-function Write-Step([string]$Message) { Write-Host "$($script:Indent)[+] $Message" -ForegroundColor Cyan }
+# События для экрана хода установки в меню (TUI): если задан $env:RS_EVENTS, туда дописываются строки «тип<TAB>поля».
+# plan N ЛОГ · logfile ЛОГ · step n Заголовок · done n состояние секунды · cmd команда · res код секунды · msg/warn/err текст
+function Send-Event {
+    if (-not $env:RS_EVENTS) { return }
+    $line = (@($args | ForEach-Object { ([string]$_) -replace '[\t\r\n]', ' ' }) -join "`t") + "`n"
+    try { [IO.File]::AppendAllText($env:RS_EVENTS, $line, (New-Object Text.UTF8Encoding $false)) } catch { }
+}
+function Write-Step([string]$Message) { Write-Host "$($script:Indent)[+] $Message" -ForegroundColor Cyan; Send-Event msg $Message }
 function Write-Warn([string]$Message) {
     Write-Host "$($script:Indent)[!] $Message" -ForegroundColor Yellow
+    Send-Event warn $Message
     if ($script:Sec) { $script:Sec.Warn = $true }
 }
 
@@ -25,6 +33,7 @@ function Get-InstallLog {
         New-Item -ItemType Directory -Force $dir | Out-Null
         $env:RS_LOG = Join-Path $dir ('install-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
     }
+    if (-not $script:EvLog) { $script:EvLog = $true; Send-Event logfile $env:RS_LOG }
     return $env:RS_LOG
 }
 function Format-Duration([double]$Seconds) {
@@ -71,6 +80,7 @@ function Invoke-Logged([string]$Exe, [string[]]$Arguments = @(), [string]$Show =
     $code = -1
     try {
         $w.WriteLine(''); $w.WriteLine("===== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') `$ $Show")
+        Send-Event cmd $Show
         & $Exe @Arguments 2>&1 | ForEach-Object {
             foreach ($seg in (("$_" -replace $script:AnsiRx, '') -split "`r")) {
                 if (Test-ProgressLine $seg) { continue }
@@ -99,6 +109,7 @@ function Write-CmdResult([string]$Kind, $R) {
         default   { $tag = '[!!]'; $c = 'Red';      $m = '{0} {1} (0x{1:X8})' -f (L 'ошибка, код' 'failed, code'), $R.Code }
     }
     Write-Host "$($script:Indent)  " -NoNewline; Write-Host $tag -ForegroundColor $c -NoNewline; Write-Host " $m · $t"
+    Send-Event res $(if ($Kind -eq 'fail') { $R.Code } else { 0 }) ([int]$R.Seconds)
     if ($Kind -eq 'fail') {
         foreach ($l in $R.Tail) { Write-Host "$($script:Indent)     | $l" -ForegroundColor DarkGray }
         Write-Host "$($script:Indent)     $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
@@ -110,6 +121,7 @@ function Write-CmdResult([string]$Kind, $R) {
 # Запуск GUI-установщика (msi/exe) с ожиданием: показать команду и результат. 3010/1641 — успех, нужна перезагрузка.
 function Invoke-Installer([string]$Exe, [string]$ArgLine) {
     Write-Host "$($script:Indent)" -NoNewline; Write-Host '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host "$(Split-Path $Exe -Leaf) $ArgLine"
+    Send-Event cmd "$(Split-Path $Exe -Leaf) $ArgLine"
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $p = Start-Process $Exe -ArgumentList $ArgLine -Wait -PassThru
     $r = [pscustomobject]@{ Code = [int]$p.ExitCode; Seconds = $sw.Elapsed.TotalSeconds; Tail = @() }
@@ -134,12 +146,14 @@ function Start-Plan([string]$ScriptPath) {
     Write-Host ''
     Write-Host (L 'Подготовка окружения' 'Environment setup') -ForegroundColor White -NoNewline
     Write-Host (" ({0}: {1}, {2}: {3})" -f (L 'шагов' 'steps'), $script:PlanTotal, (L 'лог' 'log'), (Get-InstallLog)) -ForegroundColor DarkGray
+    Send-Event plan $script:PlanTotal (Get-InstallLog)
 }
 function Close-Section {
     $s = $script:Sec
     if (-not $s) { return }
     $st = if ($s.Skipped) { 'skipped' } elseif ($s.Fail -and -not $s.Ok) { 'fail' } elseif ($s.Fail -or $s.Warn) { 'warn' } elseif ($s.Ok) { 'ok' } elseif ($s.Present) { 'present' } else { 'done' }
     $script:SumRows.Add([pscustomobject]@{ N = $s.N; Title = $s.Title; Status = $st; Seconds = $s.Watch.Elapsed.TotalSeconds })
+    Send-Event done $s.N $st ([int]$s.Watch.Elapsed.TotalSeconds)
     $script:Sec = $null; $script:Indent = ''
 }
 # if (Section 'Node' 'Node.js') { ... } — печатает «[n/N] Node.js», если флаг $Node включён.
@@ -152,6 +166,7 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
     $script:Sec = [pscustomobject]@{ N = $script:SecN; Title = $Title; Ok = 0; Present = 0; Fail = 0; Warn = $false; Skipped = $false; Watch = [Diagnostics.Stopwatch]::StartNew() }
     Write-Host ''
     Write-Host ('[{0}/{1}] ' -f $script:SecN, $script:PlanTotal) -ForegroundColor Cyan -NoNewline; Write-Host $Title -ForegroundColor White
+    Send-Event step $script:SecN $Title
     $script:Indent = '  '
     if ($Present) { Write-Host '  [=] ' -ForegroundColor DarkGray -NoNewline; Write-Host (L 'уже установлено' 'already installed'); $script:Sec.Present++; return $false }
     if ($Skip) { Write-Host '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host (L 'пропущено: не выполнено предыдущее условие' 'skipped: prerequisite missing'); $script:Sec.Skipped = $true; return $false }

@@ -1,28 +1,46 @@
 ﻿<#
 .SYNOPSIS  Меню-мастер: площадка → пользователь → инструменты → токен → запуск.
            Все вопросы (пользователь, пароль, токен) задаются ДО установки; тяжёлые операции начинаются после подтверждения.
+           В консоли не меньше 60×20 меню работает как полноэкранный TUI (windows\Tui.ps1): стрелки, чекбоксы, формы,
+           скрытый ввод, живой экран хода установки. Иначе — прежний режим «вопрос — ответ» (его же включают
+           $env:RUNNER_PLAIN = 1 и $env:RUNNER_NONINTERACTIVE = 1).
 .EXAMPLE   .\menu-windows.cmd   (двойной клик или cmd; сам запросит права администратора)
 #>
 $WinDir = $PSScriptRoot   # скрипты лежат рядом с этим файлом (windows\)
 . "$WinDir\Common.ps1"
+. "$WinDir\Tui.ps1"
 Assert-Admin
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+$script:Tui = Test-TuiAvailable
+$script:TuiApp = 'RUNNER SETUP · Windows'
+# путь для вставки в код дочернего процесса: '...'
+$script:WinDirQ = $WinDir -replace "'", "''"
 
 # ───────────────────────── язык интерфейса / UI language ─────────────────────────
 # $env:MENU_LANG = ru|en пропускает вопрос о языке. Тексты самих скриптов установки остаются на русском; ход установки (шаги, результаты, итог) — на выбранном языке.
 $script:Lang = $env:MENU_LANG
 function T([string]$ru, [string]$en) { if ($script:Lang -eq 'en') { $en } else { $ru } }   # T 'по-русски' 'English'
 function Select-Language {
-    if ($script:Lang -in 'ru', 'en') { return }
-    Write-Host ''; Write-Host '  1) Русский'; Write-Host '  2) English'
-    while ($true) {
-        $r = Read-Host '› Язык / Language [1]'
-        if (-not $r -or $r -in '1', 'ru', 'RU') { $script:Lang = 'ru'; break }
-        if ($r -in '2', 'en', 'EN') { $script:Lang = 'en'; break }
+    if ($script:Lang -notin 'ru', 'en') {
+        if ($script:Tui) {
+            Start-Tui
+            $script:TuiStep = 0; $script:TuiSub = 'Windows'; $script:TuiTitle = 'Язык / Language'; $script:TuiFoot = '↑↓ · Enter · Esc — выход / exit'
+            if (-not (Show-TuiMenu '1' @('1|Русский||', '2|English||'))) { Stop-Tui; exit 0 }
+            $script:Lang = $(if ($script:MenuKey -eq '2') { 'en' } else { 'ru' })
+        } else {
+            Write-Host ''; Write-Host '  1) Русский'; Write-Host '  2) English'
+            while ($true) {
+                $r = Read-Host '› Язык / Language [1]'
+                if (-not $r -or $r -in '1', 'ru', 'RU') { $script:Lang = 'ru'; break }
+                if ($r -in '2', 'en', 'EN') { $script:Lang = 'en'; break }
+            }
+        }
     }
     $env:MENU_LANG = $script:Lang
+    $script:TuiLang = $script:Lang
 }
 Select-Language
+if ($script:Tui) { Start-Tui }
 
 # ───────────────────────── оформление ─────────────────────────
 function Get-Width { try { $w = $Host.UI.RawUI.WindowSize.Width } catch { $w = 80 }; if ($w -gt 100) { $w = 100 }; if ($w -lt 60) { $w = 60 }; return $w }
@@ -233,257 +251,550 @@ function Select-Tools {
     $script:EnvArgs = $e
 }
 
-# ───────────────────────── шаги мастера ─────────────────────────
-$script:W = @{}    # состояние мастера
-function Step-Platform {
-    Show-Header 1 (T 'Куда подключаем раннер?' 'Where should the runner connect?')
-    Write-Host '  1) GitHub Actions'
-    Write-Host '  2) GitLab Runner'
-    Write-Host '  3) Gitea / Forgejo'
-    Write-Host (T '  4) Только подготовить окружение (без раннера)' '  4) Only prepare the environment (no runner)')
-    Write-Host (T '  5) Удалить раннер' '  5) Remove a runner')
-    Write-Host (T '  6) Раннер внутри WSL (Linux в Windows)' '  6) Runner inside WSL (Linux on Windows)')
-    Write-Host (T '  0) Выход' '  0) Exit')
-    Write-Host ''; Write-Rule
+# ───────────────────────── общий интерфейс шагов: TUI или «вопрос — ответ» ─────────────────────────
+$script:TuiSteps = $script:StepNames
+$script:UiInfo = New-Object System.Collections.Generic.List[string]   # абзацы над списком/формой следующего экрана
+# Шаг: '2' — новый экран с полосой шагов; '=2' — в обычном режиме продолжение того же экрана (подзаголовок)
+function Show-PlainHead([string]$Step, [string]$Title) {
+    if ($Step.StartsWith('=')) { Write-Host ''; Write-Host $Title -ForegroundColor White } else { Show-Header ([int]$Step) $Title }
+    foreach ($l in $script:UiInfo) { Write-Hint $l }
+    $script:UiInfo.Clear()
+}
+function Set-TuiScreen([string]$Step, [string]$Title, [string]$InfoColor = '') {
+    $script:TuiStep = [int]($Step.TrimStart('=')); $script:TuiTitle = $Title
+    $script:TuiInfo.Clear(); foreach ($l in $script:UiInfo) { Add-TuiInfo $l $InfoColor }; $script:UiInfo.Clear()
+}
+# Invoke-Menu ШАГ 'Заголовок' ПО_УМОЛЧАНИЮ @('ключ|текст|пояснение|off', ...) → $script:MenuKey; $false — назад (Esc в TUI)
+function Invoke-Menu([string]$Step, [string]$Title, [string]$Default, [string[]]$Items) {
+    if ($script:Tui) {
+        Set-TuiScreen $Step $Title
+        $ok = Show-TuiMenu $Default $Items
+        $script:TuiInfo.Clear(); return $ok
+    }
+    Show-PlainHead $Step $Title
+    $valid = @()
+    foreach ($it in $Items) {
+        $p = $it.Split('|')
+        if ($p.Count -gt 3 -and $p[3] -eq 'off') { continue }
+        if ($p[0] -eq '-') { Write-Host $p[1] -ForegroundColor White; continue }
+        $valid += $p[0]
+        $note = ''; if ($p.Count -gt 2 -and $p[2]) { $note = " ($($p[2]))" }
+        Write-Host "  $($p[0])) $($p[1])$note"
+    }
+    if (-not $Step.StartsWith('=')) { Write-Host ''; Write-Rule }
     while ($true) {
-        $c = Read-Value (T 'Выбор' 'Choice') -Required
-        if ($c -in '0', '1', '2', '3', '4', '5', '6') { break }
+        if ($Default) { $c = Read-Value (T 'Выбор' 'Choice') $Default } else { $c = Read-Value (T 'Выбор' 'Choice') -Required }
+        if ($valid -contains $c) { $script:MenuKey = $c; return $true }
         Write-Warn "$(T 'Неизвестный пункт' 'Unknown option'): $c"
     }
-    $script:W.Sys = $c; $script:W.Action = 'install'
-    if ($c -eq '0') { return $false }
-    if ($c -eq '6') { $script:W.Action = 'wsl'; return $true }
-    if ($c -eq '4') { $script:W.Action = 'prepare'; return $true }
-    if ($c -eq '5') {
-        $script:W.Action = 'remove'
-        Write-Host ''
-        while ($true) { $r = Read-Value (T 'Какой раннер удалить? 1) GitHub 2) GitLab 3) Gitea' 'Which runner to remove? 1) GitHub 2) GitLab 3) Gitea') -Required; if ($r -in '1', '2', '3') { break }; Write-Warn (T 'Неизвестный пункт' 'Unknown option') }
-        $script:W.Sys = $r
-    }
-    $script:W.Plat = @{ '1' = 'github'; '2' = 'gitlab'; '3' = 'gitea' }[$script:W.Sys]
-    $script:W.Script = @{ '1' = 'GitHub-Runner.ps1'; '2' = 'GitLab-Runner.ps1'; '3' = 'Gitea-Runner.ps1' }[$script:W.Sys]
-    return $true
 }
-
-# Пользователь: системная учётная запись / текущий / существующий / новый с нужными правами
-function Step-User([hashtable]$p) {
-    $w = $script:W; $w.UserKind = 'system'; $w.NewAdmin = $false; $w.NewDocker = $true; $w.PwdState = ''
-    Remove-Item Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue
-    $cur = "$env:USERDOMAIN\$env:USERNAME"
-    Write-Host (T 'Пользователь (учётная запись службы), от которого работает раннер' 'User (service account) the runner runs as') -ForegroundColor White
-    Write-Host (T '  1) Системная учётная запись (по умолчанию, пароль не нужен)' '  1) System account (default, no password needed)')
-    Write-Host "  2) $(T 'Текущий пользователь' 'Current user'): $cur"
-    Write-Host (T '  3) Выбрать существующего локального пользователя' '  3) Choose an existing local user')
-    if ($w.Action -eq 'install') { Write-Host (T '  4) Создать нового с нужными правами' '  4) Create a new user with the required rights') }
+# Invoke-Form ШАГ 'Заголовок' — поля из Add-FormField (см. Tui.ps1); $false — назад (Esc в TUI)
+function Invoke-Form([string]$Step, [string]$Title) {
+    if ($script:Tui) {
+        Set-TuiScreen $Step $Title 'D'
+        $ok = Show-TuiForm $Title
+        $script:TuiInfo.Clear(); return $ok
+    }
+    Show-PlainHead $Step $Title
     while ($true) {
-        $c = Read-Value (T 'Выбор' 'Choice') '1'
-        if (($c -in '1', '2', '3') -or ($c -eq '4' -and $w.Action -eq 'install')) { break }
-        Write-Warn "$(T 'Неизвестный пункт' 'Unknown option'): $c"
-    }
-    switch ($c) {
-        '1' { return }
-        '2' { $w.UserKind = 'current'; $p.ServiceUser = $cur }
-        '3' {
-            $w.UserKind = 'existing'
-            $names = @(Get-LocalUser -ErrorAction SilentlyContinue | Where-Object { $_.Enabled } | ForEach-Object { $_.Name })
-            if ($names.Count) {
-                Write-Host ''; Write-Host (T 'Существующие пользователи:' 'Existing users:') -ForegroundColor White
-                for ($i = 0; $i -lt $names.Count; $i++) { Write-Host ("  {0,2}) {1}" -f ($i + 1), $names[$i]) }
-                Write-Hint (T 'Номер из списка или имя пользователя (можно DOMAIN\user).' 'A number from the list or a user name (DOMAIN\user is allowed).')
-            }
-            $u = Read-Value (T 'Пользователь' 'User') $(if ($names.Count) { $names[0] } else { '' }) -Required
-            if ($u -match '^\d+$' -and [int]$u -ge 1 -and [int]$u -le $names.Count) { $u = $names[[int]$u - 1] }
-            if ($u -notmatch '\\') { $u = "$env:COMPUTERNAME\$u" }
-            $p.ServiceUser = $u
-        }
-        '4' {
-            $w.UserKind = 'new'
-            while ($true) {
-                $n = Read-Value (T 'Имя нового пользователя' 'New user name') 'runner'
-                if ($n -notmatch '^[A-Za-z0-9_.-]{1,20}$') { Write-Warn (T 'Допустимо: латинские буквы, цифры, _ . - (до 20 символов)' 'Allowed: Latin letters, digits, _ . - (up to 20 characters)'); continue }
-                if (Get-LocalUser -Name $n -ErrorAction SilentlyContinue) { Write-Warn (T "Пользователь $n уже существует — выберите «существующего» или другое имя" "User $n already exists — choose an existing user or another name"); continue }
-                break
-            }
-            $p.ServiceUser = "$env:COMPUTERNAME\$n"; $w.NewName = $n
-            while ($true) {
-                $a = Read-Secret "$(T 'Пароль для' 'Password for') $n"; $b = Read-Secret (T 'Повторите пароль' 'Repeat password')
-                if ($a -eq $b) { $w.NewPassword = $a; break }
-                Write-Warn (T 'Пароли не совпали' 'Passwords do not match')
-            }
-            while ($true) {
-                Write-Host ''; Write-Host (T 'Права нового пользователя (номер — переключить, Enter — готово)' 'Rights of the new user (number — toggle, Enter — done)') -ForegroundColor White
-                Write-Host (("  1) [{0}] " + (T 'Администратор (группа Administrators)' 'Administrator (Administrators group)')) -f $(if ($w.NewAdmin) { 'x' } else { ' ' }))
-                Write-Host (("  2) [{0}] " + (T 'Группа docker-users — работа с Docker Desktop' 'docker-users group — work with Docker Desktop')) -f $(if ($w.NewDocker) { 'x' } else { ' ' }))
-                Write-Hint (T '  Право «Вход в качестве службы» выдаётся всегда.' '  The "Log on as a service" right is always granted.')
-                $l = Read-Host ("› " + (T 'Выбор' 'Choice'))
-                if (-not $l.Trim()) { break }
-                foreach ($t in ($l -split '[\s,]+' | Where-Object { $_ })) { if ($t -eq '1') { $w.NewAdmin = -not $w.NewAdmin } elseif ($t -eq '2') { $w.NewDocker = -not $w.NewDocker } }
-            }
-        }
-    }
-    # Текущий/существующий: пароль вводится скрыто и проверяется (LogonUser), три попытки
-    if ($w.Action -eq 'install' -and $w.UserKind -in 'current', 'existing') {
-        $u = $p.ServiceUser; $ok = $false
-        for ($try = 1; $try -le 3 -and -not $ok; $try++) {
-            $pw = Read-Secret "$(T 'Пароль учётной записи' 'Account password') $u"
-            if (Test-WindowsLogon $u $pw) { $env:RUNNER_SERVICE_PASSWORD = $pw; $ok = $true; Write-Step (T "Вход от имени $u проверен" "Login as $u verified") }
-            else { Write-Warn (T "Не удалось войти от имени ${u}: неверный пароль или учётная запись недоступна (попытка $try из 3)" "Could not log in as ${u}: wrong password or account unavailable (attempt $try of 3)") }
-        }
-        if (-not $ok) { throw (T "Не удалось войти от имени $u" "Could not log in as $u") }
-    }
-}
-
-# Шаг 2: способ установки, пользователь, каталог -> хэш-таблица параметров
-function Step-Place {
-    $w = $script:W; $r = @{}
-    Show-Header 2 (T 'Способ установки, пользователь, каталог' 'Install mode, user, directory')
-    if ($w.Action -eq 'install') {
-        Write-Host (T 'Способ установки' 'Install mode') -ForegroundColor White
-        Write-Host (T '  1) Нативно (служба / задача планировщика)' '  1) Native (service / scheduled task)')
-        Write-Host (T '  2) В Docker-контейнере: linux-runner (Linux-контейнер)' '  2) In a Docker container: linux-runner (Linux container)')
-        Write-Host (T '  3) В Docker-контейнере: windows-runner (Windows-контейнер)' '  3) In a Docker container: windows-runner (Windows container)')
-        $ch = Read-Value (T 'Выбор' 'Choice') '1'
-        if ($ch -eq '2' -or $ch -eq '3') { $r.Mode = 'Docker'; $r.ContainerOs = $(if ($ch -eq '3') { 'Windows' } else { 'Linux' }) } else { $r.Mode = 'Native' }
-        if ($r.Mode -eq 'Docker') {
-            $want = $r.ContainerOs.ToLower()
-            $ds = Get-DockerState
-            if ($ds -eq 'missing') {
-                Write-Warn (T 'Docker не установлен.' 'Docker is not installed.')
-                if (Read-YesNo (T 'Установить Docker Desktop сейчас (winget)?' 'Install Docker Desktop now (winget)?') $true) {
-                    if (-not (Install-DockerDesktop)) { Write-Hint (T $script:DockerInstallHint $script:DockerInstallHint) }
-                    else { Write-Hint (T 'После установки перезагрузите хост и запустите Docker Desktop; затем запустите меню снова.' 'After installing, reboot and start Docker Desktop, then run the menu again.') }
-                } else { Write-Hint $script:DockerInstallHint }
-            } elseif ($ds -eq 'stopped') {
-                Write-Warn (T 'Docker установлен, но не запущен.' 'Docker is installed but not running.')
-                if (Read-YesNo (T 'Запустить Docker Desktop сейчас?' 'Start Docker Desktop now?') $true) {
-                    if (Start-DockerDesktop) { $ds = 'ok' } else { Write-Hint (T 'Не удалось дождаться демона: запустите Docker Desktop вручную и дождитесь «Engine running».' 'The daemon did not come up: start Docker Desktop manually and wait for "Engine running".') }
+        for ($i = 0; $i -lt $script:Fields.Count; $i++) {
+            if (-not (Test-FieldVisible $i)) { continue }
+            $x = $script:Fields[$i]
+            if ($x.Hint -and $x.Type -ne 'bool') { Write-Hint $x.Hint }
+            switch ($x.Type) {
+                'text' { $x.Value = Read-Value $x.Label ([string]$x.Value) -Required:$x.Required }
+                'secret' {
+                    if ($x.Required) { $x.Value = Read-Secret $x.Label }
+                    else { $x.Value = ConvertTo-Plain (Read-Host "› $($x.Label) $(T '(ввод скрыт, Enter — пропустить)' '(input hidden, Enter to skip)')" -AsSecureString) }
+                }
+                'name' { $x.Value = Read-RunnerName $x.Label }
+                'bool' { $x.Value = Read-YesNo $x.Label ([bool]$x.Value) }
+                'choice' {
+                    while ($true) {
+                        $v = Read-Value "$($x.Label) ($($x.Options))" ([string]$x.Value)
+                        if ($x.Options.Split('/') -contains $v) { $x.Value = $v; break }
+                        Write-Warn "$(T 'Допустимо' 'Allowed'): $($x.Options)"
+                    }
                 }
             }
-            if ($ds -eq 'ok' -and (Get-DockerOs) -ne $want) {
-                Write-Warn (T "Docker сейчас в режиме $(Get-DockerOs)-контейнеров, а выбран $want." "Docker is in $(Get-DockerOs) containers mode but $want was chosen.")
-                if (Read-YesNo (T 'Переключить Docker Desktop автоматически?' 'Switch Docker Desktop automatically?') $true) { if (-not (Switch-DockerOs $want)) { $ds = 'wrongos'; Write-Hint (T "Не получилось: в трее Docker Desktop выберите «Switch to $($r.ContainerOs) containers»." "Failed: in the Docker Desktop tray choose 'Switch to $($r.ContainerOs) containers'.") } }
-                else { $ds = 'wrongos'; Write-Hint (T "В трее Docker Desktop выберите «Switch to $($r.ContainerOs) containers»." "In the Docker Desktop tray choose 'Switch to $($r.ContainerOs) containers'.") }
-            }
-            if ($ds -ne 'ok') {
-                if (Read-YesNo (T 'Переключиться на нативный режим?' 'Switch to native mode?') $true) { $r.Mode = 'Native' }
-                else { Write-Hint (T 'Продолжаем в Docker-режиме: до установки Docker сам запуск раннера завершится ошибкой.' 'Continuing in Docker mode: the runner install will fail until Docker is available.') }
-            }
         }
-        Write-Host ''
+        $script:FormErr = ''
+        if (-not $script:FormCheck -or [bool](& $script:FormCheck | Select-Object -Last 1)) { return $true }
+        Write-Warn $script:FormErr
     }
-    if ($r.Mode -ne 'Docker') { Step-User $r } else { $w.UserKind = 'system'; Write-Hint (T 'Docker-режим: отдельный пользователь службы не нужен.' 'Docker mode: no separate service user is needed.') }
-    $profile_ = if ($r.ServiceUser) { Join-Path "$env:SystemDrive\Users" ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
-    Write-Host ''; Write-Host (T 'Каталог раннера (в Docker-режиме файлы лежат в подпапке docker)' 'Runner directory (in Docker mode the files are in the docker subfolder)') -ForegroundColor White
-    Write-Host "  1) $profile_\runner ($(T 'по умолчанию' 'default'))"
-    Write-Host "  2) $profile_\git-runner\<$(T 'имя' 'name')>\$($w.Plat)"
-    Write-Host (T '  3) Свой путь' '  3) Custom path')
-    $w.DirDesc = "$profile_\runner"
-    switch (Read-Value (T 'Выбор' 'Choice') '1') {
-        '2' { $r.Folder = Read-RunnerName (T 'Имя — строчная латиница, цифры, тире' 'Name — lowercase Latin letters, digits, dashes'); $w.DirDesc = "$profile_\git-runner\$($r.Folder)\$($w.Plat)" }
-        '3' { $r.Dir = Read-Value (T 'Полный путь' 'Full path') -Required; $w.DirDesc = $r.Dir }
-    }
-    $w.Place = $r
+}
+function Get-FieldValue([int]$i) { $script:Fields[$i].Value }
+# Да/нет: в TUI — экран с выбором, иначе вопрос (y/N)
+function Invoke-Confirm([string]$Title, [string]$Text, [bool]$Default = $false) {
+    if ($script:Tui) { $script:TuiStep = 0; return (Show-TuiConfirm $Title $Text $Default) }
+    Write-Warn $Text
+    return (Read-YesNo $Title $Default)
+}
+# Сообщение: в TUI — экран с Enter, иначе серые строки
+function Show-Note([string]$Title, [string[]]$Lines) {
+    if ($script:Tui) { Show-TuiMessage $Title $Lines } else { foreach ($l in $Lines) { Write-Hint $l } }
+}
+# Вспомогательное действие во время мастера (установить/запустить Docker Desktop, WSL): в TUI — отдельным процессом
+# с экраном хода, иначе — прямо здесь. $Code — текст PowerShell для дочернего процесса (Common.ps1 уже подключён).
+function Invoke-HelperTask([string]$Title, [string]$Code, [scriptblock]$Plain) {
+    if (-not $script:Tui) { return [bool](& $Plain) }
+    Initialize-Pg @($Title)
+    $ok = Start-PgPhase 0 ". '$($script:WinDirQ)\Common.ps1'`n$Code"
+    Show-PgFinish $(if ($ok) { T 'Готово' 'Done' } else { T 'Не получилось' 'Failed' })
+    return $ok
 }
 
-# Шаг 4: регистрация (токен вводится здесь, скрыто)
+# ───────────────────────── инструменты: дерево групп (TUI) ─────────────────────────
+$script:Exp = @{}
+function Update-ToolRows {
+    $rows = New-Object System.Collections.Generic.List[string]
+    $rows.Add('base'); $rows.Add('full')
+    foreach ($g in $script:Groups.Keys) {
+        $rows.Add("g:$g")
+        if ($script:Exp[$g]) { foreach ($k in (Get-GroupKeys $g)) { $rows.Add("k:$g|$k") } }
+    }
+    $script:TRows = $rows.ToArray(); $script:ListN = $script:TRows.Count
+}
+function Find-ToolRow([string]$Row) { for ($i = 0; $i -lt $script:TRows.Count; $i++) { if ($script:TRows[$i] -eq $Row) { $script:Cur = $i; return } } }
+function Select-ToolsTui {
+    Initialize-Groups
+    $script:TuiStep = 3; $script:TuiTitle = T 'Набор инструментов' 'Tool set'
+    $script:TuiInfo.Clear(); Add-TuiInfo (T 'Отметьте группы или отдельные инструменты. Базовая группа ставится всегда.' 'Select groups or single tools. The base group is always installed.') 'D'
+    $script:TuiFoot = T 'Пробел — отметить · → ← — раскрыть/свернуть · a — всё · + − — все группы · Enter — далее · Esc — назад' 'Space — toggle · → ← — expand/collapse · a — all · + − — all groups · Enter — next · Esc — back'
+    Update-ToolRows
+    $row = { param($i)
+        $r = $script:TRows[$i]
+        if ($r -eq 'base') { return @{ Mark = '[x]'; MC = 'D'; Off = $true; Text = (T 'Базовая группа — Git, jq, CMake, Python, установка раннера' 'Base group — Git, jq, CMake, Python, runner install'); Note = (T 'заблокирована' 'locked') } }
+        if ($r -eq 'full') { return @{ Mark = $(if (Test-AllSelected) { '[x]' } else { '[ ]' }); Text = "Full package — $(T 'все группы целиком' 'all groups')"; Note = "$(T 'выбрано' 'selected') $(Get-SelectedCount)/$($script:Stacks.Count)" } }
+        if ($r.StartsWith('g:')) {
+            $g = $r.Substring(2); $s = Get-GroupState $g
+            $arrow = $(if ($script:Exp[$g]) { '▾' } else { '▸' })
+            return @{ Mark = "[$(Get-GroupMark $g)]"; Text = "$arrow $(Get-GroupLabel $g)"; Note = "$($s.On)/$($s.Total)" }
+        }
+        $k = $r.Split('|')[1]
+        return @{ Mark = $(if ($script:Sel[$k]) { '    [x]' } else { '    [ ]' }); Text = $script:Stacks[$k] }
+    }
+    $keys = {
+        $r = $script:TRows[$script:Cur]
+        switch ($script:Key) {
+            'ENTER' { return 1 }
+            'ESC' { return 2 }
+            'SPACE' {
+                if ($r -eq 'full') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
+                elseif ($r.StartsWith('g:')) { Switch-Group $r.Substring(2) }
+                elseif ($r.StartsWith('k:')) { $k = $r.Split('|')[1]; $script:Sel[$k] = -not $script:Sel[$k] }
+            }
+            'RIGHT' { if ($r.StartsWith('g:')) { $script:Exp[$r.Substring(2)] = $true; Update-ToolRows } }
+            'LEFT' {
+                if ($r.StartsWith('g:')) { $script:Exp[$r.Substring(2)] = $false; Update-ToolRows }
+                elseif ($r.StartsWith('k:')) { $g = $r.Substring(2).Split('|')[0]; $script:Exp[$g] = $false; Update-ToolRows; Find-ToolRow "g:$g" }
+            }
+            'CHAR' {
+                if ($script:KCh -in 'a', 'A', 'ф', 'Ф') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
+                elseif ($script:KCh -in '+', '=') { foreach ($g in $script:Groups.Keys) { $script:Exp[$g] = $true }; Update-ToolRows }
+                elseif ($script:KCh -in '-', '_') {
+                    if ($r.StartsWith('k:')) { $r = 'g:' + $r.Substring(2).Split('|')[0] }
+                    foreach ($g in @($script:Groups.Keys)) { $script:Exp[$g] = $false }; Update-ToolRows; Find-ToolRow $r
+                }
+            }
+        }
+        return 0
+    }
+    $ok = Show-TuiList $row $script:TRows.Count $keys 1
+    $script:TuiFoot = ''; $script:TuiInfo.Clear()
+    if (-not $ok) { return $false }
+    $e = @{}
+    if (Test-AllSelected) { $e.Full = $true } else { foreach ($k in $script:Stacks.Keys) { if ($script:Sel[$k]) { $e[$k] = $true } } }
+    $script:EnvArgs = $e
+    return $true
+}
+# Шаг «Инструменты»: в TUI — дерево с чекбоксами, иначе прежний экран с номерами групп. $false — назад.
+function Step-Tools { if ($script:Tui) { return (Select-ToolsTui) }; Select-Tools; return $true }
+
+# ───────────────────────── шаги мастера ─────────────────────────
+$script:W = @{}    # состояние мастера
+# Шаг 1: площадка и действие. $false — выход.
+function Step-Platform {
+    $w = $script:W
+    while ($true) {
+        $ok = Invoke-Menu '1' (T 'Куда подключаем раннер?' 'Where should the runner connect?') '' @(
+            '1|GitHub Actions||', '2|GitLab Runner||', '3|Gitea / Forgejo||',
+            "4|$(T 'Только подготовить окружение (без раннера)' 'Only prepare the environment (no runner)')||",
+            "5|$(T 'Удалить раннер' 'Remove a runner')||",
+            "6|$(T 'Раннер внутри WSL (Linux в Windows)' 'Runner inside WSL (Linux on Windows)')||",
+            "0|$(T 'Выход' 'Exit')||")
+        if (-not $ok -or $script:MenuKey -eq '0') { return $false }
+        $c = $script:MenuKey
+        $w.Sys = $c; $w.Action = 'install'
+        if ($c -eq '6') { $w.Action = 'wsl'; return $true }
+        if ($c -eq '4') { $w.Action = 'prepare'; return $true }
+        if ($c -eq '5') {
+            $w.Action = 'remove'
+            if (-not (Invoke-Menu '=1' (T 'Какой раннер удалить?' 'Which runner to remove?') '' @('1|GitHub||', '2|GitLab||', '3|Gitea||'))) { continue }
+            $w.Sys = $script:MenuKey
+        }
+        $w.Plat = @{ '1' = 'github'; '2' = 'gitlab'; '3' = 'gitea' }[$w.Sys]
+        $w.Script = @{ '1' = 'GitHub-Runner.ps1'; '2' = 'GitLab-Runner.ps1'; '3' = 'Gitea-Runner.ps1' }[$w.Sys]
+        return $true
+    }
+}
+
+# Пароль текущего/существующего пользователя: вводится скрыто и сразу проверяется (LogonUser), три попытки
+function Read-AccountPassword([string]$User) {
+    $script:PwTries = 0
+    Reset-Form
+    Add-FormField secret "$(T 'Пароль учётной записи' 'Account password') $User" '' -Required -Hint (T 'Нужен службе раннера; проверяется сразу (вход через LogonUser), три попытки.' 'Needed by the runner service; verified right away (LogonUser), three attempts.')
+    $script:PwUser = $User
+    $script:FormCheck = {
+        $pw = [string]$script:Fields[0].Value
+        if (Test-WindowsLogon $script:PwUser $pw) { return $true }
+        $script:PwTries++; $script:Fields[0].Value = ''; $script:Fields[0].Pos = 0
+        if ($script:PwTries -ge 3) { Stop-Tui; throw (T "Не удалось войти от имени $($script:PwUser)" "Could not log in as $($script:PwUser)") }
+        $script:FormErr = T "Не удалось войти от имени $($script:PwUser): неверный пароль или учётная запись недоступна (попытка $($script:PwTries) из 3)" "Could not log in as $($script:PwUser): wrong password or account unavailable (attempt $($script:PwTries) of 3)"
+        $script:FormFocus = 0
+        return $false
+    }
+    if (-not (Invoke-Form '=2' (T 'Пароль учётной записи' 'Account password'))) { return $false }
+    $env:RUNNER_SERVICE_PASSWORD = [string](Get-FieldValue 0); $script:W.PwState = 'verified'
+    if (-not $script:Tui) { Write-Step (T "Вход от имени $User проверен" "Login as $User verified") }
+    return $true
+}
+# Новый пользователь и его права
+function Read-NewUser {
+    $w = $script:W
+    Reset-Form
+    Add-FormField text (T 'Имя нового пользователя' 'New user name') $(if ($w.NewName) { $w.NewName } else { 'runner' }) -Required -Hint (T 'Латинские буквы, цифры, _ . - (до 20 символов).' 'Latin letters, digits, _ . - (up to 20 characters).')
+    Add-FormField secret (T 'Пароль' 'Password') '' -Required
+    Add-FormField secret (T 'Повторите пароль' 'Repeat password') '' -Required
+    Add-FormField bool (T 'Администратор (Administrators)' 'Administrator (Administrators)') ([bool]$w.NewAdmin)
+    Add-FormField bool (T 'Группа docker-users' 'docker-users group') $(if ($null -eq $w.NewDocker) { $true } else { [bool]$w.NewDocker }) -Hint (T 'Работа с Docker Desktop. Право «Вход в качестве службы» выдаётся всегда.' 'Work with Docker Desktop. The "Log on as a service" right is always granted.')
+    $script:FormCheck = {
+        $n = [string]$script:Fields[0].Value
+        if ($n -notmatch '^[A-Za-z0-9_.-]{1,20}$') { $script:FormErr = T 'Допустимо: латинские буквы, цифры, _ . - (до 20 символов)' 'Allowed: Latin letters, digits, _ . - (up to 20 characters)'; $script:FormFocus = 0; return $false }
+        if (Get-LocalUser -Name $n -ErrorAction SilentlyContinue) { $script:FormErr = T "Пользователь $n уже существует — выберите «существующего» или другое имя" "User $n already exists — choose an existing user or another name"; $script:FormFocus = 0; return $false }
+        if ([string]$script:Fields[1].Value -cne [string]$script:Fields[2].Value) { $script:FormErr = T 'Пароли не совпали' 'Passwords do not match'; $script:Fields[2].Value = ''; $script:Fields[2].Pos = 0; $script:FormFocus = 2; return $false }
+        return $true
+    }
+    if (-not (Invoke-Form '=2' (T 'Новый пользователь и его права' 'New user and its rights'))) { return $false }
+    $w.NewName = [string](Get-FieldValue 0); $w.NewPassword = [string](Get-FieldValue 1)
+    $w.NewAdmin = [bool](Get-FieldValue 3); $w.NewDocker = [bool](Get-FieldValue 4)
+    return $true
+}
+# Существующий локальный пользователь: в TUI — список, в обычном режиме — номер или имя
+function Select-ExistingUser {
+    $names = @(Get-LocalUser -ErrorAction SilentlyContinue | Where-Object { $_.Enabled } | ForEach-Object { $_.Name })
+    if ($script:Tui) {
+        $items = @(for ($i = 0; $i -lt $names.Count; $i++) { "$($i + 1)|$($names[$i])||" }) + @("m|$(T 'Ввести имя вручную (можно DOMAIN\user)…' 'Enter a name manually (DOMAIN\user allowed)…')||")
+        if (-not (Invoke-Menu '2' (T 'Существующие пользователи' 'Existing users') '1' $items)) { return $null }
+        if ($script:MenuKey -ne 'm') { return $names[[int]$script:MenuKey - 1] }
+        Reset-Form; Add-FormField text (T 'Пользователь' 'User') '' -Required
+        if (-not (Invoke-Form '2' (T 'Имя пользователя' 'User name'))) { return $null }
+        return [string](Get-FieldValue 0)
+    }
+    if ($names.Count) {
+        Write-Host ''; Write-Host (T 'Существующие пользователи:' 'Existing users:') -ForegroundColor White
+        for ($i = 0; $i -lt $names.Count; $i++) { Write-Host ("  {0,2}) {1}" -f ($i + 1), $names[$i]) }
+        Write-Hint (T 'Номер из списка или имя пользователя (можно DOMAIN\user).' 'A number from the list or a user name (DOMAIN\user is allowed).')
+    }
+    $u = Read-Value (T 'Пользователь' 'User') $(if ($names.Count) { $names[0] } else { '' }) -Required
+    if ($u -match '^\d+$' -and [int]$u -ge 1 -and [int]$u -le $names.Count) { $u = $names[[int]$u - 1] }
+    return $u
+}
+# Пользователь: системная учётная запись / текущий / существующий / новый с нужными правами. $false — назад.
+function Step-User([hashtable]$p) {
+    $w = $script:W
+    $cur = "$env:USERDOMAIN\$env:USERNAME"
+    :userLoop while ($true) {
+        $w.UserKind = 'system'; $p.Remove('ServiceUser')
+        Remove-Item Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue
+        $ok = Invoke-Menu '=2' (T 'Пользователь (учётная запись службы), от которого работает раннер' 'User (service account) the runner runs as') '1' @(
+            "1|$(T 'Системная учётная запись' 'System account')|$(T 'по умолчанию, пароль не нужен' 'default, no password needed')|",
+            "2|$(T 'Текущий пользователь' 'Current user'): $cur||",
+            "3|$(T 'Выбрать существующего локального пользователя' 'Choose an existing local user')||",
+            "4|$(T 'Создать нового с нужными правами' 'Create a new user with the required rights')||$(if ($w.Action -ne 'install') { 'off' })")
+        if (-not $ok) { return $false }
+        switch ($script:MenuKey) {
+            '1' { return $true }
+            '2' { $w.UserKind = 'current'; $p.ServiceUser = $cur }
+            '3' {
+                $u = Select-ExistingUser
+                if (-not $u) { continue userLoop }
+                if ($u -notmatch '\\') { $u = "$env:COMPUTERNAME\$u" }
+                $w.UserKind = 'existing'; $p.ServiceUser = $u
+            }
+            '4' {
+                if (-not (Read-NewUser)) { continue userLoop }
+                $w.UserKind = 'new'; $p.ServiceUser = "$env:COMPUTERNAME\$($w.NewName)"
+                return $true
+            }
+        }
+        if ($w.Action -eq 'install' -and $w.UserKind -in 'current', 'existing') { if (-not (Read-AccountPassword $p.ServiceUser)) { continue userLoop } }
+        return $true
+    }
+}
+
+# Docker-режим: Docker Desktop установлен, запущен и в нужном режиме контейнеров? Иначе — предложить помочь или нативный режим.
+function Confirm-DockerReady([hashtable]$r) {
+    $want = $r.ContainerOs.ToLower()
+    $ds = Get-DockerState
+    if ($ds -eq 'missing') {
+        if (Invoke-Confirm (T 'Docker не установлен' 'Docker is not installed') (T 'Docker не установлен. Установить Docker Desktop сейчас (winget)?' 'Docker is not installed. Install Docker Desktop now (winget)?') $true) {
+            $code = 'if (-not (Install-DockerDesktop)) { throw ''Docker Desktop не установлен'' }'
+            if (-not (Test-WslInstalled) -and (Invoke-Confirm 'WSL' (T 'WSL не установлен: Docker Desktop (бэкенд WSL 2) без него может не запуститься. Установить WSL тоже?' 'WSL is not installed: Docker Desktop (WSL 2 backend) may not start without it. Install WSL too?') $true)) { $code = "[void](Install-Wsl)`n$code" }
+            if (Invoke-HelperTask (T 'Установка Docker Desktop' 'Installing Docker Desktop') $code { Install-DockerDesktop }) {
+                Show-Note 'Docker Desktop' @((T 'После установки перезагрузите хост и запустите Docker Desktop; затем запустите меню снова.' 'After installing, reboot and start Docker Desktop, then run the menu again.'))
+            } else { Show-Note 'Docker Desktop' @($script:DockerInstallHint) }
+        } else { Show-Note 'Docker Desktop' @($script:DockerInstallHint) }
+    } elseif ($ds -eq 'stopped') {
+        if (Invoke-Confirm (T 'Docker не запущен' 'Docker is not running') (T 'Docker установлен, но не запущен. Запустить Docker Desktop сейчас?' 'Docker is installed but not running. Start Docker Desktop now?') $true) {
+            if (Invoke-HelperTask (T 'Запуск Docker Desktop' 'Starting Docker Desktop') 'if (-not (Start-DockerDesktop)) { throw ''Docker Desktop не запустился'' }' { Start-DockerDesktop }) { $ds = 'ok' }
+            else { Show-Note 'Docker Desktop' @((T 'Не удалось дождаться демона: запустите Docker Desktop вручную и дождитесь «Engine running».' 'The daemon did not come up: start Docker Desktop manually and wait for "Engine running".')) }
+        }
+    }
+    if ($ds -eq 'ok' -and (Get-DockerOs) -ne $want) {
+        $os = Get-DockerOs
+        if (Invoke-Confirm (T 'Режим контейнеров' 'Container mode') (T "Docker сейчас в режиме $os-контейнеров, а выбран $want. Переключить Docker Desktop автоматически?" "Docker is in $os containers mode but $want was chosen. Switch Docker Desktop automatically?") $true) {
+            if (-not (Invoke-HelperTask (T 'Переключение режима Docker' 'Switching Docker mode') "if (-not (Switch-DockerOs '$want')) { throw 'Docker не переключился' }" { Switch-DockerOs $want })) {
+                $ds = 'wrongos'; Show-Note 'Docker Desktop' @((T "Не получилось: в трее Docker Desktop выберите «Switch to $($r.ContainerOs) containers»." "Failed: in the Docker Desktop tray choose 'Switch to $($r.ContainerOs) containers'."))
+            }
+        } else { $ds = 'wrongos'; Show-Note 'Docker Desktop' @((T "В трее Docker Desktop выберите «Switch to $($r.ContainerOs) containers»." "In the Docker Desktop tray choose 'Switch to $($r.ContainerOs) containers'.")) }
+    }
+    if ($ds -ne 'ok') {
+        if (Invoke-Confirm (T 'Docker недоступен' 'Docker is unavailable') (T 'Docker пока недоступен. Переключиться на нативный режим?' 'Docker is not available yet. Switch to native mode?') $true) { $r.Mode = 'Native'; $r.Remove('ContainerOs') }
+        else { Show-Note 'Docker' @((T 'Продолжаем в Docker-режиме: до установки Docker сам запуск раннера завершится ошибкой.' 'Continuing in Docker mode: the runner install will fail until Docker is available.')) }
+    }
+}
+
+# Шаг 2: способ установки, пользователь, каталог -> хэш-таблица параметров. $false — назад.
+function Step-Place {
+    $w = $script:W; $r = @{}
+    $s = 0; if ($w.Action -ne 'install') { $s = 1; if (-not $script:Tui) { Show-Header 2 (T 'Пользователь и каталог' 'User and directory') } }
+    while ($true) {
+        switch ($s) {
+            0 {
+                $def = '1'; if ($w.Place -and $w.Place.Mode -eq 'Docker') { $def = $(if ($w.Place.ContainerOs -eq 'Windows') { '3' } else { '2' }) }
+                if (-not (Invoke-Menu '2' (T 'Способ установки' 'Install mode') $def @(
+                        "1|$(T 'Нативно (служба / задача планировщика)' 'Native (service / scheduled task)')||",
+                        "2|$(T 'В Docker-контейнере: linux-runner' 'In a Docker container: linux-runner')|$(T 'Linux-контейнер' 'Linux container')|",
+                        "3|$(T 'В Docker-контейнере: windows-runner' 'In a Docker container: windows-runner')|$(T 'Windows-контейнер' 'Windows container')|"))) { return $false }
+                $r = @{}
+                if ($script:MenuKey -in '2', '3') { $r.Mode = 'Docker'; $r.ContainerOs = $(if ($script:MenuKey -eq '3') { 'Windows' } else { 'Linux' }); Confirm-DockerReady $r } else { $r.Mode = 'Native' }
+                $s = 1
+            }
+            1 {
+                if ($r.Mode -ne 'Docker') {
+                    if (-not (Step-User $r)) { if ($w.Action -eq 'install') { $s = 0; continue } else { return $false } }
+                } else {
+                    $w.UserKind = 'system'
+                    if (-not $script:Tui) { Write-Hint (T 'Docker-режим: отдельный пользователь службы не нужен.' 'Docker mode: no separate service user is needed.') }
+                }
+                $s = 2
+            }
+            2 {
+                $profile_ = if ($r.ServiceUser) { Join-Path "$env:SystemDrive\Users" ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
+                $script:UiInfo.Add((T 'В Docker-режиме файлы лежат в подпапке docker.' 'In Docker mode the files are in the docker subfolder.'))
+                if (-not (Invoke-Menu '=2' (T 'Каталог раннера' 'Runner directory') '1' @(
+                        "1|$profile_\runner|$(T 'по умолчанию' 'default')|",
+                        "2|$profile_\git-runner\<$(T 'имя' 'name')>\$($w.Plat)||",
+                        "3|$(T 'Свой путь' 'Custom path')||"))) {
+                    if ($r.Mode -eq 'Docker') { $s = 0 } else { $s = 1 }; continue
+                }
+                $r.Remove('Folder'); $r.Remove('Dir'); $w.DirDesc = "$profile_\runner"
+                if ($script:MenuKey -eq '2') {
+                    Reset-Form
+                    Add-FormField name (T 'Имя раннера (папка)' 'Runner name (folder)') '' -Required -Hint (T 'Только строчная латиница, цифры и тире: остальные символы не вводятся, заглавные становятся строчными.' 'Lowercase Latin letters, digits and dashes only: other characters are not typed, capitals become lowercase.')
+                    if (-not (Invoke-Form '=2' (T 'Имя раннера' 'Runner name'))) { continue }
+                    $r.Folder = [string](Get-FieldValue 0); $w.DirDesc = "$profile_\git-runner\$($r.Folder)\$($w.Plat)"
+                } elseif ($script:MenuKey -eq '3') {
+                    Reset-Form; Add-FormField text (T 'Полный путь' 'Full path') '' -Required
+                    if (-not (Invoke-Form '=2' (T 'Каталог раннера' 'Runner directory'))) { continue }
+                    $r.Dir = [string](Get-FieldValue 0); $w.DirDesc = $r.Dir
+                }
+                $w.Place = $r
+                return $true
+            }
+        }
+    }
+}
+
+# Шаг 4: регистрация (токен вводится здесь, скрыто). $false — назад.
 function Step-Register {
-    $w = $script:W; $p = @{}; Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
+    $w = $script:W; $old = $w.Reg; if (-not $old) { $old = @{} }
     $docker = ($w.Place.Mode -eq 'Docker')
     $lin = $docker -and ($w.Place.ContainerOs -ne 'Windows')   # docker.sock есть только у Linux-контейнеров
-    Show-Header 4 (T 'Регистрация раннера и токен' 'Runner registration and token')
+    $script:RegLin = $lin
+    $tokHint = T 'Ввод скрыт; токен передаётся скрипту через окружение (RUNNER_TOKEN), не аргументом.' 'Input is hidden; the token is passed via the environment (RUNNER_TOKEN), not as an argument.'
+    $sockHint = T 'Нужно для docker-задач в workflow.' 'Needed for docker jobs in workflows.'
+    $name = $(if ($old.Name) { $old.Name } else { $env:COMPUTERNAME })
+    Reset-Form
     switch ($w.Sys) {
         '1' {
-            Write-Hint (T 'Токен: Settings → Actions → Runners → New self-hosted runner (действует около часа).' 'Token: Settings → Actions → Runners → New self-hosted runner (valid for about an hour).')
-            $p.Url = Read-Value (T 'URL репозитория или организации (https://github.com/OWNER[/REPO])' 'Repository or organization URL (https://github.com/OWNER[/REPO])') -Required
-            $env:RUNNER_TOKEN = Read-Secret (T 'Registration-токен' 'Registration token')
-            $p.Name = Read-Value (T 'Имя раннера' 'Runner name') $env:COMPUTERNAME
-            $l = Read-Value (T 'Метки через запятую (необязательно)' 'Labels, comma-separated (optional)'); if ($l) { $p.Labels = $l }
-            if (Read-YesNo (T 'Одноразовый (ephemeral)?' 'Ephemeral (one-off)?')) { $p.Ephemeral = $true }
-            if ($lin -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (docker-задачи в workflow)?' 'Pass docker.sock into the container (docker jobs in workflows)?'))) { $p.DockerSocket = $true }
+            $script:UiInfo.Add((T 'Токен: Settings → Actions → Runners → New self-hosted runner (действует около часа).' 'Token: Settings → Actions → Runners → New self-hosted runner (valid for about an hour).'))
+            Add-FormField text (T 'URL репозитория или организации' 'Repository or organization URL') ([string]$old.Url) -Required -Hint 'https://github.com/OWNER[/REPO]'
+            Add-FormField secret (T 'Registration-токен' 'Registration token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
+            Add-FormField text (T 'Имя раннера' 'Runner name') $name
+            Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно.' 'Optional.')
+            Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral)
+            Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
+            $script:FormShow = { param($i) ($i -ne 5) -or $script:RegLin }
         }
         '2' {
-            Write-Hint (T 'Токен: Settings → CI/CD → Runners → New project runner (glrt-…).' 'Token: Settings → CI/CD → Runners → New project runner (glrt-…).')
-            $p.Url = Read-Value 'URL GitLab' 'https://gitlab.com'
-            $env:RUNNER_TOKEN = Read-Secret (T 'Runner-токен (glrt-...)' 'Runner token (glrt-...)')
-            $p.Name = Read-Value (T 'Имя раннера' 'Runner name') $env:COMPUTERNAME
-            $p.Executor = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { Read-Value 'Executor (shell/docker)' 'shell' } else { Read-Value 'Executor (shell/docker-windows)' 'shell' }
-            if ($p.Executor -like 'docker*' -and -not (Test-DockerReady)) { Write-Warn (T 'Docker недоступен (не установлен или не запущен): executor docker потребует Docker Desktop. Используйте shell или сначала установите Docker.' 'Docker is unavailable (not installed or not running): the docker executor needs Docker Desktop. Use shell or install Docker first.') }
-            if ($lin -and $p.Executor -eq 'docker' -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (без него executor docker не работает)?' 'Pass docker.sock into the container (executor docker needs it)?'))) { $p.DockerSocket = $true }
+            $script:UiInfo.Add((T 'Токен: Settings → CI/CD → Runners → New project runner (glrt-…).' 'Token: Settings → CI/CD → Runners → New project runner (glrt-…).'))
+            $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
+            $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
+            Add-FormField text 'URL GitLab' $(if ($old.Url) { $old.Url } else { 'https://gitlab.com' })
+            Add-FormField secret (T 'Runner-токен (glrt-...)' 'Runner token (glrt-...)') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
+            Add-FormField text (T 'Имя раннера' 'Runner name') $name
+            Add-FormField choice 'Executor' $ex -Options $opts -Hint (T 'shell — задания прямо в системе; docker — в контейнерах (нужен Docker).' 'shell — jobs run directly on the system; docker — in containers (needs Docker).')
+            Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint (T 'Без него executor docker в контейнере не работает.' 'The docker executor in a container needs it.')
+            $script:FormShow = { param($i) if ($i -eq 3) { return ($script:Fields[3].Options.Contains('/')) }; if ($i -eq 4) { return ($script:RegLin -and $script:Fields[3].Value -eq 'docker') }; return $true }
         }
         '3' {
-            Write-Hint (T 'Токен: Settings → Actions → Runners → Create new runner.' 'Token: Settings → Actions → Runners → Create new runner.')
-            $p.Url = Read-Value 'URL Gitea/Forgejo' -Required
-            $env:RUNNER_TOKEN = Read-Secret (T 'Registration-токен' 'Registration token')
-            $p.Name = Read-Value (T 'Имя раннера' 'Runner name') $env:COMPUTERNAME
-            $p.Labels = if ($docker) { Read-Value (T 'Метки (пусто = по умолчанию образа)' 'Labels (empty = image default)') } else { Read-Value (T 'Метки' 'Labels') 'windows:host' }
-            if ($lin -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (docker-задачи в workflow)?' 'Pass docker.sock into the container (docker jobs in workflows)?'))) { $p.DockerSocket = $true }
+            $script:UiInfo.Add((T 'Токен: Settings → Actions → Runners → Create new runner.' 'Token: Settings → Actions → Runners → Create new runner.'))
+            Add-FormField text 'URL Gitea/Forgejo' ([string]$old.Url) -Required
+            Add-FormField secret (T 'Registration-токен' 'Registration token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
+            Add-FormField text (T 'Имя раннера' 'Runner name') $name
+            $lab = $(if ($null -ne $old.Labels) { $old.Labels } elseif ($docker) { '' } else { 'windows:host' })
+            Add-FormField text (T 'Метки' 'Labels') $lab -Hint $(if ($docker) { T 'Пусто — метки образа по умолчанию.' 'Empty — image default labels.' } else { '' })
+            Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
+            $script:FormShow = { param($i) ($i -ne 4) -or $script:RegLin }
+        }
+    }
+    if (-not (Invoke-Form '4' (T 'Регистрация раннера и токен' 'Runner registration and token'))) { return $false }
+    $p = @{}
+    $p.Url = [string](Get-FieldValue 0); $env:RUNNER_TOKEN = [string](Get-FieldValue 1); $p.Name = [string](Get-FieldValue 2)
+    switch ($w.Sys) {
+        '1' {
+            if (Get-FieldValue 3) { $p.Labels = [string](Get-FieldValue 3) }
+            if (Get-FieldValue 4) { $p.Ephemeral = $true }
+            if ($lin -and (Get-FieldValue 5)) { $p.DockerSocket = $true }
+        }
+        '2' {
+            $p.Executor = [string](Get-FieldValue 3)
+            if ($lin -and $p.Executor -eq 'docker' -and (Get-FieldValue 4)) { $p.DockerSocket = $true }
+            if ($p.Executor -like 'docker*' -and -not (Test-DockerReady)) {
+                Show-Note 'Executor docker' @((T 'Docker недоступен (не установлен или не запущен): executor docker потребует Docker Desktop. Используйте shell или сначала установите Docker.' 'Docker is unavailable (not installed or not running): the docker executor needs Docker Desktop. Use shell or install Docker first.'))
+            }
+        }
+        '3' {
+            $p.Labels = [string](Get-FieldValue 3)
+            if ($lin -and (Get-FieldValue 4)) { $p.DockerSocket = $true }
         }
     }
     $w.Reg = $p
+    return $true
+}
+# Remove-токен GitHub; $false — назад
+function Read-RemoveToken([string]$Title) {
+    Reset-Form
+    $script:UiInfo.Add((T 'Remove-токен: Settings → Actions → Runners → ваш раннер → Remove.' 'Remove token: Settings → Actions → Runners → your runner → Remove.'))
+    Add-FormField secret (T 'Remove-токен GitHub' 'GitHub remove token') '' -Required -Hint (T 'Ввод скрыт.' 'Input is hidden.')
+    if (-not (Invoke-Form '3' $Title)) { return $null }
+    return [string](Get-FieldValue 0)
 }
 function Step-RemoveToken {
-    if ($script:W.Sys -eq '1') {
-        Show-Header 3 (T 'Токен удаления' 'Removal token')
-        Write-Hint (T 'Remove-токен: Settings → Actions → Runners → ваш раннер → Remove.' 'Remove token: Settings → Actions → Runners → your runner → Remove.')
-        $env:RUNNER_TOKEN = Read-Secret (T 'Remove-токен GitHub' 'GitHub remove token')
-    }
+    if ($script:W.Sys -ne '1') { return $true }
+    $t = Read-RemoveToken (T 'Токен удаления' 'Removal token')
+    if (-not $t) { return $false }
+    $env:RUNNER_TOKEN = $t
+    return $true
 }
 
-function Show-Summary {
+# Строки сводки
+function Get-SummaryRows {
     $w = $script:W; $names = @{ '1' = 'GitHub Actions'; '2' = 'GitLab Runner'; '3' = 'Gitea / Forgejo' }
-    Show-Header 5 (T 'Проверьте параметры' 'Review the settings')
+    $rows = New-Object System.Collections.Generic.List[object]
     switch ($w.Action) {
-        'prepare' { Write-Row (T 'Действие' 'Action') (T 'Подготовка окружения' 'Environment preparation'); Write-Row (T 'Инструменты' 'Tools') (Get-ToolsSummary) }
+        'prepare' { $rows.Add(@((T 'Действие' 'Action'), (T 'Подготовка окружения' 'Environment preparation'))); $rows.Add(@((T 'Инструменты' 'Tools'), (Get-ToolsSummary))) }
         'remove' {
-            Write-Row (T 'Действие' 'Action') "$(T 'Удаление раннера' 'Remove runner') $($names[$w.Sys])"; Write-Row (T 'Пользователь' 'User') $(if ($w.Place.ServiceUser) { $w.Place.ServiceUser } else { T 'системная учётная запись' 'system account' }); Write-Row (T 'Каталог' 'Directory') $w.DirDesc
-            if ($w.Sys -eq '1') { Write-Row (T 'Токен' 'Token') (T "введён ($($env:RUNNER_TOKEN.Length) симв., скрыт)" "entered ($($env:RUNNER_TOKEN.Length) chars, hidden)") }
+            $rows.Add(@((T 'Действие' 'Action'), "$(T 'Удаление раннера' 'Remove runner') $($names[$w.Sys])"))
+            $rows.Add(@((T 'Пользователь' 'User'), $(if ($w.Place.ServiceUser) { $w.Place.ServiceUser } else { T 'системная учётная запись' 'system account' })))
+            $rows.Add(@((T 'Каталог' 'Directory'), $w.DirDesc))
+            if ($w.Sys -eq '1') { $rows.Add(@((T 'Токен' 'Token'), (T "введён ($($env:RUNNER_TOKEN.Length) симв., скрыт)" "entered ($($env:RUNNER_TOKEN.Length) chars, hidden)"))) }
         }
         'install' {
             $kind = switch ($w.UserKind) { 'system' { T 'системная, пароль не нужен' 'system, no password needed' } 'current' { T 'текущий, вход проверен' 'current, login verified' } 'existing' { T 'существующий, вход проверен' 'existing, login verified' }
                 'new' { "$(T 'будет создан' 'will be created'); Administrators: $(if ($w.NewAdmin) { T 'да' 'yes' } else { T 'нет' 'no' }); docker-users: $(if ($w.NewDocker) { T 'да' 'yes' } else { T 'нет' 'no' })" } }
-            Write-Row (T 'Площадка' 'Platform') $names[$w.Sys]
-            Write-Row (T 'Способ' 'Mode') $(if ($w.Place.Mode -eq 'Docker') { "Docker ($(if ($w.Place.ContainerOs -eq 'Windows') { 'windows-runner' } else { 'linux-runner' }))" } else { T 'нативно (служба)' 'native (service)' })
-            Write-Row (T 'Пользователь' 'User') "$(if ($w.Place.ServiceUser) { $w.Place.ServiceUser } else { 'LocalSystem' })  ($kind)"
-            Write-Row (T 'Каталог' 'Directory') $w.DirDesc; Write-Row (T 'Инструменты' 'Tools') (Get-ToolsSummary)
-            Write-Row 'URL' $w.Reg.Url; Write-Row (T 'Токен' 'Token') (T "введён ($($env:RUNNER_TOKEN.Length) симв., скрыт)" "entered ($($env:RUNNER_TOKEN.Length) chars, hidden)"); Write-Row (T 'Имя раннера' 'Runner name') $w.Reg.Name
-            if ($w.Reg.Labels) { Write-Row (T 'Метки' 'Labels') $w.Reg.Labels }
+            $rows.Add(@((T 'Площадка' 'Platform'), $names[$w.Sys]))
+            $rows.Add(@((T 'Способ' 'Mode'), $(if ($w.Place.Mode -eq 'Docker') { "Docker ($(if ($w.Place.ContainerOs -eq 'Windows') { 'windows-runner' } else { 'linux-runner' }))" } else { T 'нативно (служба)' 'native (service)' })))
+            $rows.Add(@((T 'Пользователь' 'User'), "$(if ($w.Place.ServiceUser) { $w.Place.ServiceUser } else { 'LocalSystem' })  ($kind)"))
+            $rows.Add(@((T 'Каталог' 'Directory'), $w.DirDesc)); $rows.Add(@((T 'Инструменты' 'Tools'), (Get-ToolsSummary)))
+            $rows.Add(@('URL', $w.Reg.Url)); $rows.Add(@((T 'Токен' 'Token'), (T "введён ($($env:RUNNER_TOKEN.Length) симв., скрыт)" "entered ($($env:RUNNER_TOKEN.Length) chars, hidden)"))); $rows.Add(@((T 'Имя раннера' 'Runner name'), $w.Reg.Name))
+            if ($w.Reg.Executor) { $rows.Add(@('Executor', $w.Reg.Executor)) }
+            if ($w.Reg.Labels) { $rows.Add(@((T 'Метки' 'Labels'), $w.Reg.Labels)) }
         }
     }
-    Write-Host ''; Write-Rule
+    return $rows
+}
+# Шаг 5: сводка → $script:SumChoice: run | place | tools | register | remtoken | restart | cancel | back | stay
+function Step-Summary {
+    $w = $script:W
+    $rows = Get-SummaryRows
+    if ($script:Tui) {
+        $script:TuiInfo.Clear()
+        foreach ($r in $rows) { $script:TuiInfo.Add((Cl 'D' (Get-Fit $r[0] 14)) + ' ' + (Get-Fit ([string]$r[1]) ($script:IW - 15)).TrimEnd()) }
+        $script:TuiStep = 5; $script:TuiTitle = T 'Проверьте параметры' 'Review the settings'
+        $script:TuiFoot = T '↑↓ — выбор · Enter — выполнить · Esc — назад к последнему шагу' '↑↓ — move · Enter — select · Esc — back to the last step'
+        $ok = Show-TuiMenu 'r' @(
+            "r|▶ $(T 'Запустить' 'Run')||",
+            "2|$(T 'Изменить пользователя и каталог' 'Change user and directory')||$(if ($w.Action -eq 'prepare') { 'off' })",
+            "3|$(T 'Изменить инструменты' 'Change tools')||$(if ($w.Action -eq 'remove') { 'off' })",
+            "4|$(T 'Изменить токен и регистрацию' 'Change token and registration')||$(if ($w.Action -eq 'prepare' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
+            "1|$(T 'Начать заново' 'Start over')||", "0|$(T 'Отмена' 'Cancel')||")
+        $script:TuiInfo.Clear()
+        if (-not $ok) { $script:SumChoice = 'back'; return }
+        $c = $script:MenuKey
+    } else {
+        Show-Header 5 (T 'Проверьте параметры' 'Review the settings')
+        foreach ($r in $rows) { Write-Row $r[0] ([string]$r[1]) }
+        Write-Host ''; Write-Rule
+        Write-Hint (T 'Enter — запустить · 2 — пользователь/каталог · 3 — инструменты · 4 — токен/регистрация · 1 — начать заново · 0 — отмена' 'Enter — run · 2 — user/directory · 3 — tools · 4 — token/registration · 1 — start over · 0 — cancel')
+        $c = Read-Value (T 'Выбор' 'Choice') (T 'запустить' 'run')
+        if ($c -match '^(запустить|run|y|Y|д|Д)$') { $c = 'r' }
+    }
+    $script:SumChoice = switch ($c) {
+        'r' { 'run' } '0' { 'cancel' } '1' { 'restart' }
+        '2' { if ($w.Action -ne 'prepare') { 'place' } else { 'stay' } }
+        '3' { if ($w.Action -ne 'remove') { 'tools' } else { 'stay' } }
+        '4' { if ($w.Action -eq 'install') { 'register' } elseif ($w.Action -eq 'remove' -and $w.Sys -eq '1') { 'remtoken' } else { 'stay' } }
+        default { 'stay' }
+    }
 }
 
 # ───────────────────────── WSL ─────────────────────────
-# Установка раннера внутри WSL: запускаем Linux-меню в выбранном дистрибутиве
+# Установка раннера внутри WSL: запускаем Linux-меню (у него свой полноэкранный режим) в выбранном дистрибутиве
 function Invoke-WslSetup {
-    Show-Header 0 (T 'Раннер внутри WSL' 'Runner inside WSL')
+    if (-not $script:Tui) { Show-Header 0 (T 'Раннер внутри WSL' 'Runner inside WSL') }
+    $after = T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.'
     if (-not (Test-WslInstalled)) {
-        Write-Warn (T 'WSL не установлен. Установка (потребуется перезагрузка): wsl --install -d Ubuntu' 'WSL is not installed. Install it (a reboot is required): wsl --install -d Ubuntu')
-        if (Read-YesNo (T 'Установить WSL сейчас?' 'Install WSL now?') $true) {
-            if ((Install-Wsl) -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { [void](Install-WslDistro 'Ubuntu') }
-            Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.')
-        } else { Write-Hint $script:WslInstallHint }
+        if (Invoke-Confirm (T 'WSL не установлен' 'WSL is not installed') (T 'WSL не установлен. Установить сейчас (wsl --install -d Ubuntu, потребуется перезагрузка)?' 'WSL is not installed. Install it now (wsl --install -d Ubuntu, a reboot is required)?') $true) {
+            [void](Invoke-HelperTask (T 'Установка WSL' 'Installing WSL') "if (-not (Install-Wsl)) { throw 'WSL не установлен' }`nif (Get-Command wsl.exe -ErrorAction SilentlyContinue) { [void](Install-WslDistro 'Ubuntu') }" { if ((Install-Wsl) -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { [void](Install-WslDistro 'Ubuntu') }; $true })
+            Show-Note 'WSL' @($after)
+        } else { Show-Note 'WSL' @($script:WslInstallHint) }
         return
     }
     $old = [Console]::OutputEncoding
     try { [Console]::OutputEncoding = [Text.Encoding]::Unicode; $distros = @(wsl.exe -l -q | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ }) } finally { [Console]::OutputEncoding = $old }
     $distros = @($distros | Where-Object { $_ -notmatch '^docker-desktop' })
     if (-not $distros.Count) {
-        Write-Warn (T 'Нет установленных дистрибутивов WSL.' 'No WSL distributions are installed.')
-        if (-not (Read-YesNo (T 'Установить Ubuntu сейчас?' 'Install Ubuntu now?'))) { Write-Hint (T 'Вручную: wsl --install -d Ubuntu (потребуется перезагрузка и первый запуск Ubuntu).' 'Manually: wsl --install -d Ubuntu (reboot and first Ubuntu launch required).') }
-        else { [void](Install-WslDistro 'Ubuntu'); Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
+        if (Invoke-Confirm (T 'Нет дистрибутивов' 'No distributions') (T 'Нет установленных дистрибутивов WSL. Установить Ubuntu сейчас?' 'No WSL distributions are installed. Install Ubuntu now?') $false) {
+            [void](Invoke-HelperTask (T 'Установка Ubuntu' 'Installing Ubuntu') "if (-not (Install-WslDistro 'Ubuntu')) { throw 'Ubuntu не установлена' }" { Install-WslDistro 'Ubuntu' })
+            Show-Note 'WSL' @($after)
+        } else { Show-Note 'WSL' @((T 'Вручную: wsl --install -d Ubuntu (потребуется перезагрузка и первый запуск Ubuntu).' 'Manually: wsl --install -d Ubuntu (reboot and first Ubuntu launch required).')) }
         return
     }
-    Write-Host (T 'Дистрибутивы WSL:' 'WSL distributions:') -ForegroundColor White
-    for ($i = 0; $i -lt $distros.Count; $i++) { Write-Host ("  {0}) {1}" -f ($i + 1), $distros[$i]) }
-    $c = Read-Value (T 'Выбор' 'Choice') '1'
-    if ($c -notmatch '^\d+$' -or [int]$c -lt 1 -or [int]$c -gt $distros.Count) { throw (T 'Неизвестный пункт' 'Unknown option') }
-    $d = $distros[[int]$c - 1]
+    $script:UiInfo.Add((T 'Если в дистрибутиве выключен systemd, мастер включит его в /etc/wsl.conf и попросит выполнить wsl --shutdown.' 'If systemd is disabled in the distribution, the wizard will enable it in /etc/wsl.conf and ask you to run wsl --shutdown.'))
+    $items = @(for ($i = 0; $i -lt $distros.Count; $i++) { "$($i + 1)|$($distros[$i])||" })
+    if (-not (Invoke-Menu '1' (T 'Дистрибутивы WSL' 'WSL distributions') '1' $items)) { return }
+    $d = $distros[[int]$script:MenuKey - 1]
     $linuxMenu = (& wsl.exe -d $d -u root -- wslpath -a ("$PSScriptRoot\..\menu-linux.sh" -replace '\\', '/')).Trim()
-    if (-not $linuxMenu) { throw (T 'Не удалось получить путь к menu-linux.sh внутри WSL' 'Could not get the path of menu-linux.sh inside WSL') }
-    Write-Hint (T 'Если в дистрибутиве выключен systemd, мастер включит его в /etc/wsl.conf и попросит выполнить wsl --shutdown.' 'If systemd is disabled in the distribution, the wizard will enable it in /etc/wsl.conf and ask you to run wsl --shutdown.')
+    if (-not $linuxMenu) { Stop-Tui; throw (T 'Не удалось получить путь к menu-linux.sh внутри WSL' 'Could not get the path of menu-linux.sh inside WSL') }
+    Stop-Tui   # дальше консоль принадлежит Linux-меню
     Write-Step (T "Запускаю Linux-меню в $d" "Starting the Linux menu in $d")
-    wsl.exe -d $d -u root -- env "MENU_LANG=$($script:Lang)" bash $linuxMenu
-    if ($LASTEXITCODE -eq 4) {
+    # Start-Process -NoNewWindow: wsl.exe получает саму консоль (не перехваченный вывод), и Linux-меню включает свой полноэкранный режим
+    $wslArgs = '-d "{0}" -u root -- env MENU_LANG={1} bash "{2}"' -f $d, $script:Lang, $linuxMenu
+    $code = (Start-Process -FilePath 'wsl.exe' -ArgumentList $wslArgs -NoNewWindow -Wait -PassThru).ExitCode
+    if ($code -eq 4) {
         if (Read-YesNo (T 'Перезапустить WSL сейчас (wsl --shutdown), чтобы включить systemd?' 'Restart WSL now (wsl --shutdown) to enable systemd?') $true) { wsl.exe --shutdown; Write-Step (T 'WSL остановлен. Запустите пункт «Раннер внутри WSL» снова.' 'WSL has been stopped. Run the "Runner inside WSL" option again.') }
         return
     }
@@ -496,83 +807,200 @@ function Invoke-WslSetup {
     }
 }
 
-# ───────────────────────── основной сценарий ─────────────────────────
+# ───────────────────────── мастер: переходы между шагами ─────────────────────────
+# Esc в TUI возвращает к предыдущему шагу; после правки из сводки — снова сводка.
+# $script:Go = $true — запускать установку (результат не возвращается функцией: её вывод не перехватывается,
+# чтобы внешние программы, например wsl.exe, работали с консолью напрямую).
 function Invoke-Wizard {
-    $script:W = @{}; $script:EnvArgs = @{}
-    if (-not (Step-Platform)) { return }
-    $w = $script:W
-    if ($w.Action -eq 'wsl') { Invoke-WslSetup; return }
-    switch ($w.Action) {
-        'prepare' { Select-Tools }
-        'remove'  { Step-Place; Step-RemoveToken }
-        'install' { Step-Place; Select-Tools; Step-Register }
-    }
+    $script:Go = $false
+    $w = $script:W; $st = 'platform'; $edit = $false
     while ($true) {
-        Show-Summary
-        Write-Hint (T 'Enter — запустить · 2 — пользователь/каталог · 3 — инструменты · 4 — токен/регистрация · 1 — начать заново · 0 — отмена' 'Enter — run · 2 — user/directory · 3 — tools · 4 — token/registration · 1 — start over · 0 — cancel')
-        $c = Read-Value (T 'Выбор' 'Choice') (T 'запустить' 'run')
-        switch -Regex ($c) {
-            '^(запустить|run|y|Y|д|Д)$' { break }
-            '^0$' { Write-Host (T 'Отменено.' 'Cancelled.'); return }
-            '^1$' { Invoke-Wizard; return }
-            '^2$' { if ($w.Action -ne 'prepare') { Step-Place } }
-            '^3$' { if ($w.Action -ne 'remove') { Select-Tools } }
-            '^4$' { if ($w.Action -eq 'install') { Step-Register } elseif ($w.Action -eq 'remove') { Step-RemoveToken } }
+        switch ($st) {
+            'platform' {
+                $script:W = @{}; $w = $script:W; $script:EnvArgs = @{}; $edit = $false
+                if (-not (Step-Platform)) { return }
+                switch ($w.Action) { 'wsl' { Invoke-WslSetup; return } 'prepare' { $st = 'tools' } default { $st = 'place' } }
+            }
+            'place' {
+                if (Step-Place) { $st = $(if ($edit) { 'summary' } elseif ($w.Action -eq 'install') { 'tools' } else { 'remtoken' }) }
+                else { $st = $(if ($edit) { 'summary' } else { 'platform' }) }
+            }
+            'tools' {
+                if (Step-Tools) { $st = $(if ($edit -or $w.Action -eq 'prepare') { 'summary' } else { 'register' }) }
+                else { $st = $(if ($edit) { 'summary' } elseif ($w.Action -eq 'prepare') { 'platform' } else { 'place' }) }
+            }
+            'register' { if ((Step-Register) -or $edit) { $st = 'summary' } else { $st = 'tools' } }
+            'remtoken' { if ((Step-RemoveToken) -or $edit) { $st = 'summary' } else { $st = 'place' } }
+            'summary' {
+                Step-Summary
+                switch ($script:SumChoice) {
+                    'run' { $script:Go = $true; return }
+                    'cancel' { Stop-Tui; Write-Host (T 'Отменено.' 'Cancelled.'); return }
+                    'restart' { Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue; $st = 'platform' }
+                    'back' { $edit = $true; $st = switch ($w.Action) { 'install' { 'register' } 'remove' { if ($w.Sys -eq '1') { 'remtoken' } else { 'place' } } default { 'tools' } } }
+                    { $_ -in 'place', 'tools', 'register', 'remtoken' } { $edit = $true; $st = $script:SumChoice }
+                }
+            }
         }
-        if ($c -match '^(запустить|run|y|Y|д|Д)$') { break }
     }
-    Invoke-Plan
 }
 
+# ───────────────────────── выполнение ─────────────────────────
+# Обычный режим: как раньше, вывод скриптов идёт прямо в консоль
 function Invoke-Plan {
     $w = $script:W
     function Stage([string]$t) { Write-Host ''; Write-Host "━━ $t ━━" -ForegroundColor Green }
-    try {
-        if ($w.Action -eq 'prepare') { Stage (T 'Подготовка окружения' 'Environment preparation'); $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea; return }
-        if ($w.Action -eq 'remove') {
-            Assert-Placement $w.Place; Stage (T 'Удаление раннера' 'Removing the runner')
-            $rm = @{ Action = 'Remove' }; foreach ($k in $w.Place.Keys) { $rm[$k] = $w.Place[$k] }
-            & "$WinDir\$($w.Script)" @rm; return
-        }
-        # install
-        $p = @{ Action = 'Install' }
-        foreach ($k in $w.Place.Keys) { $p[$k] = $w.Place[$k] }
-        foreach ($k in $w.Reg.Keys) { $p[$k] = $w.Reg[$k] }
-        if ($w.UserKind -eq 'new') {
-            Stage (T "Создание пользователя $($w.NewName)" "Creating user $($w.NewName)")
-            $sec = ConvertTo-SecureString $w.NewPassword -AsPlainText -Force
-            New-RunnerUser $w.NewName $sec $w.NewAdmin $w.NewDocker
-            if (-not (Test-WindowsLogon $p.ServiceUser $w.NewPassword)) { throw (T "Созданный пользователь $($p.ServiceUser) не может войти" "The created user $($p.ServiceUser) cannot log in") }
-            Write-Step (T "Вход от имени $($p.ServiceUser) проверен" "Login as $($p.ServiceUser) verified")
-            $env:RUNNER_SERVICE_PASSWORD = $w.NewPassword
-        }
-        Stage (T 'Шаг 1 из 2 · Подготовка окружения' 'Step 1 of 2 · Environment preparation')
-        $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea
-        # Раннер с таким именем и площадкой уже существует? Предлагаем другое имя или удаление текущего.
-        while ($true) {
-            Assert-Placement $p
-            $existing = Find-ExistingRunner $w.Plat $p.Dir $p.Folder $p.ServiceUser
-            if (-not $existing) { break }
-            Write-Warn (T "Раннер с таким именем и площадкой уже существует: $existing" "A runner with this name and platform already exists: $existing")
-            Write-Host (T '  1) Выбрать другое имя' '  1) Choose another name'); Write-Host (T '  2) Удалить текущий раннер и установить заново' '  2) Remove the current runner and reinstall'); Write-Host (T '  0) Выход' '  0) Exit')
-            switch (Read-Value (T 'Выбор' 'Choice') -Required) {
-                '1' { $p.Remove('Dir'); $p.Folder = Read-RunnerName (T 'Новое имя — строчная латиница, цифры, тире' 'New name — lowercase Latin letters, digits, dashes') }
-                '2' {
-                    Assert-Placement $p
-                    $rm = @{ Action = 'Remove' }
-                    foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
-                    $saved = $env:RUNNER_TOKEN
-                    if ($w.Sys -eq '1') { $env:RUNNER_TOKEN = Read-Secret (T 'Remove-токен GitHub для удаления текущего раннера' 'GitHub remove token to delete the current runner') }
-                    try { & "$WinDir\$($w.Script)" @rm } finally { $env:RUNNER_TOKEN = $saved }
-                }
-                default { return }
-            }
-        }
-        Stage (T 'Шаг 2 из 2 · Установка раннера' 'Step 2 of 2 · Installing the runner')
-        & "$WinDir\$($w.Script)" @p
-        Stage (T 'Готово' 'Done')
+    if ($w.Action -eq 'prepare') { Stage (T 'Подготовка окружения' 'Environment preparation'); $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea; return }
+    if ($w.Action -eq 'remove') {
+        Assert-Placement $w.Place; Stage (T 'Удаление раннера' 'Removing the runner')
+        $rm = @{ Action = 'Remove' }; foreach ($k in $w.Place.Keys) { $rm[$k] = $w.Place[$k] }
+        & "$WinDir\$($w.Script)" @rm; return
     }
-    finally { Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue }   # не оставляем секреты в сессии
+    # install
+    $p = @{ Action = 'Install' }
+    foreach ($k in $w.Place.Keys) { $p[$k] = $w.Place[$k] }
+    foreach ($k in $w.Reg.Keys) { $p[$k] = $w.Reg[$k] }
+    if ($w.UserKind -eq 'new') {
+        Stage (T "Создание пользователя $($w.NewName)" "Creating user $($w.NewName)")
+        $sec = ConvertTo-SecureString $w.NewPassword -AsPlainText -Force
+        New-RunnerUser $w.NewName $sec $w.NewAdmin $w.NewDocker
+        if (-not (Test-WindowsLogon $p.ServiceUser $w.NewPassword)) { throw (T "Созданный пользователь $($p.ServiceUser) не может войти" "The created user $($p.ServiceUser) cannot log in") }
+        Write-Step (T "Вход от имени $($p.ServiceUser) проверен" "Login as $($p.ServiceUser) verified")
+        $env:RUNNER_SERVICE_PASSWORD = $w.NewPassword
+    }
+    Stage (T 'Шаг 1 из 2 · Подготовка окружения' 'Step 1 of 2 · Environment preparation')
+    $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea
+    # Раннер с таким именем и площадкой уже существует? Предлагаем другое имя или удаление текущего.
+    while ($true) {
+        Assert-Placement $p
+        $existing = Find-ExistingRunner $w.Plat $p.Dir $p.Folder $p.ServiceUser
+        if (-not $existing) { break }
+        Write-Warn (T "Раннер с таким именем и площадкой уже существует: $existing" "A runner with this name and platform already exists: $existing")
+        Write-Host (T '  1) Выбрать другое имя' '  1) Choose another name'); Write-Host (T '  2) Удалить текущий раннер и установить заново' '  2) Remove the current runner and reinstall'); Write-Host (T '  0) Выход' '  0) Exit')
+        switch (Read-Value (T 'Выбор' 'Choice') -Required) {
+            '1' { $p.Remove('Dir'); $p.Folder = Read-RunnerName (T 'Новое имя — строчная латиница, цифры, тире' 'New name — lowercase Latin letters, digits, dashes') }
+            '2' {
+                Assert-Placement $p
+                $rm = @{ Action = 'Remove' }
+                foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
+                $saved = $env:RUNNER_TOKEN
+                if ($w.Sys -eq '1') { $env:RUNNER_TOKEN = Read-Secret (T 'Remove-токен GitHub для удаления текущего раннера' 'GitHub remove token to delete the current runner') }
+                try { & "$WinDir\$($w.Script)" @rm } finally { $env:RUNNER_TOKEN = $saved }
+            }
+            default { return }
+        }
+    }
+    Stage (T 'Шаг 2 из 2 · Установка раннера' 'Step 2 of 2 · Installing the runner')
+    & "$WinDir\$($w.Script)" @p
+    Stage (T 'Готово' 'Done')
 }
 
-Invoke-Wizard
+# TUI: этапы выполняются отдельными процессами, экран показывает шаги, команды и вывод; в конце — итог, который остаётся в консоли.
+# Возвращает код выхода.
+function Complete-Tui([bool]$Ok, [string]$Message = '') {
+    Show-PgFinish $(if ($Ok) { T 'Готово' 'Done' } else { T 'Завершено с ошибкой' 'Finished with an error' }) $Message
+    Stop-Tui; Write-PgSummary
+    if ($Message) { Write-Warn $Message }
+    if ($Ok) { return 0 } else { return 1 }
+}
+function Invoke-PlanTui {
+    $w = $script:W
+    $script:TuiStep = 5
+    # Вопрос, который Prepare-Env.ps1 задал бы во время установки, задаём сейчас: дочерний процесс работает без ввода
+    $ea = $script:EnvArgs
+    if ($w.Action -ne 'remove' -and $ea.Docker -and -not $ea.Wsl -and -not (Test-WslInstalled)) {
+        if (Invoke-Confirm 'WSL' (T 'WSL не установлен: Docker Desktop (бэкенд WSL 2) без него может не запуститься. Установить WSL вместе с остальным (потребуется перезагрузка)?' 'WSL is not installed: Docker Desktop (WSL 2 backend) may not start without it. Install WSL along with the rest (a reboot is required)?') $true) { $ea.Wsl = $true }
+    }
+    $runner = "& '$($script:WinDirQ)\$($w.Script)'"
+    if ($w.Action -eq 'prepare') {
+        Initialize-Pg @((T 'Подготовка окружения' 'Environment preparation'))
+        $ok = Start-PgPhase 0 "& '$($script:WinDirQ)\Prepare-Env.ps1' $(ConvertTo-PsArgs $script:EnvArgs)"
+        return (Complete-Tui $ok)
+    }
+    if ($w.Action -eq 'remove') {
+        Assert-Placement $w.Place
+        Initialize-Pg @((T 'Удаление раннера' 'Removing the runner'))
+        $rm = @{ Action = 'Remove' }; foreach ($k in $w.Place.Keys) { $rm[$k] = $w.Place[$k] }
+        $ok = Start-PgPhase 0 "$runner $(ConvertTo-PsArgs $rm)"
+        return (Complete-Tui $ok)
+    }
+    # install
+    $p = @{ Action = 'Install' }
+    foreach ($k in $w.Place.Keys) { $p[$k] = $w.Place[$k] }
+    foreach ($k in $w.Reg.Keys) { $p[$k] = $w.Reg[$k] }
+    $titles = @()
+    if ($w.UserKind -eq 'new') { $titles += "$(T 'Пользователь' 'User') $($w.NewName)" }
+    $titles += (T 'Подготовка окружения' 'Environment preparation'), (T 'Установка раннера' 'Runner install')
+    Initialize-Pg $titles
+    $ph = 0
+    if ($w.UserKind -eq 'new') {
+        # пароль — только через окружение дочернего процесса
+        $env:RS_NEW_PW = $w.NewPassword
+        $nameQ = $w.NewName -replace "'", "''"; $userQ = $p.ServiceUser -replace "'", "''"
+        $code = @"
+. '$($script:WinDirQ)\Common.ps1'
+`$sec = ConvertTo-SecureString `$env:RS_NEW_PW -AsPlainText -Force
+New-RunnerUser '$nameQ' `$sec `$$($w.NewAdmin.ToString().ToLower()) `$$($w.NewDocker.ToString().ToLower())
+if (-not (Test-WindowsLogon '$userQ' `$env:RS_NEW_PW)) { throw '$(T "Созданный пользователь не может войти" "The created user cannot log in")' }
+Write-Step '$(T "Вход проверен" "Login verified")'
+"@
+        if (-not (Start-PgPhase 0 $code)) { return (Complete-Tui $false (T "Не удалось создать пользователя $($w.NewName)" "Could not create user $($w.NewName)")) }
+        $env:RUNNER_SERVICE_PASSWORD = $w.NewPassword
+        $ph = 1
+    }
+    if (-not (Start-PgPhase $ph "& '$($script:WinDirQ)\Prepare-Env.ps1' $(ConvertTo-PsArgs $script:EnvArgs)")) {
+        return (Complete-Tui $false (T 'Подготовка окружения завершилась ошибкой — установка раннера не запускалась.' 'Environment preparation failed — the runner install was not started.'))
+    }
+    $ph++
+    # Раннер с таким именем и площадкой уже существует? Предлагаем другое имя или удаление текущего.
+    while ($true) {
+        Assert-Placement $p
+        $existing = Find-ExistingRunner $w.Plat $p.Dir $p.Folder $p.ServiceUser
+        if (-not $existing) { break }
+        $script:UiInfo.Add((T "Раннер с таким именем и площадкой уже установлен: $existing" "A runner with this name and platform is already installed: $existing"))
+        if (-not (Invoke-Menu '5' (T 'Такой раннер уже существует' 'This runner already exists') '1' @(
+                "1|$(T 'Выбрать другое имя' 'Choose another name')||", "2|$(T 'Удалить текущий раннер и установить заново' 'Remove the current runner and reinstall')||", "0|$(T 'Выход' 'Exit')||"))) { $script:MenuKey = '0' }
+        switch ($script:MenuKey) {
+            '1' {
+                Reset-Form
+                Add-FormField name (T 'Новое имя раннера' 'New runner name') '' -Required -Hint (T 'Только строчная латиница, цифры и тире.' 'Lowercase Latin letters, digits and dashes only.')
+                if (-not (Invoke-Form '5' (T 'Другое имя' 'Another name'))) { return (Complete-Tui $false) }
+                $p.Remove('Dir'); $p.Folder = [string](Get-FieldValue 0)
+                $script:PgPhases[$ph].Title = "$(T 'Установка раннера' 'Runner install') ($($p.Folder))"
+            }
+            '2' {
+                $rm = @{ Action = 'Remove' }
+                foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
+                $saved = $env:RUNNER_TOKEN
+                if ($w.Sys -eq '1') {
+                    $t = Read-RemoveToken (T 'Remove-токен для удаления текущего раннера' 'Remove token to delete the current runner')
+                    if (-not $t) { return (Complete-Tui $false) }
+                    $env:RUNNER_TOKEN = $t
+                }
+                Add-PgPhase (T 'Удаление текущего' 'Removing current')
+                $ok = $false
+                try { $ok = Start-PgPhase ($script:PgPhases.Count - 1) "$runner $(ConvertTo-PsArgs $rm)" } finally { $env:RUNNER_TOKEN = $saved }
+                if (-not $ok) { return (Complete-Tui $false (T 'Не удалось удалить текущий раннер' 'Could not remove the current runner')) }
+                Add-PgPhase (T 'Установка раннера' 'Runner install'); $ph = $script:PgPhases.Count - 1
+            }
+            default { return (Complete-Tui $false) }
+        }
+    }
+    $ok = Start-PgPhase $ph "$runner $(ConvertTo-PsArgs $p)"
+    return (Complete-Tui $ok)
+}
+
+$rc = 0
+try {
+    Invoke-Wizard
+    if ($script:Go) {
+        if ($script:Tui) { $rc = Invoke-PlanTui } else { Invoke-Plan }
+    }
+} catch {
+    Stop-PgChild; Stop-Tui
+    throw
+} finally {
+    Stop-Tui
+    Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN, Env:\RS_NEW_PW -ErrorAction SilentlyContinue   # не оставляем секреты в сессии
+}
+exit $rc
