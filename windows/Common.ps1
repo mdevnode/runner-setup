@@ -156,27 +156,35 @@ function Assert-ServiceAccount([string]$User, [string]$Password) {
     if (-not (Test-WindowsLogon $User $Password)) { throw "Не удалось войти от имени ${User}: неверный пароль, учётная запись не существует, отключена или заблокирована." }
     Write-Step "Вход от имени $User проверен"
 }
-# Выдать учётной записи право «Вход в качестве службы» (SeServiceLogonRight) через secedit
+# Выдать учётной записи право «Вход в качестве службы» (SeServiceLogonRight) через LSA API (LsaAddAccountRights).
+# secedit /configure не используется: он падает с кодом 1 на экспортированном шаблоне (локализованные/неразрешимые SID, права на %TEMP\%) и скрывает причину.
 function Grant-LogonAsService([string]$Account) {
-    $sid = (New-Object Security.Principal.NTAccount($Account)).Translate([Security.Principal.SecurityIdentifier]).Value
-    $cfg = Join-Path $env:TEMP "rs-sec-$PID.inf"; $db = Join-Path $env:TEMP "rs-sec-$PID.sdb"
+    $sid = (New-Object Security.Principal.NTAccount($Account)).Translate([Security.Principal.SecurityIdentifier])
+    if (-not ('RunnerSetup.NativeLsa' -as [type])) {
+        Add-Type -Namespace RunnerSetup -Name NativeLsa -MemberDefinition @'
+[StructLayout(LayoutKind.Sequential)] public struct LSA_OBJECT_ATTRIBUTES { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public int Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
+[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)] public struct LSA_UNICODE_STRING { public ushort Length; public ushort MaximumLength; public string Buffer; }
+[DllImport("advapi32.dll")] public static extern uint LsaOpenPolicy(IntPtr systemName, ref LSA_OBJECT_ATTRIBUTES attrs, int access, out IntPtr policy);
+[DllImport("advapi32.dll")] public static extern uint LsaAddAccountRights(IntPtr policy, byte[] sid, LSA_UNICODE_STRING[] rights, int count);
+[DllImport("advapi32.dll")] public static extern uint LsaClose(IntPtr policy);
+[DllImport("advapi32.dll")] public static extern int LsaNtStatusToWinError(uint status);
+public static void AddRight(byte[] sid, string right) {
+    var attrs = new LSA_OBJECT_ATTRIBUTES(); attrs.Length = Marshal.SizeOf(typeof(LSA_OBJECT_ATTRIBUTES));
+    IntPtr policy;
+    uint st = LsaOpenPolicy(IntPtr.Zero, ref attrs, 0x810, out policy); // POLICY_CREATE_ACCOUNT | POLICY_LOOKUP_NAMES
+    if (st != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(st));
     try {
-        secedit /export /cfg $cfg /areas USER_RIGHTS | Out-Null
-        [string[]]$lines = @(Get-Content $cfg -Encoding Unicode)
-        $i = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l -match '^SeServiceLogonRight' })
-        if ($i -ge 0) {
-            if ($lines[$i] -match [regex]::Escape($sid)) { return }
-            $lines[$i] = $lines[$i].TrimEnd() + ",*$sid"
-        } else {
-            $p = [array]::FindIndex($lines, [Predicate[string]]{ param($l) $l -match '^\[Privilege Rights\]' })
-            if ($p -lt 0) { throw 'Не удалось изменить права: нет секции Privilege Rights' }
-            $lines = $lines[0..$p] + "SeServiceLogonRight = *$sid" + $lines[($p + 1)..($lines.Count - 1)]
-        }
-        Set-Content $cfg $lines -Encoding Unicode
-        secedit /configure /db $db /cfg $cfg /areas USER_RIGHTS | Out-Null
-        if ($LASTEXITCODE) { throw "secedit завершился с кодом $LASTEXITCODE" }
-        Write-Step "Право «Вход в качестве службы» выдано: $Account"
-    } finally { Remove-Item $cfg, $db -Force -ErrorAction SilentlyContinue }
+        var r = new LSA_UNICODE_STRING { Buffer = right, Length = (ushort)(right.Length * 2), MaximumLength = (ushort)(right.Length * 2 + 2) };
+        st = LsaAddAccountRights(policy, sid, new[] { r }, 1);
+        if (st != 0) throw new System.ComponentModel.Win32Exception(LsaNtStatusToWinError(st));
+    } finally { LsaClose(policy); }
+}
+'@ -UsingNamespace 'System.Runtime.InteropServices'
+    }
+    $bytes = New-Object byte[] $sid.BinaryLength
+    $sid.GetBinaryForm($bytes, 0)
+    [RunnerSetup.NativeLsa]::AddRight($bytes, 'SeServiceLogonRight')
+    Write-Step "Право «Вход в качестве службы» выдано: $Account"
 }
 # Создать локального пользователя для раннера. Пароль — SecureString. Группы: Administrators / docker-users по флагам.
 function New-RunnerUser([string]$Name, [Security.SecureString]$Password, [bool]$Admin, [bool]$DockerUsers) {
@@ -191,5 +199,6 @@ function New-RunnerUser([string]$Name, [Security.SecureString]$Password, [bool]$
         if (Get-LocalGroup -Name 'docker-users' -ErrorAction SilentlyContinue) { Add-LocalGroupMember -Group 'docker-users' -Member $Name; Write-Step 'Добавлен в docker-users' }
         else { Write-Warn 'Группа docker-users не найдена (Docker Desktop ещё не установлен): добавьте пользователя позже' }
     }
-    Grant-LogonAsService "$env:COMPUTERNAME\$Name"
+    try { Grant-LogonAsService "$env:COMPUTERNAME\$Name" }
+    catch { Write-Warn "Не удалось выдать право «Вход в качестве службы» ($($_.Exception.Message)): выдайте его вручную (secpol.msc → Локальные политики → Назначение прав пользователя)" }
 }
