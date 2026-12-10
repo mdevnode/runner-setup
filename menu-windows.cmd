@@ -4,7 +4,7 @@ setlocal
 chcp 65001 >nul
 net session >nul 2>&1
 if %errorlevel% neq 0 (
-    echo Запрашиваю права администратора...
+    echo Requesting administrator rights... / Запрашиваю права администратора...
     powershell -NoProfile -Command "Start-Process -Verb RunAs -FilePath cmd.exe -ArgumentList '/c','\"%~f0\"'"
     exit /b
 )
