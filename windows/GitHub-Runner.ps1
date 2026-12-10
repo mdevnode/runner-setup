@@ -49,15 +49,18 @@ switch ($Action) {
                 Expand-Archive $zip -DestinationPath $Dir -Force; Remove-Item $zip
             }
             Grant-DirAccess $Dir $ServiceUser
-            $cfg = @('--unattended','--replace','--url',$Url,'--token',$Token,'--name',$Name,'--runasservice')
-            if ($ServiceUser) { $cfg += @('--windowslogonaccount',$ServiceUser); if ($ServicePassword) { $cfg += @('--windowslogonpassword',$ServicePassword) } }
+            $cfg = @('--unattended','--replace','--url',$Url,'--name',$Name,'--runasservice')
+            if ($ServiceUser) { $cfg += @('--windowslogonaccount',$ServiceUser); }
             if ($Labels)    { $cfg += @('--labels',$Labels) }
             if ($Group)     { $cfg += @('--runnergroup',$Group) }
             if ($Ephemeral) { $cfg += '--ephemeral' }
             Write-Step 'Регистрирую раннер и устанавливаю службу'
             Push-Location $Dir
+            # Токен и пароль — через окружение (ACTIONS_RUNNER_INPUT_*), а не аргументами: так они не видны в списке процессов
+            $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
+            if ($ServiceUser -and $ServicePassword) { $env:ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD = $ServicePassword }
             try { & .\config.cmd @cfg; if ($LASTEXITCODE) { throw "config.cmd завершился с кодом $LASTEXITCODE" } }
-            finally { Pop-Location }
+            finally { Pop-Location; Remove-Item Env:\ACTIONS_RUNNER_INPUT_TOKEN, Env:\ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD -ErrorAction SilentlyContinue }
             Set-Marker $Dir 'native'
             Get-Service 'actions.runner.*' | Format-Table Name, Status
         } else {
@@ -81,11 +84,13 @@ switch ($Action) {
         if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
             $c = Get-Marker $Dir 'CONTAINER'
-            docker exec -w /actions-runner $c ./config.sh remove --token $Token
+            $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
+            try { docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner $c ./config.sh remove } finally { Remove-Item Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
             docker rm -f $c | Out-Null
         } else {
             Push-Location $Dir
-            try { & .\config.cmd remove --token $Token } finally { Pop-Location }
+            $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
+            try { & .\config.cmd remove } finally { Pop-Location; Remove-Item Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
         }
         Write-Step "Раннер удалён (каталог $Dir оставлен)"
     }

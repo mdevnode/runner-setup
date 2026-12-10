@@ -18,8 +18,8 @@ OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native
 while [[ $# -gt 0 ]]; do case $1 in
   --url) URL=$2; shift 2 ;; --token) TOKEN=$2; shift 2 ;;
   --name) NAME=$2; shift 2 ;; --labels) LABELS=$2; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
-  --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:-}; FOLDER_GIVEN=1; shift 2 ;;
-  --password-file) OPT_PASSWORD_FILE=${2:-}; shift 2 ;; --mode) MODE=$2; shift 2 ;;
+  --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
+  --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;; --mode) MODE=$2; shift 2 ;;
   *) die "Неизвестный аргумент: $1" ;;
 esac; done
 [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
@@ -45,11 +45,11 @@ case $CMD in
         chmod +x "$BIN"
       fi
       grant_docker "$RUNNER_USER"
-      sudo -u "$RUNNER_USER" -H bash -c "cd '$RUNNER_DIR' && '$BIN' generate-config > config.yaml"
+      sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && exec "$2" generate-config > config.yaml' _ "$RUNNER_DIR" "$BIN"
       ARGS=(register --no-interactive --instance "$URL" --token "$TOKEN" --name "$NAME")
       [[ -n $LABELS ]] && ARGS+=(--labels "$LABELS")
       log "Регистрирую раннер"
-      sudo -u "$RUNNER_USER" -H bash -c "cd '$RUNNER_DIR' && '$BIN' ${ARGS[*]@Q} --config config.yaml"
+      sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$BIN" "${ARGS[@]}" --config config.yaml
       cat > "$UNIT" <<UNITEOF
 [Unit]
 Description=Gitea Actions runner ($RUNNER_DIR)

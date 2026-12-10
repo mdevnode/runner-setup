@@ -80,8 +80,11 @@ function Assert-Docker {
 function Invoke-Docker { & docker @args; if ($LASTEXITCODE) { throw "docker $($args[0]) завершился с кодом $LASTEXITCODE" } }
 
 function Write-EnvFile([string]$Path, [string[]]$Lines) {
-    [IO.File]::WriteAllLines($Path, $Lines, (New-Object Text.UTF8Encoding $false))
+    # Сначала создаём пустой файл и закрываем доступ, и только потом пишем секреты
+    [IO.File]::WriteAllText($Path, '')
     icacls $Path /inheritance:r /grant:r "$($env:USERNAME):F" "SYSTEM:F" "Administrators:F" 2>$null | Out-Null
+    if ($LASTEXITCODE) { Remove-Item $Path -Force -ErrorAction SilentlyContinue; throw "Не удалось ограничить доступ к $Path (icacls код $LASTEXITCODE)" }
+    [IO.File]::WriteAllLines($Path, $Lines, (New-Object Text.UTF8Encoding $false))
 }
 
 function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '') {

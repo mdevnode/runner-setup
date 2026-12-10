@@ -280,9 +280,9 @@ if ($Codeql -and -not (Test-Path 'C:\codeql')) {
 }
 if ($Pwshmodules) {
     $pwshExe = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
-    if (Test-Path $pwshExe) { & $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph,AWSPowerShell.NetCore -Scope AllUsers -Force -SkipPublisherCheck' }
+    if (Test-Path $pwshExe) { & $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph,AWSPowerShell.NetCore -Scope AllUsers -Force -SkipPublisherCheck'
     try { Install-Module PSWindowsUpdate,MarkdownPS -Scope AllUsers -Force } catch { Write-Warn 'PSWindowsUpdate/MarkdownPS не установились' }
-    else { Write-Warn 'pwsh.exe не найден (-Pwsh) — модули не установлены' }
+    } else { Write-Warn 'pwsh.exe не найден (-Pwsh) — модули не установлены' }
 }
 if ($Security)   { foreach ($id in 'AquaSecurity.Trivy','Anchore.Grype','Anchore.Syft','Sigstore.Cosign','Hadolint.Hadolint','Gitleaks.Gitleaks') { Install-Pkg $id } }
 if ($K8stools)   { foreach ($id in 'Derailed.k9s','Argoproj.ArgoCD','FluxCD.Flux','GoogleContainerTools.Skaffold') { Install-Pkg $id } }
