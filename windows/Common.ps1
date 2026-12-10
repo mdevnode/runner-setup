@@ -86,7 +86,7 @@ function Test-WslInstalled {
 # ОС контейнеров, с которыми сейчас работает Docker: linux | windows
 function Get-DockerOs { try { ((& docker info --format '{{.OSType}}') | Select-Object -First 1).Trim() } catch { '' } }
 
-$script:DockerInstallHint = 'Установите Docker Desktop: .\Prepare-Env.ps1 -Docker (или winget install -e --id Docker.DockerDesktop; либо скачайте установщик с https://www.docker.com/products/docker-desktop/), затем перезагрузите хост, запустите Docker Desktop и выберите нужный режим контейнеров. Docker Desktop использует WSL 2: при необходимости сначала .\Prepare-Env.ps1 -Wsl. Без Docker используйте нативный режим (-Mode Native).'
+$script:DockerInstallHint = 'Установите Docker Desktop: .\Prepare-Env.ps1 -Docker (или winget install -e --id Docker.DockerDesktop --source winget; либо скачайте установщик с https://www.docker.com/products/docker-desktop/), затем перезагрузите хост, запустите Docker Desktop и выберите нужный режим контейнеров. Docker Desktop использует WSL 2: при необходимости сначала .\Prepare-Env.ps1 -Wsl. Без Docker используйте нативный режим (-Mode Native).'
 $script:WslInstallHint = 'Установите WSL: wsl --install --no-distribution (затем wsl --install -d Ubuntu) или .\Prepare-Env.ps1 -Wsl; потребуется перезагрузка. Нужна Windows 10 2004+ / Windows 11 / Server 2022+ и включённая виртуализация в BIOS/UEFI.'
 
 # Вопрос да/нет; в неинтерактивном запуске (или RUNNER_NONINTERACTIVE=1) всегда «нет»
@@ -97,15 +97,63 @@ function Read-Confirm([string]$Question, [bool]$Default = $true) {
     return ($a -match '^(y|yes|д|да)$')
 }
 
+# --- winget ---------------------------------------------------------------
+# Всегда указываем --source winget: иначе winget ищет и в msstore, и если тот недоступен
+# (ошибка сертификата 0x8A15005E из-за прокси/антивируса с TLS-инспекцией), установка падает целиком.
+$script:WingetFailed = New-Object System.Collections.Generic.List[string]
+$script:WingetRebootNeeded = $false
+# Коды, которые считаем успехом: 0x8A15002B нет применимого обновления, 0x8A150061 и 0x8A15010D уже установлено
+$script:WingetOkCodes = @(0, -1978335189, -1978335135, -1978334963)
+# 0x8A150109: установлено, для завершения нужна перезагрузка
+$script:WingetRebootCodes = @(-1978334967)
+$script:WingetCertCode = -1978335138  # 0x8A15005E: сертификат сервера не совпал с ожидаемым
+$script:WingetInteractivityArg = $null
+
+function Get-WingetCommonArgs {
+    if ($null -eq $script:WingetInteractivityArg) {
+        # --disable-interactivity есть в winget 1.4+; на старых версиях неизвестный ключ ломает команду
+        $help = try { & winget install --help | Out-String } catch { '' }
+        $script:WingetInteractivityArg = if ($help -match 'disable-interactivity') { '--disable-interactivity' } else { '' }
+    }
+    $a = @('--source','winget','--accept-source-agreements')
+    if ($script:WingetInteractivityArg) { $a += $script:WingetInteractivityArg }
+    return ,$a
+}
+
+# Установка пакета из источника winget. $true — установлен (или уже был); при ошибке пакет попадает в $script:WingetFailed.
+function Invoke-WingetInstall([string]$Id, [string]$Override = '') {
+    $a = @('install','--id',$Id,'-e','--silent','--accept-package-agreements') + (Get-WingetCommonArgs)
+    if ($Override) { $a += @('--override',$Override) }
+    & winget @a | Out-Host  # вывод winget на экран, а не в возвращаемое значение функции
+    $code = $LASTEXITCODE
+    if ($script:WingetOkCodes -contains $code) { return $true }
+    if ($script:WingetRebootCodes -contains $code) { $script:WingetRebootNeeded = $true; Write-Warn "$Id установлен, но для завершения нужна перезагрузка."; return $true }
+    $hex = '0x{0:X8}' -f $code
+    if ($code -eq $script:WingetCertCode) {
+        Write-Warn "Не удалось установить $Id ($hex): сертификат сервера не прошёл проверку. Обычно это прокси или антивирус, подменяющий HTTPS. Добавьте исключение для winget / *.cdn.winget.microsoft.com или установите пакет вручную."
+    } else {
+        Write-Warn "Не удалось установить $Id (winget вернул код $code, $hex). Пакет пропущен, установка продолжается."
+    }
+    if (-not $script:WingetFailed.Contains($Id)) { $script:WingetFailed.Add($Id) }
+    return $false
+}
+
 # Установка Docker Desktop через winget. $true — команда выполнена; перезагрузка и первый запуск всё равно нужны.
 function Install-DockerDesktop {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Warn "winget не найден, автоматическая установка невозможна. $script:DockerInstallHint"; return $false }
     if (-not (Test-WslInstalled)) { Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) может не запуститься. Рекомендуется сначала установить WSL.'; if (Read-Confirm 'Установить WSL сейчас?') { [void](Install-Wsl) } }
     Write-Step 'Устанавливаю Docker Desktop (winget)'
-    winget install -e --id Docker.DockerDesktop --silent --accept-package-agreements --accept-source-agreements
-    # -1978335189 (0x8A15002B): уже установлено
-    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) { Write-Warn "winget вернул код $LASTEXITCODE. $script:DockerInstallHint"; return $false }
+    if (-not (Invoke-WingetInstall 'Docker.DockerDesktop')) { Write-Warn $script:DockerInstallHint; return $false }
     Write-Warn 'Docker Desktop установлен. Дальше: перезагрузите хост, запустите Docker Desktop, примите лицензию и дождитесь «Engine running». Группа docker-users создана установщиком: добавьте в неё нужных пользователей (Add-LocalGroupMember -Group docker-users -Member NAME) и попросите их перелогиниться.'
+    return $true
+}
+
+# Установка дистрибутива WSL. Сначала --web-download (загрузка с GitHub, а не из Microsoft Store:
+# работает, когда источник msstore недоступен), на старых wsl.exe без этого ключа — обычная установка.
+function Install-WslDistro([string]$Name = 'Ubuntu') {
+    & wsl.exe --install --distribution $Name --web-download
+    if ($LASTEXITCODE -ne 0) { & wsl.exe --install --distribution $Name }
+    if ($LASTEXITCODE -ne 0) { Write-Warn "wsl --install --distribution $Name вернул код $LASTEXITCODE"; return $false }
     return $true
 }
 
