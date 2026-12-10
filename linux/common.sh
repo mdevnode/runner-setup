@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Общие функции для скриптов раннеров. Подключается через `source`.
 set -euo pipefail
-export LC_ALL=C.UTF-8   # нужен для кириллических имён раннеров
+export LC_ALL=C.UTF-8
 
 log()  { printf '\033[1;34m[+]\033[0m %s\n' "$*"; }
 warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*" >&2; }
@@ -79,24 +79,16 @@ sanitize() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.\n-' '-' | sed 's/-*$//'; }
 
 user_home() { getent passwd "$1" | cut -d: -f6 || true; }
 
-# Имя раннера (--folder): только строчная кириллица, цифры и тире.
-NAME_CHARS='абвгдеёжзийклмнопрстуфхцчшщъыьэюя0-9-'
+# Имя раннера (--folder): только строчная латиница, цифры и тире.
+NAME_CHARS='a-z0-9-'
 NAME_RE="^[$NAME_CHARS]+\$"
 valid_name() { [[ $1 =~ $NAME_RE ]]; }
 # Привести к нижнему регистру и стереть недопустимые символы
 clean_name() { local s=${1,,} out="" c i; for ((i=0; i<${#s}; i++)); do c=${s:i:1}; [[ $c =~ ^[$NAME_CHARS]$ ]] && out+=$c; done; printf '%s' "$out"; }
 validate_name() {
   valid_name "$1" && return 0
-  warn "Недопустимое имя раннера «$1»: разрешены только строчные кириллические буквы, цифры и тире (без латиницы, заглавных букв, пробелов и других символов)."
+  warn "Недопустимое имя раннера «$1»: разрешены только строчные латинские буквы, цифры и тире (без кириллицы, заглавных букв, пробелов и других символов)."
   return 1
-}
-
-# Транслитерация кириллицы для имён systemd-юнитов и Docker-контейнеров (они допускают только ASCII)
-translit() {
-  local -A m=([а]=a [б]=b [в]=v [г]=g [д]=d [е]=e [ё]=e [ж]=zh [з]=z [и]=i [й]=y [к]=k [л]=l [м]=m [н]=n [о]=o [п]=p [р]=r [с]=s [т]=t [у]=u [ф]=f [х]=kh [ц]=ts [ч]=ch [ш]=sh [щ]=shch [ъ]= [ы]=y [ь]= [э]=e [ю]=yu [я]=ya)
-  local s=$1 out="" i c
-  for ((i=0; i<${#s}; i++)); do c=${s:i:1}; out+=${m[$c]-$c}; done
-  printf '%s' "$out"
 }
 
 # Определяет RUNNER_ID, BASE_DIR и RUNNER_DIR. Входные: RUNNER_USER, OPT_DIR, OPT_FOLDER, MODE, CMD, платформа ($1: github|gitlab|gitea).
@@ -110,10 +102,10 @@ resolve_runner_dir() {
   if [[ -n ${OPT_DIR:-} ]]; then
     BASE_DIR=${OPT_DIR/#\~/$home}; RUNNER_ID=$(sanitize "$BASE_DIR")
   elif [[ ${FOLDER_GIVEN:-0} -eq 1 ]]; then
-    OPT_FOLDER=${OPT_FOLDER,,}   # заглавные кириллические приводим к строчным
+    OPT_FOLDER=${OPT_FOLDER,,}   # заглавные латинские приводим к строчным
     # Повторная проверка перед использованием: пустое или недопустимое имя — стоп (в т.ч. для install и remove)
     validate_name "$OPT_FOLDER" || exit 2
-    RUNNER_ID=$(translit "$OPT_FOLDER"); BASE_DIR=$home/git-runner/$OPT_FOLDER/$platform
+    RUNNER_ID=$OPT_FOLDER; BASE_DIR=$home/git-runner/$OPT_FOLDER/$platform
   else
     RUNNER_ID=default; BASE_DIR=$home/runner
   fi
