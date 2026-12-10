@@ -69,12 +69,26 @@ function Grant-DirAccess([string]$Path, [string]$User) {
     if ($User) { icacls $Path /grant "${User}:(OI)(CI)F" /T /C | Out-Null }
 }
 
+# Состояние Docker: missing (не установлен) | stopped (установлен, демон не отвечает) | ok
+function Get-DockerState {
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return 'missing' }
+    try { & docker info *> $null; if ($LASTEXITCODE -eq 0) { return 'ok' } } catch { }
+    return 'stopped'
+}
+function Test-DockerReady { (Get-DockerState) -eq 'ok' }
+
+# WSL: wsl.exe есть и компонент WSL включён (wsl --status возвращает 0)
+function Test-WslInstalled {
+    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return $false }
+    try { & wsl.exe --status *> $null; return ($LASTEXITCODE -eq 0) } catch { return $false }
+}
+
+$script:DockerInstallHint = 'Установите Docker Desktop: .\Prepare-Env.ps1 -Docker (или winget install -e --id Docker.DockerDesktop), затем перезагрузите хост, запустите Docker Desktop и выберите режим Linux-контейнеров. Docker Desktop использует WSL 2: при необходимости сначала .\Prepare-Env.ps1 -Wsl. Без Docker используйте нативный режим (-Mode Native).'
 function Assert-Docker {
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        throw 'Docker не найден. Установите: .\Prepare-Env.ps1 -Docker (нужен Docker Desktop в режиме Linux-контейнеров).'
+    switch (Get-DockerState) {
+        'missing' { throw "Docker не установлен. $script:DockerInstallHint" }
+        'stopped' { throw 'Docker установлен, но не запущен. Запустите Docker Desktop, дождитесь статуса «Engine running» и повторите.' }
     }
-    docker info *> $null
-    if ($LASTEXITCODE) { throw 'Docker не запущен. Запустите Docker Desktop.' }
 }
 
 function Invoke-Docker { & docker @args; if ($LASTEXITCODE) { throw "docker $($args[0]) завершился с кодом $LASTEXITCODE" } }
@@ -197,7 +211,7 @@ function New-RunnerUser([string]$Name, [Security.SecureString]$Password, [bool]$
     }
     if ($DockerUsers) {
         if (Get-LocalGroup -Name 'docker-users' -ErrorAction SilentlyContinue) { Add-LocalGroupMember -Group 'docker-users' -Member $Name; Write-Step 'Добавлен в docker-users' }
-        else { Write-Warn 'Группа docker-users не найдена (Docker Desktop ещё не установлен): добавьте пользователя позже' }
+        else { Write-Warn 'Группа docker-users не найдена: Docker Desktop ещё не установлен (это нормально). Она появится после установки (.\Prepare-Env.ps1 -Docker); затем добавьте пользователя: Add-LocalGroupMember -Group docker-users -Member NAME' }
     }
     try { Grant-LogonAsService "$env:COMPUTERNAME\$Name" }
     catch { Write-Warn "Не удалось выдать право «Вход в качестве службы» ($($_.Exception.Message)): выдайте его вручную (secpol.msc → Локальные политики → Назначение прав пользователя)" }

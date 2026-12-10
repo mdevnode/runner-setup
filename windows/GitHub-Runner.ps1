@@ -84,9 +84,11 @@ switch ($Action) {
         if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
             $c = Get-Marker $Dir 'CONTAINER'
-            $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
-            try { docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner $c ./config.sh remove } finally { Remove-Item Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
-            docker rm -f $c | Out-Null
+            if (Test-DockerReady) {
+                $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
+                try { docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner $c ./config.sh remove } finally { Remove-Item Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
+                docker rm -f $c | Out-Null
+            } else { Write-Warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе" }
         } else {
             Push-Location $Dir
             $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token

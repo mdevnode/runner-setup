@@ -82,7 +82,10 @@ switch ($Action) {
     }
     'Remove' {
         if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
-        if ((Get-Marker $Dir 'MODE') -eq 'docker') { docker rm -f (Get-Marker $Dir 'CONTAINER') | Out-Null }
+        if ((Get-Marker $Dir 'MODE') -eq 'docker') {
+            if (Test-DockerReady) { docker rm -f (Get-Marker $Dir 'CONTAINER') | Out-Null }
+            else { Write-Warn "Docker не установлен или не запущен: контейнер $(Get-Marker $Dir 'CONTAINER') не остановлен" }
+        }
         else {
             Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
             Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue

@@ -342,6 +342,18 @@ function Step-Place {
         Write-Host (T '  1) Нативно (служба / задача планировщика)' '  1) Native (service / scheduled task)')
         Write-Host (T '  2) В Docker-контейнере (Linux-контейнер)' '  2) In a Docker container (Linux container)')
         if ((Read-Value (T 'Выбор' 'Choice') '1') -eq '2') { $r.Mode = 'Docker' } else { $r.Mode = 'Native' }
+        if ($r.Mode -eq 'Docker') {
+            $ds = Get-DockerState
+            if ($ds -eq 'missing') {
+                Write-Warn (T 'Docker не установлен. Установите Docker Desktop: пункт «Подготовка окружения» (флаг Docker) или winget install -e --id Docker.DockerDesktop; затем перезагрузите хост и запустите Docker Desktop (режим Linux-контейнеров). Docker Desktop использует WSL 2 — при необходимости установите и WSL.' 'Docker is not installed. Install Docker Desktop: the "Prepare environment" item (Docker flag) or winget install -e --id Docker.DockerDesktop; then reboot and start Docker Desktop (Linux containers mode). Docker Desktop uses WSL 2 — install WSL too if needed.')
+            } elseif ($ds -eq 'stopped') {
+                Write-Warn (T 'Docker установлен, но не запущен: запустите Docker Desktop и дождитесь «Engine running».' 'Docker is installed but not running: start Docker Desktop and wait for "Engine running".')
+            }
+            if ($ds -ne 'ok') {
+                if (Read-YesNo (T 'Переключиться на нативный режим?' 'Switch to native mode?') $true) { $r.Mode = 'Native' }
+                else { Write-Hint (T 'Продолжаем в Docker-режиме: до установки Docker сам запуск раннера завершится ошибкой.' 'Continuing in Docker mode: the runner install will fail until Docker is available.') }
+            }
+        }
         Write-Host ''
     }
     if ($r.Mode -ne 'Docker') { Step-User $r } else { $w.UserKind = 'system'; Write-Hint (T 'Docker-режим: отдельный пользователь службы не нужен.' 'Docker mode: no separate service user is needed.') }
@@ -379,6 +391,7 @@ function Step-Register {
             $env:RUNNER_TOKEN = Read-Secret (T 'Runner-токен (glrt-...)' 'Runner token (glrt-...)')
             $p.Name = Read-Value (T 'Имя раннера' 'Runner name') $env:COMPUTERNAME
             $p.Executor = if ($docker) { Read-Value 'Executor (shell/docker)' 'shell' } else { Read-Value 'Executor (shell/docker-windows)' 'shell' }
+            if ($p.Executor -like 'docker*' -and -not (Test-DockerReady)) { Write-Warn (T 'Docker недоступен (не установлен или не запущен): executor docker потребует Docker Desktop. Используйте shell или сначала установите Docker.' 'Docker is unavailable (not installed or not running): the docker executor needs Docker Desktop. Use shell or install Docker first.') }
             if ($docker -and $p.Executor -eq 'docker' -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (без него executor docker не работает)?' 'Pass docker.sock into the container (executor docker needs it)?'))) { $p.DockerSocket = $true }
         }
         '3' {
@@ -427,9 +440,10 @@ function Show-Summary {
 # Установка раннера внутри WSL: запускаем Linux-меню в выбранном дистрибутиве
 function Invoke-WslSetup {
     Show-Header 0 (T 'Раннер внутри WSL' 'Runner inside WSL')
-    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
+    if (-not (Test-WslInstalled)) {
         Write-Warn (T 'WSL не установлен. Установка (потребуется перезагрузка): wsl --install -d Ubuntu' 'WSL is not installed. Install it (a reboot is required): wsl --install -d Ubuntu')
-        if (Read-YesNo (T 'Установить WSL с Ubuntu сейчас?' 'Install WSL with Ubuntu now?')) { wsl.exe --install -d Ubuntu; Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
+        if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { Write-Warn (T 'wsl.exe не найден (нужна Windows 10 2004+ / Windows 11): обновите Windows или включите компонент: Prepare-Env.ps1 -Wsl' 'wsl.exe not found (Windows 10 2004+ / Windows 11 required): update Windows or enable the feature: Prepare-Env.ps1 -Wsl') }
+        elseif (Read-YesNo (T 'Установить WSL с Ubuntu сейчас?' 'Install WSL with Ubuntu now?')) { wsl.exe --install -d Ubuntu; Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
         return
     }
     $old = [Console]::OutputEncoding

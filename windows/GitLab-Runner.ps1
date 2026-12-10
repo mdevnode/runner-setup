@@ -51,6 +51,7 @@ switch ($Action) {
         if ($Executor -like 'docker*') { $reg += @('--docker-image',$Image) }
         if ($Mode -eq 'Native') {
             if ($Executor -eq 'docker') { throw 'Для нативного режима используйте executor shell или docker-windows' }
+            if ($Executor -eq 'docker-windows') { Assert-Docker }   # нужен Docker Desktop в режиме Windows-контейнеров; без него — executor shell
             if (-not (Test-Path $exe)) {
                 New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
                 $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
@@ -82,8 +83,10 @@ switch ($Action) {
         if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
             $c = Get-Marker $Dir 'CONTAINER'
-            docker exec $c gitlab-runner unregister --all-runners
-            docker rm -f $c | Out-Null
+            if (Test-DockerReady) {
+                docker exec $c gitlab-runner unregister --all-runners
+                docker rm -f $c | Out-Null
+            } else { Write-Warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе" }
         } else {
             & $exe stop --service $service; & $exe unregister --all-runners --config $cfg; & $exe uninstall --service $service
         }
