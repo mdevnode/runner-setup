@@ -69,12 +69,103 @@ function Grant-DirAccess([string]$Path, [string]$User) {
     if ($User) { icacls $Path /grant "${User}:(OI)(CI)F" /T /C | Out-Null }
 }
 
-function Assert-Docker {
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
-        throw 'Docker не найден. Установите: .\Prepare-Env.ps1 -Docker (нужен Docker Desktop в режиме Linux-контейнеров).'
+# Состояние Docker: missing (не установлен) | stopped (установлен, демон не отвечает) | ok
+function Get-DockerState {
+    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return 'missing' }
+    try { & docker info *> $null; if ($LASTEXITCODE -eq 0) { return 'ok' } } catch { }
+    return 'stopped'
+}
+function Test-DockerReady { (Get-DockerState) -eq 'ok' }
+
+# WSL: wsl.exe есть и компонент WSL включён (wsl --status возвращает 0)
+function Test-WslInstalled {
+    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return $false }
+    try { & wsl.exe --status *> $null; return ($LASTEXITCODE -eq 0) } catch { return $false }
+}
+
+# ОС контейнеров, с которыми сейчас работает Docker: linux | windows
+function Get-DockerOs { try { ((& docker info --format '{{.OSType}}') | Select-Object -First 1).Trim() } catch { '' } }
+
+$script:DockerInstallHint = 'Установите Docker Desktop: .\Prepare-Env.ps1 -Docker (или winget install -e --id Docker.DockerDesktop; либо скачайте установщик с https://www.docker.com/products/docker-desktop/), затем перезагрузите хост, запустите Docker Desktop и выберите нужный режим контейнеров. Docker Desktop использует WSL 2: при необходимости сначала .\Prepare-Env.ps1 -Wsl. Без Docker используйте нативный режим (-Mode Native).'
+$script:WslInstallHint = 'Установите WSL: wsl --install --no-distribution (затем wsl --install -d Ubuntu) или .\Prepare-Env.ps1 -Wsl; потребуется перезагрузка. Нужна Windows 10 2004+ / Windows 11 / Server 2022+ и включённая виртуализация в BIOS/UEFI.'
+
+# Вопрос да/нет; в неинтерактивном запуске (или RUNNER_NONINTERACTIVE=1) всегда «нет»
+function Read-Confirm([string]$Question, [bool]$Default = $true) {
+    if ($env:RUNNER_NONINTERACTIVE -eq '1' -or -not [Environment]::UserInteractive) { return $false }
+    try { $a = Read-Host "$Question [$(if ($Default) { 'Y/n' } else { 'y/N' })]" } catch { return $false }
+    if (-not $a) { return $Default }
+    return ($a -match '^(y|yes|д|да)$')
+}
+
+# Установка Docker Desktop через winget. $true — команда выполнена; перезагрузка и первый запуск всё равно нужны.
+function Install-DockerDesktop {
+    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Warn "winget не найден, автоматическая установка невозможна. $script:DockerInstallHint"; return $false }
+    if (-not (Test-WslInstalled)) { Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) может не запуститься. Рекомендуется сначала установить WSL.'; if (Read-Confirm 'Установить WSL сейчас?') { [void](Install-Wsl) } }
+    Write-Step 'Устанавливаю Docker Desktop (winget)'
+    winget install -e --id Docker.DockerDesktop --silent --accept-package-agreements --accept-source-agreements
+    # -1978335189 (0x8A15002B): уже установлено
+    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189) { Write-Warn "winget вернул код $LASTEXITCODE. $script:DockerInstallHint"; return $false }
+    Write-Warn 'Docker Desktop установлен. Дальше: перезагрузите хост, запустите Docker Desktop, примите лицензию и дождитесь «Engine running». Группа docker-users создана установщиком: добавьте в неё нужных пользователей (Add-LocalGroupMember -Group docker-users -Member NAME) и попросите их перелогиниться.'
+    return $true
+}
+
+# Включение WSL. $true — выполнено; нужна перезагрузка.
+function Install-Wsl {
+    Write-Step 'Включаю WSL'
+    try {
+        if (Get-Command wsl.exe -ErrorAction SilentlyContinue) { & wsl.exe --install --no-distribution; if ($LASTEXITCODE -ne 0) { throw "wsl --install вернул код $LASTEXITCODE" } }
+        else {
+            & dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart | Out-Null
+            & dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart | Out-Null
+        }
+    } catch { Write-Warn "Автоматическая установка WSL не удалась ($($_.Exception.Message)). $script:WslInstallHint"; return $false }
+    Write-Warn 'WSL включён. Перезагрузите хост, затем при необходимости установите дистрибутив: wsl --install -d Ubuntu.'
+    return $true
+}
+
+# Запустить Docker Desktop и подождать демон (до 3 минут)
+function Start-DockerDesktop {
+    $exe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
+    if (-not (Test-Path $exe)) { return $false }
+    Write-Step 'Запускаю Docker Desktop и жду готовности демона (до 3 минут)'
+    Start-Process $exe
+    for ($i = 0; $i -lt 36; $i++) { Start-Sleep 5; if (Test-DockerReady) { return $true } }
+    return $false
+}
+
+# Переключить Docker Desktop между Linux и Windows контейнерами ($Os: linux|windows)
+function Switch-DockerOs([string]$Os) {
+    $cli = Join-Path $env:ProgramFiles 'Docker\Docker\DockerCli.exe'
+    if (-not (Test-Path $cli)) { return $false }
+    Write-Step "Переключаю Docker Desktop на $Os-контейнеры"
+    & $cli -SwitchDaemon
+    for ($i = 0; $i -lt 24; $i++) { Start-Sleep 5; if ((Test-DockerReady) -and (Get-DockerOs) -eq $Os) { return $true } }
+    return $false
+}
+
+# Docker готов к работе (демон отвечает, режим контейнеров совпадает с $Os). Если нет — предлагает установить/запустить/переключить.
+function Assert-Docker([string]$Os = '') {
+    switch (Get-DockerState) {
+        'missing' {
+            if (Read-Confirm 'Docker не установлен. Установить Docker Desktop сейчас?') {
+                if (Install-DockerDesktop) { throw 'Docker Desktop установлен, но для работы нужна перезагрузка и первый запуск. Выполните их и повторите команду.' }
+            }
+            throw "Docker не установлен. $script:DockerInstallHint"
+        }
+        'stopped' {
+            if (-not ((Read-Confirm 'Docker установлен, но не запущен. Запустить Docker Desktop сейчас?') -and (Start-DockerDesktop))) {
+                throw 'Docker установлен, но не запущен. Запустите Docker Desktop, дождитесь статуса «Engine running» и повторите.'
+            }
+        }
     }
-    docker info *> $null
-    if ($LASTEXITCODE) { throw 'Docker не запущен. Запустите Docker Desktop.' }
+    if ($Os) {
+        $cur = Get-DockerOs
+        if ($cur -and $cur -ne $Os) {
+            $sw = if ($Os -eq 'windows') { 'Switch to Windows containers' } else { 'Switch to Linux containers' }
+            if ((Read-Confirm "Docker сейчас в режиме $cur-контейнеров, а нужен $Os. Переключить автоматически?") -and (Switch-DockerOs $Os)) { return }
+            throw "Docker сейчас работает в режиме $cur-контейнеров, а нужен $Os. В трее Docker Desktop выберите «$sw» (или: & `"`$env:ProgramFiles\Docker\Docker\DockerCli.exe`" -SwitchDaemon)."
+        }
+    }
 }
 
 function Invoke-Docker { & docker @args; if ($LASTEXITCODE) { throw "docker $($args[0]) завершился с кодом $LASTEXITCODE" } }
@@ -197,7 +288,7 @@ function New-RunnerUser([string]$Name, [Security.SecureString]$Password, [bool]$
     }
     if ($DockerUsers) {
         if (Get-LocalGroup -Name 'docker-users' -ErrorAction SilentlyContinue) { Add-LocalGroupMember -Group 'docker-users' -Member $Name; Write-Step 'Добавлен в docker-users' }
-        else { Write-Warn 'Группа docker-users не найдена (Docker Desktop ещё не установлен): добавьте пользователя позже' }
+        else { Write-Warn 'Группа docker-users не найдена: Docker Desktop ещё не установлен (это нормально). Она появится после установки (.\Prepare-Env.ps1 -Docker); затем добавьте пользователя: Add-LocalGroupMember -Group docker-users -Member NAME' }
     }
     try { Grant-LogonAsService "$env:COMPUTERNAME\$Name" }
     catch { Write-Warn "Не удалось выдать право «Вход в качестве службы» ($($_.Exception.Message)): выдайте его вручную (secpol.msc → Локальные политики → Назначение прав пользователя)" }

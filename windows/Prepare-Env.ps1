@@ -62,7 +62,14 @@ function Install-Pkg([string]$Id, [string]$Override = '') {
 
 foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
 if ($BuildTools) { Install-Pkg 'Microsoft.VisualStudio.Locator'; Install-Pkg 'Microsoft.VisualStudio.2022.BuildTools' '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended' }
-if ($Docker)     { Install-Pkg 'Docker.DockerDesktop' }
+if ($Docker) {
+    if (-not $Wsl -and -not (Test-WslInstalled)) {
+        Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) без него может не запуститься (если не используете Hyper-V).'
+        if (Read-Confirm 'Установить WSL сейчас?') { [void](Install-Wsl) } else { Write-Warn $script:WslInstallHint }
+    }
+    Install-Pkg 'Docker.DockerDesktop'
+    Write-Warn 'Docker Desktop: после установки перезагрузите хост и запустите Docker Desktop один раз; группа docker-users появится после установки.'
+}
 if ($Node)       { Install-Pkg 'OpenJS.NodeJS.LTS' }
 if ($Go)         { Install-Pkg 'GoLang.Go' }
 if ($Java)       { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK'; Install-Pkg 'Apache.Maven' }
@@ -335,7 +342,8 @@ if ($Wsl) {
     Write-Step 'Включаю WSL (может потребоваться перезагрузка)'
     dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart | Out-Null
     dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart | Out-Null
-    wsl --install --no-distribution 2>$null
+    if (Get-Command wsl.exe -ErrorAction SilentlyContinue) { try { & wsl.exe --install --no-distribution *> $null } catch { Write-Warn 'wsl --install не выполнен: компоненты включены через dism, установите WSL после перезагрузки (wsl --install)' } }
+    else { Write-Warn 'wsl.exe не найден (старая сборка Windows?): компоненты включены через dism, после перезагрузки выполните wsl --install или обновите Windows' }
     Write-Warn 'Для завершения установки WSL перезагрузите хост.'
 }
 

@@ -340,8 +340,35 @@ function Step-Place {
     if ($w.Action -eq 'install') {
         Write-Host (T 'Способ установки' 'Install mode') -ForegroundColor White
         Write-Host (T '  1) Нативно (служба / задача планировщика)' '  1) Native (service / scheduled task)')
-        Write-Host (T '  2) В Docker-контейнере (Linux-контейнер)' '  2) In a Docker container (Linux container)')
-        if ((Read-Value (T 'Выбор' 'Choice') '1') -eq '2') { $r.Mode = 'Docker' } else { $r.Mode = 'Native' }
+        Write-Host (T '  2) В Docker-контейнере: linux-runner (Linux-контейнер)' '  2) In a Docker container: linux-runner (Linux container)')
+        Write-Host (T '  3) В Docker-контейнере: windows-runner (Windows-контейнер)' '  3) In a Docker container: windows-runner (Windows container)')
+        $ch = Read-Value (T 'Выбор' 'Choice') '1'
+        if ($ch -eq '2' -or $ch -eq '3') { $r.Mode = 'Docker'; $r.ContainerOs = $(if ($ch -eq '3') { 'Windows' } else { 'Linux' }) } else { $r.Mode = 'Native' }
+        if ($r.Mode -eq 'Docker') {
+            $want = $r.ContainerOs.ToLower()
+            $ds = Get-DockerState
+            if ($ds -eq 'missing') {
+                Write-Warn (T 'Docker не установлен.' 'Docker is not installed.')
+                if (Read-YesNo (T 'Установить Docker Desktop сейчас (winget)?' 'Install Docker Desktop now (winget)?') $true) {
+                    if (-not (Install-DockerDesktop)) { Write-Hint (T $script:DockerInstallHint $script:DockerInstallHint) }
+                    else { Write-Hint (T 'После установки перезагрузите хост и запустите Docker Desktop; затем запустите меню снова.' 'After installing, reboot and start Docker Desktop, then run the menu again.') }
+                } else { Write-Hint $script:DockerInstallHint }
+            } elseif ($ds -eq 'stopped') {
+                Write-Warn (T 'Docker установлен, но не запущен.' 'Docker is installed but not running.')
+                if (Read-YesNo (T 'Запустить Docker Desktop сейчас?' 'Start Docker Desktop now?') $true) {
+                    if (Start-DockerDesktop) { $ds = 'ok' } else { Write-Hint (T 'Не удалось дождаться демона: запустите Docker Desktop вручную и дождитесь «Engine running».' 'The daemon did not come up: start Docker Desktop manually and wait for "Engine running".') }
+                }
+            }
+            if ($ds -eq 'ok' -and (Get-DockerOs) -ne $want) {
+                Write-Warn (T "Docker сейчас в режиме $(Get-DockerOs)-контейнеров, а выбран $want." "Docker is in $(Get-DockerOs) containers mode but $want was chosen.")
+                if (Read-YesNo (T 'Переключить Docker Desktop автоматически?' 'Switch Docker Desktop automatically?') $true) { if (-not (Switch-DockerOs $want)) { $ds = 'wrongos'; Write-Hint (T "Не получилось: в трее Docker Desktop выберите «Switch to $($r.ContainerOs) containers»." "Failed: in the Docker Desktop tray choose 'Switch to $($r.ContainerOs) containers'.") } }
+                else { $ds = 'wrongos'; Write-Hint (T "В трее Docker Desktop выберите «Switch to $($r.ContainerOs) containers»." "In the Docker Desktop tray choose 'Switch to $($r.ContainerOs) containers'.") }
+            }
+            if ($ds -ne 'ok') {
+                if (Read-YesNo (T 'Переключиться на нативный режим?' 'Switch to native mode?') $true) { $r.Mode = 'Native' }
+                else { Write-Hint (T 'Продолжаем в Docker-режиме: до установки Docker сам запуск раннера завершится ошибкой.' 'Continuing in Docker mode: the runner install will fail until Docker is available.') }
+            }
+        }
         Write-Host ''
     }
     if ($r.Mode -ne 'Docker') { Step-User $r } else { $w.UserKind = 'system'; Write-Hint (T 'Docker-режим: отдельный пользователь службы не нужен.' 'Docker mode: no separate service user is needed.') }
@@ -362,6 +389,7 @@ function Step-Place {
 function Step-Register {
     $w = $script:W; $p = @{}; Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
     $docker = ($w.Place.Mode -eq 'Docker')
+    $lin = $docker -and ($w.Place.ContainerOs -ne 'Windows')   # docker.sock есть только у Linux-контейнеров
     Show-Header 4 (T 'Регистрация раннера и токен' 'Runner registration and token')
     switch ($w.Sys) {
         '1' {
@@ -371,15 +399,16 @@ function Step-Register {
             $p.Name = Read-Value (T 'Имя раннера' 'Runner name') $env:COMPUTERNAME
             $l = Read-Value (T 'Метки через запятую (необязательно)' 'Labels, comma-separated (optional)'); if ($l) { $p.Labels = $l }
             if (Read-YesNo (T 'Одноразовый (ephemeral)?' 'Ephemeral (one-off)?')) { $p.Ephemeral = $true }
-            if ($docker -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (docker-задачи в workflow)?' 'Pass docker.sock into the container (docker jobs in workflows)?'))) { $p.DockerSocket = $true }
+            if ($lin -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (docker-задачи в workflow)?' 'Pass docker.sock into the container (docker jobs in workflows)?'))) { $p.DockerSocket = $true }
         }
         '2' {
             Write-Hint (T 'Токен: Settings → CI/CD → Runners → New project runner (glrt-…).' 'Token: Settings → CI/CD → Runners → New project runner (glrt-…).')
             $p.Url = Read-Value 'URL GitLab' 'https://gitlab.com'
             $env:RUNNER_TOKEN = Read-Secret (T 'Runner-токен (glrt-...)' 'Runner token (glrt-...)')
             $p.Name = Read-Value (T 'Имя раннера' 'Runner name') $env:COMPUTERNAME
-            $p.Executor = if ($docker) { Read-Value 'Executor (shell/docker)' 'shell' } else { Read-Value 'Executor (shell/docker-windows)' 'shell' }
-            if ($docker -and $p.Executor -eq 'docker' -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (без него executor docker не работает)?' 'Pass docker.sock into the container (executor docker needs it)?'))) { $p.DockerSocket = $true }
+            $p.Executor = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { Read-Value 'Executor (shell/docker)' 'shell' } else { Read-Value 'Executor (shell/docker-windows)' 'shell' }
+            if ($p.Executor -like 'docker*' -and -not (Test-DockerReady)) { Write-Warn (T 'Docker недоступен (не установлен или не запущен): executor docker потребует Docker Desktop. Используйте shell или сначала установите Docker.' 'Docker is unavailable (not installed or not running): the docker executor needs Docker Desktop. Use shell or install Docker first.') }
+            if ($lin -and $p.Executor -eq 'docker' -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (без него executor docker не работает)?' 'Pass docker.sock into the container (executor docker needs it)?'))) { $p.DockerSocket = $true }
         }
         '3' {
             Write-Hint (T 'Токен: Settings → Actions → Runners → Create new runner.' 'Token: Settings → Actions → Runners → Create new runner.')
@@ -387,7 +416,7 @@ function Step-Register {
             $env:RUNNER_TOKEN = Read-Secret (T 'Registration-токен' 'Registration token')
             $p.Name = Read-Value (T 'Имя раннера' 'Runner name') $env:COMPUTERNAME
             $p.Labels = if ($docker) { Read-Value (T 'Метки (пусто = по умолчанию образа)' 'Labels (empty = image default)') } else { Read-Value (T 'Метки' 'Labels') 'windows:host' }
-            if ($docker -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (docker-задачи в workflow)?' 'Pass docker.sock into the container (docker jobs in workflows)?'))) { $p.DockerSocket = $true }
+            if ($lin -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (docker-задачи в workflow)?' 'Pass docker.sock into the container (docker jobs in workflows)?'))) { $p.DockerSocket = $true }
         }
     }
     $w.Reg = $p
@@ -413,7 +442,7 @@ function Show-Summary {
             $kind = switch ($w.UserKind) { 'system' { T 'системная, пароль не нужен' 'system, no password needed' } 'current' { T 'текущий, вход проверен' 'current, login verified' } 'existing' { T 'существующий, вход проверен' 'existing, login verified' }
                 'new' { "$(T 'будет создан' 'will be created'); Administrators: $(if ($w.NewAdmin) { T 'да' 'yes' } else { T 'нет' 'no' }); docker-users: $(if ($w.NewDocker) { T 'да' 'yes' } else { T 'нет' 'no' })" } }
             Write-Row (T 'Площадка' 'Platform') $names[$w.Sys]
-            Write-Row (T 'Способ' 'Mode') $(if ($w.Place.Mode -eq 'Docker') { 'Docker' } else { T 'нативно (служба)' 'native (service)' })
+            Write-Row (T 'Способ' 'Mode') $(if ($w.Place.Mode -eq 'Docker') { "Docker ($(if ($w.Place.ContainerOs -eq 'Windows') { 'windows-runner' } else { 'linux-runner' }))" } else { T 'нативно (служба)' 'native (service)' })
             Write-Row (T 'Пользователь' 'User') "$(if ($w.Place.ServiceUser) { $w.Place.ServiceUser } else { 'LocalSystem' })  ($kind)"
             Write-Row (T 'Каталог' 'Directory') $w.DirDesc; Write-Row (T 'Инструменты' 'Tools') (Get-ToolsSummary)
             Write-Row 'URL' $w.Reg.Url; Write-Row (T 'Токен' 'Token') (T "введён ($($env:RUNNER_TOKEN.Length) симв., скрыт)" "entered ($($env:RUNNER_TOKEN.Length) chars, hidden)"); Write-Row (T 'Имя раннера' 'Runner name') $w.Reg.Name
@@ -427,9 +456,12 @@ function Show-Summary {
 # Установка раннера внутри WSL: запускаем Linux-меню в выбранном дистрибутиве
 function Invoke-WslSetup {
     Show-Header 0 (T 'Раннер внутри WSL' 'Runner inside WSL')
-    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) {
+    if (-not (Test-WslInstalled)) {
         Write-Warn (T 'WSL не установлен. Установка (потребуется перезагрузка): wsl --install -d Ubuntu' 'WSL is not installed. Install it (a reboot is required): wsl --install -d Ubuntu')
-        if (Read-YesNo (T 'Установить WSL с Ubuntu сейчас?' 'Install WSL with Ubuntu now?')) { wsl.exe --install -d Ubuntu; Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
+        if (Read-YesNo (T 'Установить WSL сейчас?' 'Install WSL now?') $true) {
+            if ((Install-Wsl) -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { wsl.exe --install -d Ubuntu }
+            Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.')
+        } else { Write-Hint $script:WslInstallHint }
         return
     }
     $old = [Console]::OutputEncoding
@@ -437,7 +469,8 @@ function Invoke-WslSetup {
     $distros = @($distros | Where-Object { $_ -notmatch '^docker-desktop' })
     if (-not $distros.Count) {
         Write-Warn (T 'Нет установленных дистрибутивов WSL.' 'No WSL distributions are installed.')
-        if (Read-YesNo (T 'Установить Ubuntu сейчас?' 'Install Ubuntu now?')) { wsl.exe --install -d Ubuntu; Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
+        if (-not (Read-YesNo (T 'Установить Ubuntu сейчас?' 'Install Ubuntu now?'))) { Write-Hint (T 'Вручную: wsl --install -d Ubuntu (потребуется перезагрузка и первый запуск Ubuntu).' 'Manually: wsl --install -d Ubuntu (reboot and first Ubuntu launch required).') }
+        else { wsl.exe --install -d Ubuntu; Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
         return
     }
     Write-Host (T 'Дистрибутивы WSL:' 'WSL distributions:') -ForegroundColor White

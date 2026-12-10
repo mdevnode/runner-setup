@@ -86,7 +86,8 @@ UNITEOF
   remove)
     [[ -d $RUNNER_DIR ]] || die "Каталог $RUNNER_DIR не найден"
     if [[ $(marker_get MODE) == docker ]]; then
-      docker rm -f "$(marker_get CONTAINER)" || true
+      if docker_ready; then docker rm -f "$(marker_get CONTAINER)" || true
+      else warn "Docker не установлен или не запущен: контейнер $(marker_get CONTAINER) не остановлен"; fi
     else
       systemctl disable --now "$UNIT_NAME" 2>/dev/null || true; rm -f "$UNIT"; systemctl daemon-reload
     fi
