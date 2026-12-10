@@ -3,26 +3,27 @@
 #
 #   sudo ./gitlab-runner.sh install --url https://gitlab.example.com --token glrt-XXXX \
 #        [--mode native|docker] [--user gitlab-runner] [--dir PATH | --folder NAME] \
-#        [--executor shell|docker] [--image alpine:latest] [--name NAME]
+#        [--executor shell|docker] [--image alpine:latest] [--name NAME] [--docker-socket]
 #   sudo ./gitlab-runner.sh remove [--user ..] [--dir PATH | --folder NAME]
 #
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/gitlab; Docker-файлы — в подпапке docker.
 # В нём хранятся config/config.toml и (в нативном режиме) каталог сборок.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
-# Токен (glrt-...) можно передать через RUNNER_TOKEN.
+# Токен (glrt-...) можно передать через RUNNER_TOKEN; в регистрацию он уходит через окружение (CI_SERVER_TOKEN), а не аргументом.
+# --docker-socket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (даёт контейнеру права root на хосте; по умолчанию выключено).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
 CMD=${1:-}; shift || true
 URL=https://gitlab.com; TOKEN=${RUNNER_TOKEN:-}; EXECUTOR=shell; IMAGE=alpine:latest; NAME=$(hostname)
-RUNNER_USER=gitlab-runner; OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native
+RUNNER_USER=gitlab-runner; OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native; SOCK=0
 while [[ $# -gt 0 ]]; do case $1 in
   --url) URL=$2; shift 2 ;; --token) TOKEN=$2; shift 2 ;;
   --executor) EXECUTOR=$2; shift 2 ;; --image) IMAGE=$2; shift 2 ;;
   --name) NAME=$2; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
   --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
   --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
-  --mode) MODE=$2; shift 2 ;;
+  --mode) MODE=$2; shift 2 ;; --docker-socket) SOCK=1; shift ;;
   *) die "Неизвестный аргумент: $1" ;;
 esac; done
 [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
@@ -41,27 +42,32 @@ case $CMD in
     setup_runner_user "$RUNNER_USER"
     prepare_dir; sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/config"
     log "Каталог раннера: $RUNNER_DIR (пользователь $RUNNER_USER, режим $MODE)"
-    REG=(register --non-interactive --url "$URL" --token "$TOKEN" --executor "$EXECUTOR" --description "$NAME")
+    export CI_SERVER_TOKEN=$TOKEN   # токен — через окружение, чтобы не светился в списке процессов
+    REG=(register --non-interactive --url "$URL" --executor "$EXECUTOR" --description "$NAME")
     [[ $EXECUTOR == docker ]] && REG+=(--docker-image "$IMAGE")
     if [[ $MODE == native ]]; then
       if [[ ! -x $BIN ]]; then
         log "Скачиваю gitlab-runner ($ARCH_GO)"
-        curl -fsSL -o "$BIN" "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-${ARCH_GO}"
-        chmod +x "$BIN"
+        local_tmp=$(mktemp); curl -fsSL -o "$local_tmp" "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-${ARCH_GO}"
+        sha256_check "$local_tmp" "$(sums_lookup https://gitlab-runner-downloads.s3.amazonaws.com/latest/release.sha256 "binaries/gitlab-runner-linux-${ARCH_GO}")"
+        install -m 0755 "$local_tmp" "$BIN"; rm -f "$local_tmp"
       fi
       [[ $EXECUTOR == docker ]] && grant_docker "$RUNNER_USER"
       CFG=$RUNNER_DIR/config/config.toml
       log "Регистрирую раннер"
-      sudo -u "$RUNNER_USER" -H "$BIN" "${REG[@]}" --config "$CFG"
+      sudo --preserve-env=CI_SERVER_TOKEN -u "$RUNNER_USER" -H "$BIN" "${REG[@]}" --config "$CFG"
       "$BIN" install --service "$SERVICE" --user "$RUNNER_USER" --working-directory "$RUNNER_DIR" --config "$CFG" || warn "Сервис уже установлен"
       "$BIN" start --service "$SERVICE" || "$BIN" restart --service "$SERVICE"
       write_marker native; log "Готово: сервис $SERVICE"
     else
       ensure_docker
       log "Регистрирую раннер в контейнере"
-      docker run --rm -v "$RUNNER_DIR/config:/etc/gitlab-runner" "$GL_IMAGE" "${REG[@]}"
+      docker run --rm -e CI_SERVER_TOKEN -v "$RUNNER_DIR/config:/etc/gitlab-runner" "$GL_IMAGE" "${REG[@]}"
       DARGS=(-d --name "$CONTAINER" --restart unless-stopped -v "$RUNNER_DIR/config:/etc/gitlab-runner")
-      [[ $EXECUTOR == docker && -S /var/run/docker.sock ]] && DARGS+=(-v /var/run/docker.sock:/var/run/docker.sock)
+      if [[ $EXECUTOR == docker ]]; then
+        if [[ $SOCK -eq 1 && -S /var/run/docker.sock ]]; then DARGS+=(-v /var/run/docker.sock:/var/run/docker.sock)
+        else warn "docker.sock не проброшен (нужен флаг --docker-socket): executor docker не сможет запускать задания"; fi
+      fi
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
       docker run "${DARGS[@]}" "$GL_IMAGE"
       write_marker docker "$CONTAINER"; log "Готово: docker logs -f $CONTAINER"
@@ -81,5 +87,5 @@ case $CMD in
     fi
     log "Раннер удалён (каталог $RUNNER_DIR оставлен)"
     ;;
-  *) sed -n '2,10p' "$0"; exit 1 ;;
+  *) sed -n '2,12p' "$0"; exit 1 ;;
 esac

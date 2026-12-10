@@ -2,11 +2,12 @@
 .SYNOPSIS  Gitea / Forgejo Actions runner (act_runner) на Windows: нативно (задача планировщика) или в Docker-контейнере.
 .EXAMPLE
   .\Gitea-Runner.ps1 -Action Install -Url https://gitea.example.com -Token TOKEN [-Mode Native|Docker]
-        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "windows:host"]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "windows:host"] [-DockerSocket]
   .\Gitea-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitea; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN; пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки). Без -ServiceUser — SYSTEM.
+  -DockerSocket: в Docker-режиме пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
   Нативные метки по умолчанию windows:host; в Docker-режиме (Linux-контейнер) метки по умолчанию задаёт образ.
 #>
 [CmdletBinding()]
@@ -20,7 +21,8 @@ param(
     [string]$Dir = '',
     [string]$Folder = '',
     [string]$ServiceUser = '',
-    [string]$ServicePasswordFile = ''
+    [string]$ServicePasswordFile = '',
+    [switch]$DockerSocket
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
@@ -71,7 +73,10 @@ switch ($Action) {
             New-Item -ItemType Directory -Force "$Dir\data" | Out-Null
             Write-EnvFile "$Dir\.env" @("GITEA_INSTANCE_URL=$Url","GITEA_RUNNER_REGISTRATION_TOKEN=$Token","GITEA_RUNNER_NAME=$Name","GITEA_RUNNER_LABELS=$Labels")
             docker rm -f $container *> $null
-            Invoke-Docker run -d --name $container --restart unless-stopped --env-file "$Dir\.env" -v "$Dir\data:/data" -v /var/run/docker.sock:/var/run/docker.sock gitea/act_runner:latest
+            $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:/data")
+            if ($DockerSocket) { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock') }
+            else { Write-Warn 'docker.sock не проброшен (нужен -DockerSocket): задания в контейнерах работать не будут' }
+            Invoke-Docker @run gitea/act_runner:latest
             Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
         }
     }

@@ -379,6 +379,7 @@ function Step-Register {
             $env:RUNNER_TOKEN = Read-Secret (T 'Runner-токен (glrt-...)' 'Runner token (glrt-...)')
             $p.Name = Read-Value (T 'Имя раннера' 'Runner name') $env:COMPUTERNAME
             $p.Executor = if ($docker) { Read-Value 'Executor (shell/docker)' 'shell' } else { Read-Value 'Executor (shell/docker-windows)' 'shell' }
+            if ($docker -and $p.Executor -eq 'docker' -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (без него executor docker не работает)?' 'Pass docker.sock into the container (executor docker needs it)?'))) { $p.DockerSocket = $true }
         }
         '3' {
             Write-Hint (T 'Токен: Settings → Actions → Runners → Create new runner.' 'Token: Settings → Actions → Runners → Create new runner.')
@@ -386,6 +387,7 @@ function Step-Register {
             $env:RUNNER_TOKEN = Read-Secret (T 'Registration-токен' 'Registration token')
             $p.Name = Read-Value (T 'Имя раннера' 'Runner name') $env:COMPUTERNAME
             $p.Labels = if ($docker) { Read-Value (T 'Метки (пусто = по умолчанию образа)' 'Labels (empty = image default)') } else { Read-Value (T 'Метки' 'Labels') 'windows:host' }
+            if ($docker -and (Read-YesNo (T 'Пробросить docker.sock в контейнер (docker-задачи в workflow)?' 'Pass docker.sock into the container (docker jobs in workflows)?'))) { $p.DockerSocket = $true }
         }
     }
     $w.Reg = $p
@@ -537,7 +539,7 @@ function Invoke-Plan {
         & "$WinDir\$($w.Script)" @p
         Stage (T 'Готово' 'Done')
     }
-    finally { Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue }   # не оставляем секреты в сессии
+    finally { Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue }   # не оставляем секреты в сессии
 }
 
 Invoke-Wizard

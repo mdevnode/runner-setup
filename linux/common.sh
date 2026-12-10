@@ -138,6 +138,14 @@ marker_get()   { sed -n "s/^$1=//p" "$RUNNER_DIR/.runner-setup" 2>/dev/null | he
 # Безопасно записать env-файл (0600) для docker
 write_envfile() { local f=$1; shift; ( umask 077; : > "$f"; for kv in "$@"; do printf '%s\n' "$kv" >> "$f"; done ); chown "$RUNNER_USER": "$f"; }
 
+# Проверка SHA-256 скачанного файла: sha256_check ФАЙЛ ОЖИДАЕМЫЙ_ХЭШ (при несовпадении или пустом хэше — ошибка)
+sha256_check() {
+  local got; got=$(sha256sum "$1" | cut -d' ' -f1)
+  [[ -n ${2:-} && ${got,,} == "${2,,}" ]] || die "Контрольная сумма не совпала: $1 (ожидалось '${2:-пусто}', получено $got)"
+}
+# Хэш файла ИМЯ из списка «хэш  имя» (SHA256SUMS и т.п.) по URL: sums_lookup URL ИМЯ
+sums_lookup() { curl -fsSL "$1" | awk -v n="$2" '$2==n || $2=="*" n {print $1; exit}'; }
+
 # Раннер с таким же именем и площадкой уже установлен (нативно или в Docker)? Код выхода 3 — для меню.
 check_exists() {
   if [[ -f $BASE_DIR/.runner-setup || -f $BASE_DIR/docker/.runner-setup ]]; then

@@ -379,13 +379,16 @@ step_register() {
       ask_secret "$(_t Runner-токен "Runner token") (glrt-...)"; export RUNNER_TOKEN=$REPLY
       ask "$(_t "Имя раннера" "Runner name")" "$(hostname)"; REG_ARGS+=(--name "$REPLY"); R_NAME=$REPLY
       ask "Executor (shell/docker)" shell; REG_ARGS+=(--executor "$REPLY")
-      if [[ $REPLY == docker ]]; then ask "$(_t "Docker-образ по умолчанию" "Default Docker image")" alpine:latest; REG_ARGS+=(--image "$REPLY"); fi ;;
+      if [[ $REPLY == docker ]]; then ask "$(_t "Docker-образ по умолчанию" "Default Docker image")" alpine:latest; REG_ARGS+=(--image "$REPLY")
+        if [[ $MODE == docker ]]; then ask "$(_t "Пробросить docker.sock в контейнер (без него executor docker не работает)?" "Pass docker.sock into the container (executor docker needs it)?") (y/N)" n; [[ $REPLY =~ ^[yYдД] ]] && REG_ARGS+=(--docker-socket); fi
+      fi ;;
     3)
       hint "$(_t Токен Token): Settings → Actions → Runners → Create new runner."
       ask_required "URL Gitea/Forgejo"; REG_ARGS+=(--url "$REPLY"); R_URL=$REPLY
       ask_secret "$(_t Registration-токен "Registration token")"; export RUNNER_TOKEN=$REPLY
       ask "$(_t "Имя раннера" "Runner name")" "$(hostname)"; REG_ARGS+=(--name "$REPLY"); R_NAME=$REPLY
-      ask "$(_t Метки Labels) ($(_t "необязательно, напр." "optional, e.g.") ubuntu-latest:docker://node:20-bookworm)"; [[ -n $REPLY ]] && REG_ARGS+=(--labels "$REPLY"); R_LABELS=$REPLY ;;
+      ask "$(_t Метки Labels) ($(_t "необязательно, напр." "optional, e.g.") ubuntu-latest:docker://node:20-bookworm)"; [[ -n $REPLY ]] && REG_ARGS+=(--labels "$REPLY"); R_LABELS=$REPLY
+      if [[ $MODE == docker ]]; then ask "$(_t "Пробросить docker.sock в контейнер (docker-задачи в workflow)?" "Pass docker.sock into the container (docker jobs in workflows)?") (y/N)" n; [[ $REPLY =~ ^[yYдД] ]] && REG_ARGS+=(--docker-socket); fi ;;
   esac
   return 0
 }
