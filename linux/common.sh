@@ -12,19 +12,27 @@ if [[ -t 1 ]]; then C_B=$'\033[1;34m' C_Y=$'\033[1;33m' C_R=$'\033[1;31m' C_G=$'
 else C_B='' C_Y='' C_R='' C_G='' C_D='' C_H='' C_0=''; fi
 _IND=''   # отступ сообщений внутри шага установки
 
-log()  { printf '%s%s[+]%s %s\n' "$_IND" "$C_B" "$C_0" "$*"; }
-warn() { printf '%s%s[!]%s %s\n' "$_IND" "$C_Y" "$C_0" "$*" >&2; [[ -n ${SEC_CUR:-} ]] && SEC_WARN=1; return 0; }
-die()  { printf '%s%s[x]%s %s\n' "$_IND" "$C_R" "$C_0" "$*" >&2; exit 1; }
+# События для экрана хода установки в меню (TUI): если задан RS_EVENTS, в этот файл пишутся строки «тип<TAB>поля».
+# plan N ЛОГ · logfile ЛОГ · step n Заголовок · done n состояние секунды · cmd команда · res код секунды · msg/warn/err текст
+_ev() { [[ -n ${RS_EVENTS:-} ]] || return 0; local IFS=$'\t' a=("$@"); a=("${a[@]//[$'\t\n']/ }"); printf '%s\n' "${a[*]}" >> "$RS_EVENTS" 2>/dev/null || true; }
+
+log()  { printf '%s%s[+]%s %s\n' "$_IND" "$C_B" "$C_0" "$*"; _ev msg "$*"; }
+warn() { printf '%s%s[!]%s %s\n' "$_IND" "$C_Y" "$C_0" "$*" >&2; _ev warn "$*"; [[ -n ${SEC_CUR:-} ]] && SEC_WARN=1; return 0; }
+die()  { printf '%s%s[x]%s %s\n' "$_IND" "$C_R" "$C_0" "$*" >&2; _ev err "$*"; exit 1; }
 
 # Полный вывод команд пишется в лог; на экран — только команда и одна строка результата.
 RS_LOG_DIR=${RS_LOG_DIR:-/var/log/runner-setup}
 RS_LOG=${RS_LOG:-}
+_EV_LOG=0
 _log_init() {
-  [[ -n $RS_LOG ]] && return 0
-  mkdir -p "$RS_LOG_DIR" 2>/dev/null || RS_LOG_DIR=${TMPDIR:-/tmp}
-  RS_LOG=$RS_LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log
-  : >> "$RS_LOG"; chmod 600 "$RS_LOG" 2>/dev/null || true
-  export RS_LOG
+  if [[ -z $RS_LOG ]]; then
+    mkdir -p "$RS_LOG_DIR" 2>/dev/null || RS_LOG_DIR=${TMPDIR:-/tmp}
+    RS_LOG=$RS_LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log
+    : >> "$RS_LOG"; chmod 600 "$RS_LOG" 2>/dev/null || true
+    export RS_LOG
+  fi
+  (( _EV_LOG )) || { _EV_LOG=1; _ev logfile "$RS_LOG"; }
+  return 0
 }
 # Время в читаемом виде: 7 с, 2 мин 05 с
 _dur() { local s=$1; if (( s < 60 )); then printf '%s %s' "$s" "$(_l с s)"; else printf '%d %s %02d %s' $((s/60)) "$(_l мин m)" $((s%60)) "$(_l с s)"; fi; }
@@ -54,6 +62,7 @@ plan_init() { # $1 — путь к скрипту с вызовами section
   SEC_TOTAL=0
   for f in $(grep -oE '\bsection [A-Za-z_]+' "$1" | awk '{print $2}'); do flag_on "$f" && SEC_TOTAL=$((SEC_TOTAL+1)); done
   printf '%s%s%s %s\n' "$C_H" "$(_l 'Подготовка окружения' 'Environment setup')" "$C_0" "$C_D($(_l 'шагов' 'steps'): $SEC_TOTAL, $(_l 'лог' 'log'): $RS_LOG)$C_0"
+  _ev plan "$SEC_TOTAL" "$RS_LOG"
 }
 _sec_close() {
   [[ -n $SEC_CUR ]] || return 0
@@ -65,6 +74,7 @@ _sec_close() {
   elif (( SEC_PRESENT )); then st=present
   else st=done; fi
   SUM_ROWS+=("$SEC_N|$SEC_CUR|$st|$(( $(date +%s) - SEC_T0 ))")
+  _ev "done" "$SEC_N" "$st" $(( $(date +%s) - SEC_T0 ))
   SEC_CUR=''; _IND=''
 }
 section() { # section ФЛАГ "Заголовок"
@@ -72,6 +82,7 @@ section() { # section ФЛАГ "Заголовок"
   _sec_close
   SEC_N=$((SEC_N+1)); SEC_CUR=${2:-$1}; SEC_T0=$(date +%s); SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0
   printf '\n%s[%d/%d]%s %s%s%s\n' "$C_B" "$SEC_N" "$SEC_TOTAL" "$C_0" "$C_H" "$SEC_CUR" "$C_0"
+  _ev step "$SEC_N" "$SEC_CUR"
   _IND='  '
 }
 # present КОМАНДА|/ПУТЬ ... — уже установлено (хотя бы одно найдено): печатает это и возвращает 0
@@ -93,8 +104,10 @@ run() {
   from=$(( $(wc -l < "$RS_LOG") + 3 ))   # начало вывода этой команды в логе (после заголовка)
   printf '%s%s$%s %s\n' "$_IND" "$C_D" "$C_0" "$shown"
   printf '\n===== %s $ %s\n' "$(date '+%F %T')" "$shown" >> "$RS_LOG"
+  _ev cmd "$shown"
   t0=$(date +%s)
   set +e; "$@" </dev/null >> "$RS_LOG" 2>&1; rc=$?; [[ $e == *e* ]] && set -e
+  _ev res "$rc" $(( $(date +%s) - t0 ))
   d=$(_dur $(( $(date +%s) - t0 )))
   if (( rc == 0 )); then
     printf '%s  %s[OK]%s %s\n' "$_IND" "$C_G" "$C_0" "$d"; SEC_OK=1
