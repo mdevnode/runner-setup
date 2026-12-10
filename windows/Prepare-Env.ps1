@@ -64,7 +64,8 @@ foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake
 if ($BuildTools) { Install-Pkg 'Microsoft.VisualStudio.Locator'; Install-Pkg 'Microsoft.VisualStudio.2022.BuildTools' '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended' }
 if ($Docker) {
     if (-not $Wsl -and -not (Test-WslInstalled)) {
-        Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) без него может не запуститься. Добавьте флаг -Wsl (или установите WSL заранее), если не используете Hyper-V.'
+        Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) без него может не запуститься (если не используете Hyper-V).'
+        if (Read-Confirm 'Установить WSL сейчас?') { [void](Install-Wsl) } else { Write-Warn $script:WslInstallHint }
     }
     Install-Pkg 'Docker.DockerDesktop'
     Write-Warn 'Docker Desktop: после установки перезагрузите хост и запустите Docker Desktop один раз; группа docker-users появится после установки.'

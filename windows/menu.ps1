@@ -345,15 +345,24 @@ function Step-Place {
         $ch = Read-Value (T 'Выбор' 'Choice') '1'
         if ($ch -eq '2' -or $ch -eq '3') { $r.Mode = 'Docker'; $r.ContainerOs = $(if ($ch -eq '3') { 'Windows' } else { 'Linux' }) } else { $r.Mode = 'Native' }
         if ($r.Mode -eq 'Docker') {
+            $want = $r.ContainerOs.ToLower()
             $ds = Get-DockerState
-            if ($ds -eq 'ok' -and (Get-DockerOs) -ne $r.ContainerOs.ToLower()) {
-                Write-Warn (T "Docker сейчас в режиме $(Get-DockerOs)-контейнеров, а выбран $($r.ContainerOs.ToLower()). В трее Docker Desktop выберите «Switch to $($r.ContainerOs) containers»." "Docker is in $(Get-DockerOs) containers mode but $($r.ContainerOs.ToLower()) was chosen. In the Docker Desktop tray choose 'Switch to $($r.ContainerOs) containers'.")
-                $ds = 'wrongos'
-            }
             if ($ds -eq 'missing') {
-                Write-Warn (T 'Docker не установлен. Установите Docker Desktop: пункт «Подготовка окружения» (флаг Docker) или winget install -e --id Docker.DockerDesktop; затем перезагрузите хост и запустите Docker Desktop (режим Linux-контейнеров). Docker Desktop использует WSL 2 — при необходимости установите и WSL.' 'Docker is not installed. Install Docker Desktop: the "Prepare environment" item (Docker flag) or winget install -e --id Docker.DockerDesktop; then reboot and start Docker Desktop (Linux containers mode). Docker Desktop uses WSL 2 — install WSL too if needed.')
+                Write-Warn (T 'Docker не установлен.' 'Docker is not installed.')
+                if (Read-YesNo (T 'Установить Docker Desktop сейчас (winget)?' 'Install Docker Desktop now (winget)?') $true) {
+                    if (-not (Install-DockerDesktop)) { Write-Hint (T $script:DockerInstallHint $script:DockerInstallHint) }
+                    else { Write-Hint (T 'После установки перезагрузите хост и запустите Docker Desktop; затем запустите меню снова.' 'After installing, reboot and start Docker Desktop, then run the menu again.') }
+                } else { Write-Hint $script:DockerInstallHint }
             } elseif ($ds -eq 'stopped') {
-                Write-Warn (T 'Docker установлен, но не запущен: запустите Docker Desktop и дождитесь «Engine running».' 'Docker is installed but not running: start Docker Desktop and wait for "Engine running".')
+                Write-Warn (T 'Docker установлен, но не запущен.' 'Docker is installed but not running.')
+                if (Read-YesNo (T 'Запустить Docker Desktop сейчас?' 'Start Docker Desktop now?') $true) {
+                    if (Start-DockerDesktop) { $ds = 'ok' } else { Write-Hint (T 'Не удалось дождаться демона: запустите Docker Desktop вручную и дождитесь «Engine running».' 'The daemon did not come up: start Docker Desktop manually and wait for "Engine running".') }
+                }
+            }
+            if ($ds -eq 'ok' -and (Get-DockerOs) -ne $want) {
+                Write-Warn (T "Docker сейчас в режиме $(Get-DockerOs)-контейнеров, а выбран $want." "Docker is in $(Get-DockerOs) containers mode but $want was chosen.")
+                if (Read-YesNo (T 'Переключить Docker Desktop автоматически?' 'Switch Docker Desktop automatically?') $true) { if (-not (Switch-DockerOs $want)) { $ds = 'wrongos'; Write-Hint (T "Не получилось: в трее Docker Desktop выберите «Switch to $($r.ContainerOs) containers»." "Failed: in the Docker Desktop tray choose 'Switch to $($r.ContainerOs) containers'.") } }
+                else { $ds = 'wrongos'; Write-Hint (T "В трее Docker Desktop выберите «Switch to $($r.ContainerOs) containers»." "In the Docker Desktop tray choose 'Switch to $($r.ContainerOs) containers'.") }
             }
             if ($ds -ne 'ok') {
                 if (Read-YesNo (T 'Переключиться на нативный режим?' 'Switch to native mode?') $true) { $r.Mode = 'Native' }
@@ -449,8 +458,10 @@ function Invoke-WslSetup {
     Show-Header 0 (T 'Раннер внутри WSL' 'Runner inside WSL')
     if (-not (Test-WslInstalled)) {
         Write-Warn (T 'WSL не установлен. Установка (потребуется перезагрузка): wsl --install -d Ubuntu' 'WSL is not installed. Install it (a reboot is required): wsl --install -d Ubuntu')
-        if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { Write-Warn (T 'wsl.exe не найден (нужна Windows 10 2004+ / Windows 11): обновите Windows или включите компонент: Prepare-Env.ps1 -Wsl' 'wsl.exe not found (Windows 10 2004+ / Windows 11 required): update Windows or enable the feature: Prepare-Env.ps1 -Wsl') }
-        elseif (Read-YesNo (T 'Установить WSL с Ubuntu сейчас?' 'Install WSL with Ubuntu now?')) { wsl.exe --install -d Ubuntu; Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
+        if (Read-YesNo (T 'Установить WSL сейчас?' 'Install WSL now?') $true) {
+            if ((Install-Wsl) -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { wsl.exe --install -d Ubuntu }
+            Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.')
+        } else { Write-Hint $script:WslInstallHint }
         return
     }
     $old = [Console]::OutputEncoding
@@ -458,7 +469,8 @@ function Invoke-WslSetup {
     $distros = @($distros | Where-Object { $_ -notmatch '^docker-desktop' })
     if (-not $distros.Count) {
         Write-Warn (T 'Нет установленных дистрибутивов WSL.' 'No WSL distributions are installed.')
-        if (Read-YesNo (T 'Установить Ubuntu сейчас?' 'Install Ubuntu now?')) { wsl.exe --install -d Ubuntu; Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
+        if (-not (Read-YesNo (T 'Установить Ubuntu сейчас?' 'Install Ubuntu now?'))) { Write-Hint (T 'Вручную: wsl --install -d Ubuntu (потребуется перезагрузка и первый запуск Ubuntu).' 'Manually: wsl --install -d Ubuntu (reboot and first Ubuntu launch required).') }
+        else { wsl.exe --install -d Ubuntu; Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
         return
     }
     Write-Host (T 'Дистрибутивы WSL:' 'WSL distributions:') -ForegroundColor White
