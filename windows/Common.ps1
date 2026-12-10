@@ -84,10 +84,20 @@ function Test-WslInstalled {
 }
 
 $script:DockerInstallHint = 'Установите Docker Desktop: .\Prepare-Env.ps1 -Docker (или winget install -e --id Docker.DockerDesktop), затем перезагрузите хост, запустите Docker Desktop и выберите режим Linux-контейнеров. Docker Desktop использует WSL 2: при необходимости сначала .\Prepare-Env.ps1 -Wsl. Без Docker используйте нативный режим (-Mode Native).'
-function Assert-Docker {
+# ОС контейнеров, с которыми сейчас работает Docker: linux | windows
+function Get-DockerOs { try { ((& docker info --format '{{.OSType}}') | Select-Object -First 1).Trim() } catch { '' } }
+
+function Assert-Docker([string]$Os = '') {
     switch (Get-DockerState) {
         'missing' { throw "Docker не установлен. $script:DockerInstallHint" }
         'stopped' { throw 'Docker установлен, но не запущен. Запустите Docker Desktop, дождитесь статуса «Engine running» и повторите.' }
+    }
+    if ($Os) {
+        $cur = Get-DockerOs
+        if ($cur -and $cur -ne $Os) {
+            $sw = if ($Os -eq 'windows') { 'Switch to Windows containers' } else { 'Switch to Linux containers' }
+            throw "Docker сейчас работает в режиме $cur-контейнеров, а нужен $Os. В трее Docker Desktop выберите «$sw» (или выполните: & `"`$env:ProgramFiles\Docker\Docker\DockerCli.exe`" -SwitchDaemon)."
+        }
     }
 }
 

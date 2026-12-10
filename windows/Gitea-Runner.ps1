@@ -1,8 +1,8 @@
 ﻿<#
 .SYNOPSIS  Gitea / Forgejo Actions runner (act_runner) на Windows: нативно (задача планировщика) или в Docker-контейнере.
 .EXAMPLE
-  .\Gitea-Runner.ps1 -Action Install -Url https://gitea.example.com -Token TOKEN [-Mode Native|Docker]
-        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "windows:host"] [-DockerSocket]
+  .\Gitea-Runner.ps1 -Action Install -Url https://gitea.example.com -Token TOKEN [-Mode Native|Docker] [-ContainerOs Linux|Windows]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "windows:host"] [-DockerSocket] [-ContainerOs Linux|Windows]
   .\Gitea-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitea; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
@@ -14,6 +14,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
     [ValidateSet('Native','Docker')][string]$Mode = 'Native',
+    [ValidateSet('Linux','Windows')][string]$ContainerOs = 'Linux',
     [string]$Url,
     [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
@@ -69,14 +70,24 @@ switch ($Action) {
             Start-ScheduledTask -TaskName $task
             Set-Marker $Dir 'native'; Write-Step "Готово: задача планировщика $task запущена"
         } else {
-            Assert-Docker
+            $win = ($ContainerOs -eq 'Windows')
+            Assert-Docker $ContainerOs.ToLower()
             New-Item -ItemType Directory -Force "$Dir\data" | Out-Null
+            if ($win) {
+                Write-Step 'Собираю образ gitea-runner-win (Windows-контейнер)'
+                New-Item -ItemType Directory -Force "$Dir\build" | Out-Null
+                Copy-Item (Join-Path $PSScriptRoot '..\docker\gitea-runner-windows\*') "$Dir\build" -Force
+                $ver = (Invoke-RestMethod 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
+                $aarch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
+                Invoke-Docker build -t gitea-runner-win --build-arg "ACT_VERSION=$ver" --build-arg "ARCH=$aarch" "$Dir\build"
+            }
             Write-EnvFile "$Dir\.env" @("GITEA_INSTANCE_URL=$Url","GITEA_RUNNER_REGISTRATION_TOKEN=$Token","GITEA_RUNNER_NAME=$Name","GITEA_RUNNER_LABELS=$Labels")
             docker rm -f $container *> $null
-            $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:/data")
-            if ($DockerSocket) { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock') }
+            $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:$(if ($win) { 'C:\data' } else { '/data' })")
+            if ($win) { if ($DockerSocket) { Write-Warn '-DockerSocket не применяется к Windows-контейнерам' } }
+            elseif ($DockerSocket) { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock') }
             else { Write-Warn 'docker.sock не проброшен (нужен -DockerSocket): задания в контейнерах работать не будут' }
-            Invoke-Docker @run gitea/act_runner:latest
+            Invoke-Docker @run $(if ($win) { 'gitea-runner-win' } else { 'gitea/act_runner:latest' })
             Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
         }
     }

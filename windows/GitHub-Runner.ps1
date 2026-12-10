@@ -1,8 +1,8 @@
 ﻿<#
 .SYNOPSIS  GitHub Actions self-hosted runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
-  .\GitHub-Runner.ps1 -Action Install -Url https://github.com/OWNER/REPO -Token TOKEN [-Mode Native|Docker]
-        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral] [-DockerSocket]
+  .\GitHub-Runner.ps1 -Action Install -Url https://github.com/OWNER/REPO -Token TOKEN [-Mode Native|Docker] [-ContainerOs Linux|Windows]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral] [-DockerSocket] [-ContainerOs Linux|Windows]
   .\GitHub-Runner.ps1 -Action Remove -Token REMOVE_TOKEN [-Dir PATH | -Folder NAME]
 .NOTES
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\github; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
@@ -13,6 +13,7 @@
 param(
     [Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
     [ValidateSet('Native','Docker')][string]$Mode = 'Native',
+    [ValidateSet('Linux','Windows')][string]$ContainerOs = 'Linux',
     [string]$Url,
     [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
@@ -64,18 +65,23 @@ switch ($Action) {
             Set-Marker $Dir 'native'
             Get-Service 'actions.runner.*' | Format-Table Name, Status
         } else {
-            Assert-Docker
+            $win = ($ContainerOs -eq 'Windows')
+            Assert-Docker $ContainerOs.ToLower()
             $arch = Get-RunnerArch
-            Write-Step "Собираю образ gh-runner:$ver"
+            $img = if ($win) { "gh-runner-win:$ver" } else { "gh-runner:$ver" }
+            $src = if ($win) { 'github-runner-windows' } else { 'github-runner' }
+            $mnt = if ($win) { 'C:\data' } else { '/data' }
+            Write-Step "Собираю образ $img ($ContainerOs-контейнер)"
             New-Item -ItemType Directory -Force "$Dir\build" | Out-Null
-            Copy-Item (Join-Path $PSScriptRoot '..\docker\github-runner\*') "$Dir\build" -Force
-            Invoke-Docker build -t "gh-runner:$ver" --build-arg "RUNNER_VERSION=$ver" --build-arg "ARCH=$arch" "$Dir\build"
+            Copy-Item (Join-Path $PSScriptRoot "..\docker\$src\*") "$Dir\build" -Force
+            Invoke-Docker build -t $img --build-arg "RUNNER_VERSION=$ver" --build-arg "ARCH=$arch" "$Dir\build"
             New-Item -ItemType Directory -Force "$Dir\data" | Out-Null
             Write-EnvFile "$Dir\.env" @("RUNNER_URL=$Url","RUNNER_TOKEN=$Token","RUNNER_NAME=$Name","RUNNER_LABELS=$Labels","RUNNER_GROUP=$Group","RUNNER_EPHEMERAL=$([int][bool]$Ephemeral)")
-            $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:/data")
-            if ($DockerSocket) { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock','--group-add','0') }
+            $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:$mnt")
+            if ($DockerSocket -and -not $win) { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock','--group-add','0') }
+            elseif ($DockerSocket) { Write-Warn '-DockerSocket не применяется к Windows-контейнерам' }
             docker rm -f $container *> $null
-            Invoke-Docker @run "gh-runner:$ver"
+            Invoke-Docker @run $img
             Set-Marker $Dir 'docker' $container
             Write-Step "Готово: docker logs -f $container"
         }
