@@ -1,0 +1,660 @@
+﻿# Полноэкранный текстовый интерфейс (TUI) для меню: только консольный API .NET ([Console]) — без модулей и сторонних программ,
+# работает в Windows PowerShell 5.1 «из коробки» (conhost и Windows Terminal). Подключается через dot-sourcing после Common.ps1.
+#
+# Виджеты: Show-TuiList (список с курсором — меню, чекбоксы, дерево), Show-TuiMenu, Show-TuiForm (поля: текст, скрытый ввод,
+# имя с фильтром, флажок, выбор), Show-TuiConfirm, Show-TuiMessage и экран хода установки (Start-PgPhase / Show-PgFinish).
+# Клавиши: ↑↓ PgUp PgDn Home End — перемещение, Enter — выбрать/готово, Esc — назад, Пробел — отметить, Tab — следующее поле.
+# Условия работы: консоль (ConsoleHost), ввод и вывод не перенаправлены, окно не меньше 60×20, RUNNER_NONINTERACTIVE и RUNNER_PLAIN не равны 1.
+
+$script:TuiOn = $false
+$script:Mk = [char]1          # маркер цвета в строке: [char]1 + код (G Y R C D W F I S 0) — см. Set-TuiColor
+$script:TuiApp = 'RUNNER SETUP · Windows'
+$script:TuiSteps = @(); $script:TuiStep = 0; $script:TuiTitle = ''; $script:TuiFoot = ''; $script:TuiSub = ''
+$script:TuiInfo = New-Object System.Collections.Generic.List[string]
+$script:Body = New-Object System.Collections.Generic.List[string]
+$script:TuiLang = 'ru'
+$script:CurRow = -1; $script:CurCol = 0
+$script:Key = ''; $script:KCh = ''
+$script:ColorMap = @{ 'G' = 'Green'; 'Y' = 'Yellow'; 'R' = 'Red'; 'C' = 'Cyan'; 'D' = 'DarkGray'; 'W' = 'White'; 'F' = 'DarkCyan' }
+
+function TT([string]$ru, [string]$en) { if ($script:TuiLang -eq 'en') { $en } else { $ru } }
+# Цветной фрагмент строки: (Cl 'G' 'текст')
+function Cl([string]$Code, [string]$Text) { "$($script:Mk)$Code$Text$($script:Mk)0" }
+# Видимая длина (без маркеров цвета)
+function Get-VLen([string]$s) { ($s -replace '\x01.', '').Length }
+# Обрезать («…») или дополнить пробелами до ширины
+function Get-Fit([string]$s, [int]$w) {
+    if ($w -lt 1) { return '' }
+    if ($s.Length -gt $w) { $s = $s.Substring(0, $w - 1) + '…' }
+    return $s + (' ' * ($w - $s.Length))
+}
+# Перенос текста по словам
+function Split-Words([string]$Text, [int]$Width) {
+    $out = New-Object System.Collections.Generic.List[string]; $line = ''
+    foreach ($word in ($Text -split '\s+' | Where-Object { $_ })) {
+        if (-not $line) { $line = $word }
+        elseif ($line.Length + 1 + $word.Length -le $Width) { $line += " $word" }
+        else { $out.Add($line); $line = $word }
+        while ($line.Length -gt $Width) { $out.Add($line.Substring(0, $Width)); $line = $line.Substring($Width) }
+    }
+    if ($line) { $out.Add($line) }
+    return $out
+}
+# Абзац (с переносом) в $script:TuiInfo; $Code — цвет
+function Add-TuiInfo([string]$Text, [string]$Code = '') {
+    foreach ($l in (Split-Words $Text ($script:IW - 2))) { if ($Code) { $script:TuiInfo.Add((Cl $Code $l)) } else { $script:TuiInfo.Add($l) } }
+}
+
+function Get-TuiSize {
+    try { $w = [Console]::WindowWidth; $h = [Console]::WindowHeight } catch { $w = 0; $h = 0 }
+    $script:W0 = $w; $script:H0 = $h
+    $script:TW = [Math]::Min($w - 1, 110)   # последний столбец и строку не трогаем: иначе консоль прокрутит окно
+    $script:TH = $h - 1
+    $script:IW = $script:TW - 4             # ширина содержимого внутри «│ … │»
+    $script:BH = $script:TH - 8             # высота области содержимого
+}
+# Можно ли включить TUI: иначе меню работает в прежнем режиме «вопрос — ответ»
+function Test-TuiAvailable {
+    if ($env:RUNNER_NONINTERACTIVE -eq '1' -or $env:RUNNER_PLAIN -eq '1') { return $false }
+    if (-not [Environment]::UserInteractive) { return $false }
+    if ($Host.Name -ne 'ConsoleHost') { return $false }
+    try { if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false } } catch { return $false }
+    Get-TuiSize
+    return ($script:W0 -ge 60 -and $script:H0 -ge 20)
+}
+function Start-Tui {
+    if ($script:TuiOn) { return }
+    $script:Fg0 = [Console]::ForegroundColor; $script:Bg0 = [Console]::BackgroundColor
+    if ([int]$script:Fg0 -lt 0) { $script:Fg0 = 'Gray' }
+    if ([int]$script:Bg0 -lt 0) { $script:Bg0 = 'Black' }
+    try { [Console]::TreatControlCAsInput = $true } catch { }   # Ctrl+C — обычная клавиша: меню само прерывает этап и восстанавливает экран
+    try { [Console]::CursorVisible = $false } catch { }
+    Clear-Host
+    $script:TuiOn = $true
+    Get-TuiSize; $script:LastW = $script:W0; $script:LastH = $script:H0
+}
+function Stop-Tui {
+    if (-not $script:TuiOn) { return }
+    $script:TuiOn = $false
+    try { [Console]::ForegroundColor = $script:Fg0; [Console]::BackgroundColor = $script:Bg0 } catch { }
+    try { [Console]::TreatControlCAsInput = $false } catch { }
+    try { [Console]::CursorVisible = $true } catch { }
+    Clear-Host
+}
+
+# ── отрисовка ──
+function Set-TuiColor([string]$c) {
+    switch -CaseSensitive ($c) {
+        '0' { [Console]::ForegroundColor = $script:Fg0; [Console]::BackgroundColor = $script:Bg0 }
+        'I' { [Console]::ForegroundColor = 'Black'; [Console]::BackgroundColor = 'Gray' }       # строка под курсором
+        'S' { [Console]::ForegroundColor = 'White'; [Console]::BackgroundColor = 'DarkCyan' }   # поле ввода в фокусе
+        default { if ($script:ColorMap.ContainsKey($c)) { [Console]::ForegroundColor = $script:ColorMap[$c] } }
+    }
+}
+function Write-TuiLine([int]$Row, [string]$Line) {
+    [Console]::SetCursorPosition(0, $Row)
+    Set-TuiColor '0'
+    $parts = $Line.Split($script:Mk)
+    $len = 0
+    for ($i = 0; $i -lt $parts.Count; $i++) {
+        $p = $parts[$i]
+        if ($i -gt 0) {
+            if ($p.Length -eq 0) { continue }
+            Set-TuiColor ([string]$p[0]); $p = $p.Substring(1)
+        }
+        if ($p.Length) { [Console]::Write($p); $len += $p.Length }
+    }
+    Set-TuiColor '0'
+    $rest = $script:W0 - 1 - $len
+    if ($rest -gt 0) { [Console]::Write(' ' * $rest) }
+}
+function Format-TuiRow([string]$s) {
+    $pad = $script:IW - (Get-VLen $s); if ($pad -lt 0) { $pad = 0 }
+    return (Cl 'F' '│') + ' ' + $s + (' ' * $pad) + ' ' + (Cl 'F' '│')
+}
+# Строка шагов мастера: ✓ пройденные, ● текущий, ○ следующие; если не помещается — у остальных шагов только номера
+function Get-StepBar {
+    $n = $script:TuiSteps.Count
+    if ($script:TuiStep -le 0 -or $n -eq 0) { return (Cl 'D' $script:TuiSub) }
+    $plain = (@(for ($i = 0; $i -lt $n; $i++) { "✓ $($i + 1) $($script:TuiSteps[$i])" }) -join ' › ')
+    $compact = $plain.Length -gt $script:IW
+    $parts = for ($i = 0; $i -lt $n; $i++) {
+        $num = $i + 1
+        if ($num -eq $script:TuiStep) { Cl 'G' "● $num $($script:TuiSteps[$i])" }
+        elseif ($compact) { if ($num -lt $script:TuiStep) { Cl 'D' "✓ $num" } else { Cl 'D' "○ $num" } }
+        elseif ($num -lt $script:TuiStep) { Cl 'D' "✓ $num $($script:TuiSteps[$i])" }
+        else { Cl 'D' "○ $num $($script:TuiSteps[$i])" }
+    }
+    return ($parts -join (Cl 'D' ' › '))
+}
+# Нарисовать экран: $script:TuiTitle, $script:Body (строки не шире IW), $script:TuiFoot
+function Show-TuiFrame {
+    Get-TuiSize
+    try { [Console]::CursorVisible = $false } catch { }
+    if ($script:W0 -lt 60 -or $script:H0 -lt 20) {
+        Clear-Host
+        [Console]::Write((TT "Окно слишком маленькое: нужно не меньше 60×20 (сейчас $($script:W0)×$($script:H0))." "The window is too small: at least 60×20 is needed (now $($script:W0)×$($script:H0))."))
+        return
+    }
+    $top = 0; try { $top = [Console]::WindowTop } catch { }
+    $app = " $($script:TuiApp) "; $tag = " $($script:TuiLang.ToUpper()) "
+    $hr = '─' * ($script:TW - 2)
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add((Cl 'F' '┌─') + (Cl 'W' $app) + (Cl 'F' ('─' * [Math]::Max(0, $script:TW - 4 - $app.Length - $tag.Length))) + (Cl 'D' $tag) + (Cl 'F' '─┐'))
+    $lines.Add((Format-TuiRow (Get-StepBar)))
+    $lines.Add((Cl 'F' "├$hr┤"))
+    $lines.Add((Format-TuiRow (Cl 'W' (Get-Fit $script:TuiTitle $script:IW))))
+    $lines.Add((Format-TuiRow ''))
+    for ($i = 0; $i -lt $script:BH; $i++) { $l = ''; if ($i -lt $script:Body.Count) { $l = $script:Body[$i] }; $lines.Add((Format-TuiRow $l)) }
+    $lines.Add((Cl 'F' "├$hr┤"))
+    $lines.Add((Format-TuiRow (Cl 'D' (Get-Fit $script:TuiFoot $script:IW))))
+    $lines.Add((Cl 'F' "└$hr┘"))
+    for ($r = 0; $r -lt $lines.Count; $r++) { Write-TuiLine ($top + $r) $lines[$r] }
+    if ($script:CurRow -ge 0) {
+        [Console]::SetCursorPosition($script:CurCol, $top + $script:CurRow)
+        try { [Console]::CursorVisible = $true } catch { }
+    }
+}
+
+# ── клавиатура ──
+# $script:Key: UP DOWN LEFT RIGHT HOME END PGUP PGDN DEL ENTER ESC TAB BTAB BS SPACE CTRLU CTRLC CHAR (символ — $script:KCh) RESIZE TIMEOUT
+function Read-TuiKey([int]$TimeoutMs = 0) {
+    $script:Key = ''; $script:KCh = ''
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    while (-not [Console]::KeyAvailable) {
+        Get-TuiSize
+        if ($script:W0 -ne $script:LastW -or $script:H0 -ne $script:LastH) { $script:LastW = $script:W0; $script:LastH = $script:H0; Clear-Host; $script:Key = 'RESIZE'; return }
+        if ($TimeoutMs -gt 0 -and $sw.ElapsedMilliseconds -ge $TimeoutMs) { $script:Key = 'TIMEOUT'; return }
+        Start-Sleep -Milliseconds 40
+    }
+    $k = [Console]::ReadKey($true)
+    $ctrl = ($k.Modifiers -band [ConsoleModifiers]::Control) -ne 0
+    switch ($k.Key) {
+        'UpArrow' { $script:Key = 'UP' } 'DownArrow' { $script:Key = 'DOWN' } 'LeftArrow' { $script:Key = 'LEFT' } 'RightArrow' { $script:Key = 'RIGHT' }
+        'Home' { $script:Key = 'HOME' } 'End' { $script:Key = 'END' } 'PageUp' { $script:Key = 'PGUP' } 'PageDown' { $script:Key = 'PGDN' }
+        'Delete' { $script:Key = 'DEL' } 'Enter' { $script:Key = 'ENTER' } 'Escape' { $script:Key = 'ESC' } 'Backspace' { $script:Key = 'BS' }
+        'Tab' { if (($k.Modifiers -band [ConsoleModifiers]::Shift) -ne 0) { $script:Key = 'BTAB' } else { $script:Key = 'TAB' } }
+        'Spacebar' { $script:Key = 'SPACE' }
+        default {
+            if ($ctrl -and $k.Key -eq 'C') { $script:Key = 'CTRLC' }
+            elseif ($ctrl -and $k.Key -eq 'U') { $script:Key = 'CTRLU' }
+            elseif ([int]$k.KeyChar -ge 32) { $script:Key = 'CHAR'; $script:KCh = [string]$k.KeyChar }
+            else { $script:Key = 'NONE' }
+        }
+    }
+    if ($script:Key -eq 'CTRLC') { Invoke-TuiInterrupt }
+}
+# Ctrl+C: прервать текущий этап и выйти, вернув обычный экран
+function Invoke-TuiInterrupt {
+    Stop-PgChild
+    Stop-Tui
+    Write-Host (TT 'Прервано.' 'Interrupted.') -ForegroundColor Yellow
+    Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\RS_NEW_PW -ErrorAction SilentlyContinue
+    exit 130
+}
+
+# ── список с курсором ──
+# Show-TuiList { param($i) ... } N { ... } [Start]
+#   RowFn $i — возвращает хэш-таблицу: Mark (метка слева, напр. «[x]»), MC (её цвет), Text, Note (серым у правого края),
+#              Off ($true — строка недоступна, курсор её пропускает), Head ($true — заголовок раздела).
+#   KeyFn    — читает $script:Key/$script:KCh/$script:Cur; возвращает 0 — продолжить, 1 — готово, 2 — назад.
+#   Над списком — строки $script:TuiInfo. Результат: $true (готово) или $false (назад); позиция — $script:Cur.
+function Show-TuiList([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [int]$Start = 0) {
+    $script:ListN = $N; $script:Cur = $Start; $script:RowFn = $RowFn
+    Set-ListCursor 1
+    $top = 0
+    while ($true) {
+        $ninfo = $script:TuiInfo.Count
+        $bh = $script:BH - $ninfo - [int]($ninfo -gt 0); if ($bh -lt 3) { $bh = 3 }
+        if ($script:Cur -lt $top) { $top = $script:Cur }
+        if ($script:Cur -ge $top + $bh) { $top = $script:Cur - $bh + 1 }
+        if ($top -gt 0 -and $script:ListN - $top -lt $bh) { $top = [Math]::Max(0, $script:ListN - $bh) }
+        $script:Body.Clear(); foreach ($l in $script:TuiInfo) { $script:Body.Add($l) }; if ($ninfo) { $script:Body.Add('') }
+        for ($i = $top; $i -lt $script:ListN -and $i -lt $top + $bh; $i++) {
+            $r = & $RowFn $i
+            if ($r.Head) { $script:Body.Add('  ' + (Cl 'C' (Get-Fit $r.Text ($script:IW - 2)))); continue }
+            $mark = ''; if ($r.Mark) { $mc = 'G'; if ($r.MC) { $mc = $r.MC }; $mark = (Cl $mc $r.Mark) + ' ' }
+            $tw = $script:IW - 2 - $r.Mark.Length - [int]([bool]$r.Mark)
+            $note = [string]$r.Note; if ($note.Length + 12 -gt $tw) { $note = '' }   # пояснение у правого края; если не помещается — текст важнее
+            if ($note) { $text = (Get-Fit $r.Text ($tw - $note.Length - 2)) + '  ' } else { $text = Get-Fit $r.Text $tw }
+            if ($i -eq $script:Cur) { $line = (Cl 'C' '▸') + ' ' + $mark + (Cl 'I' $text) }
+            elseif ($r.Off) { $line = '  ' + $mark + (Cl 'D' $text) }
+            else { $line = '  ' + $mark + $text }
+            if ($note) { $line += (Cl 'D' $note) }
+            $script:Body.Add($line)
+        }
+        $foot = $script:TuiFoot
+        if ($script:ListN -gt $bh) { $script:TuiFoot = "$foot · $($script:Cur + 1)/$($script:ListN)" }
+        $script:CurRow = -1; Show-TuiFrame; $script:TuiFoot = $foot
+        Read-TuiKey
+        switch ($script:Key) {
+            'UP' { Move-ListCursor -1 }
+            'DOWN' { Move-ListCursor 1 }
+            'PGUP' { Move-ListCursor (1 - $bh) }
+            'PGDN' { Move-ListCursor ($bh - 1) }
+            'HOME' { $script:Cur = 0; Set-ListCursor 1 }
+            'END' { $script:Cur = $script:ListN - 1; Set-ListCursor -1 }
+            { $_ -in 'RESIZE', 'NONE', 'TIMEOUT' } { }
+            default {
+                $rc = [int](& $KeyFn | Select-Object -Last 1)
+                if ($rc -eq 1) { return $true }
+                if ($rc -eq 2) { return $false }
+            }
+        }
+    }
+}
+function Test-ListRow([int]$i) { $r = & $script:RowFn $i; return (-not $r.Off -and -not $r.Head) }
+function Set-ListCursor([int]$Dir) {
+    if ($script:ListN -le 0) { $script:Cur = 0; return }
+    $i = [Math]::Min([Math]::Max($script:Cur, 0), $script:ListN - 1)
+    foreach ($d in $Dir, (-$Dir)) {
+        for ($j = $i; $j -ge 0 -and $j -lt $script:ListN; $j += $d) { if (Test-ListRow $j) { $script:Cur = $j; return } }
+    }
+}
+function Move-ListCursor([int]$Step) {
+    $d = 1; if ($Step -lt 0) { $d = -1 }
+    $i = [Math]::Min([Math]::Max($script:Cur + $Step, 0), $script:ListN - 1)
+    for ($j = $i; $j -ge 0 -and $j -lt $script:ListN; $j += $d) { if (Test-ListRow $j) { $script:Cur = $j; return } }
+}
+
+# ── меню ──
+# Show-TuiMenu ПО_УМОЛЧАНИЮ @("ключ|текст|пояснение|off", ...) → $script:MenuKey; $false — Esc (назад).
+# Пункты с «off» не показываются; цифра/буква на клавиатуре сразу выбирает пункт с этим ключом.
+function Show-TuiMenu([string]$Default, [string[]]$Items) {
+    $script:MenuItems = @($Items | Where-Object { $_ -notlike '*|off' })
+    $start = 0
+    for ($i = 0; $i -lt $script:MenuItems.Count; $i++) { if ($script:MenuItems[$i].Split('|')[0] -eq $Default) { $start = $i } }
+    if (-not $script:TuiFoot) { $script:TuiFoot = TT '↑↓ — выбор · Enter — далее · цифра — пункт · Esc — назад' '↑↓ — move · Enter — next · digit — item · Esc — back' }
+    $row = { param($i) $p = $script:MenuItems[$i].Split('|'); $k = $p[0]
+        @{ Mark = $(if ($k -ne '-') { "$k)" } else { '' }); MC = 'D'; Text = $p[1]; Note = $(if ($p.Count -gt 2) { $p[2] } else { '' }); Head = ($k -eq '-') } }
+    $keys = {
+        switch ($script:Key) {
+            'ENTER' { return 1 }
+            'ESC' { return 2 }
+            'CHAR' { for ($i = 0; $i -lt $script:MenuItems.Count; $i++) { if ($script:MenuItems[$i].Split('|')[0] -eq $script:KCh) { $script:Cur = $i; return 1 } } }
+        }
+        return 0
+    }
+    $ok = Show-TuiList $row $script:MenuItems.Count $keys $start
+    $script:TuiFoot = ''
+    if ($ok) { $script:MenuKey = $script:MenuItems[$script:Cur].Split('|')[0] }
+    return $ok
+}
+# Да/нет. $true — да
+function Show-TuiConfirm([string]$Title, [string]$Text, [bool]$Default = $false) {
+    $script:TuiTitle = $Title; $script:TuiInfo.Clear(); Add-TuiInfo $Text
+    $d = '2'; if ($Default) { $d = '1' }
+    $ok = Show-TuiMenu $d @("1|$(TT 'Да' 'Yes')||", "2|$(TT 'Нет' 'No')||")
+    $script:TuiInfo.Clear()
+    return ($ok -and $script:MenuKey -eq '1')
+}
+# Сообщение; Enter/Esc — закрыть
+function Show-TuiMessage([string]$Title, [string[]]$Paragraphs) {
+    $script:TuiTitle = $Title; $script:TuiInfo.Clear()
+    foreach ($p in $Paragraphs) { Add-TuiInfo $p; $script:TuiInfo.Add('') }
+    $script:Body.Clear(); foreach ($l in $script:TuiInfo) { $script:Body.Add($l) }
+    $script:TuiFoot = TT 'Enter — продолжить' 'Enter — continue'; $script:CurRow = -1
+    while ($true) { Show-TuiFrame; Read-TuiKey; if ($script:Key -in 'ENTER', 'ESC', 'SPACE') { break } }
+    $script:TuiInfo.Clear(); $script:TuiFoot = ''
+}
+
+# ── форма ──
+# Поля: New-FormField ТИП 'Подпись' ЗНАЧЕНИЕ -Required -Hint '...' -Options 'a/b'
+#   ТИП: text | secret | name (имя раннера: строчная латиница, цифры, тире) | bool | choice
+# $script:FormCheck — scriptblock проверки ($true — всё верно; иначе задайте $script:FormErr и $script:FormFocus),
+# $script:FormShow — scriptblock param($i) → $true, если поле i сейчас показывать.
+$script:Fields = New-Object System.Collections.Generic.List[object]
+$script:FormCheck = $null; $script:FormShow = $null; $script:FormErr = ''; $script:FormFocus = -1
+function Reset-Form { $script:Fields.Clear(); $script:FormCheck = $null; $script:FormShow = $null; $script:FormErr = ''; $script:FormFocus = -1; $script:TuiInfo.Clear() }
+function Add-FormField([string]$Type, [string]$Label, $Value = '', [switch]$Required, [string]$Hint = '', [string]$Options = '') {
+    if ($Type -eq 'bool') { $Value = [bool]$Value } else { $Value = [string]$Value }
+    $script:Fields.Add([pscustomobject]@{ Type = $Type; Label = $Label; Value = $Value; Required = [bool]$Required; Hint = $Hint; Options = $Options; Pos = ([string]$Value).Length })
+}
+function Test-FieldVisible([int]$i) { if (-not $script:FormShow) { return $true }; return [bool](& $script:FormShow $i) }
+function Show-TuiForm([string]$Title) {
+    $script:TuiTitle = $Title
+    $n = $script:Fields.Count; $f = 0; $lw = 0
+    foreach ($x in $script:Fields) { if ($x.Label.Length + 2 -gt $lw) { $lw = $x.Label.Length + 2 } }
+    $lw = [Math]::Min($lw, [int]($script:IW / 2))
+    $btn = TT 'Продолжить' 'Continue'
+    $script:FormErr = ''
+    while ($true) {
+        $vw = $script:IW - $lw - 3
+        $vis = @(for ($i = 0; $i -lt $n; $i++) { if (Test-FieldVisible $i) { $i } }) + @(-1)
+        if ($f -ge $vis.Count) { $f = $vis.Count - 1 }
+        $script:Body.Clear(); foreach ($l in $script:TuiInfo) { $script:Body.Add($l) }; if ($script:TuiInfo.Count) { $script:Body.Add('') }
+        $script:CurRow = -1
+        for ($j = 0; $j -lt $vis.Count; $j++) {
+            $i = $vis[$j]
+            if ($i -lt 0) {
+                $script:Body.Add('')
+                if ($j -eq $f) { $script:Body.Add('  ' + (Cl 'I' "[ $btn ]")) } else { $script:Body.Add('  ' + (Cl 'W' "[ $btn ]")) }
+                continue
+            }
+            $x = $script:Fields[$i]
+            $lab = $x.Label; if ($x.Required) { $lab += '*' }
+            $lab = Get-Fit $lab $lw
+            if ($j -eq $f) { $row = (Cl 'C' $lab) + ' ' } else { $row = $lab + ' ' }
+            switch ($x.Type) {
+                'bool' { $shown = Get-Fit $(if ($x.Value) { "[x] $(TT 'да' 'yes')" } else { "[ ] $(TT 'нет' 'no')" }) $vw }
+                'choice' {
+                    $opts = ($x.Options.Split('/') | ForEach-Object { if ($_ -eq $x.Value) { "($_)" } else { " $_ " } }) -join ' '
+                    $shown = Get-Fit "◂ $opts ▸" $vw
+                }
+                default {
+                    $v = [string]$x.Value; if ($x.Type -eq 'secret') { $v = '•' * $v.Length }
+                    $off = 0; if ($x.Pos -gt $vw - 1) { $off = $x.Pos - $vw + 1 }
+                    $v = $v.Substring([Math]::Min($off, $v.Length)); if ($v.Length -gt $vw) { $v = $v.Substring(0, $vw) }
+                    $shown = $v + (' ' * ($vw - $v.Length))
+                    if ($j -eq $f) { $script:CurRow = 5 + $script:Body.Count; $script:CurCol = 2 + $lw + 1 + $x.Pos - $off }
+                }
+            }
+            if ($j -eq $f) { $row += (Cl 'S' $shown) }
+            elseif ($x.Type -in 'text', 'name', 'secret' -and -not $x.Value) { $row += (Cl 'D' ($shown -replace ' ', '·')) }   # пустое поле — точками
+            else { $row += $shown }
+            $script:Body.Add($row)
+        }
+        $script:Body.Add('')
+        $cf = $vis[$f]
+        if ($script:FormErr) { foreach ($l in (Split-Words $script:FormErr ($script:IW - 2))) { $script:Body.Add((Cl 'Y' $l)) } }
+        if ($cf -ge 0 -and $script:Fields[$cf].Hint) { foreach ($l in (Split-Words $script:Fields[$cf].Hint ($script:IW - 2))) { $script:Body.Add((Cl 'D' $l)) } }
+        if ($cf -lt 0) { $script:TuiFoot = TT 'Enter — продолжить · ↑ — к полям · Esc — назад' 'Enter — continue · ↑ — back to fields · Esc — back' }
+        else {
+            switch ($script:Fields[$cf].Type) {
+                'bool' { $script:TuiFoot = TT 'Пробел — переключить · ↑↓/Tab — поля · Esc — назад' 'Space — toggle · ↑↓/Tab — fields · Esc — back' }
+                'choice' { $script:TuiFoot = TT '←→/Пробел — вариант · ↑↓/Tab — поля · Esc — назад' '←→/Space — option · ↑↓/Tab — fields · Esc — back' }
+                default { $script:TuiFoot = TT 'Ввод текста · Enter/↓ — следующее поле · ↑ — предыдущее · Esc — назад' 'Type text · Enter/↓ — next field · ↑ — previous · Esc — back' }
+            }
+        }
+        Show-TuiFrame
+        Read-TuiKey
+        $k = $script:Key
+        if ($k -eq 'ESC') { $script:CurRow = -1; $script:TuiFoot = ''; return $false }
+        if ($k -in 'UP', 'BTAB') { if ($f -gt 0) { $f-- }; continue }
+        if ($k -in 'DOWN', 'TAB') { if ($f -lt $vis.Count - 1) { $f++ }; continue }
+        if ($k -in 'RESIZE', 'NONE', 'TIMEOUT') { continue }
+        # Enter в последнем поле сразу отправляет форму
+        if ($cf -ge 0 -and $k -eq 'ENTER' -and $vis[$f + 1] -lt 0) { $f++; $cf = -1 }
+        if ($cf -lt 0) {
+            if ($k -notin 'ENTER', 'SPACE') { continue }
+            $script:FormErr = ''; $script:FormFocus = -1
+            for ($j = 0; $j -lt $vis.Count; $j++) {
+                $i = $vis[$j]; if ($i -lt 0) { continue }
+                if ($script:Fields[$i].Required -and -not [string]$script:Fields[$i].Value) { $script:FormErr = "$(TT 'Заполните поле' 'Fill in the field'): $($script:Fields[$i].Label)"; $f = $j; break }
+            }
+            if (-not $script:FormErr -and $script:FormCheck -and -not [bool](& $script:FormCheck | Select-Object -Last 1)) {
+                if (-not $script:FormErr) { $script:FormErr = TT 'Проверьте значения' 'Check the values' }
+                if ($script:FormFocus -ge 0) { for ($j = 0; $j -lt $vis.Count; $j++) { if ($vis[$j] -eq $script:FormFocus) { $f = $j } } }
+            }
+            if (-not $script:FormErr) { $script:CurRow = -1; $script:TuiFoot = ''; return $true }
+            continue
+        }
+        $script:FormErr = ''
+        $x = $script:Fields[$cf]
+        switch ($x.Type) {
+            'bool' { if ($k -in 'SPACE', 'LEFT', 'RIGHT') { $x.Value = -not $x.Value } elseif ($k -eq 'ENTER') { $f++ } }
+            'choice' {
+                $o = $x.Options.Split('/'); $idx = [Math]::Max(0, [Array]::IndexOf($o, [string]$x.Value))
+                if ($k -in 'RIGHT', 'SPACE') { $idx = ($idx + 1) % $o.Count } elseif ($k -eq 'LEFT') { $idx = ($idx + $o.Count - 1) % $o.Count } elseif ($k -eq 'ENTER') { $f++ }
+                $x.Value = $o[$idx]
+            }
+            default {
+                $v = [string]$x.Value; $p = $x.Pos
+                switch ($k) {
+                    'ENTER' { $f++ }
+                    'LEFT' { if ($p -gt 0) { $p-- } }
+                    'RIGHT' { if ($p -lt $v.Length) { $p++ } }
+                    'HOME' { $p = 0 }
+                    'END' { $p = $v.Length }
+                    'BS' { if ($p -gt 0) { $v = $v.Remove($p - 1, 1); $p-- } }
+                    'DEL' { if ($p -lt $v.Length) { $v = $v.Remove($p, 1) } }
+                    'CTRLU' { $v = ''; $p = 0 }
+                    { $_ -in 'CHAR', 'SPACE' } {
+                        $c = $script:KCh; if ($k -eq 'SPACE') { $c = ' ' }
+                        if ($x.Type -eq 'name') { $c = $c.ToLowerInvariant(); if (-not (Test-RunnerName $c)) { $c = '' } }   # имя раннера: остальное не вводится
+                        if ($c) { $v = $v.Insert($p, $c); $p++ }
+                    }
+                }
+                $x.Value = $v; $x.Pos = $p
+            }
+        }
+    }
+}
+
+# ── ход установки ──
+# Каждый этап запускается отдельным процессом powershell.exe в той же консоли; его вывод перенаправлен в файл,
+# а скрипты через $env:RS_EVENTS сообщают о шагах (см. Send-Event в Common.ps1). Экран показывает этапы, шаги с состоянием
+# и временем, текущую команду и последние строки вывода. L — развернуть/свернуть вывод.
+$script:PgPhases = New-Object System.Collections.Generic.List[object]
+$script:PgLogs = New-Object System.Collections.Generic.List[string]
+$script:PgOutFiles = New-Object System.Collections.Generic.List[string]
+$script:PgProc = $null; $script:PgFull = $false; $script:Spin = '|/-\'; $script:Tick = 0
+function Initialize-Pg([string[]]$Titles) {
+    $script:PgPhases.Clear(); $script:PgLogs.Clear(); $script:PgOutFiles.Clear(); $script:PgFull = $false
+    foreach ($t in $Titles) { Add-PgPhase $t }
+    $script:PgDir = Join-Path $env:TEMP 'runner-setup'; New-Item -ItemType Directory -Force $script:PgDir | Out-Null
+    $script:PgStamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
+}
+function Add-PgPhase([string]$Title) { $script:PgPhases.Add([pscustomobject]@{ Title = $Title; State = 'wait'; Seconds = 0 }) }
+function Get-PgMark([string]$State) {
+    switch ($State) {
+        'ok' { Cl 'G' '✓' } 'done' { Cl 'G' '✓' } 'present' { Cl 'D' '=' } 'warn' { Cl 'Y' '!' } 'fail' { Cl 'R' '×' } 'skipped' { Cl 'Y' '-' }
+        'run' { Cl 'C' ([string]$script:Spin[$script:Tick % 4]) }
+        default { Cl 'D' '○' }
+    }
+}
+function Format-PgDur([double]$s) { $s = [int][Math]::Floor($s); if ($s -lt 60) { "$s$(TT 'с' 's')" } else { '{0}:{1:00}' -f [int][Math]::Floor($s / 60), ($s % 60) } }
+function Read-PgEvents {
+    if (-not (Test-Path -LiteralPath $script:PgEv)) { return }
+    try { $all = [IO.File]::ReadAllText($script:PgEv, [Text.Encoding]::UTF8).Split("`n") } catch { return }
+    # последняя часть без перевода строки — ещё не дописанное событие
+    for (; $script:PgEvN -lt $all.Count - 1; $script:PgEvN++) {
+        $p = $all[$script:PgEvN].Split("`t")
+        $a = ''; $b = ''; $c = ''; if ($p.Count -gt 1) { $a = $p[1] }; if ($p.Count -gt 2) { $b = $p[2] }; if ($p.Count -gt 3) { $c = $p[3] }
+        switch ($p[0]) {
+            'plan' { $script:PgTotal = $a; if ($b -and -not $script:PgLogs.Contains($b)) { $script:PgLogs.Add($b) } }
+            'logfile' { if ($a -and -not $script:PgLogs.Contains($a)) { $script:PgLogs.Add($a) } }
+            'step' { $script:PgSec = $true; $script:PgRows.Add([pscustomobject]@{ Title = "[$a/$($script:PgTotal)] $b"; State = 'run'; Watch = [Diagnostics.Stopwatch]::StartNew(); Seconds = -1 }); $script:PgCmd = '' }
+            'done' { if ($script:PgRows.Count) { $r = $script:PgRows[$script:PgRows.Count - 1]; $r.State = $b; $r.Seconds = [double]$c }; $script:PgCmd = '' }
+            'cmd' {
+                if ($script:PgSec) { $script:PgCmd = $a }
+                else { $script:PgRows.Add([pscustomobject]@{ Title = "`$ $a"; State = 'run'; Watch = [Diagnostics.Stopwatch]::StartNew(); Seconds = -1 }) }
+            }
+            'res' {
+                if (-not $script:PgSec -and $script:PgRows.Count) { $r = $script:PgRows[$script:PgRows.Count - 1]; $r.State = $(if ($a -eq '0') { 'ok' } else { 'fail' }); $r.Seconds = [double]$b }
+                $script:PgCmd = ''
+            }
+            'msg' { $script:PgMsg = $a }
+            'warn' { $script:PgMsg = "! $a"; $script:PgWarn++ }
+            'err' { $script:PgMsg = "× $a"; $script:PgErr = $a }
+        }
+    }
+}
+# Дочитать новые строки вывода этапа (файл открыт дочерним процессом — читаем с FileShare.ReadWrite)
+function Read-PgOutput {
+    foreach ($src in $script:PgReaders) {
+        if (-not $src.Stream) {
+            if (-not (Test-Path -LiteralPath $src.Path)) { continue }
+            try { $src.Stream = [IO.File]::Open($src.Path, 'Open', 'Read', 'ReadWrite') } catch { continue }
+        }
+        $buf = New-Object byte[] 65536
+        while (($n = $src.Stream.Read($buf, 0, $buf.Length)) -gt 0) {
+            $chars = New-Object char[] ($src.Decoder.GetCharCount($buf, 0, $n))
+            [void]$src.Decoder.GetChars($buf, 0, $n, $chars, 0)
+            $text = $src.Rest + [string]::new($chars)
+            $parts = $text -split "`n"
+            for ($i = 0; $i -lt $parts.Count - 1; $i++) {
+                foreach ($seg in ($parts[$i].TrimStart([char]0xFEFF) -replace '\x1b\[[0-9;?]*[A-Za-z]', '').Split("`r")) { if ($seg.Trim()) { $script:PgLines.Add($seg.TrimEnd()) } }
+            }
+            $src.Rest = $parts[$parts.Count - 1]
+        }
+    }
+}
+function Show-PgScreen {
+    $script:Tick++
+    $script:Body.Clear()
+    # этапы — одной строкой; если не помещаются, первые сворачиваются в «…»
+    $line = ''; $len = 0
+    for ($i = $script:PgPhases.Count - 1; $i -ge 0; $i--) {
+        $ph = $script:PgPhases[$i]
+        if ($len -and $len + $ph.Title.Length + 7 -gt $script:IW) { $line = (Cl 'D' '…  ›  ') + $line; break }
+        $part = (Get-PgMark $ph.State) + ' ' + $ph.Title
+        if ($len) { $line = $part + (Cl 'D' '  ›  ') + $line; $len += $ph.Title.Length + 7 } else { $line = $part; $len = $ph.Title.Length + 2 }
+    }
+    $script:Body.Add($line); $script:Body.Add('')
+    $nrows = $script:PgRows.Count
+    if ($script:PgFull) { $stepsh = 0 } else { $stepsh = [Math]::Max(1, [Math]::Min($nrows, [int][Math]::Floor(($script:BH - 4) / 2))) }
+    $logh = $script:BH - 4 - $stepsh
+    if (-not $script:PgFull) {
+        for ($i = [Math]::Max(0, $nrows - $stepsh); $i -lt $nrows; $i++) {
+            $r = $script:PgRows[$i]
+            $secs = $r.Seconds; if ($secs -lt 0) { $secs = $r.Watch.Elapsed.TotalSeconds }
+            $d = Format-PgDur $secs
+            $t = Get-Fit $r.Title ($script:IW - 4 - $d.Length)
+            if ($r.State -eq 'run') { $t = Cl 'W' $t }
+            $script:Body.Add((Get-PgMark $r.State) + ' ' + $t + ' ' + (Cl 'D' $d))
+        }
+        if ($nrows -eq 0) { $m = $script:PgMsg; if (-not $m) { $m = TT 'ожидание вывода…' 'waiting for output…' }; $script:Body.Add((Cl 'D' (Get-Fit $m $script:IW))) }
+        if ($script:PgCmd) { $script:Body.Add((Cl 'D' (Get-Fit "  `$ $($script:PgCmd)" $script:IW))) } else { $script:Body.Add('') }
+    }
+    $script:Body.Add((Cl 'D' ('─' * $script:IW)))
+    $from = [Math]::Max(0, $script:PgLines.Count - $logh)
+    for ($i = $from; $i -lt $script:PgLines.Count; $i++) { $script:Body.Add((Format-PgLogLine $script:PgLines[$i])) }
+    $script:CurRow = -1; Show-TuiFrame
+}
+function Format-PgLogLine([string]$l) {
+    $t = Get-Fit $l $script:IW
+    if ($l -match '\[OK\]|\[\+\]') { return (Cl 'G' $t) }
+    if ($l -match '\[!!\]|\[x\]') { return (Cl 'R' $t) }
+    if ($l -match '\[!\]') { return (Cl 'Y' $t) }
+    if ($l -match '\[=\]|^\s*\$ |^\s*\| ') { return (Cl 'D' $t) }
+    if ($l -match '^\[\d+/\d+\]') { return (Cl 'W' $t) }
+    return $t
+}
+# Текст параметров для командной строки PowerShell: -Key 'value' / -Switch:$true (секреты сюда не попадают — они в окружении)
+function ConvertTo-PsArgs([hashtable]$H) {
+    $parts = foreach ($k in $H.Keys) {
+        $v = $H[$k]
+        if ($v -is [bool] -or $v -is [switch]) { if ([bool]$v) { "-$($k):`$true" } else { "-$($k):`$false" } }
+        else { "-$k '$(([string]$v) -replace "'", "''")'" }
+    }
+    return ($parts -join ' ')
+}
+# Выполнить этап: $Index — номер этапа, $Body — текст PowerShell-кода для дочернего процесса. Возвращает $true при успехе.
+function Start-PgPhase([int]$Index, [string]$Body) {
+    $ph = $script:PgPhases[$Index]
+    $n = $script:PgOutFiles.Count + 1
+    $out = Join-Path $script:PgDir ("menu-$($script:PgStamp)-$n.out"); $err = "$out.err"
+    $script:PgOutFiles.Add($out)
+    $script:PgEv = Join-Path $script:PgDir ("events-$($script:PgStamp)-$n.tsv"); [IO.File]::WriteAllText($script:PgEv, '')
+    $script:PgEvN = 0; $script:PgRows = New-Object System.Collections.Generic.List[object]; $script:PgLines = New-Object System.Collections.Generic.List[string]
+    $script:PgSec = $false; $script:PgTotal = '?'; $script:PgCmd = ''; $script:PgMsg = ''; $script:PgWarn = 0; $script:PgErr = ''
+    $script:PgReaders = @(
+        [pscustomobject]@{ Path = $out; Stream = $null; Decoder = [Text.Encoding]::UTF8.GetDecoder(); Rest = '' },
+        [pscustomobject]@{ Path = $err; Stream = $null; Decoder = [Text.Encoding]::UTF8.GetDecoder(); Rest = '' })
+    $wrapper = @"
+`$ErrorActionPreference = 'Stop'; `$ProgressPreference = 'SilentlyContinue'
+try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch { }
+`$code = 0
+try {
+$Body
+} catch {
+    Write-Host ('[x] ' + `$_.Exception.Message)
+    try { [IO.File]::AppendAllText(`$env:RS_EVENTS, ('err' + [char]9 + (`$_.Exception.Message -replace '[\t\r\n]', ' ') + [char]10), (New-Object Text.UTF8Encoding `$false)) } catch { }
+    `$code = 1
+}
+exit `$code
+"@
+    $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($wrapper))
+    $exe = (Get-Process -Id $PID).Path
+    $oldNI = $env:RUNNER_NONINTERACTIVE
+    $env:RS_EVENTS = $script:PgEv; $env:RUNNER_NONINTERACTIVE = '1'   # вопросы задаёт меню до запуска; дочерний процесс отвечает «нет»
+    $ph.State = 'run'; $sw = [Diagnostics.Stopwatch]::StartNew()
+    try {
+        $script:PgProc = Start-Process -FilePath $exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc `
+            -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+        $null = $script:PgProc.Handle   # без этого у Start-Process -PassThru бывает пустой ExitCode
+    } finally {
+        Remove-Item Env:\RS_EVENTS, Env:\RS_NEW_PW -ErrorAction SilentlyContinue
+        if ($null -eq $oldNI) { Remove-Item Env:\RUNNER_NONINTERACTIVE -ErrorAction SilentlyContinue } else { $env:RUNNER_NONINTERACTIVE = $oldNI }
+    }
+    $foot = TT 'L — весь вывод / шаги · Ctrl+C — прервать' 'L — full output / steps · Ctrl+C — abort'
+    while (-not $script:PgProc.HasExited) {
+        Read-PgEvents; Read-PgOutput
+        $script:TuiTitle = "$($ph.Title) · $(Format-PgDur $sw.Elapsed.TotalSeconds)"; $script:TuiFoot = $foot
+        Show-PgScreen
+        Read-TuiKey 300
+        if ($script:Key -eq 'CHAR' -and $script:KCh -in 'l', 'L', 'д', 'Д') { $script:PgFull = -not $script:PgFull }
+    }
+    $script:PgProc.WaitForExit()
+    $code = $script:PgProc.ExitCode; $script:PgProc = $null
+    Start-Sleep -Milliseconds 100
+    Read-PgEvents; Read-PgOutput
+    foreach ($src in $script:PgReaders) { if ($src.Stream) { $src.Stream.Dispose() } }
+    # экранный вывод этапа (stdout + stderr) — в один файл
+    try { $e = [IO.File]::ReadAllText($err); if ($e.Trim()) { [IO.File]::AppendAllText($out, $e) }; Remove-Item -LiteralPath $err -ErrorAction SilentlyContinue } catch { }
+    Remove-Item -LiteralPath $script:PgEv -ErrorAction SilentlyContinue
+    $ph.Seconds = $sw.Elapsed.TotalSeconds
+    $fails = @($script:PgRows | Where-Object { $_.State -eq 'fail' }).Count
+    if ($code -ne 0) { $ph.State = 'fail' } elseif ($fails -or $script:PgWarn) { $ph.State = 'warn' } else { $ph.State = 'ok' }
+    $script:TuiFoot = ''
+    return ($code -eq 0)
+}
+# Остановить дочерний процесс этапа со всеми его потомками (winget, msiexec, …)
+function Stop-PgChild {
+    if ($script:PgProc -and -not $script:PgProc.HasExited) { & taskkill.exe /PID $script:PgProc.Id /T /F 2>&1 | Out-Null }
+}
+# Итоговый экран: этапы, время, логи; Enter — выйти
+function Show-PgFinish([string]$Title, [string]$Message = '') {
+    while ($true) {
+        $script:TuiTitle = $Title; $script:Body.Clear()
+        foreach ($ph in $script:PgPhases) {
+            $s = switch ($ph.State) { 'fail' { TT 'ошибка' 'failed' } 'warn' { TT 'с предупреждениями' 'with warnings' } 'ok' { TT 'готово' 'done' } default { TT 'не выполнялся' 'not run' } }
+            $script:Body.Add((Get-PgMark $ph.State) + ' ' + (Get-Fit $ph.Title ($script:IW - 30)) + ' ' + (Cl 'D' "$s · $(Format-PgDur $ph.Seconds)"))
+        }
+        $script:Body.Add('')
+        if ($script:PgLogs.Count) { $script:Body.Add((TT 'Подробный лог команд:' 'Detailed command log:')); foreach ($l in $script:PgLogs) { $script:Body.Add('  ' + (Cl 'D' $l)) } }
+        $script:Body.Add((TT 'Экранный вывод:' 'Screen output:')); foreach ($l in $script:PgOutFiles) { $script:Body.Add('  ' + (Cl 'D' $l)) }
+        if ($Message) { $script:Body.Add(''); foreach ($l in (Split-Words $Message ($script:IW - 2))) { $script:Body.Add((Cl 'Y' $l)) } }
+        $script:TuiFoot = TT 'Enter — выйти (итог останется в консоли) · L — показать вывод' 'Enter — exit (the summary stays in the console) · L — show output'
+        $script:CurRow = -1; Show-TuiFrame; Read-TuiKey
+        if ($script:Key -in 'ENTER', 'ESC') { break }
+        if ($script:Key -eq 'CHAR' -and $script:KCh -in 'l', 'L', 'д', 'Д') { Show-PgOutput }
+    }
+}
+# Просмотр всего экранного вывода с прокруткой
+function Show-PgOutput {
+    $all = New-Object System.Collections.Generic.List[string]
+    foreach ($f in $script:PgOutFiles) { try { foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) { $all.Add($l) } } catch { } }
+    $top = [Math]::Max(0, $all.Count - $script:BH)
+    $script:TuiTitle = TT 'Вывод установки' 'Install output'
+    $script:TuiFoot = TT '↑↓ PgUp PgDn Home End — прокрутка · Esc — назад' '↑↓ PgUp PgDn Home End — scroll · Esc — back'
+    while ($true) {
+        $script:Body.Clear()
+        for ($i = $top; $i -lt $top + $script:BH -and $i -lt $all.Count; $i++) { $script:Body.Add((Get-Fit $all[$i] $script:IW)) }
+        Show-TuiFrame; Read-TuiKey
+        $max = [Math]::Max(0, $all.Count - $script:BH)
+        switch ($script:Key) {
+            'UP' { if ($top -gt 0) { $top-- } } 'DOWN' { if ($top -lt $max) { $top++ } }
+            'PGUP' { $top = [Math]::Max(0, $top - $script:BH) } 'PGDN' { $top = [Math]::Min($max, $top + $script:BH) }
+            'HOME' { $top = 0 } 'END' { $top = $max }
+        }
+        if ($script:Key -in 'ESC', 'ENTER' -or ($script:Key -eq 'CHAR' -and $script:KCh -in 'q', 'Q', 'l', 'L')) { break }
+    }
+}
+# После выхода из TUI: итог этапов в обычной консоли (остаётся в истории)
+function Write-PgSummary {
+    Write-Host ''
+    Write-Host (TT '─── Итог меню ───' '─── Menu summary ───') -ForegroundColor White
+    foreach ($ph in $script:PgPhases) {
+        switch ($ph.State) { 'ok' { $t = '[OK]'; $c = 'Green' } 'warn' { $t = '[!] '; $c = 'Yellow' } 'fail' { $t = '[!!]'; $c = 'Red' } default { $t = '[ ] '; $c = 'DarkGray' } }
+        Write-Host '  ' -NoNewline; Write-Host $t -ForegroundColor $c -NoNewline; Write-Host " $($ph.Title) " -NoNewline; Write-Host "($(Format-PgDur $ph.Seconds))" -ForegroundColor DarkGray
+    }
+    # итоговые таблицы самих скриптов (из экранного вывода)
+    foreach ($f in $script:PgOutFiles) {
+        $on = $false
+        try { foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) { if ($l -match '─── (Итог|Summary) ───') { $on = $true }; if ($on) { Write-Host "  $l" } } } catch { }
+    }
+    foreach ($l in $script:PgLogs) { Write-Host "  $(TT 'Лог команд:' 'Command log:') $l" -ForegroundColor DarkGray }
+    foreach ($l in $script:PgOutFiles) { Write-Host "  $(TT 'Экранный вывод:' 'Screen output:') $l" -ForegroundColor DarkGray }
+}
