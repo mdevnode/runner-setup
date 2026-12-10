@@ -3,7 +3,7 @@
            Все вопросы (пользователь, пароль, токен) задаются ДО установки; тяжёлые операции начинаются после подтверждения.
 .EXAMPLE   .\menu-windows.cmd   (двойной клик или cmd; сам запросит права администратора)
 #>
-$WinDir = Join-Path $PSScriptRoot 'windows'   # скрипты лежат в windows\ рядом с этим меню
+$WinDir = $PSScriptRoot   # скрипты лежат рядом с этим файлом (windows\)
 . "$WinDir\Common.ps1"
 Assert-Admin
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
@@ -410,7 +410,7 @@ function Invoke-WslSetup {
     $c = Read-Value 'Выбор' '1'
     if ($c -notmatch '^\d+$' -or [int]$c -lt 1 -or [int]$c -gt $distros.Count) { throw 'Неизвестный пункт' }
     $d = $distros[[int]$c - 1]
-    $linuxMenu = (& wsl.exe -d $d -u root -- wslpath -a ("$PSScriptRoot\menu-linux.sh" -replace '\\', '/')).Trim()
+    $linuxMenu = (& wsl.exe -d $d -u root -- wslpath -a ("$PSScriptRoot\..\menu-linux.sh" -replace '\\', '/')).Trim()
     if (-not $linuxMenu) { throw 'Не удалось получить путь к menu-linux.sh внутри WSL' }
     Write-Hint 'Если в дистрибутиве выключен systemd, мастер включит его в /etc/wsl.conf и попросит выполнить wsl --shutdown.'
     Write-Step "Запускаю Linux-меню в $d"
