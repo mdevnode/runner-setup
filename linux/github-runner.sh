@@ -19,8 +19,8 @@ while [[ $# -gt 0 ]]; do case $1 in
   --url) URL=$2; shift 2 ;;   --token) TOKEN=$2; shift 2 ;;
   --name) NAME=$2; shift 2 ;; --labels) LABELS=$2; shift 2 ;;
   --group) GROUP=$2; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
-  --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:-}; FOLDER_GIVEN=1; shift 2 ;;
-  --password-file) OPT_PASSWORD_FILE=${2:-}; shift 2 ;;
+  --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
+  --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
   --mode) MODE=$2; shift 2 ;; --ephemeral) EPHEMERAL=1; shift ;;
   --docker-socket) SOCK=1; shift ;;
   *) die "Неизвестный аргумент: $1" ;;
@@ -30,7 +30,9 @@ esac; done
 resolve_runner_dir github
 CONTAINER="github-runner-$(sanitize "$NAME")"
 
-run_as() { sudo -u "$RUNNER_USER" -H bash -c "cd '$RUNNER_DIR' && $*"; }
+# Выполнить команду от имени пользователя раннера в $RUNNER_DIR. Аргументы передаются как есть (без eval),
+# токен — только через окружение ACTIONS_RUNNER_INPUT_TOKEN, чтобы не попадать в ps и журнал sudo.
+run_as() { sudo -u "$RUNNER_USER" -H --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$@"; }
 latest_ver() {
   local v; v=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/^v//')
   [[ -n $v && $v != null ]] || die "Не удалось получить версию actions/runner"; echo "$v"
@@ -53,11 +55,11 @@ case $CMD in
       fi
       chown -R "$RUNNER_USER": "$RUNNER_DIR"
       "$RUNNER_DIR/bin/installdependencies.sh" || warn "installdependencies.sh завершился с ошибкой"
-      ARGS=(--unattended --replace --url "$URL" --token "$TOKEN" --name "$NAME")
+      ARGS=(--unattended --replace --url "$URL" --name "$NAME")
       [[ -n $LABELS ]] && ARGS+=(--labels "$LABELS"); [[ -n $GROUP ]] && ARGS+=(--runnergroup "$GROUP")
       [[ $EPHEMERAL -eq 1 ]] && ARGS+=(--ephemeral)
       log "Регистрирую раннер"
-      run_as "./config.sh $(printf '%q ' "${ARGS[@]}")"
+      ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh "${ARGS[@]}"
       (cd "$RUNNER_DIR" && ./svc.sh install "$RUNNER_USER" && ./svc.sh start)
       write_marker native
       log "Готово"
@@ -85,11 +87,11 @@ case $CMD in
     [[ -d $RUNNER_DIR ]] || die "Каталог $RUNNER_DIR не найден"
     if [[ $(marker_get MODE) == docker ]]; then
       C=$(marker_get CONTAINER)
-      docker exec -w /actions-runner "$C" ./config.sh remove --token "$TOKEN" || warn "Не удалось снять регистрацию"
+      ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner "$C" ./config.sh remove || warn "Не удалось снять регистрацию"
       docker rm -f "$C" || true
     else
       cd "$RUNNER_DIR"; ./svc.sh stop || true; ./svc.sh uninstall || true
-      run_as "./config.sh remove --token '$TOKEN'"
+      ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh remove
     fi
     log "Раннер удалён (каталог $RUNNER_DIR оставлен)"
     ;;

@@ -30,6 +30,8 @@
 #     --redis --mongodb --rabbitmq (службы отключены) --docs (pandoc, graphviz, doxygen, protobuf, sphinx) --latex
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
+# Рабочий каталог для загрузок: непредсказуемое имя вместо фиксированных путей в /tmp (защита от подмены файлов под root)
+TMPD=$(mktemp -d); chmod 755 "$TMPD"; trap 'rm -rf "$TMPD"' EXIT
 
 DOCKER=0 NODE=0 GO=0 JAVA=0 DOTNET=0 RUST=0 CLOUD=0 INSTALLERS=0
 RUBY=0 PHP=0 TERRAFORM=0 AWS=0 AZURE=0 ANDROID=0 CHROME=0 FIREFOX=0
@@ -117,8 +119,8 @@ fi
 
 if [[ $DOTNET -eq 1 ]] && ! have dotnet; then
   log ".NET SDK (LTS)"
-  curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
-  bash /tmp/dotnet-install.sh --channel LTS --install-dir /usr/share/dotnet; rm -f /tmp/dotnet-install.sh
+  curl -fsSL https://dot.net/v1/dotnet-install.sh -o $TMPD/dotnet-install.sh
+  bash $TMPD/dotnet-install.sh --channel LTS --install-dir /usr/share/dotnet; rm -f $TMPD/dotnet-install.sh
   ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet
 fi
 
@@ -159,8 +161,8 @@ fi
 if [[ $TERRAFORM -eq 1 ]] && ! have terraform; then
   log "Terraform"
   TV=$(curl -fsSL https://checkpoint-api.hashicorp.com/v1/check/terraform | jq -r .current_version)
-  curl -fsSL -o /tmp/terraform.zip "https://releases.hashicorp.com/terraform/$TV/terraform_${TV}_linux_${ARCH_GO}.zip"
-  unzip -oq /tmp/terraform.zip terraform -d /usr/local/bin; rm -f /tmp/terraform.zip
+  curl -fsSL -o $TMPD/terraform.zip "https://releases.hashicorp.com/terraform/$TV/terraform_${TV}_linux_${ARCH_GO}.zip"
+  unzip -oq $TMPD/terraform.zip terraform -d /usr/local/bin; rm -f $TMPD/terraform.zip
 fi
 
 if [[ $AWS -eq 1 ]] && ! have aws; then
@@ -168,9 +170,9 @@ if [[ $AWS -eq 1 ]] && ! have aws; then
   case $(uname -m) in x86_64) AA=x86_64 ;; aarch64) AA=aarch64 ;; *) AA="" ;; esac
   have apt-get && pkg_install amazon-ecr-credential-helper || true
   if [[ -n $AA ]]; then
-    curl -fsSL -o /tmp/awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-$AA.zip"
-    rm -rf /tmp/aws-install; unzip -oq /tmp/awscliv2.zip -d /tmp/aws-install
-    /tmp/aws-install/aws/install --update; rm -rf /tmp/aws-install /tmp/awscliv2.zip
+    curl -fsSL -o $TMPD/awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-$AA.zip"
+    rm -rf $TMPD/aws-install; unzip -oq $TMPD/awscliv2.zip -d $TMPD/aws-install
+    $TMPD/aws-install/aws/install --update; rm -rf $TMPD/aws-install $TMPD/awscliv2.zip
   else warn "AWS CLI: неподдерживаемая архитектура $(uname -m)"; fi
 fi
 
@@ -189,8 +191,8 @@ if [[ $ANDROID -eq 1 ]]; then
   if [[ $(uname -m) != x86_64 ]]; then warn "Android command-line tools для Linux доступны только для x86_64 — пропускаю"
   elif [[ ! -x $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager ]]; then
     mkdir -p "$ANDROID_HOME/cmdline-tools"
-    curl -fsSL -o /tmp/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-    unzip -oq /tmp/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"; rm -f /tmp/cmdline-tools.zip
+    curl -fsSL -o $TMPD/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+    unzip -oq $TMPD/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"; rm -f $TMPD/cmdline-tools.zip
     rm -rf "$ANDROID_HOME/cmdline-tools/latest"; mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
     SDKM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
     yes | "$SDKM" --licenses >/dev/null || true
@@ -211,8 +213,8 @@ fi
 if [[ $CHROME -eq 1 ]] && ! have google-chrome && ! have google-chrome-stable; then
   log "Google Chrome"
   if [[ $(uname -m) == x86_64 ]] && have apt-get; then
-    curl -fsSL -o /tmp/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-    DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/chrome.deb; rm -f /tmp/chrome.deb
+    curl -fsSL -o $TMPD/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
+    DEBIAN_FRONTEND=noninteractive apt-get install -y $TMPD/chrome.deb; rm -f $TMPD/chrome.deb
   elif [[ $(uname -m) == x86_64 ]] && { have dnf || have yum; }; then
     pkg_install https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm
   else
@@ -235,9 +237,9 @@ if [[ $GH -eq 1 ]] && ! have gh; then
   log "GitHub CLI"
   case $ARCH_GO in arm) GHA=armv6 ;; *) GHA=$ARCH_GO ;; esac
   GHV=$(curl -fsSL https://api.github.com/repos/cli/cli/releases/latest | jq -r .tag_name | sed 's/^v//')
-  rm -rf /tmp/gh-dl; mkdir -p /tmp/gh-dl
-  curl -fsSL "https://github.com/cli/cli/releases/download/v$GHV/gh_${GHV}_linux_${GHA}.tar.gz" | tar -xz -C /tmp/gh-dl
-  install -m 0755 /tmp/gh-dl/gh_*/bin/gh /usr/local/bin/gh; rm -rf /tmp/gh-dl
+  rm -rf $TMPD/gh-dl; mkdir -p $TMPD/gh-dl
+  curl -fsSL "https://github.com/cli/cli/releases/download/v$GHV/gh_${GHV}_linux_${GHA}.tar.gz" | tar -xz -C $TMPD/gh-dl
+  install -m 0755 $TMPD/gh-dl/gh_*/bin/gh /usr/local/bin/gh; rm -rf $TMPD/gh-dl
 fi
 
 if [[ $UTILS -eq 1 ]]; then
@@ -273,8 +275,8 @@ fi
 if [[ $GRADLE -eq 1 ]] && ! have gradle; then
   log "Gradle"
   GRV=$(curl -fsSL https://services.gradle.org/versions/current | jq -r .version)
-  curl -fsSL -o /tmp/gradle.zip "https://services.gradle.org/distributions/gradle-$GRV-bin.zip"
-  rm -rf "/opt/gradle-$GRV"; unzip -oq /tmp/gradle.zip -d /opt; rm -f /tmp/gradle.zip
+  curl -fsSL -o $TMPD/gradle.zip "https://services.gradle.org/distributions/gradle-$GRV-bin.zip"
+  rm -rf "/opt/gradle-$GRV"; unzip -oq $TMPD/gradle.zip -d /opt; rm -f $TMPD/gradle.zip
   ln -sfn "/opt/gradle-$GRV" /opt/gradle; ln -sf /opt/gradle/bin/gradle /usr/local/bin/gradle
 fi
 
@@ -296,8 +298,8 @@ fi
 if [[ $PACKER -eq 1 ]] && ! have packer; then
   log "Packer"
   PKV=$(curl -fsSL https://checkpoint-api.hashicorp.com/v1/check/packer | jq -r .current_version)
-  curl -fsSL -o /tmp/packer.zip "https://releases.hashicorp.com/packer/$PKV/packer_${PKV}_linux_${ARCH_GO}.zip"
-  unzip -oq /tmp/packer.zip packer -d /usr/local/bin; rm -f /tmp/packer.zip
+  curl -fsSL -o $TMPD/packer.zip "https://releases.hashicorp.com/packer/$PKV/packer_${PKV}_linux_${ARCH_GO}.zip"
+  unzip -oq $TMPD/packer.zip packer -d /usr/local/bin; rm -f $TMPD/packer.zip
 fi
 
 if [[ $GCLOUD -eq 1 ]] && ! have gcloud; then
@@ -314,8 +316,8 @@ if [[ $WEBDRIVERS -eq 1 ]]; then
   log "ChromeDriver и Geckodriver"
   if [[ $(uname -m) == x86_64 ]] && ! have chromedriver; then
     CDU=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json | jq -r '.channels.Stable.downloads.chromedriver[]|select(.platform=="linux64").url')
-    rm -rf /tmp/cd; mkdir -p /tmp/cd; curl -fsSL -o /tmp/cd.zip "$CDU"; unzip -oq /tmp/cd.zip -d /tmp/cd
-    install -m 0755 /tmp/cd/chromedriver-linux64/chromedriver /usr/local/bin/chromedriver; rm -rf /tmp/cd /tmp/cd.zip
+    rm -rf $TMPD/cd; mkdir -p $TMPD/cd; curl -fsSL -o $TMPD/cd.zip "$CDU"; unzip -oq $TMPD/cd.zip -d $TMPD/cd
+    install -m 0755 $TMPD/cd/chromedriver-linux64/chromedriver /usr/local/bin/chromedriver; rm -rf $TMPD/cd $TMPD/cd.zip
   elif [[ $(uname -m) != x86_64 ]]; then warn "ChromeDriver для Linux — только x86_64"; fi
   if ! have geckodriver; then
     case $(uname -m) in x86_64) GK=linux64 ;; aarch64) GK=linux-aarch64 ;; *) GK="" ;; esac
@@ -352,17 +354,17 @@ fi
 
 if on dotnetall; then
   log ".NET SDK 8.0, 9.0, 10.0"
-  curl -fsSL https://dot.net/v1/dotnet-install.sh -o /tmp/dotnet-install.sh
-  bash /tmp/dotnet-install.sh --channel 11.0 --quality preview --install-dir /usr/share/dotnet || true
-  for ch in 8.0 9.0 10.0; do bash /tmp/dotnet-install.sh --channel "$ch" --install-dir /usr/share/dotnet || warn ".NET $ch не установился"; done
-  rm -f /tmp/dotnet-install.sh; ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet
+  curl -fsSL https://dot.net/v1/dotnet-install.sh -o $TMPD/dotnet-install.sh
+  bash $TMPD/dotnet-install.sh --channel 11.0 --quality preview --install-dir /usr/share/dotnet || true
+  for ch in 8.0 9.0 10.0; do bash $TMPD/dotnet-install.sh --channel "$ch" --install-dir /usr/share/dotnet || warn ".NET $ch не установился"; done
+  rm -f $TMPD/dotnet-install.sh; ln -sf /usr/share/dotnet/dotnet /usr/local/bin/dotnet
   /usr/share/dotnet/dotnet tool install nbgv --tool-path /usr/local/bin 2>/dev/null || true
 fi
 
 if on kotlin && ! have kotlinc; then
   log "Kotlin"; ensure_jdk
   KU=$(dl_gh_asset JetBrains/kotlin '^kotlin-compiler-[0-9.]+\.zip$')
-  curl -fsSL -o /tmp/kotlin.zip "$KU"; rm -rf /opt/kotlinc; unzip -oq /tmp/kotlin.zip -d /opt; rm -f /tmp/kotlin.zip
+  curl -fsSL -o $TMPD/kotlin.zip "$KU"; rm -rf /opt/kotlinc; unzip -oq $TMPD/kotlin.zip -d /opt; rm -f $TMPD/kotlin.zip
   for b in kotlinc kotlin kotlin-dce-js; do [[ -x /opt/kotlinc/bin/$b ]] && ln -sf /opt/kotlinc/bin/$b /usr/local/bin/$b; done
 fi
 
@@ -431,8 +433,8 @@ if on miniconda && [[ ! -d /usr/share/miniconda ]]; then
   log "Miniconda (/usr/share/miniconda, в PATH не добавляется)"
   case $(uname -m) in x86_64) MA=x86_64 ;; aarch64) MA=aarch64 ;; *) MA="" ;; esac
   if [[ -n $MA ]]; then
-    curl -fsSL -o /tmp/miniconda.sh "https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-$MA.sh"
-    bash /tmp/miniconda.sh -b -p /usr/share/miniconda; rm -f /tmp/miniconda.sh
+    curl -fsSL -o $TMPD/miniconda.sh "https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-$MA.sh"
+    bash $TMPD/miniconda.sh -b -p /usr/share/miniconda; rm -f $TMPD/miniconda.sh
     echo 'export CONDA=/usr/share/miniconda' > /etc/profile.d/conda-home.sh
   else warn "Miniconda: неподдерживаемая архитектура"; fi
 fi
@@ -487,19 +489,19 @@ fi
 if on azcopy && ! have azcopy; then
   log "AzCopy"
   AU=https://aka.ms/downloadazcopy-v10-linux; [[ $(uname -m) == aarch64 ]] && AU=https://aka.ms/downloadazcopy-v10-linux-arm64
-  rm -rf /tmp/azcopy-dl; mkdir -p /tmp/azcopy-dl; curl -fsSL "$AU" | tar -xz -C /tmp/azcopy-dl
-  install -m 0755 /tmp/azcopy-dl/azcopy_linux_*/azcopy /usr/local/bin/azcopy; ln -sf /usr/local/bin/azcopy /usr/local/bin/azcopy10; rm -rf /tmp/azcopy-dl
+  rm -rf $TMPD/azcopy-dl; mkdir -p $TMPD/azcopy-dl; curl -fsSL "$AU" | tar -xz -C $TMPD/azcopy-dl
+  install -m 0755 $TMPD/azcopy-dl/azcopy_linux_*/azcopy /usr/local/bin/azcopy; ln -sf /usr/local/bin/azcopy /usr/local/bin/azcopy10; rm -rf $TMPD/azcopy-dl
 fi
 
 if on sam && ! have sam; then
   log "AWS SAM CLI + Session Manager plugin"
   case $(uname -m) in x86_64) SA=x86_64; SP=ubuntu_64bit ;; aarch64) SA=arm64; SP=ubuntu_arm64 ;; *) SA=""; SP="" ;; esac
   if [[ -n $SA ]]; then
-    curl -fsSL -o /tmp/sam.zip "https://github.com/aws/aws-sam-cli/releases/latest/download/aws-sam-cli-linux-$SA.zip"
-    rm -rf /tmp/sam-install; unzip -oq /tmp/sam.zip -d /tmp/sam-install; /tmp/sam-install/install --update; rm -rf /tmp/sam-install /tmp/sam.zip
+    curl -fsSL -o $TMPD/sam.zip "https://github.com/aws/aws-sam-cli/releases/latest/download/aws-sam-cli-linux-$SA.zip"
+    rm -rf $TMPD/sam-install; unzip -oq $TMPD/sam.zip -d $TMPD/sam-install; $TMPD/sam-install/install --update; rm -rf $TMPD/sam-install $TMPD/sam.zip
     if have apt-get; then
-      curl -fsSL -o /tmp/ssm.deb "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/$SP/session-manager-plugin.deb"
-      DEBIAN_FRONTEND=noninteractive apt-get install -y /tmp/ssm.deb || warn "session-manager-plugin не установился"; rm -f /tmp/ssm.deb
+      curl -fsSL -o $TMPD/ssm.deb "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/$SP/session-manager-plugin.deb"
+      DEBIAN_FRONTEND=noninteractive apt-get install -y $TMPD/ssm.deb || warn "session-manager-plugin не установился"; rm -f $TMPD/ssm.deb
     else warn "Session Manager plugin: автоматическая установка только для apt"; fi
   else warn "SAM CLI: неподдерживаемая архитектура"; fi
 fi
@@ -526,13 +528,13 @@ fi
 if on edge && ! have microsoft-edge && ! have microsoft-edge-stable; then
   log "Microsoft Edge"
   if [[ $(uname -m) == x86_64 ]] && have apt-get; then
-    curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor -o /usr/share/keyrings/microsoft-edge.gpg
+    curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor --yes -o /usr/share/keyrings/microsoft-edge.gpg
     echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-edge.gpg] https://packages.microsoft.com/repos/edge stable main" > /etc/apt/sources.list.d/microsoft-edge.list
     apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y microsoft-edge-stable
     EV=$(microsoft-edge --version 2>/dev/null | grep -oE '[0-9.]+' | head -n1)
     if [[ -n $EV ]]; then
-      curl -fsSL -o /tmp/edgedriver.zip "https://msedgedriver.microsoft.com/$EV/edgedriver_linux64.zip" && unzip -oq /tmp/edgedriver.zip msedgedriver -d /usr/local/bin && chmod +x /usr/local/bin/msedgedriver || warn "msedgedriver не установился"
-      rm -f /tmp/edgedriver.zip; echo 'export EDGEWEBDRIVER=/usr/local/bin' > /etc/profile.d/edgedriver.sh
+      curl -fsSL -o $TMPD/edgedriver.zip "https://msedgedriver.microsoft.com/$EV/edgedriver_linux64.zip" && unzip -oq $TMPD/edgedriver.zip msedgedriver -d /usr/local/bin && chmod +x /usr/local/bin/msedgedriver || warn "msedgedriver не установился"
+      rm -f $TMPD/edgedriver.zip; echo 'export EDGEWEBDRIVER=/usr/local/bin' > /etc/profile.d/edgedriver.sh
     fi
   else warn "Edge: автоматическая установка только для apt/x86_64"; fi
 fi
@@ -712,7 +714,7 @@ if on mongodb && ! have mongod; then
   log "MongoDB (служба отключена)"
   if have apt-get; then
     . /etc/os-release
-    curl -fsSL https://pgp.mongodb.com/server-8.0.asc | gpg --dearmor -o /usr/share/keyrings/mongodb-server-8.0.gpg
+    curl -fsSL https://pgp.mongodb.com/server-8.0.asc | gpg --dearmor --yes -o /usr/share/keyrings/mongodb-server-8.0.gpg
     echo "deb [signed-by=/usr/share/keyrings/mongodb-server-8.0.gpg] https://repo.mongodb.org/apt/${ID} ${VERSION_CODENAME}/mongodb-org/8.0 $([[ $ID == ubuntu ]] && echo multiverse || echo main)" > /etc/apt/sources.list.d/mongodb-org-8.0.list
     apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y mongodb-org || warn "MongoDB не установился (проверьте поддержку дистрибутива)"
     svc_off mongod

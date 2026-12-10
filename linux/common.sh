@@ -19,8 +19,11 @@ detect_arch() {
   esac
 }
 
+APT_UPDATED=0
 pkg_install() {
-  if   command -v apt-get >/dev/null; then DEBIAN_FRONTEND=noninteractive apt-get update -y && DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
+  if   command -v apt-get >/dev/null; then
+    if [[ $APT_UPDATED -eq 0 ]]; then DEBIAN_FRONTEND=noninteractive apt-get update -y && APT_UPDATED=1; fi   # индекс обновляем один раз за запуск
+    DEBIAN_FRONTEND=noninteractive apt-get install -y "$@"
   elif command -v dnf     >/dev/null; then dnf install -y "$@"
   elif command -v yum     >/dev/null; then yum install -y "$@"
   elif command -v zypper  >/dev/null; then zypper --non-interactive install "$@"
