@@ -1,4 +1,4 @@
-# Сравнение с GitHub-hosted образами
+﻿# Сравнение с GitHub-hosted образами
 
 Сопоставление наших скриптов подготовки (`prepare-env.sh`, `Prepare-Env.ps1`) с образами GitHub-hosted раннеров из [actions/runner-images](https://github.com/actions/runner-images): **Ubuntu 24.04** (образ 20261129.29.1) и **Windows Server 2025** (образ 20261129.346.1). Данные взяты из их README (`images/ubuntu/Ubuntu2404-Readme.md`, `images/windows/Windows2025-Readme.md`) на 2026-12-06.
 
@@ -14,7 +14,7 @@
 |---|---|---|
 | GCC / G++ / Fortran 12–14 | `--gccs`, `--fortran` | база: gcc дистрибутива |
 | Clang, clang-format, clang-tidy 16/17/18 | `--llvm` | доп. версии, если есть в репозитории дистрибутива |
-| Python 3.12 + pip, venv | база | версии 3.9–3.15 и PyPy: `--pythons` (uv); также setup-python |
+| Python 3.12 + pip, venv | база | версии 3.8–3.14 рядом в кэше инструментов и PyPy: `--python 3.9,3.12` / `--pythons` (uv); setup-python находит их без скачивания |
 | Pipx | `--pipx` |  |
 | Node.js 22 + npm, yarn | `--node`, `--npmtools` | yarn через corepack и `--npmtools`; версии: `--nvm`, setup-node |
 | n, nvm | `--nvm` |  |
@@ -187,12 +187,12 @@
 
 ## Сверх hosted-образов
 
-Флаги, которых нет в hosted-образах: Terraform (`--terraform`), NSIS и appimagetool (`--installers`), Docker-режим раннера, GCC 12–14 и uv/Python 3.10–3.14 (`--gccs`, `--pythons`), инструменты безопасности (`--security`: trivy, grype, syft, cosign, hadolint, gitleaks), Kubernetes (`--k8stools`: k9s, argocd, flux, skaffold), IaC (`--iactools`: tflint, terragrunt, terraform-docs, checkov), `--golangci`, `--buildcache` (ccache, sccache), `--webtools` (pnpm, Deno, Bun), `--zig`, `--lua`, `--erlang` (+ Elixir), `--clojure`, `--ocaml`, `--flutter` (Flutter/Dart), `--playwright`, `--redis`, `--mongodb`, `--rabbitmq` (службы отключены), `--docs` (pandoc, graphviz, doxygen, protobuf, sphinx), `--latex`.
+Флаги, которых нет в hosted-образах: Terraform (`--terraform`), NSIS и appimagetool (`--installers`), Docker-режим раннера, GCC 12–14 и uv/Python 3.8–3.14 (`--gccs`, `--pythons`), инструменты безопасности (`--security`: trivy, grype, syft, cosign, hadolint, gitleaks), Kubernetes (`--k8stools`: k9s, argocd, flux, skaffold), IaC (`--iactools`: tflint, terragrunt, terraform-docs, checkov), `--golangci`, `--buildcache` (ccache, sccache), `--webtools` (pnpm, Deno, Bun), `--zig`, `--lua`, `--erlang` (+ Elixir), `--clojure`, `--ocaml`, `--flutter` (Flutter/Dart), `--playwright`, `--redis`, `--mongodb`, `--rabbitmq` (службы отключены), `--docs` (pandoc, graphviz, doxygen, protobuf, sphinx), `--latex`.
 
 ## Что не устанавливается автоматически
 
 - Платные и лицензируемые продукты (Visual Studio Enterprise, Windows Server ключи): `-Vs` ставит Community, для Enterprise нужна ваша лицензия.
-- Предустановленный «кэш инструментов» с несколькими версиями Go/Node/Python/PyPy/Ruby: закрывается `actions/setup-*`, а также `--nvm`, `--pythons`.
+- Предустановленный «кэш инструментов» с несколькими версиями: Python, Node.js, JDK и Go кладутся в него (`--python`, `--node`, `--java`, `--go` со списком версий, `AGENT_TOOLSDIRECTORY`); PyPy и Ruby — нет, их докачивают `actions/setup-*`.
 - Ограничения платформ: Swift, Edge, Session Manager plugin на Linux — только apt/Ubuntu; Android SDK и ChromeDriver на Linux — только x86_64; Homebrew, Ansible, Fortran, GCC-версии, Lua, Clojure, OCaml, Redis, MongoDB, RabbitMQ — только Linux; Perl, Windows SDK, Visual Studio, WSL, Service Fabric, Cosmos DB, IE Driver, SQL-инструменты, WinAppDriver, Chocolatey, WiX 3.14, MSYS2 — только Windows.
 
 ## Как это сделано и что не проверено

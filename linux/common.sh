@@ -292,6 +292,14 @@ sha256_check() {
   local got; got=$(sha256sum "$1" | cut -d' ' -f1)
   [[ -n ${2:-} && ${got,,} == "${2,,}" ]] || die "Контрольная сумма не совпала: $1 (ожидалось '${2:-пусто}', получено $got)"
 }
+# Кэш инструментов из prepare-env.sh (AGENT_TOOLSDIRECTORY в /etc/environment) — в .env раннера GitHub,
+# чтобы setup-python/node/java/go находили заранее установленные версии. toolcache_env ПУТЬ_К_.env
+toolcache_env() {
+  local t k; t=$(sed -n 's/^AGENT_TOOLSDIRECTORY=//p' /etc/environment 2>/dev/null | tail -n1)
+  [[ -n $t && -d $t ]] || return 0
+  for k in AGENT_TOOLSDIRECTORY RUNNER_TOOL_CACHE; do grep -q "^$k=" "$1" 2>/dev/null || echo "$k=$t" >> "$1"; done
+  log "$(_l 'Кэш инструментов для задач' 'Tool cache for jobs'): $t"
+}
 # Хэш файла ИМЯ из списка «хэш  имя» (SHA256SUMS и т.п.) по URL: sums_lookup URL ИМЯ
 sums_lookup() { curl -fsSL "$1" | awk -v n="$2" '$2==n || $2=="*" n {print $1; exit}'; }
 

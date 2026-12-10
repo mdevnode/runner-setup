@@ -60,6 +60,7 @@ case $CMD in
       [[ $EPHEMERAL -eq 1 ]] && ARGS+=(--ephemeral)
       log "Регистрирую раннер"
       ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh "${ARGS[@]}"
+      toolcache_env "$RUNNER_DIR/.env"
       (cd "$RUNNER_DIR" && ./svc.sh install "$RUNNER_USER" && ./svc.sh start)
       write_marker native
       log "Готово"
