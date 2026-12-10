@@ -107,7 +107,7 @@ STACK_KEYS=(docker node go java dotnet rust cloud installers ruby php terraform 
   jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane pulumi
   gccs nvm pythons phpextras codeql pwshmodules security k8stools iactools golangci buildcache webtools zig lua erlang clojure ocaml flutter playwright redis mongodb rabbitmq docs latex)
 declare -A STACK_LABEL=(
-  [docker]="Docker Engine + compose + buildx"      [node]="Node.js LTS (npm, corepack)"      [go]="Go"
+  [docker]="Docker Engine + compose + buildx"      [node]="Node.js (npm, corepack)"        [go]="Go"
   [java]="OpenJDK 17 + Maven"                       [dotnet]=".NET SDK (LTS)"                  [rust]="Rust (rustup, clippy, rustfmt)"
   [cloud]="kubectl + Helm"                          [installers]="Установщики: dpkg-deb, appimagetool" [ruby]="Ruby"
   [php]="PHP + Composer"                            [terraform]="Terraform"                    [aws]="AWS CLI v2"
@@ -116,7 +116,7 @@ declare -A STACK_LABEL=(
   [gh]="GitHub CLI"                                 [utils]="yq, shellcheck, zstd, xvfb, rpm, autotools"  [llvm]="Clang / LLVM"
   [gradle]="Gradle (включает JDK)"                  [pwsh]="PowerShell 7 + Pester + PSScriptAnalyzer"     [podman]="Podman, Buildah, Skopeo"
   [packer]="Packer"                                 [gcloud]="Google Cloud CLI"
-  [jdks]="JDK 8, 11, 17, 21, 25 (Temurin)"          [dotnetall]=".NET SDK 8, 9, 10"            [kotlin]="Kotlin"
+  [jdks]="JDK Temurin (несколько версий)"           [dotnetall]=".NET SDK (несколько версий)" [kotlin]="Kotlin"
   [swift]="Swift (только Ubuntu)"                   [bazel]="Bazel (Bazelisk)"                 [homebrew]="Homebrew"
   [haskell]="Haskell: GHC, Cabal, Stack (ghcup)"    [julia]="Julia"                            [r]="R"
   [fortran]="Fortran (gfortran)"                    [miniconda]="Miniconda"                    [pipx]="pipx"
@@ -126,7 +126,7 @@ declare -A STACK_LABEL=(
   [kind]="Kind, Minikube, Kustomize"                [azdevops]="Azure CLI: расширение azure-devops"  [selenium]="Selenium server"
   [edge]="Microsoft Edge"                           [imagemagick]="ImageMagick"                [androidextra]="Android: эмулятор, платформы 35/36, build-tools 35/36, CMake"
   [npmtools]="Node-инструменты: newman, lerna, parcel, yarn"  [fastlane]="Fastlane"  [pulumi]="Pulumi"
-  [gccs]="GCC/G++/gfortran 12, 13, 14"             [nvm]="nvm и n (менеджеры Node)"          [pythons]="uv, Python 3.10–3.14, PyPy, Poetry"
+  [gccs]="GCC/G++/gfortran 12, 13, 14"             [nvm]="nvm и n (менеджеры Node)"          [pythons]="Python (uv), PyPy, Poetry"
   [phpextras]="PHPUnit, Xdebug, PCOV"               [codeql]="CodeQL bundle (~1 ГБ)"           [pwshmodules]="PowerShell: модули Az, Microsoft.Graph"
   [security]="trivy, grype, syft, cosign, hadolint, gitleaks"  [k8stools]="k9s, argocd, flux, skaffold"  [iactools]="tflint, terragrunt, terraform-docs, checkov"
   [golangci]="golangci-lint"                        [buildcache]="ccache, sccache"             [webtools]="pnpm, Deno, Bun"
@@ -143,7 +143,76 @@ if [[ $UI_LANG == en ]]; then
   STACK_LABEL[codeql]="CodeQL bundle (~1 GB)"; STACK_LABEL[pwshmodules]="PowerShell: Az, Microsoft.Graph modules"
   STACK_LABEL[playwright]="Playwright + browsers"; STACK_LABEL[redis]="Redis (service disabled)"; STACK_LABEL[mongodb]="MongoDB (service disabled)"
   STACK_LABEL[rabbitmq]="RabbitMQ (service disabled)"
+  STACK_LABEL[jdks]="Temurin JDK (several versions)"; STACK_LABEL[dotnetall]=".NET SDK (several versions)"
 fi
+
+# ───────────────────────── версии: несколько рядом ─────────────────────────
+# Стеки с выбором версий: VER_OPTS — что можно выбрать, VER_SEL — отмечено, VER_DEF — версия по умолчанию (в PATH).
+# В prepare-env.sh уходят как --python 3.9,3.12 --python-default 3.12 (VER_FLAG). Пустой VER_SEL — прежнее поведение стека.
+VER_KEYS=(pythons node jdks go dotnetall)
+declare -A VER_FLAG=([pythons]=python [node]=node [jdks]=java [go]=go [dotnetall]=dotnet)
+declare -A VER_OPTS=([pythons]="3.8 3.9 3.10 3.11 3.12 3.13 3.14" [node]="18 20 22 24 26" [jdks]="8 11 17 21 25"
+  [go]="1.23 1.24 1.25 1.26 1.27" [dotnetall]="6.0 8.0 9.0 10.0 11.0")
+declare -A VER_SEL=([pythons]="3.9 3.10 3.11 3.12 3.13 3.14" [node]="22 24 26" [jdks]="8 11 17 21 25" [go]="1.25 1.26" [dotnetall]="8.0 9.0 10.0")
+declare -A VER_DEF=([pythons]=3.12 [node]=24 [jdks]=17 [go]=1.26 [dotnetall]="")
+declare -A VER_NAME=([pythons]=Python [node]=Node.js [jdks]=JDK [go]=Go [dotnetall]=.NET)
+has_vers() { [[ -n ${VER_OPTS[$1]:-} ]]; }
+ver_on() { [[ " ${VER_SEL[$1]} " == *" $2 "* ]]; }
+ver_toggle() { # ключ версия: отметить/снять (порядок — как в VER_OPTS)
+  local k=$1 v=$2 o out=""
+  for o in ${VER_OPTS[$k]}; do
+    if [[ $o == "$v" ]]; then ver_on "$k" "$o" || out+="$o "; elif ver_on "$k" "$o"; then out+="$o "; fi
+  done
+  VER_SEL[$k]=${out% }
+  if [[ $k != dotnetall ]] && ! ver_on "$k" "${VER_DEF[$k]}"; then VER_DEF[$k]=${VER_SEL[$k]##* }; fi   # по умолчанию — новейшая из оставшихся
+  [[ -n ${VER_SEL[$k]} ]] && SEL[$k]=1
+  return 0
+}
+ver_default() { [[ $1 == dotnetall ]] && return 0; ver_on "$1" "$2" || ver_toggle "$1" "$2"; VER_DEF[$1]=$2; }
+ver_summary() { # коротко для строки стека: «3.9 3.10 … ★3.12» или «LTS»
+  local k=$1 v out=""
+  [[ -z ${VER_SEL[$k]} ]] && { printf '%s' "$(_t "набор по умолчанию" "default set")"; return 0; }
+  for v in ${VER_SEL[$k]}; do out+="$v "; done
+  out=${out% }; [[ -n ${VER_DEF[$k]} && $k != dotnetall ]] && out+=" ★${VER_DEF[$k]}"
+  printf '%s' "$out"
+}
+ver_args() { # добавить в ENV_ARGS флаги версий для отмеченных стеков
+  local k
+  for k in "${VER_KEYS[@]}"; do
+    [[ ${SEL[$k]:-0} -eq 1 && -n ${VER_SEL[$k]} ]] || continue
+    ENV_ARGS+=("--${VER_FLAG[$k]}" "${VER_SEL[$k]// /,}")
+    [[ $k != dotnetall && -n ${VER_DEF[$k]} ]] && ENV_ARGS+=("--${VER_FLAG[$k]}-default" "${VER_DEF[$k]}")
+  done
+  return 0
+}
+env_args() { ENV_ARGS=(); local k
+  if all_selected; then ENV_ARGS=(--full)
+  else for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]} -eq 1 ]] && ENV_ARGS+=("--$k"); done; fi
+  ver_args
+}
+# Экран версий в режиме «вопрос — ответ»: номер — переключить, dN — сделать версией по умолчанию
+ver_screen() {
+  local k=$1 opts=(${VER_OPTS[$1]}) i v m line t
+  while :; do
+    header 3 "$(_t Инструменты Tools) · ${VER_NAME[$k]} · $(_t версии versions)"
+    for i in "${!opts[@]}"; do
+      v=${opts[i]}; ver_on "$k" "$v" && m="${GR}x${RS}" || m=' '
+      line="$(printf '  %2d) [%s] %s %s' $((i + 1)) "$m" "${VER_NAME[$k]}" "$v")"
+      [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && line+="  ${B}★ $(_t "по умолчанию" "default")${RS}"
+      echo "$line"
+    done
+    echo; hr
+    if [[ $k == dotnetall ]]; then hint "$(_t 'Номер — отметить/снять (несколько через пробел) · Enter — назад' 'Number — toggle (several separated by spaces) · Enter — back')"
+    else hint "$(_t 'Номер — отметить/снять (несколько через пробел) · dN — версия по умолчанию · Enter — назад' 'Number — toggle (several separated by spaces) · dN — default version · Enter — back')"; fi
+    read -r -p "${B}›${RS} $(_t Выбор Choice): " line; line=${line//,/ }
+    [[ -z ${line// /} ]] && return 0
+    for t in $line; do
+      if [[ $t =~ ^[dDвВ]([0-9]+)$ ]] && (( BASH_REMATCH[1] >= 1 && BASH_REMATCH[1] <= ${#opts[@]} )); then ver_default "$k" "${opts[BASH_REMATCH[1]-1]}"
+      elif [[ $t =~ ^[0-9]+$ ]] && (( t >= 1 && t <= ${#opts[@]} )); then ver_toggle "$k" "${opts[t-1]}"
+      fi
+    done
+  done
+}
 
 # ───────────────────────── инструменты: группы ─────────────────────────
 # Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
@@ -179,7 +248,8 @@ group_toggle() { local k mark; mark=$(group_mark "$1"); for k in ${GROUP_KEYS[$1
 selected_count() { local k n=0; for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]} -eq 1 ]] && n=$((n + 1)); done; echo $n; }
 
 group_screen() { # $1 номер группы: раскрытый список
-  local g=$1 keys=(${GROUP_KEYS[$1]}) i k m n line colw=$((COLS - 6)) two=0
+  local g=$1 keys=(${GROUP_KEYS[$1]}) i k m n line lbl hv="" colw=$((COLS - 6)) two=0
+  for k in "${keys[@]}"; do if has_vers "$k"; then hv=1; fi; done
   ((COLS >= 96)) && { two=1; colw=$(((COLS - 8) / 2)); }
   while :; do
     header 3 "$(_t Инструменты Tools) · ${GROUP_NAMES[g]}"
@@ -189,16 +259,20 @@ group_screen() { # $1 номер группы: раскрытый список
       line=""
       for ((n = i; n < i + 1 + two && n < ${#keys[@]}; n++)); do
         k=${keys[n]}; [[ ${SEL[$k]} -eq 1 ]] && m="${GR}x${RS}" || m=' '
-        line+="$(printf '  %2d) [%s] ' $((n + 1)) "$m")$(pad "${STACK_LABEL[$k]}" $((colw - 10)))"
+        lbl=${STACK_LABEL[$k]}; has_vers "$k" && lbl+=" · $(ver_summary "$k")"
+        line+="$(printf '  %2d) [%s] ' $((n + 1)) "$m")$(pad "$lbl" $((colw - 10)))"
       done
       echo "$line"
     done
     echo; hr
     hint "$(_t 'Номер — переключить (можно несколько через пробел) · a — все в группе · Enter — назад к группам' 'Number — toggle (several separated by spaces) · a — whole group · Enter — back to groups')"
+    [[ -n $hv ]] && hint "$(_t 'vN — выбрать версии (Python, Node.js, JDK, Go, .NET)' 'vN — choose versions (Python, Node.js, JDK, Go, .NET)')"
     read -r -p "${B}›${RS} $(_t Выбор Choice): " line; line=${line//,/ }
     [[ -z ${line// /} ]] && return 0
     for n in $line; do
       if [[ $n == a || $n == A ]]; then group_toggle "$g"
+      elif [[ $n =~ ^[vVмМ]([0-9]+)$ ]] && (( BASH_REMATCH[1] >= 1 && BASH_REMATCH[1] <= ${#keys[@]} )) && has_vers "${keys[BASH_REMATCH[1]-1]}"; then
+        ver_screen "${keys[BASH_REMATCH[1]-1]}"
       elif [[ $n =~ ^[0-9]+$ && $n -ge 1 && $n -le ${#keys[@]} ]]; then k=${keys[n-1]}; SEL[$k]=$((1 - SEL[$k]))
       fi
     done
@@ -231,9 +305,7 @@ choose_env() { # шаг «Инструменты»
       else msg="$(_t "Неизвестный пункт" "Unknown option"): $n"; fi
     done
   done
-  ENV_ARGS=(); local k
-  if all_selected; then ENV_ARGS=(--full)
-  else for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]} -eq 1 ]] && ENV_ARGS+=("--$k"); done; fi
+  env_args
   return 0
 }
 tools_summary() { if all_selected; then echo "Full package ($(_t "все" "all") $(selected_count)) + $(_t "базовая группа" "base group")"; else echo "$(_t "выбрано" "selected") $(selected_count) / ${#STACK_KEYS[@]} + $(_t "базовая группа" "base group")"; fi; }
@@ -309,19 +381,22 @@ ui_confirm() {
 }
 
 # ───────────────────────── инструменты: дерево групп (TUI) ─────────────────────────
-TROWS=(); declare -A EXP=()
+TROWS=(); declare -A EXP=() EXPK=()   # EXPK — раскрытые списки версий у стеков
 tools_rows() {
-  local g k
+  local g k v
   TROWS=(base full)
   for g in "${!GROUP_NAMES[@]}"; do
     TROWS+=("g:$g")
-    if (( ${EXP[$g]:-0} )); then for k in ${GROUP_KEYS[$g]}; do TROWS+=("k:$g:$k"); done; fi
+    if (( ${EXP[$g]:-0} )); then for k in ${GROUP_KEYS[$g]}; do
+      TROWS+=("k:$g:$k")
+      if (( ${EXPK[$k]:-0} )) && has_vers "$k"; then for v in ${VER_OPTS[$k]}; do TROWS+=("v:$g:$k:$v"); done; fi
+    done; fi
   done
   TUI_N=${#TROWS[@]}
   return 0
 }
 _tools_row() {
-  local r=${TROWS[$1]} g k
+  local r=${TROWS[$1]} g k v
   R_MC=$T_G
   case $r in
     base) R_MARK="[x]"; R_MC=$T_DM; R_OFF=1
@@ -330,13 +405,17 @@ _tools_row() {
           R_TEXT="Full package — $(_t "все группы целиком" "all groups")"; R_NOTE="$(_t выбрано selected) $(selected_count)/${#STACK_KEYS[@]}" ;;
     g:*)  g=${r#g:}; group_count "$g"; R_MARK="[$(group_mark "$g")]"
           if (( ${EXP[$g]:-0} )); then R_TEXT="▾ ${GROUP_NAMES[g]}"; else R_TEXT="▸ ${GROUP_NAMES[g]}"; fi; R_NOTE="$GN/$GT" ;;
-    k:*)  k=${r##*:}; if [[ ${SEL[$k]:-0} -eq 1 ]]; then R_MARK="    [x]"; else R_MARK="    [ ]"; fi; R_TEXT=${STACK_LABEL[$k]} ;;
+    k:*)  k=${r##*:}; if [[ ${SEL[$k]:-0} -eq 1 ]]; then R_MARK="    [x]"; else R_MARK="    [ ]"; fi; R_TEXT=${STACK_LABEL[$k]}
+          if has_vers "$k"; then if (( ${EXPK[$k]:-0} )); then R_TEXT="▾ $R_TEXT"; else R_TEXT="▸ $R_TEXT"; fi; R_NOTE=$(ver_summary "$k"); fi ;;
+    v:*)  k=${r#v:*:}; v=${k#*:}; k=${k%%:*}
+          if ver_on "$k" "$v"; then R_MARK="        [x]"; else R_MARK="        [ ]"; fi; R_TEXT="${VER_NAME[$k]} $v"
+          [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && R_NOTE="★ $(_t "по умолчанию" "default")" ;;
   esac
   return 0
 }
 _tools_find() { local i; for i in "${!TROWS[@]}"; do [[ ${TROWS[i]} == "$1" ]] && { CUR=$i; return 0; }; done; return 0; }
 _tools_key() {
-  local r=${TROWS[CUR]} g k
+  local r=${TROWS[CUR]} g k v
   case $KEY in
     ENTER) return 1 ;;
     ESC) return 2 ;;
@@ -345,17 +424,22 @@ _tools_key() {
         full) if all_selected; then set_all 0; else set_all 1; fi ;;
         g:*) group_toggle "${r#g:}" ;;
         k:*) k=${r##*:}; SEL[$k]=$(( 1 - ${SEL[$k]:-0} )) ;;
+        v:*) k=${r#v:*:}; ver_toggle "${k%%:*}" "${k#*:}" ;;
       esac ;;
-    RIGHT) if [[ $r == g:* ]]; then EXP[${r#g:}]=1; tools_rows; fi ;;
+    RIGHT) if [[ $r == g:* ]]; then EXP[${r#g:}]=1; tools_rows
+           elif [[ $r == k:* ]] && has_vers "${r##*:}"; then EXPK[${r##*:}]=1; tools_rows; fi ;;
     LEFT)
       if [[ $r == g:* ]]; then EXP[${r#g:}]=0; tools_rows
+      elif [[ $r == v:* ]]; then k=${r#v:}; g=${k%%:*}; k=${k#*:}; k=${k%%:*}; EXPK[$k]=0; tools_rows; _tools_find "k:$g:$k"
+      elif [[ $r == k:* ]] && (( ${EXPK[${r##*:}]:-0} )); then EXPK[${r##*:}]=0; tools_rows
       elif [[ $r == k:* ]]; then g=${r#k:}; g=${g%%:*}; EXP[$g]=0; tools_rows; _tools_find "g:$g"; fi ;;
     CHAR)
       case $KCH in
+        d|D|в|В|'*') [[ $r == v:* ]] && { k=${r#v:*:}; ver_default "${k%%:*}" "${k#*:}"; } ;;
         a|A|ф|Ф) if all_selected; then set_all 0; else set_all 1; fi ;;
         +|=) for g in "${!GROUP_NAMES[@]}"; do EXP[$g]=1; done; tools_rows ;;
-        -|_) [[ $r == k:* ]] && { g=${r#k:}; r="g:${g%%:*}"; }
-             for g in "${!GROUP_NAMES[@]}"; do EXP[$g]=0; done; tools_rows; _tools_find "$r" ;;
+        -|_) [[ $r == [kv]:* ]] && { g=${r#?:}; r="g:${g%%:*}"; }
+             for g in "${!GROUP_NAMES[@]}"; do EXP[$g]=0; done; EXPK=(); tools_rows; _tools_find "$r" ;;
       esac ;;
   esac
   return 0
@@ -367,13 +451,11 @@ step_tools() {
   if (( TUI )); then
     TUI_STEP=3; TUI_TITLE="$(_t "Набор инструментов" "Tool set")"; TUI_INFO=()
     tui_info_add "$(_t "Отметьте группы или отдельные инструменты. Базовая группа ставится всегда." "Select groups or single tools. The base group is always installed.")" "$T_DM"
-    TUI_FOOT="$(_t "Пробел — отметить · → ← — раскрыть/свернуть · a — всё · + − — все группы · Enter — далее · Esc — назад" "Space — toggle · → ← — expand/collapse · a — all · + − — all groups · Enter — next · Esc — back")"
+    TUI_FOOT="$(_t "Пробел — отметить · → ← — раскрыть/свернуть (у ▸ стека — версии) · d — версия по умолчанию · a — всё · + − — все группы · Enter — далее · Esc — назад" "Space — toggle · → ← — expand/collapse (▸ stack — versions) · d — default version · a — all · + − — all groups · Enter — next · Esc — back")"
     tools_rows
     if ! tui_list _tools_row "$TUI_N" _tools_key 1; then TUI_FOOT=""; TUI_INFO=(); return 1; fi
     TUI_FOOT=""; TUI_INFO=()
-    ENV_ARGS=(); local k
-    if all_selected; then ENV_ARGS=(--full)
-    else for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]} -eq 1 ]] && ENV_ARGS+=("--$k"); done; fi
+    env_args
     return 0
   fi
   choose_env

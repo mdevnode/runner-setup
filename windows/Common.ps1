@@ -227,6 +227,12 @@ function Save-File([string]$Url, [string]$Path) {
     Write-CmdResult 'ok' ([pscustomobject]@{ Code = 0; Seconds = $sw.Elapsed.TotalSeconds; Tail = @() })
 }
 
+# Проверка SHA-256 скачанного файла; при несовпадении или пустом хэше — ошибка
+function Assert-Sha256([string]$Path, [string]$Expected) {
+    $got = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
+    if (-not $Expected -or $got -ne $Expected.Trim().ToUpperInvariant()) { throw "Контрольная сумма не совпала: $Path (ожидалось '$Expected', получено $got)" }
+}
+
 # ---------- каталог, учётная запись, Docker ----------
 
 # Имя раннера (-Folder): только строчная латиница, цифры и тире
