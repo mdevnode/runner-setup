@@ -1,12 +1,16 @@
 ﻿<#
 .SYNOPSIS  GitHub Actions self-hosted runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
-  .\GitHub-Runner.ps1 -Action Install -Url https://github.com/OWNER/REPO -Token TOKEN [-Mode Native|Docker] [-ContainerOs Linux|Windows]
+  .\GitHub-Runner.ps1 -Action Install (-Repo OWNER/REPO|ССЫЛКА | -Url https://github.com/OWNER/REPO) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral] [-DockerSocket] [-ContainerOs Linux|Windows]
-  .\GitHub-Runner.ps1 -Action Remove -Token REMOVE_TOKEN [-Dir PATH | -Folder NAME]
+  .\GitHub-Runner.ps1 -Action Remove [-Token REMOVE_TOKEN | -Repo ...] [-Dir PATH | -Folder NAME]
 .NOTES
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\github; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
-  Токен: -Token или RUNNER_TOKEN; пароль учётной записи: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
+  -Repo: ссылка или owner/repo; из неё — URL регистрации, имя раннера и папка ~\git-runner\<owner-repo>\github.
+  Токен: -Token или RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
+  Пароль учётной записи: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
+  -Ephemeral: одно задание на регистрацию; задача планировщика регистрирует раннер заново перед каждым заданием (нужен
+  токен API или вход gh), в Docker-режиме — каждый раз новый контейнер. Без токена API — одно задание и снятие с регистрации.
   Docker-режим запускает Linux-контейнер (Docker Desktop, режим Linux containers).
 #>
 [CmdletBinding()]
@@ -15,6 +19,7 @@ param(
     [ValidateSet('Native','Docker')][string]$Mode = 'Native',
     [ValidateSet('Linux','Windows')][string]$ContainerOs = 'Linux',
     [string]$Url,
+    [string]$Repo = '',
     [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
     [string]$Labels = '',
@@ -29,19 +34,29 @@ param(
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
 $ServicePassword = Get-ServicePassword $ServicePasswordFile
-if (-not $Token) { throw 'Нужен -Token (или RUNNER_TOKEN)' }
+$ri = Resolve-RepoParams $Repo 'github' $PSBoundParameters ([ref]$Url) ([ref]$Name) ([ref]$Folder)
+if ($ri -and -not $PSBoundParameters.ContainsKey('Folder') -and -not $Dir) { $PSBoundParameters['Folder'] = $Folder }
 if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
 if ($Action -eq 'Install') { Assert-RunnerNotExists 'github' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
 $Dir = Resolve-RunnerDir 'github' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')
 $container = "github-runner-$(Get-SafeName $Name)"
+$task = "github-runner-eph-$id"
 
 switch ($Action) {
     'Install' {
         if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
-        if (-not $Url) { throw 'Нужен -Url' }
+        if (-not $Url) { throw 'Нужен -Url или -Repo' }
+        $tg = Get-RegTarget 'github' $ri $Url
+        $api = ''
+        if ($Ephemeral) {
+            $api = Get-ForgeApiToken 'github' $tg.Server
+            if (-not $api) { Write-Warn (L 'Для перерегистрации после каждого задания нужен токен API (RUNNER_API_TOKEN) или вход gh. Без него раннер выполнит одно задание и снимется с регистрации.' 'Re-registration after each job needs an API token (RUNNER_API_TOKEN) or a gh login. Without it the runner takes one job and unregisters.') }
+        }
+        if (-not $api) { $Token = Resolve-RegToken $Token 'github' $tg $Name }
+        $sec = @{ RUNNER_API_TOKEN = $api; T_PLAT = 'github'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
         New-Item -ItemType Directory -Force $Dir | Out-Null
-        Write-Step "Каталог раннера: $Dir (режим $Mode)"
+        Write-Step "Каталог раннера: $Dir (режим $Mode$(if ($api) { ', ephemeral' }))"
         $ver = Get-LatestGitHubTag 'actions/runner'
         if ($Mode -eq 'Native') {
             if (-not (Test-Path "$Dir\config.cmd")) {
@@ -50,20 +65,35 @@ switch ($Action) {
                 Expand-Archive $zip -DestinationPath $Dir -Force; Remove-Item $zip
             }
             Grant-DirAccess $Dir $ServiceUser
-            $cfg = @('--unattended','--replace','--url',$Url,'--name',$Name,'--runasservice')
-            if ($ServiceUser) { $cfg += @('--windowslogonaccount',$ServiceUser); }
-            if ($Labels)    { $cfg += @('--labels',$Labels) }
-            if ($Group)     { $cfg += @('--runnergroup',$Group) }
-            if ($Ephemeral) { $cfg += '--ephemeral' }
-            Write-Step 'Регистрирую раннер и устанавливаю службу'
-            Push-Location $Dir
-            # Токен и пароль — через окружение (ACTIONS_RUNNER_INPUT_*), а не аргументами: так они не видны в списке процессов
-            $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
-            if ($ServiceUser -and $ServicePassword) { $env:ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD = $ServicePassword }
-            try { & .\config.cmd @cfg; if ($LASTEXITCODE) { throw "config.cmd завершился с кодом $LASTEXITCODE" } }
-            finally { Pop-Location; Remove-Item Env:\ACTIONS_RUNNER_INPUT_TOKEN, Env:\ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD -ErrorAction SilentlyContinue }
-            Set-Marker $Dir 'native'
-            Get-Service 'actions.runner.*' | Format-Table Name, Status
+            $base = @('--unattended','--replace','--url',$Url,'--name',$Name)
+            if ($Labels)    { $base += @('--labels',$Labels) }
+            if ($Group)     { $base += @('--runnergroup',$Group) }
+            if ($api) {
+                # Одноразовый: задача планировщика от учётной записи службы (или SYSTEM) — регистрация перед каждым заданием
+                Write-Step (L "Одноразовый раннер: задача $task регистрирует его перед каждым заданием" "Ephemeral runner: task $task registers it before each job")
+                $body = @"
+        Remove-Item -Recurse -Force _work, .runner, .credentials, .credentials_rsaparams -ErrorAction SilentlyContinue
+        `$env:ACTIONS_RUNNER_INPUT_TOKEN = Get-RegTokenNow
+        try { & .\config.cmd $(ConvertTo-PsArray ($base + '--ephemeral')) } finally { Remove-Item Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
+        if (`$LASTEXITCODE) { throw "config.cmd: `$LASTEXITCODE" }
+        & .\run.cmd
+"@
+                Install-EphemeralTask $task $ServiceUser $ServicePassword $Dir $body $sec
+                Set-Marker $Dir 'native' '' $task
+            } else {
+                $cfg = $base + @('--runasservice')
+                if ($ServiceUser) { $cfg += @('--windowslogonaccount',$ServiceUser); }
+                if ($Ephemeral) { $cfg += '--ephemeral' }
+                Write-Step 'Регистрирую раннер и устанавливаю службу'
+                Push-Location $Dir
+                # Токен и пароль — через окружение (ACTIONS_RUNNER_INPUT_*), а не аргументами: так они не видны в списке процессов
+                $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
+                if ($ServiceUser -and $ServicePassword) { $env:ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD = $ServicePassword }
+                try { & .\config.cmd @cfg; if ($LASTEXITCODE) { throw "config.cmd завершился с кодом $LASTEXITCODE" } }
+                finally { Pop-Location; Remove-Item Env:\ACTIONS_RUNNER_INPUT_TOKEN, Env:\ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD -ErrorAction SilentlyContinue }
+                Set-Marker $Dir 'native'
+                Get-Service 'actions.runner.*' | Format-Table Name, Status
+            }
         } else {
             $win = ($ContainerOs -eq 'Windows')
             Assert-Docker $ContainerOs.ToLower()
@@ -75,19 +105,57 @@ switch ($Action) {
             New-Item -ItemType Directory -Force "$Dir\build" | Out-Null
             Copy-Item (Join-Path $PSScriptRoot "..\docker\$src\*") "$Dir\build" -Force
             Invoke-Docker build -t $img --build-arg "RUNNER_VERSION=$ver" --build-arg "ARCH=$arch" "$Dir\build"
-            New-Item -ItemType Directory -Force "$Dir\data" | Out-Null
-            Write-EnvFile "$Dir\.env" @("RUNNER_URL=$Url","RUNNER_TOKEN=$Token","RUNNER_NAME=$Name","RUNNER_LABELS=$Labels","RUNNER_GROUP=$Group","RUNNER_EPHEMERAL=$([int][bool]$Ephemeral)")
-            $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:$mnt")
-            if ($DockerSocket -and -not $win) { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock','--group-add','0') }
+            $sock = @()
+            if ($DockerSocket -and -not $win) { $sock = @('-v','/var/run/docker.sock:/var/run/docker.sock','--group-add','0') }
             elseif ($DockerSocket) { Write-Warn '-DockerSocket не применяется к Windows-контейнерам' }
             docker rm -f $container *> $null
-            Invoke-Docker @run $img
-            Set-Marker $Dir 'docker' $container
-            Write-Step "Готово: docker logs -f $container"
+            if ($api) {
+                # Каждое задание — новый контейнер (docker run --rm) с новой регистрацией; кэша между заданиями нет
+                Write-Step (L "Одноразовый раннер: задача $task запускает новый контейнер на каждое задание" "Ephemeral runner: task $task starts a new container for each job")
+                $envf = Join-Path (Get-EphemeralDir $task) 'run.env'
+                $static = @("RUNNER_URL=$Url", "RUNNER_NAME=$Name", "RUNNER_LABELS=$Labels", "RUNNER_GROUP=$Group", 'RUNNER_EPHEMERAL=1')
+                $body = @"
+        docker rm -f $(ConvertTo-PsLiteral $container) *> `$null
+        `$t = Get-RegTokenNow
+        [IO.File]::WriteAllLines($(ConvertTo-PsLiteral $envf), [string[]]($(ConvertTo-PsArray $static) + "RUNNER_TOKEN=`$t"))
+        try { & docker run --rm --name $(ConvertTo-PsLiteral $container) --env-file $(ConvertTo-PsLiteral $envf) @($(ConvertTo-PsArray $sock)) $(ConvertTo-PsLiteral $img) }
+        finally { Remove-Item $(ConvertTo-PsLiteral $envf) -Force -ErrorAction SilentlyContinue }
+"@
+                Install-EphemeralTask $task '' '' $Dir $body $sec
+                Set-Marker $Dir 'docker' $container $task
+            } else {
+                New-Item -ItemType Directory -Force "$Dir\data" | Out-Null
+                Write-EnvFile "$Dir\.env" @("RUNNER_URL=$Url","RUNNER_TOKEN=$Token","RUNNER_NAME=$Name","RUNNER_LABELS=$Labels","RUNNER_GROUP=$Group","RUNNER_EPHEMERAL=$([int][bool]$Ephemeral)")
+                $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:$mnt") + $sock
+                Invoke-Docker @run $img
+                Set-Marker $Dir 'docker' $container
+                Write-Step "Готово: docker logs -f $container"
+            }
         }
     }
     'Remove' {
         if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
+        $eu = Get-Marker $Dir 'EPHEMERAL'
+        if ($eu) {
+            # Одноразовый: остановить задачу и снять текущую (ожидающую задание) регистрацию через API
+            $s = Remove-EphemeralTask $eu
+            $c = Get-Marker $Dir 'CONTAINER'; if ($c -and (Test-DockerReady)) { docker rm -f $c *> $null }
+            Stop-ProcessUnder $Dir
+            $ok = $false
+            if ($s -and $s.RUNNER_API_TOKEN) {
+                $env:RUNNER_API_TOKEN = $s.RUNNER_API_TOKEN
+                try { $ok = Remove-ForgeRunner 'github' $s.T_SERVER $s.T_PATH $s.R_NAME } finally { Remove-Item Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue }
+            }
+            if ($ok) { Write-Step (L 'Регистрация снята' 'Registration removed') }
+            else { Write-Warn (L 'Регистрацию не удалось снять через API: удалите раннер в Settings → Actions → Runners (одноразовые офлайн-раннеры GitHub удаляет сам через сутки)' 'Could not remove the registration via the API: delete the runner in Settings → Actions → Runners (GitHub removes offline ephemeral runners itself after a day)') }
+            Write-Step "Раннер удалён (каталог $Dir оставлен)"
+            return
+        }
+        if (-not $Token) {   # remove-токен: задан или через API / gh
+            $tg = Get-RegTarget 'github' $ri $Url
+            if ($tg.Path -and (Get-ForgeAuthKind 'github' $tg.Server)) { $Token = Get-ForgeRegToken 'github' $tg.Server $tg.Path $Name 'remove-token' }
+            if (-not $Token) { throw (L 'Нужен -Token (remove-токен) или -Url/-Repo с токеном API / входом gh' 'Need -Token (remove token) or -Url/-Repo with an API token / gh login') }
+        }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
             $c = Get-Marker $Dir 'CONTAINER'
             if (Test-DockerReady) {

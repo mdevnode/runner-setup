@@ -1,13 +1,16 @@
 ﻿<#
 .SYNOPSIS  GitLab Runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
-  .\GitLab-Runner.ps1 -Action Install -Url https://gitlab.example.com -Token glrt-XXXX [-Mode Native|Docker] [-ContainerOs Linux|Windows]
+  .\GitLab-Runner.ps1 -Action Install (-Repo ССЫЛКА|group/project | -Url https://gitlab.example.com) [-Token glrt-XXXX] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker] [-DockerSocket]
   .\GitLab-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitlab; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN (при регистрации передаётся через окружение CI_SERVER_TOKEN, а не аргументом); пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
   -DockerSocket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
+  -Repo: ссылка или group/project; из неё — сервер, имя и папка ~\git-runner\<group-project>\gitlab. Без -Token раннер проекта
+  создаётся через API (RUNNER_API_TOKEN: личный токен со scope create_runner, роль Maintainer) и получает свой glrt-токен.
+  Одноразового режима у GitLab Runner нет: чистую среду на каждое задание даёт executor docker.
   Без -ServiceUser служба работает от LocalSystem. В Docker-режиме executor: shell или docker (Linux-контейнеры).
 #>
 [CmdletBinding()]
@@ -16,6 +19,7 @@ param(
     [ValidateSet('Native','Docker')][string]$Mode = 'Native',
     [ValidateSet('Linux','Windows')][string]$ContainerOs = 'Linux',
     [string]$Url = 'https://gitlab.com',
+    [string]$Repo = '',
     [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
     [ValidateSet('shell','docker-windows','docker')][string]$Executor = 'shell',
@@ -29,6 +33,8 @@ param(
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
 $ServicePassword = Get-ServicePassword $ServicePasswordFile
+$ri = Resolve-RepoParams $Repo 'gitlab' $PSBoundParameters ([ref]$Url) ([ref]$Name) ([ref]$Folder)
+if ($ri -and -not $PSBoundParameters.ContainsKey('Folder') -and -not $Dir) { $PSBoundParameters['Folder'] = $Folder }
 if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
 if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitlab' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
@@ -42,7 +48,7 @@ $exe = 'C:\GitLab-Runner\gitlab-runner.exe'
 switch ($Action) {
     'Install' {
         if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
-        if (-not $Token) { throw 'Нужен -Token (или RUNNER_TOKEN)' }
+        $Token = Resolve-RegToken $Token 'gitlab' (Get-RegTarget 'gitlab' $ri $Url) $Name
         New-Item -ItemType Directory -Force $cfgDir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"
         if (-not $Image) { $Image = if ($Mode -eq 'Docker') { 'alpine:latest' } else { 'mcr.microsoft.com/windows/servercore:ltsc2022' } }

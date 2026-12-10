@@ -413,12 +413,41 @@ function Step-Tools { if ($script:Tui) { return (Select-ToolsTui) }; Select-Tool
 
 # ───────────────────────── шаги мастера ─────────────────────────
 $script:W = @{}    # состояние мастера
+# Путь «по ссылке»: ссылка или owner/repo → площадка, сервер, имя раннера, папка ($w.Repo, $w.Sys). $false — назад.
+function Step-Repo {
+    $w = $script:W
+    while ($true) {
+        Reset-Form
+        Add-FormField text (T 'Ссылка на репозиторий или owner/repo' 'Repository link or owner/repo') ([string]$w.RepoRef) -Required -Hint 'https://github.com/owner/repo · https://gitlab.com/group/project · https://gitea.example.com/owner/repo · owner/repo'
+        Add-FormField choice (T 'Сервис' 'Service') $(if ($w.RepoHint) { $w.RepoHint } else { 'auto' }) -Options 'auto/github/gitlab/gitea' -Hint (T 'auto — по ссылке; короткая форма owner/repo — GitHub. Для своего сервера с «безликим» адресом выберите явно.' 'auto — from the link; the short form owner/repo means GitHub. For a self-hosted server with a neutral host name choose explicitly.')
+        $script:FormCheck = {
+            $r = ConvertFrom-RepoRef ([string]$script:Fields[0].Value) ([string]$script:Fields[1].Value)
+            if ($r.Ok) { return $true }
+            $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false
+        }
+        if (-not (Invoke-Form '1' (T 'Репозиторий' 'Repository'))) { return $false }
+        $w.RepoRef = [string](Get-FieldValue 0); $w.RepoHint = [string](Get-FieldValue 1)
+        $r = ConvertFrom-RepoRef $w.RepoRef $w.RepoHint
+        if (-not $r.Ok) { continue }
+        $svc = @{ github = 'GitHub'; gitlab = 'GitLab'; gitea = 'Gitea / Forgejo' }[$r.Plat]
+        $tgt = $(if ($r.Plat -eq 'gitlab') { T 'проект' 'project' } else { T 'репозиторий' 'repository' })
+        foreach ($l in @("$(T 'Сервис' 'Service'): $svc", "$(T 'Сервер' 'Server'): $($r.Server)", "$(T 'Регистрация' 'Registration'): $tgt $($r.Path)",
+                "$(T 'Имя раннера' 'Runner name'): $($r.Name)", "$(T 'Каталог' 'Directory'): ~\git-runner\$($r.Name)\$($r.Plat)")) { $script:UiInfo.Add($l) }
+        if (-not (Invoke-Menu '=1' (T 'Что получилось из ссылки' 'What the link gives') '1' @("1|$(T 'Продолжить' 'Continue')||", "2|$(T 'Изменить ссылку' 'Change the link')||"))) { continue }
+        if ($script:MenuKey -ne '1') { continue }
+        $w.Repo = $r
+        $w.Sys = @{ github = '1'; gitlab = '2'; gitea = '3' }[$r.Plat]
+        return $true
+    }
+}
 # Шаг 1: площадка и действие. $false — выход.
 function Step-Platform {
     $w = $script:W
     while ($true) {
-        $ok = Invoke-Menu '1' (T 'Куда подключаем раннер?' 'Where should the runner connect?') '' @(
-            '1|GitHub Actions||', '2|GitLab Runner||', '3|Gitea / Forgejo||',
+        $w.Repo = $null
+        $ok = Invoke-Menu '1' (T 'Куда подключаем раннер?' 'Where should the runner connect?') 'r' @(
+            "r|$(T 'По ссылке на репозиторий' 'By repository link')|$(T 'GitHub, GitLab, Gitea — по умолчанию' 'GitHub, GitLab, Gitea — default')|",
+            "1|GitHub Actions|$(T 'вручную: URL, имя, токен' 'manual: URL, name, token')|", "2|GitLab Runner|$(T 'вручную' 'manual')|", "3|Gitea / Forgejo|$(T 'вручную' 'manual')|",
             "4|$(T 'Только подготовить окружение (без раннера)' 'Only prepare the environment (no runner)')||",
             "5|$(T 'Удалить раннер' 'Remove a runner')||",
             "6|$(T 'Раннер внутри WSL (Linux в Windows)' 'Runner inside WSL (Linux on Windows)')||",
@@ -426,6 +455,7 @@ function Step-Platform {
         if (-not $ok -or $script:MenuKey -eq '0') { return $false }
         $c = $script:MenuKey
         $w.Sys = $c; $w.Action = 'install'
+        if ($c -eq 'r') { if (-not (Step-Repo)) { continue } }
         if ($c -eq '6') { $w.Action = 'wsl'; return $true }
         if ($c -eq '4') { $w.Action = 'prepare'; return $true }
         if ($c -eq '5') {
@@ -593,14 +623,17 @@ function Step-Place {
             2 {
                 $profile_ = if ($r.ServiceUser) { Join-Path "$env:SystemDrive\Users" ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
                 $script:UiInfo.Add((T 'В Docker-режиме файлы лежат в подпапке docker.' 'In Docker mode the files are in the docker subfolder.'))
-                if (-not (Invoke-Menu '=2' (T 'Каталог раннера' 'Runner directory') '1' @(
-                        "1|$profile_\runner|$(T 'по умолчанию' 'default')|",
+                $rp = $w.Repo
+                if (-not (Invoke-Menu '=2' (T 'Каталог раннера' 'Runner directory') $(if ($rp) { 'r' } else { '1' }) @(
+                        "r|$profile_\git-runner\$(if ($rp) { $rp.Name })\$($w.Plat)|$(T 'по ссылке' 'from the link')|$(if (-not $rp) { 'off' })",
+                        "1|$profile_\runner|$(if (-not $rp) { T 'по умолчанию' 'default' })|",
                         "2|$profile_\git-runner\<$(T 'имя' 'name')>\$($w.Plat)||",
                         "3|$(T 'Свой путь' 'Custom path')||"))) {
                     if ($r.Mode -eq 'Docker') { $s = 0 } else { $s = 1 }; continue
                 }
                 $r.Remove('Folder'); $r.Remove('Dir'); $w.DirDesc = "$profile_\runner"
-                if ($script:MenuKey -eq '2') {
+                if ($script:MenuKey -eq 'r') { $r.Folder = $rp.Name; $w.DirDesc = "$profile_\git-runner\$($rp.Name)\$($w.Plat)" }
+                elseif ($script:MenuKey -eq '2') {
                     Reset-Form
                     Add-FormField name (T 'Имя раннера (папка)' 'Runner name (folder)') '' -Required -Hint (T 'Только строчная латиница, цифры и тире: остальные символы не вводятся, заглавные становятся строчными.' 'Lowercase Latin letters, digits and dashes only: other characters are not typed, capitals become lowercase.')
                     if (-not (Invoke-Form '=2' (T 'Имя раннера' 'Runner name'))) { continue }
@@ -617,8 +650,90 @@ function Step-Place {
     }
 }
 
+# Одноразовый раннер: кратко о плюсах и минусах (то же — в README)
+function Get-EphHint { T 'Одно задание на регистрацию, затем раннер регистрируется заново: каждое задание в чистой среде (в Docker — новый контейнер), но без кэша между заданиями (зависимости, Docker-слои, _work) — сборки дольше.' 'One job per registration, then the runner registers again: every job starts clean (a new container in Docker mode), but nothing is cached between jobs (dependencies, Docker layers, _work), so builds take longer.' }
+# Путь «по ссылке»: токен API / вход gh / токен регистрации — проверяются сразу. $false — назад.
+function Step-RegisterRepo {
+    $w = $script:W; $rp = $w.Repo; $old = $w.Reg; if (-not $old) { $old = @{} }
+    $docker = ($w.Place.Mode -eq 'Docker')
+    $lin = $docker -and ($w.Place.ContainerOs -ne 'Windows')
+    $script:RegLin = $lin
+    $tokHint = T 'Ввод скрыт; в скрипт токен уходит через окружение, в запросы — внутри процесса, не аргументом.' 'Input is hidden; the token goes to the script via the environment and to requests inside the process, never as an argument.'
+    $sockHint = T 'Нужно для docker-задач в workflow.' 'Needed for docker jobs in workflows.'
+    Reset-Form
+    switch ($w.Sys) {
+        '1' {
+            $ghn = ''; if (Test-GhLoggedIn $rp.Server) { $ghn = ' ' + (T 'Сейчас вход в gh выполнен — можно оставить пустым.' 'gh is logged in now — you can leave it empty.') }
+            $script:UiInfo.Add((T 'Токен регистрации будет получен автоматически.' 'The registration token will be fetched automatically.') + $ghn)
+            Add-FormField secret (T 'Токен API (PAT)' 'API token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или registration-токен ниже.' 'Fine-grained: this repository, Administration — Read and write (classic: repo). Empty — via gh or the registration token below.') + ' ' + $tokHint)
+            Add-FormField secret (T 'Registration-токен' 'Registration token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет токена API и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа).' 'Only without an API token and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).')
+            Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно.' 'Optional.')
+            Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
+            Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
+            $script:FormShow = { param($i) ($i -ne 4) -or $script:RegLin }
+        }
+        '2' {
+            $script:UiInfo.Add((T 'С личным токеном раннер проекта будет создан через API, его glrt-токен получим автоматически.' 'With a personal token the project runner is created via the API and its glrt token is fetched automatically.'))
+            $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
+            $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
+            Add-FormField secret (T 'Личный токен (scope create_runner)' 'Personal token (create_runner scope)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Роль Maintainer в проекте. Пусто — glrt-токен ниже.' 'Maintainer role in the project. Empty — the glrt token below.') + ' ' + $tokHint)
+            Add-FormField secret (T 'Runner-токен (glrt-...)' 'Runner token (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена: Settings → CI/CD → Runners → New project runner.' 'Only without a personal token: Settings → CI/CD → Runners → New project runner.')
+            Add-FormField choice 'Executor' $ex -Options $opts -Hint (T 'shell — задания прямо в системе; docker — каждое задание в новом контейнере (одноразового режима у GitLab нет, чистоту даёт docker).' 'shell — jobs run directly on the system; docker — each job in a new container (GitLab has no ephemeral mode; docker gives a clean environment).')
+            Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint (T 'Без него executor docker в контейнере не работает.' 'The docker executor in a container needs it.')
+            $script:FormShow = { param($i) if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
+        }
+        '3' {
+            $script:UiInfo.Add((T 'Токен регистрации будет получен автоматически.' 'The registration token will be fetched automatically.'))
+            Add-FormField secret (T 'Токен доступа (PAT)' 'Access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Права write:repository, вы — администратор репозитория. Пусто — токен регистрации ниже.' 'write:repository scope, you administer the repository. Empty — the registration token below.') + ' ' + $tokHint)
+            Add-FormField secret (T 'Registration-токен' 'Registration token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без токена доступа: Settings → Actions → Runners → Create new runner.' 'Only without an access token: Settings → Actions → Runners → Create new runner.')
+            $lab = $(if ($null -ne $old.Labels) { $old.Labels } elseif ($docker) { '' } else { 'windows:host' })
+            Add-FormField text (T 'Метки' 'Labels') $lab -Hint $(if ($docker) { T 'Пусто — метки образа по умолчанию.' 'Empty — image default labels.' } else { '' })
+            Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
+            Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
+            $script:FormShow = { param($i) ($i -ne 4) -or $script:RegLin }
+        }
+    }
+    $script:RegRepo = $rp; $script:RegSys = $w.Sys
+    $script:FormCheck = {
+        $rp = $script:RegRepo
+        $env:RUNNER_API_TOKEN = [string]$script:Fields[0].Value; $env:RUNNER_TOKEN = [string]$script:Fields[1].Value
+        try {
+            $kind = Get-ForgeAuthKind $rp.Plat $rp.Server
+            if (-not $kind) {
+                $script:FormErr = $(if ($script:RegSys -eq '1') { T 'Нужен токен API, вход в gh (gh auth login) или registration-токен' 'An API token, a gh login (gh auth login) or a registration token is needed' } else { T 'Нужен токен API или токен регистрации' 'An API token or a registration token is needed' })
+                $script:FormFocus = 0; return $false
+            }
+            if ($script:RegSys -eq '1' -and $script:Fields[3].Value -and $kind -eq 'reg') {
+                $script:FormErr = T 'Одноразовому раннеру GitHub нужен токен API или вход gh: registration-токен живёт час, а регистрироваться нужно перед каждым заданием' 'An ephemeral GitHub runner needs an API token or a gh login: a registration token lives one hour, but the runner registers before every job'
+                $script:FormFocus = 0; return $false
+            }
+            if ($kind -ne 'reg') { $e = Test-ForgeAccess $rp.Plat $rp.Server $rp.Path; if ($e) { $script:FormErr = $e; $script:FormFocus = 0; return $false } }
+            return $true
+        } finally { Remove-Item Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue }
+    }
+    if (-not (Invoke-Form '4' "$(T 'Доступ к репозиторию' 'Repository access') · $($rp.Path)")) { return $false }
+    Remove-Item Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
+    if (Get-FieldValue 0) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 0) }
+    if (Get-FieldValue 1) { $env:RUNNER_TOKEN = [string](Get-FieldValue 1) }
+    $p = @{ Repo = $w.RepoRef; Name = $rp.Name }   # URL, папку и площадку выводит сам скрипт из -Repo
+    switch ($w.Sys) {
+        '2' {
+            $p.Executor = [string](Get-FieldValue 2)
+            if ($lin -and $p.Executor -eq 'docker' -and (Get-FieldValue 3)) { $p.DockerSocket = $true }
+        }
+        default {
+            if (Get-FieldValue 2) { $p.Labels = [string](Get-FieldValue 2) }
+            if (Get-FieldValue 3) { $p.Ephemeral = $true }
+            if ($lin -and (Get-FieldValue 4)) { $p.DockerSocket = $true }
+        }
+    }
+    $w.Reg = $p; $w.RegUrl = $rp.Url
+    return $true
+}
 # Шаг 4: регистрация (токен вводится здесь, скрыто). $false — назад.
 function Step-Register {
+    if ($script:W.Repo) { return (Step-RegisterRepo) }
+    Remove-Item Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue
     $w = $script:W; $old = $w.Reg; if (-not $old) { $old = @{} }
     $docker = ($w.Place.Mode -eq 'Docker')
     $lin = $docker -and ($w.Place.ContainerOs -ne 'Windows')   # docker.sock есть только у Linux-контейнеров
@@ -634,7 +749,7 @@ function Step-Register {
             Add-FormField secret (T 'Registration-токен' 'Registration token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
             Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно.' 'Optional.')
-            Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral)
+            Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint ((Get-EphHint) + ' ' + (T 'Для перерегистрации нужен вход gh или путь «по ссылке» с токеном API.' 'Re-registration needs a gh login or the by-link path with an API token.'))
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
             $script:FormShow = { param($i) ($i -ne 5) -or $script:RegLin }
         }
@@ -656,8 +771,9 @@ function Step-Register {
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } elseif ($docker) { '' } else { 'windows:host' })
             Add-FormField text (T 'Метки' 'Labels') $lab -Hint $(if ($docker) { T 'Пусто — метки образа по умолчанию.' 'Empty — image default labels.' } else { '' })
+            Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
-            $script:FormShow = { param($i) ($i -ne 4) -or $script:RegLin }
+            $script:FormShow = { param($i) ($i -ne 5) -or $script:RegLin }
         }
     }
     if (-not (Invoke-Form '4' (T 'Регистрация раннера и токен' 'Runner registration and token'))) { return $false }
@@ -678,7 +794,8 @@ function Step-Register {
         }
         '3' {
             $p.Labels = [string](Get-FieldValue 3)
-            if ($lin -and (Get-FieldValue 4)) { $p.DockerSocket = $true }
+            if (Get-FieldValue 4) { $p.Ephemeral = $true }
+            if ($lin -and (Get-FieldValue 5)) { $p.DockerSocket = $true }
         }
     }
     $w.Reg = $p
@@ -700,6 +817,22 @@ function Step-RemoveToken {
     return $true
 }
 
+# Откуда возьмётся токен регистрации (для сводки; сами токены не показываются)
+function Get-TokenDesc {
+    $w = $script:W; $eph = [bool]$w.Reg.Ephemeral
+    if ($env:RUNNER_API_TOKEN) {
+        $t = T "получим через API (токен API введён, $($env:RUNNER_API_TOKEN.Length) симв., скрыт)" "fetched via the API (API token entered, $($env:RUNNER_API_TOKEN.Length) chars, hidden)"
+        if ($eph) { $t += T '; хранится в %ProgramData%\runner-setup (доступ: администраторы, SYSTEM, учётная запись раннера) для перерегистрации' '; kept in %ProgramData%\runner-setup (access: administrators, SYSTEM, the runner account) for re-registration' }
+        return $t
+    }
+    if ($env:RUNNER_TOKEN) { return (T "введён ($($env:RUNNER_TOKEN.Length) симв., скрыт)" "entered ($($env:RUNNER_TOKEN.Length) chars, hidden)") }
+    if ($w.Repo -and $w.Sys -eq '1') {
+        $t = T 'получим через gh (вход выполнен)' 'fetched via gh (logged in)'
+        if ($eph) { $t += T '; токен входа gh сохранится в %ProgramData%\runner-setup для перерегистрации' '; the gh login token is kept in %ProgramData%\runner-setup for re-registration' }
+        return $t
+    }
+    return (T 'не задан' 'not set')
+}
 # Строки сводки
 function Get-SummaryRows {
     $w = $script:W; $names = @{ '1' = 'GitHub Actions'; '2' = 'GitLab Runner'; '3' = 'Gitea / Forgejo' }
@@ -719,7 +852,9 @@ function Get-SummaryRows {
             $rows.Add(@((T 'Способ' 'Mode'), $(if ($w.Place.Mode -eq 'Docker') { "Docker ($(if ($w.Place.ContainerOs -eq 'Windows') { 'windows-runner' } else { 'linux-runner' }))" } else { T 'нативно (служба)' 'native (service)' })))
             $rows.Add(@((T 'Пользователь' 'User'), "$(if ($w.Place.ServiceUser) { $w.Place.ServiceUser } else { 'LocalSystem' })  ($kind)"))
             $rows.Add(@((T 'Каталог' 'Directory'), $w.DirDesc)); $rows.Add(@((T 'Инструменты' 'Tools'), (Get-ToolsSummary)))
-            $rows.Add(@('URL', $w.Reg.Url)); $rows.Add(@((T 'Токен' 'Token'), (T "введён ($($env:RUNNER_TOKEN.Length) симв., скрыт)" "entered ($($env:RUNNER_TOKEN.Length) chars, hidden)"))); $rows.Add(@((T 'Имя раннера' 'Runner name'), $w.Reg.Name))
+            $rows.Add(@('URL', $(if ($w.Repo) { $w.RegUrl } else { $w.Reg.Url }))); $rows.Add(@((T 'Токен' 'Token'), (Get-TokenDesc))); $rows.Add(@((T 'Имя раннера' 'Runner name'), $w.Reg.Name))
+            if ($w.Repo) { $rows.Add(@((T 'Репозиторий' 'Repository'), "$($w.Repo.Path) ($($w.Repo.Server))")) }
+            if ($w.Reg.Ephemeral) { $rows.Add(@('Ephemeral', (T 'да: новая регистрация на каждое задание, без кэша между заданиями' 'yes: a new registration for every job, no cache between jobs'))) }
             if ($w.Reg.Executor) { $rows.Add(@('Executor', $w.Reg.Executor)) }
             if ($w.Reg.Labels) { $rows.Add(@((T 'Метки' 'Labels'), $w.Reg.Labels)) }
         }
@@ -836,7 +971,7 @@ function Invoke-Wizard {
                 switch ($script:SumChoice) {
                     'run' { $script:Go = $true; return }
                     'cancel' { Stop-Tui; Write-Host (T 'Отменено.' 'Cancelled.'); return }
-                    'restart' { Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue; $st = 'platform' }
+                    'restart' { Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue; $st = 'platform' }
                     'back' { $edit = $true; $st = switch ($w.Action) { 'install' { 'register' } 'remove' { if ($w.Sys -eq '1') { 'remtoken' } else { 'place' } } default { 'tools' } } }
                     { $_ -in 'place', 'tools', 'register', 'remtoken' } { $edit = $true; $st = $script:SumChoice }
                 }
@@ -878,13 +1013,14 @@ function Invoke-Plan {
         Write-Warn (T "Раннер с таким именем и площадкой уже существует: $existing" "A runner with this name and platform already exists: $existing")
         Write-Host (T '  1) Выбрать другое имя' '  1) Choose another name'); Write-Host (T '  2) Удалить текущий раннер и установить заново' '  2) Remove the current runner and reinstall'); Write-Host (T '  0) Выход' '  0) Exit')
         switch (Read-Value (T 'Выбор' 'Choice') -Required) {
-            '1' { $p.Remove('Dir'); $p.Folder = Read-RunnerName (T 'Новое имя — строчная латиница, цифры, тире' 'New name — lowercase Latin letters, digits, dashes') }
+            '1' { $p.Remove('Dir'); $p.Folder = Read-RunnerName (T 'Новое имя — строчная латиница, цифры, тире' 'New name — lowercase Latin letters, digits, dashes'); if ($w.Repo) { $p.Name = $p.Folder } }
             '2' {
                 Assert-Placement $p
                 $rm = @{ Action = 'Remove' }
                 foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
                 $saved = $env:RUNNER_TOKEN
-                if ($w.Sys -eq '1') { $env:RUNNER_TOKEN = Read-Secret (T 'Remove-токен GitHub для удаления текущего раннера' 'GitHub remove token to delete the current runner') }
+                if (Test-AutoRemoveToken) { Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue; $rm.Repo = $w.RepoRef }
+                elseif ($w.Sys -eq '1') { $env:RUNNER_TOKEN = Read-Secret (T 'Remove-токен GitHub для удаления текущего раннера' 'GitHub remove token to delete the current runner') }
                 try { & "$WinDir\$($w.Script)" @rm } finally { $env:RUNNER_TOKEN = $saved }
             }
             default { return }
@@ -895,6 +1031,8 @@ function Invoke-Plan {
     Stage (T 'Готово' 'Done')
 }
 
+# GitHub, путь «по ссылке» с токеном API или входом gh: remove-токен скрипт получит сам
+function Test-AutoRemoveToken { $w = $script:W; return ([bool]$w.Repo -and $w.Sys -eq '1' -and ([bool]$env:RUNNER_API_TOKEN -or (Test-GhLoggedIn $w.Repo.Server))) }
 # TUI: этапы выполняются отдельными процессами, экран показывает шаги, команды и вывод; в конце — итог, который остаётся в консоли.
 # Возвращает код выхода.
 function Complete-Tui([bool]$Ok, [string]$Message = '') {
@@ -965,14 +1103,15 @@ Write-Step '$(T "Вход проверен" "Login verified")'
                 Reset-Form
                 Add-FormField name (T 'Новое имя раннера' 'New runner name') '' -Required -Hint (T 'Только строчная латиница, цифры и тире.' 'Lowercase Latin letters, digits and dashes only.')
                 if (-not (Invoke-Form '5' (T 'Другое имя' 'Another name'))) { return (Complete-Tui $false) }
-                $p.Remove('Dir'); $p.Folder = [string](Get-FieldValue 0)
+                $p.Remove('Dir'); $p.Folder = [string](Get-FieldValue 0); if ($w.Repo) { $p.Name = $p.Folder }   # иначе регистрация заменит раннер с прежним именем
                 $script:PgPhases[$ph].Title = "$(T 'Установка раннера' 'Runner install') ($($p.Folder))"
             }
             '2' {
                 $rm = @{ Action = 'Remove' }
                 foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
                 $saved = $env:RUNNER_TOKEN
-                if ($w.Sys -eq '1') {
+                if (Test-AutoRemoveToken) { Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue; $rm.Repo = $w.RepoRef }
+                elseif ($w.Sys -eq '1') {
                     $t = Read-RemoveToken (T 'Remove-токен для удаления текущего раннера' 'Remove token to delete the current runner')
                     if (-not $t) { return (Complete-Tui $false) }
                     $env:RUNNER_TOKEN = $t
@@ -1001,6 +1140,6 @@ try {
     throw
 } finally {
     Stop-Tui
-    Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN, Env:\RS_NEW_PW -ErrorAction SilentlyContinue   # не оставляем секреты в сессии
+    Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN, Env:\RS_NEW_PW -ErrorAction SilentlyContinue   # не оставляем секреты в сессии
 }
 exit $rc

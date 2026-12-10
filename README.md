@@ -107,6 +107,48 @@
 
 Сопоставление нашего стека с образами GitHub-hosted раннеров (Ubuntu 24.04, Windows Server 2025): [docs/hosted-image-comparison.md](docs/hosted-image-comparison.md).
 
+## Раннер по ссылке на репозиторий (путь по умолчанию)
+
+Первый пункт меню — **«По ссылке на репозиторий»**. Вместо площадки, URL и имени вводится одна строка: ссылка или короткая форма.
+
+| Ввод | Что получится |
+|---|---|
+| `https://github.com/owner/repo` (а также `…/tree/main`, `git@github.com:owner/repo.git`, `github.com/owner/repo`) | GitHub, регистрация на репозиторий `owner/repo` |
+| `owner/repo` | GitHub (по умолчанию); для GitLab или Gitea выберите сервис в поле «Сервис» |
+| `https://gitlab.com/group/sub/project/-/tree/main` | GitLab, проект `group/sub/project` (подгруппы допускаются) |
+| `https://gitea.example.com/owner/repo`, `https://codeberg.org/owner/repo` | Gitea / Forgejo |
+| свой сервер с «безликим» адресом (`https://git.corp.local/owner/repo`) | меню спрашивает API сервера (`/api/v1/version`, `/api/v4/version`), иначе просит выбрать сервис |
+
+Из ссылки выводятся и показываются до запуска: **сервис**, **сервер**, **цель регистрации** (всегда репозиторий/проект, не организация), **имя раннера** (строчная латиница, цифры и тире: `owner/My.Repo` → `owner-my-repo`, до 64 символов) и **каталог** `~/git-runner/<имя>/<площадка>`. Ссылка с кириллицей или без пути `owner/repo` не принимается с понятной ошибкой. Прежний путь «площадка → URL → имя → токен» остался пунктами 1–3.
+
+**Токен регистрации — автоматически.** На шаге «Доступ к репозиторию» вводится одно из:
+
+| Площадка | Автоматически | Вручную |
+|---|---|---|
+| GitHub | вход в `gh` (`gh auth login` у пользователя, вызвавшего `sudo`, или у администратора Windows) либо PAT: fine-grained с доступом к репозиторию и правом **Administration: Read and write** (classic — `repo`) | registration-токен (живёт около часа) |
+| GitLab | личный токен со scope **`create_runner`** и ролью Maintainer: раннер проекта создаётся через `POST /user/runners`, его `glrt-…` получается сам | `glrt-…` из Settings → CI/CD → Runners |
+| Gitea / Forgejo | токен доступа с `write:repository` (вы — администратор репозитория): `…/actions/runners/registration-token` | registration-токен из Settings → Actions → Runners |
+
+Доступ проверяется сразу в форме (права администратора на репозиторий), а сам токен регистрации запрашивается скриптом установки в момент регистрации (после подготовки окружения, которая может идти дольше часа). Секреты не попадают в командную строку: скриптам — через переменные `RUNNER_API_TOKEN` / `RUNNER_TOKEN`, в `curl` — заголовком через stdin (`-K -`), на Windows — `Invoke-WebRequest` внутри процесса; в показанных командах и логах они маскируются. Исключение — act_runner (Gitea): `register` принимает токен только аргументом `--token` (переменной окружения у него нет), поэтому на секунды регистрации токен виден в списке процессов; в Docker-режиме он передаётся через env-файл `0600`.
+
+Скрипты принимают то же самое без меню: `--repo ССЫЛКА|owner/repo` / `-Repo …` (URL, имя и папку можно переопределить `--url`, `--name`, `--folder`/`--dir`), токен API — в `RUNNER_API_TOKEN`. Для удаления GitHub-раннера с `--repo`/`--url` и токеном API (или входом `gh`) remove-токен тоже получается сам.
+
+## Одноразовые (ephemeral) раннеры
+
+Флажок «Одноразовый (ephemeral)» (`--ephemeral` / `-Ephemeral`) для GitHub и Gitea: раннер берёт **одно задание** и снимается с регистрации, после чего служба регистрирует его заново.
+
+| | Нативно | Docker |
+|---|---|---|
+| Linux | systemd-служба `github-runner-eph-NAME` / `act_runner-eph-NAME`: перед каждым запуском `ExecStartPre=+` (от root) получает свежий токен регистрации, чистит `_work` и прежнюю регистрацию, запуск от пользователя раннера | та же служба запускает `docker run --rm` — **на каждое задание новый контейнер** без тома данных |
+| Windows | задача планировщика `github-runner-eph-NAME` / `act_runner-eph-NAME` с циклом «регистрация → задание» от учётной записи службы (или SYSTEM) | задача (SYSTEM) в цикле запускает `docker run --rm` — новый контейнер на задание |
+
+- **Плюсы:** каждое задание в чистой среде, следы прошлых заданий (файлы, процессы, подменённые инструменты) не доживают до следующего — это рекомендуемый вариант для публичных репозиториев.
+- **Минусы:** нет кэша между заданиями — зависимости, Docker-слои и `_work` каждый раз скачиваются и собираются заново, сборки дольше; на регистрацию уходит несколько секунд перед каждым заданием.
+- GitHub: для перерегистрации нужен токен API или вход `gh` (registration-токен живёт час). Он хранится в `/etc/runner-setup/СЛУЖБА.env` (`0600`, root; задания его не видят) или в `%ProgramData%\runner-setup\ЗАДАЧА\` (доступ: администраторы, SYSTEM и учётная запись раннера — в нативном режиме Windows задания, работающие от той же учётной записи, технически могут его прочитать, поэтому дайте fine-grained PAT только на этот репозиторий). Без токена API раннер выполнит одно задание и снимется с регистрации. Удаление снимает ожидающую регистрацию через API.
+- Gitea: нужен act_runner 0.2.12+; токен регистрации Gitea многоразовый и хранится так же. На старых серверах Gitea act_runner сам переходит в режим «одно задание».
+- GitLab Runner одноразового режима не имеет: чистую среду на каждое задание даёт executor `docker` (новый контейнер на задание).
+- На Linux нужен systemd (в WSL меню предложит его включить).
+
 ## Способ установки, пользователь и каталог
 
 Меню спрашивает это для каждого раннера, те же параметры есть у отдельных скриптов.
@@ -208,7 +250,7 @@
 
 На Windows первым пунктом идёт системная учётная запись по умолчанию (пароль не нужен).
 
-**Токен (шаг 4).** Вводится скрыто, передаётся скриптам через `RUNNER_TOKEN`; рядом с вводом подсказка, где его взять. Для удаления GitHub-раннера запрашивается remove-токен.
+**Токен (шаг 4).** В пути «по ссылке» — токен API / вход `gh` / токен регистрации (см. выше), доступ проверяется сразу. Вводится скрыто, передаётся скриптам через `RUNNER_API_TOKEN` / `RUNNER_TOKEN`; рядом с вводом подсказка, где его взять. Для удаления GitHub-раннера запрашивается remove-токен.
 
 **Инструменты (шаг 3): группы вместо длинного списка.** Девять групп — «Языки и рантаймы», «Сборка и компиляторы», «Контейнеры и облако», «Базы и сервисы», «Android и мобильные», «Браузеры и тесты», «Установщики», «Безопасность», «Инструменты». У каждой есть счётчик и отметка `[x]` (все), `[~]` (часть), `[ ]` (ничего). Номер группы открывает её список; `tN` отмечает или снимает группу целиком; в открытой группе `a` переключает все пункты, номера — отдельные.
 
@@ -235,6 +277,9 @@ menu-windows.cmd             # Windows: двойной клик или cmd, са
 
 ```bash
 sudo ./linux/prepare-env.sh --full
+sudo RUNNER_API_TOKEN=github_pat_XXXX ./linux/github-runner.sh install --repo owner/repo --ephemeral --mode docker
+sudo ./linux/github-runner.sh install --repo https://github.com/owner/repo      # токен — через gh (gh auth login)
+sudo RUNNER_API_TOKEN=glpat-XXXX ./linux/gitlab-runner.sh install --repo https://gitlab.example.com/group/project --executor docker
 sudo RUNNER_TOKEN=XXXX ./linux/github-runner.sh install --url https://github.com/OWNER/REPO --labels build,linux
 sudo RUNNER_TOKEN=glrt-XXXX ./linux/gitlab-runner.sh install --url https://gitlab.example.com --executor docker --mode docker --folder ci1 --user ci
 sudo RUNNER_TOKEN=XXXX ./linux/gitea-runner.sh install --url https://gitea.example.com
@@ -244,13 +289,18 @@ sudo RUNNER_TOKEN=XXXX ./linux/gitea-runner.sh install --url https://gitea.examp
 
 ```powershell
 .\windows\Prepare-Env.ps1 -Full
+$env:RUNNER_API_TOKEN = 'github_pat_XXXX'
+.\windows\GitHub-Runner.ps1 -Action Install -Repo owner/repo -Ephemeral
+Remove-Item Env:\RUNNER_API_TOKEN
 $env:RUNNER_TOKEN = 'XXXX'
 .\windows\GitHub-Runner.ps1 -Action Install -Url https://github.com/OWNER/REPO -Labels build,win -Folder main
 .\windows\GitLab-Runner.ps1 -Action Install -Url https://gitlab.example.com
 .\windows\Gitea-Runner.ps1  -Action Install -Url https://gitea.example.com
 ```
 
-Удаление: `remove` (Linux) / `-Action Remove` (Windows). Для GitHub нужен remove-токен.
+Удаление: `remove` (Linux) / `-Action Remove` (Windows). Для GitHub нужен remove-токен — или `--repo`/`--url` с токеном API либо входом `gh`, тогда он получается сам.
+
+Проверка разбора ссылок без сети: `bash tests/forge-parse.test.sh`. Карта файлов, флагов и точек входа — [docs/INDEX.md](docs/INDEX.md).
 
 ## Примечания
 
