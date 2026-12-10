@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # GitLab Runner: нативно (systemd) или в Docker-контейнере.
 #
-#   sudo ./gitlab-runner.sh install --url https://gitlab.example.com --token glrt-XXXX \
+#   sudo ./gitlab-runner.sh install (--repo ССЫЛКА|group/project | --url https://gitlab.example.com) [--token glrt-XXXX] \
 #        [--mode native|docker] [--user gitlab-runner] [--dir PATH | --folder NAME] \
 #        [--executor shell|docker] [--image alpine:latest] [--name NAME] [--docker-socket]
 #   sudo ./gitlab-runner.sh remove [--user ..] [--dir PATH | --folder NAME]
@@ -10,23 +10,28 @@
 # В нём хранятся config/config.toml и (в нативном режиме) каталог сборок.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
 # Токен (glrt-...) можно передать через RUNNER_TOKEN; в регистрацию он уходит через окружение (CI_SERVER_TOKEN), а не аргументом.
+# --repo: ссылка или group/project; из неё — сервер, имя и папка ~/git-runner/<group-project>/gitlab. Без токена раннер
+#   создаётся через API (RUNNER_API_TOKEN: личный токен со scope create_runner, роль Maintainer) и получает свой glrt-токен.
+# Одноразового режима у GitLab Runner нет: чистую среду на каждое задание даёт executor docker (новый контейнер на задание).
 # --docker-socket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (даёт контейнеру права root на хосте; по умолчанию выключено).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
 CMD=${1:-}; shift || true
 URL=https://gitlab.com; TOKEN=${RUNNER_TOKEN:-}; EXECUTOR=shell; IMAGE=alpine:latest; NAME=$(hostname)
-RUNNER_USER=gitlab-runner; OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native; SOCK=0
+RUNNER_USER=gitlab-runner; OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native; SOCK=0; REPO=""; NAME_GIVEN=0; URL_GIVEN=0
 while [[ $# -gt 0 ]]; do case $1 in
-  --url) URL=$2; shift 2 ;; --token) TOKEN=$2; shift 2 ;;
+  --url) URL=$2; URL_GIVEN=1; shift 2 ;; --token) TOKEN=$2; shift 2 ;; --repo) REPO=$2; shift 2 ;;
+  --ephemeral) die "$(_l "У GitLab Runner нет одноразового режима: для чистой среды на каждое задание используйте --executor docker" "GitLab Runner has no ephemeral mode: use --executor docker for a clean environment per job")" ;;
   --executor) EXECUTOR=$2; shift 2 ;; --image) IMAGE=$2; shift 2 ;;
-  --name) NAME=$2; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
+  --name) NAME=$2; NAME_GIVEN=1; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
   --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
   --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
   --mode) MODE=$2; shift 2 ;; --docker-socket) SOCK=1; shift ;;
   *) die "Неизвестный аргумент: $1" ;;
 esac; done
 [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
+apply_repo gitlab
 resolve_runner_dir gitlab
 BIN=/usr/local/bin/gitlab-runner
 SERVICE="gitlab-runner-$RUNNER_ID"
@@ -37,8 +42,8 @@ case $CMD in
   install)
     check_exists
     check_platform "$MODE"
-    [[ -n $TOKEN ]] || die "Нужен --token (или RUNNER_TOKEN)"
     detect_arch; ensure_cmds curl git
+    ensure_token gitlab
     setup_runner_user "$RUNNER_USER"
     prepare_dir; sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/config"
     log "Каталог раннера: $RUNNER_DIR (пользователь $RUNNER_USER, режим $MODE)"

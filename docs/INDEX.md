@@ -6,19 +6,22 @@
 
 | Файл | Назначение |
 |---|---|
-| `menu-linux.sh` | Меню-мастер Linux (TUI или «вопрос — ответ»): площадка → пользователь → инструменты → токен → запуск. Здесь же список стеков (`STACK_KEYS`, `STACK_LABEL`), группы (`GROUP_KEYS`), версии стеков (`VER_OPTS`, `VER_SEL`, `VER_DEF`) и сборка аргументов (`env_args`) |
+| `menu-linux.sh` | Меню-мастер Linux (TUI или «вопрос — ответ»): площадка или ссылка на репозиторий → пользователь → инструменты → токен → запуск. Здесь же список стеков (`STACK_KEYS`, `STACK_LABEL`), группы (`GROUP_KEYS`), версии стеков (`VER_OPTS`, `VER_SEL`, `VER_DEF`) и сборка аргументов (`env_args`) |
 | `menu-windows.cmd` | Запуск `windows/menu.ps1` от администратора |
-| `linux/common.sh` | Общие функции Linux: вывод шагов `section` / `run` / `summary`, события для TUI (`_ev`), пользователь и каталог раннера, `sha256_check`, `sums_lookup`, `toolcache_env` |
+| `linux/common.sh` | Общие функции Linux: вывод шагов `section` / `run` / `summary`, события для TUI (`_ev`), пользователь и каталог раннера, `sha256_check`, `sums_lookup`, `toolcache_env`, `--repo` и автотокен (`apply_repo`, `reg_target`, `ensure_token`), одноразовые службы (`eph_install`, `eph_remove`) |
+| `linux/forge.sh` | Разбор ссылки/`owner/repo` (`repo_parse`), API GitHub/GitLab/Gitea и `gh`: проверка доступа (`forge_check`), токен регистрации и remove-токен (`forge_reg_token`), снятие регистрации по имени. Копия ставится в `/usr/local/lib/runner-setup/` для одноразовых служб |
 | `linux/tui.sh` | Полноэкранный интерфейс на bash (списки, дерево чекбоксов, формы, экран хода установки) |
 | `linux/prepare-env.sh` | Установка инструментов по флагам; несколько версий Python, Node.js, JDK, Go, .NET в кэш инструментов (`tc_put`, `install_uv`, `node_fetch`, `go_fetch`) |
 | `linux/github-runner.sh`, `gitlab-runner.sh`, `gitea-runner.sh` | Установка и удаление раннера (native/systemd или Docker) |
 | `linux/create-user.sh` | Создание пользователя для раннера с группами и sudo |
-| `windows/Common.ps1` | Общие функции Windows: шаги `Section` / `Invoke-Cmd` / `Write-Summary`, `Send-Event`, winget (`Invoke-WingetInstall`, всегда `--source winget`), `Save-File`, `Assert-Sha256`, Docker, WSL, учётные записи |
+| `windows/Common.ps1` | Общие функции Windows: шаги `Section` / `Invoke-Cmd` / `Write-Summary`, `Send-Event`, winget (`Invoke-WingetInstall`, всегда `--source winget`), `Save-File`, `Assert-Sha256`, Docker, WSL, учётные записи, `-Repo` и автотокен (`Resolve-RepoParams`, `Resolve-RegToken`), одноразовые задачи (`Install-EphemeralTask`, `Remove-EphemeralTask`) |
+| `windows/Forge.ps1` | То же, что `linux/forge.sh`, для PowerShell 5.1 (`ConvertFrom-RepoRef`, `Test-ForgeAccess`, `Get-ForgeRegToken`, `Remove-ForgeRunner`); копия кладётся в `%ProgramData%\runner-setup\ЗАДАЧА\` |
 | `windows/Tui.ps1` | Полноэкранный интерфейс на .NET Console API (`Show-TuiList`, формы, `Start-PgPhase`, `ConvertTo-PsArgs`) |
 | `windows/menu.ps1` | Меню-мастер Windows: `$script:Stacks`, группы, версии (`$script:VerOpts` / `VerSel` / `VerDef`), дерево инструментов `Select-ToolsTui`, `Get-EnvArgs` |
 | `windows/Prepare-Env.ps1` | Установка инструментов через winget; несколько версий (`Add-ToolCache`, `Set-MachinePathFirst`, `Get-VerifiedZip`) |
-| `windows/GitHub-Runner.ps1`, `GitLab-Runner.ps1`, `Gitea-Runner.ps1` | Установка и удаление раннера (служба или Windows-контейнер) |
-| `docker/*` | Dockerfile и entrypoint образов раннеров (Linux: GitHub; Windows: GitHub, GitLab, Gitea) |
+| `windows/GitHub-Runner.ps1`, `GitLab-Runner.ps1`, `Gitea-Runner.ps1` | Установка и удаление раннера (служба, задача планировщика или Docker) |
+| `docker/*` | Dockerfile и entrypoint образов раннеров (Linux: GitHub; Windows: GitHub, GitLab, Gitea). `RUNNER_EPHEMERAL=1` / `GITEA_RUNNER_EPHEMERAL=1` — одно задание на регистрацию |
+| `tests/forge-parse.test.sh` | Проверка разбора ссылок без сети: `bash tests/forge-parse.test.sh` |
 | `docs/hosted-image-comparison.md` | Сравнение стека с образами GitHub-hosted |
 | `.gitattributes` | LF для `*.sh` |
 
@@ -26,6 +29,7 @@
 
 - Меню: `sudo ./menu-linux.sh`, `menu-windows.cmd`. Режим «вопрос — ответ»: `RUNNER_PLAIN=1` или `RUNNER_NONINTERACTIVE=1`. Язык: `MENU_LANG=ru|en`.
 - Шаг «Инструменты» в меню: Linux `step_tools` (TUI-дерево `tools_rows` / `_tools_row` / `_tools_key`, без TUI `choose_env` → `group_screen` → `ver_screen`); Windows `Step-Tools` (`Select-ToolsTui` или `Select-Tools` → `Show-GroupScreen` → `Show-VersionScreen`).
+- Шаги меню по ссылке и токену: Linux `step_platform` → `step_repo`, `step_register` → `step_register_repo` (проверка `_chk_repo_reg`), сводка `summary_rows` / `token_desc`; Windows `Step-Platform` → `Step-Repo`, `Step-Register` → `Step-RegisterRepo`, `Get-SummaryRows` / `Get-TokenDesc`. Переходы — `run_wizard` / `Invoke-Wizard`, выполнение — `run_tui` / `run_plain`, `Invoke-PlanTui` / `Invoke-Plan`.
 - Без меню: `linux/prepare-env.sh`, `linux/*-runner.sh install|remove`, `windows\Prepare-Env.ps1`, `windows\*-Runner.ps1 -Action Install|Remove`.
 
 ## Флаги prepare-env
@@ -36,11 +40,32 @@
 - Кэш инструментов: `AGENT_TOOLSDIRECTORY` (Linux `/opt/hostedtoolcache`, Windows `C:\hostedtoolcache\windows`); раскладка `<Инструмент>/<версия>/<arch>` + `<arch>.complete`.
 - Переменные окружения скриптов: `RUNNER_TOKEN`, `RUNNER_USER_PASSWORD`, `MENU_LANG`, `RS_EVENTS` (файл событий для TUI).
 
+## Флаги скриптов раннеров
+
+Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; Windows: `.\windows\<Площадка>-Runner.ps1 -Action Install|Remove [параметры]`.
+
+| Linux | Windows | Площадки | Смысл |
+|---|---|---|---|
+| `--repo ССЫЛКА\|owner/repo` | `-Repo` | все | URL регистрации, имя и папка из ссылки (явные `--url`/`--name`/`--folder`/`--dir` важнее) |
+| `--url URL` | `-Url` | все | GitHub: репозиторий или организация; GitLab/Gitea: сервер |
+| `--token T` (`RUNNER_TOKEN`) | `-Token` (`RUNNER_TOKEN`) | все | Токен регистрации (GitHub `remove` — remove-токен). Без него — через `RUNNER_API_TOKEN` или `gh` |
+| `RUNNER_API_TOKEN` | `$env:RUNNER_API_TOKEN` | все | Токен API: GitHub PAT (Administration: write), GitLab `create_runner`, Gitea `write:repository` |
+| `--mode native\|docker` | `-Mode`, `-ContainerOs` | все | Способ установки |
+| `--user`, `--password-file` | `-ServiceUser`, `-ServicePasswordFile` | все | Учётная запись раннера (пароль — `RUNNER_USER_PASSWORD` / `RUNNER_SERVICE_PASSWORD`) |
+| `--folder NAME` / `--dir PATH` | `-Folder` / `-Dir` | все | `~/git-runner/NAME/<площадка>` / свой путь; по умолчанию `~/runner` |
+| `--name`, `--labels`, `--group` | `-Name`, `-Labels`, `-Group` | метки — GitHub, Gitea; группа — GitHub | Имя, метки, группа |
+| `--ephemeral` | `-Ephemeral` | GitHub, Gitea | Одно задание на регистрацию + перерегистрация службой/задачей (GitLab: ошибка с подсказкой про executor docker) |
+| `--executor`, `--image` | `-Executor`, `-Image` | GitLab | Executor и образ по умолчанию |
+| `--docker-socket` | `-DockerSocket` | все | Проброс `docker.sock` |
+
+Коды выхода Linux-скриптов для меню: `3` — раннер с таким именем и площадкой уже есть, `4` — в WSL включён systemd, нужен `wsl --shutdown`.
+
 ## Где лежат тексты ru/en
 
 - Меню Linux: `_t 'рус' 'eng'` в `menu-linux.sh`; подписи стеков — `STACK_LABEL` (русские) и блок `if [[ $UI_LANG == en ]]` с английскими.
 - Меню Windows: `T 'рус' 'eng'` в `windows/menu.ps1`; подписи стеков — `$script:Stacks` и хэш `$en` ниже.
 - Ход установки: `_l 'рус' 'eng'` (`linux/common.sh`, `linux/prepare-env.sh`) и `L 'рус' 'eng'` (`windows/Common.ps1`, `windows/Prepare-Env.ps1`); язык берётся из `MENU_LANG`. Сообщения об ошибках самих скриптов установки раннера в основном на русском.
+- Ссылки и API: `_fl` (`linux/forge.sh`), `FL` (`windows/Forge.ps1`).
 
 ## Известные ограничения
 
@@ -49,3 +74,6 @@
 - Кэш инструментов: раннер, установленный до подготовки окружения, видит его после перезапуска службы. Gitea act_runner и GitLab Runner кэш `setup-*` не используют (у act_runner в host-режиме свой каталог кэша).
 - Python 3.8 и 3.9, Node.js 18 и 20 вышли из поддержки; оставлены для старых проектов (в меню по умолчанию отмечен только Python 3.9).
 - Windows: Node.js и Go из списка версий распаковываются в кэш; версия по умолчанию ставится первой в `PATH` машины (новые сессии и перезапущенные службы).
+- act_runner (Gitea) принимает токен регистрации только аргументом `--token` (переменной окружения нет): в нативном режиме он виден в списке процессов на время регистрации.
+- Одноразовый режим: на Linux нужен systemd; на Windows в нативном режиме токен API доступен учётной записи, от которой выполняются задания (используйте fine-grained PAT на один репозиторий); Gitea — act_runner 0.2.12+.
+- GitLab по личному токену: раннер проекта создаётся через API до установки; если установка затем упадёт, его нужно удалить в GitLab вручную.

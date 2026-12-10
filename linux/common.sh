@@ -281,7 +281,7 @@ ensure_docker() {
 }
 
 # Маркер установки: режим и имя контейнера, нужны для remove
-write_marker() { printf 'MODE=%s\nCONTAINER=%s\n' "$1" "${2:-}" > "$RUNNER_DIR/.runner-setup"; chown "$RUNNER_USER": "$RUNNER_DIR/.runner-setup"; }
+write_marker() { printf 'MODE=%s\nCONTAINER=%s\nEPHEMERAL=%s\n' "$1" "${2:-}" "${3:-}" > "$RUNNER_DIR/.runner-setup"; chown "$RUNNER_USER": "$RUNNER_DIR/.runner-setup"; }
 marker_get()   { sed -n "s/^$1=//p" "$RUNNER_DIR/.runner-setup" 2>/dev/null | head -n1; }
 
 # Безопасно записать env-файл (0600) для docker
@@ -311,6 +311,89 @@ check_exists() {
     exit 3
   fi
 }
+
+# ---------- ссылка на репозиторий и токен регистрации ----------
+source "$(dirname "${BASH_SOURCE[0]}")/forge.sh"
+
+# Применить --repo: из ссылки или owner/repo вывести URL регистрации, имя и папку (если не заданы явно).
+# Вход: REPO, PLAT_HINT (если по ссылке не понять), $1 — площадка скрипта. Выход: URL, NAME, OPT_FOLDER/FOLDER_GIVEN, RP_*.
+apply_repo() {
+  [[ -n ${REPO:-} ]] || return 0
+  repo_parse "$REPO" "${PLAT_HINT:-$1}" || die "--repo: $RP_ERR"
+  [[ $RP_PLAT == "$1" ]] || die "$(_l "Ссылка ведёт на $RP_PLAT, а это скрипт для $1" "The link points to $RP_PLAT, but this script is for $1")"
+  case $1 in github) URL=${URL:-$RP_URL} ;; *) [[ ${URL_GIVEN:-0} -eq 1 ]] || URL=$RP_SERVER ;; esac
+  [[ ${NAME_GIVEN:-0} -eq 1 ]] || NAME=$RP_NAME
+  if [[ -z ${OPT_DIR:-} && ${FOLDER_GIVEN:-0} -eq 0 ]]; then OPT_FOLDER=$RP_NAME; FOLDER_GIVEN=1; fi
+}
+# Сервер и путь репозитория/организации для API: из --repo или из --url
+reg_target() { # $1 площадка
+  if [[ -n ${REPO:-} ]]; then T_SERVER=$RP_SERVER; T_PATH=$RP_PATH
+  elif [[ $1 == github ]]; then url_split "$URL"; T_SERVER=$US_SERVER; T_PATH=$US_PATH
+  else T_SERVER=${URL%/}; T_PATH=''; fi
+}
+# Токен регистрации: заданный (--token / RUNNER_TOKEN) или полученный через API (RUNNER_API_TOKEN, вход gh). Выход: TOKEN.
+ensure_token() { # $1 площадка
+  [[ -n $TOKEN ]] && return 0
+  reg_target "$1"
+  [[ -n $T_PATH ]] || die "$(_l "Нужен --token (или RUNNER_TOKEN), либо --repo с RUNNER_API_TOKEN" "Need --token (or RUNNER_TOKEN), or --repo with RUNNER_API_TOKEN")"
+  case $(forge_auth_kind "$1" "$T_SERVER") in
+    api) log "$(_l "Получаю токен регистрации через API" "Getting a registration token via the API") ($T_PATH)" ;;
+    gh)  log "$(_l "Получаю токен регистрации через gh" "Getting a registration token via gh") ($T_PATH)" ;;
+    *)   die "$(_l "Нужен --token (RUNNER_TOKEN), токен API (RUNNER_API_TOKEN) или вход в gh" "Need --token (RUNNER_TOKEN), an API token (RUNNER_API_TOKEN) or a gh login")" ;;
+  esac
+  TOKEN=$(forge_reg_token "$1" "$T_SERVER" "$T_PATH" "$NAME") || die "$(_l "Токен регистрации не получен" "No registration token")"
+}
+
+# ---------- одноразовые (ephemeral) раннеры ----------
+# systemd-служба «свежая регистрация → одно задание → выход → перезапуск». Секреты (токен API или регистрации) лежат
+# в /etc/runner-setup/СЛУЖБА.env (0600, root); перед каждым запуском ExecStartPre=+ (от root) получает свежий токен
+# регистрации и кладёт его туда, где его прочитает запуск (файл 0600 у пользователя раннера или env-файл docker).
+EPH_LIB=/usr/local/lib/runner-setup EPH_ETC=/etc/runner-setup
+eph_require() {
+  has_systemd && return 0
+  if is_wsl; then check_platform native; fi
+  die "$(_l "Одноразовому раннеру нужен systemd (служба перезапускает раннер после каждого задания)" "An ephemeral runner needs systemd (the service restarts the runner after each job)")"
+}
+# eph_install СЛУЖБА ПОЛЬЗОВАТЕЛЬ|"" КАТАЛОГ ТЕЛО_PRE ТЕЛО_RUN [КЛЮЧ=ЗНАЧЕНИЕ ...] — ПОЛЬЗОВАТЕЛЬ "" значит root
+eph_install() {
+  local unit=$1 user=$2 wd=$3 pre=$4 body=$5 kv run; shift 5
+  install -d -m 0755 "$EPH_LIB"; install -m 0644 "$(dirname "${BASH_SOURCE[0]}")/forge.sh" "$EPH_LIB/forge.sh"
+  install -d -m 0700 "$EPH_ETC"
+  ( umask 077; : > "$EPH_ETC/$unit.env"; for kv in "$@"; do printf '%s=%q\n' "${kv%%=*}" "${kv#*=}" >> "$EPH_ETC/$unit.env"; done )
+  { printf '#!/usr/bin/env bash\n# Перед каждым запуском %s (от root): свежий токен регистрации\nset -euo pipefail\nsource %s/forge.sh\nset -a; source %s/%s.env; set +a\n' "$unit" "$EPH_LIB" "$EPH_ETC" "$unit"
+    printf '%s\n' "$pre"; } > "$EPH_ETC/$unit.pre"
+  chmod 0700 "$EPH_ETC/$unit.pre"
+  if [[ -n $user ]]; then run=$wd/.ephemeral-run.sh; else run=$EPH_ETC/$unit.run; fi
+  printf '#!/usr/bin/env bash\n# Один цикл одноразового раннера; служба %s запускает его снова\nset -euo pipefail\n%s\n' "$unit" "$body" > "$run"
+  chmod 0755 "$run"
+  cat > "/etc/systemd/system/$unit.service" <<UNITEOF
+[Unit]
+Description=Ephemeral runner $unit ($wd)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+${user:+User=$user}
+WorkingDirectory=$wd
+ExecStartPre=+$EPH_ETC/$unit.pre
+ExecStart=$run
+Restart=always
+RestartSec=5
+TimeoutStopSec=90
+
+[Install]
+WantedBy=multi-user.target
+UNITEOF
+  systemctl daemon-reload
+  run systemctl enable --now "$unit"
+}
+eph_remove() { # СЛУЖБА
+  systemctl disable --now "$1" 2>/dev/null || true
+  rm -f "/etc/systemd/system/$1.service" "$EPH_ETC/$1.pre" "$EPH_ETC/$1.run" "$EPH_ETC/$1.env"
+  systemctl daemon-reload 2>/dev/null || true
+}
+# Секреты одноразовой службы (для снятия регистрации при удалении): в окружение текущего процесса
+eph_load_env() { [[ -f $EPH_ETC/$1.env ]] && { set -a; source "$EPH_ETC/$1.env"; set +a; }; return 0; }
 
 # ---------- пароль пользователя и проверка входа ----------
 # Пароль никогда не передаётся аргументом командной строки: только через переменную окружения

@@ -435,8 +435,107 @@ function Write-EnvFile([string]$Path, [string[]]$Lines) {
     [IO.File]::WriteAllLines($Path, $Lines, (New-Object Text.UTF8Encoding $false))
 }
 
-function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '') {
-    Set-Content -Path (Join-Path $Dir '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container")
+function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [string]$Ephemeral = '') {
+    Set-Content -Path (Join-Path $Dir '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral")
+}
+
+# ---------- ссылка на репозиторий и токен регистрации ----------
+. "$PSScriptRoot\Forge.ps1"
+# -Repo: из ссылки или owner/repo — URL регистрации, имя и папка (если не заданы явно). Возвращает разобранную ссылку или $null.
+function Resolve-RepoParams([string]$Repo, [string]$Plat, [Collections.IDictionary]$Bound, [ref]$Url, [ref]$Name, [ref]$Folder) {
+    if (-not $Repo) { return $null }
+    $r = ConvertFrom-RepoRef $Repo $Plat
+    if (-not $r.Ok) { throw "-Repo: $($r.Err)" }
+    if ($r.Plat -ne $Plat) { throw (L "Ссылка ведёт на $($r.Plat), а это скрипт для $Plat" "The link points to $($r.Plat), but this script is for $Plat") }
+    if (-not $Bound.ContainsKey('Url')) { $Url.Value = $(if ($Plat -eq 'github') { $r.Url } else { $r.Server }) }
+    if (-not $Bound.ContainsKey('Name')) { $Name.Value = $r.Name }
+    if (-not $Bound.ContainsKey('Folder') -and -not $Bound.ContainsKey('Dir')) { $Folder.Value = $r.Name }
+    return $r
+}
+# Сервер и путь для API: из -Repo или из -Url (GitHub: https://host/owner[/repo])
+function Get-RegTarget([string]$Plat, $RepoInfo, [string]$Url) {
+    if ($RepoInfo) { return @{ Server = $RepoInfo.Server; Path = $RepoInfo.Path } }
+    if ($Plat -eq 'github') { return (Split-RegUrl $Url) }
+    return @{ Server = $Url.TrimEnd('/'); Path = '' }
+}
+# Токен регистрации: заданный (-Token / RUNNER_TOKEN) или полученный через API (RUNNER_API_TOKEN, вход gh)
+function Resolve-RegToken([string]$Token, [string]$Plat, $Target, [string]$Name) {
+    if ($Token) { return $Token }
+    if (-not $Target.Path) { throw (L 'Нужен -Token (или RUNNER_TOKEN), либо -Repo с RUNNER_API_TOKEN' 'Need -Token (or RUNNER_TOKEN), or -Repo with RUNNER_API_TOKEN') }
+    switch (Get-ForgeAuthKind $Plat $Target.Server) {
+        'api' { Write-Step "$(L 'Получаю токен регистрации через API' 'Getting a registration token via the API') ($($Target.Path))" }
+        'gh' { Write-Step "$(L 'Получаю токен регистрации через gh' 'Getting a registration token via gh') ($($Target.Path))" }
+        default { throw (L 'Нужен -Token (RUNNER_TOKEN), токен API (RUNNER_API_TOKEN) или вход в gh' 'Need -Token (RUNNER_TOKEN), an API token (RUNNER_API_TOKEN) or a gh login') }
+    }
+    return (Get-ForgeRegToken $Plat $Target.Server $Target.Path $Name)
+}
+
+# ---------- одноразовые (ephemeral) раннеры ----------
+# Задача планировщика с циклом «свежая регистрация → одно задание → снова». Секреты (токен API или регистрации) лежат
+# в %ProgramData%\runner-setup\ЗАДАЧА\secrets.json; доступ — Administrators, SYSTEM и учётная запись задачи.
+# Перед вызовом раннера секреты убираются из окружения, чтобы задания их не унаследовали.
+function ConvertTo-PsLiteral([string]$s) { "'" + ($s -replace "'", "''") + "'" }
+function ConvertTo-PsArray([string[]]$a) { '@(' + ((@($a) | ForEach-Object { ConvertTo-PsLiteral $_ }) -join ', ') + ')' }
+function Get-EphemeralDir([string]$Task) { Join-Path $env:ProgramData "runner-setup\$Task" }
+# Install-EphemeralTask ЗАДАЧА УЧЁТКА ПАРОЛЬ КАТАЛОГ ТЕЛО @{секреты}. В теле доступна функция Get-RegTokenNow (свежий токен регистрации).
+function Install-EphemeralTask([string]$Task, [string]$Account, [string]$Password, [string]$WorkDir, [string]$Body, [hashtable]$Secrets) {
+    $d = Get-EphemeralDir $Task
+    New-Item -ItemType Directory -Force $d | Out-Null
+    $grant = @('SYSTEM:(OI)(CI)F', 'Administrators:(OI)(CI)F')
+    if ($Account -and -not (Test-BuiltinAccount $Account)) { $grant += "$($Account):(OI)(CI)RX" }
+    icacls $d /inheritance:r /grant:r @grant 2>$null | Out-Null
+    if ($LASTEXITCODE) { throw "Не удалось ограничить доступ к $d (icacls код $LASTEXITCODE)" }
+    Copy-Item "$PSScriptRoot\Forge.ps1" $d -Force
+    [IO.File]::WriteAllText((Join-Path $d 'secrets.json'), ($Secrets | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+    $loop = @"
+# Цикл одноразового раннера (задача $Task): свежая регистрация → одно задание → снова. Создан runner-setup.
+`$ErrorActionPreference = 'Stop'
+`$ProgressPreference = 'SilentlyContinue'
+[Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+. '$($d -replace "'", "''")\Forge.ps1'
+`$S = Get-Content -Raw '$($d -replace "'", "''")\secrets.json' | ConvertFrom-Json
+function Get-RegTokenNow {
+    foreach (`$p in `$S.PSObject.Properties) { if (`$p.Value) { Set-Item "Env:\`$(`$p.Name)" ([string]`$p.Value) } }
+    try { return (Get-ForgeRegToken `$S.T_PLAT `$S.T_SERVER `$S.T_PATH `$S.R_NAME) }
+    finally { foreach (`$p in `$S.PSObject.Properties) { Remove-Item "Env:\`$(`$p.Name)" -ErrorAction SilentlyContinue } }
+}
+Start-Transcript -Path '$($d -replace "'", "''")\ephemeral.log' -Append | Out-Null
+Set-Location '$($WorkDir -replace "'", "''")'
+while (`$true) {
+    try {
+$Body
+    } catch { Write-Host "[!] `$(`$_.Exception.Message)"; Start-Sleep -Seconds 30 }
+    Start-Sleep -Seconds 3
+}
+"@
+    [IO.File]::WriteAllText((Join-Path $d 'loop.ps1'), $loop, (New-Object Text.UTF8Encoding $true))
+    $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$d\loop.ps1`"" -WorkingDirectory $WorkDir
+    $trg = New-ScheduledTaskTrigger -AtStartup
+    $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
+    if ($Account -and -not (Test-BuiltinAccount $Account)) {
+        if (-not $Password) { throw 'Для учётной записи задачи нужен пароль (RUNNER_SERVICE_PASSWORD или -ServicePasswordFile)' }
+        Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Settings $set -User $Account -Password $Password -RunLevel Highest -Force | Out-Null
+    } else {
+        $prn = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+        Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null
+    }
+    Start-ScheduledTask -TaskName $Task
+    Write-Step (L "Задача $Task запущена (журнал: $d\ephemeral.log)" "Task $Task started (log: $d\ephemeral.log)")
+}
+# Процессы, запущенные из каталога раннера (или с ним в командной строке): после остановки задачи их надо добить
+function Stop-ProcessUnder([string]$Dir) {
+    if (-not $Dir) { return }
+    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath -like "$Dir\*") -or ($_.CommandLine -and $_.CommandLine -like "*$Dir\*") } |
+        Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+}
+# Остановить и удалить задачу; возвращает её секреты (для снятия регистрации) или $null
+function Remove-EphemeralTask([string]$Task) {
+    Stop-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue
+    Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue
+    $d = Get-EphemeralDir $Task; $s = $null
+    if (Test-Path "$d\secrets.json") { $s = Get-Content -Raw "$d\secrets.json" | ConvertFrom-Json }
+    Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue
+    return $s
 }
 function Get-Marker([string]$Dir, [string]$Key) {
     $f = Join-Path $Dir '.runner-setup'
