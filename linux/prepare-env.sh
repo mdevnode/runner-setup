@@ -97,14 +97,18 @@ if [[ $NODE -eq 1 ]] && ! have node; then
   log "Node.js LTS"
   case $ARCH_GH in x64) NA=x64 ;; arm64) NA=arm64 ;; *) NA=armv7l ;; esac
   NV=$(curl -fsSL https://nodejs.org/dist/index.json | jq -r '[.[]|select(.lts!=false)][0].version')
-  curl -fsSL "https://nodejs.org/dist/$NV/node-$NV-linux-$NA.tar.xz" | tar -xJ -C /usr/local --strip-components=1
+  curl -fsSL -o $TMPD/node.tar.xz "https://nodejs.org/dist/$NV/node-$NV-linux-$NA.tar.xz"
+  sha256_check $TMPD/node.tar.xz "$(sums_lookup "https://nodejs.org/dist/$NV/SHASUMS256.txt" "node-$NV-linux-$NA.tar.xz")"
+  tar -xJ -C /usr/local --strip-components=1 -f $TMPD/node.tar.xz; rm -f $TMPD/node.tar.xz
   corepack enable 2>/dev/null || true
 fi
 
 if [[ $GO -eq 1 ]] && ! have go; then
   log "Go"
-  GV=$(curl -fsSL 'https://go.dev/dl/?mode=json' | jq -r '.[0].version')
-  curl -fsSL "https://go.dev/dl/$GV.linux-$ARCH_GO.tar.gz" | tar -xz -C /usr/local
+  GJ=$(curl -fsSL 'https://go.dev/dl/?mode=json'); GV=$(jq -r '.[0].version' <<<"$GJ")
+  curl -fsSL -o $TMPD/go.tar.gz "https://go.dev/dl/$GV.linux-$ARCH_GO.tar.gz"
+  sha256_check $TMPD/go.tar.gz "$(jq -r --arg f "$GV.linux-$ARCH_GO.tar.gz" '.[0].files[]|select(.filename==$f)|.sha256' <<<"$GJ")"
+  tar -xz -C /usr/local -f $TMPD/go.tar.gz; rm -f $TMPD/go.tar.gz
   ln -sf /usr/local/go/bin/go /usr/local/bin/go; ln -sf /usr/local/go/bin/gofmt /usr/local/bin/gofmt
 fi
 
@@ -135,7 +139,9 @@ if [[ $CLOUD -eq 1 ]]; then
   if ! have kubectl; then
     log "kubectl"
     KV=$(curl -fsSL https://dl.k8s.io/release/stable.txt)
-    curl -fsSL -o /usr/local/bin/kubectl "https://dl.k8s.io/release/$KV/bin/linux/$ARCH_GO/kubectl"; chmod +x /usr/local/bin/kubectl
+    curl -fsSL -o $TMPD/kubectl "https://dl.k8s.io/release/$KV/bin/linux/$ARCH_GO/kubectl"
+    sha256_check $TMPD/kubectl "$(curl -fsSL "https://dl.k8s.io/release/$KV/bin/linux/$ARCH_GO/kubectl.sha256" | cut -d' ' -f1)"
+    install -m 0755 $TMPD/kubectl /usr/local/bin/kubectl; rm -f $TMPD/kubectl
   fi
   if ! have helm; then
     log "Helm"; curl -fsSL https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3 | bash
@@ -162,6 +168,7 @@ if [[ $TERRAFORM -eq 1 ]] && ! have terraform; then
   log "Terraform"
   TV=$(curl -fsSL https://checkpoint-api.hashicorp.com/v1/check/terraform | jq -r .current_version)
   curl -fsSL -o $TMPD/terraform.zip "https://releases.hashicorp.com/terraform/$TV/terraform_${TV}_linux_${ARCH_GO}.zip"
+  sha256_check $TMPD/terraform.zip "$(sums_lookup "https://releases.hashicorp.com/terraform/$TV/terraform_${TV}_SHA256SUMS" "terraform_${TV}_linux_${ARCH_GO}.zip")"
   unzip -oq $TMPD/terraform.zip terraform -d /usr/local/bin; rm -f $TMPD/terraform.zip
 fi
 
@@ -238,7 +245,9 @@ if [[ $GH -eq 1 ]] && ! have gh; then
   case $ARCH_GO in arm) GHA=armv6 ;; *) GHA=$ARCH_GO ;; esac
   GHV=$(curl -fsSL https://api.github.com/repos/cli/cli/releases/latest | jq -r .tag_name | sed 's/^v//')
   rm -rf $TMPD/gh-dl; mkdir -p $TMPD/gh-dl
-  curl -fsSL "https://github.com/cli/cli/releases/download/v$GHV/gh_${GHV}_linux_${GHA}.tar.gz" | tar -xz -C $TMPD/gh-dl
+  curl -fsSL -o $TMPD/gh.tar.gz "https://github.com/cli/cli/releases/download/v$GHV/gh_${GHV}_linux_${GHA}.tar.gz"
+  sha256_check $TMPD/gh.tar.gz "$(sums_lookup "https://github.com/cli/cli/releases/download/v$GHV/gh_${GHV}_checksums.txt" "gh_${GHV}_linux_${GHA}.tar.gz")"
+  tar -xz -C $TMPD/gh-dl -f $TMPD/gh.tar.gz; rm -f $TMPD/gh.tar.gz
   install -m 0755 $TMPD/gh-dl/gh_*/bin/gh /usr/local/bin/gh; rm -rf $TMPD/gh-dl
 fi
 
@@ -276,6 +285,7 @@ if [[ $GRADLE -eq 1 ]] && ! have gradle; then
   log "Gradle"
   GRV=$(curl -fsSL https://services.gradle.org/versions/current | jq -r .version)
   curl -fsSL -o $TMPD/gradle.zip "https://services.gradle.org/distributions/gradle-$GRV-bin.zip"
+  sha256_check $TMPD/gradle.zip "$(curl -fsSL "https://services.gradle.org/distributions/gradle-$GRV-bin.zip.sha256")"
   rm -rf "/opt/gradle-$GRV"; unzip -oq $TMPD/gradle.zip -d /opt; rm -f $TMPD/gradle.zip
   ln -sfn "/opt/gradle-$GRV" /opt/gradle; ln -sf /opt/gradle/bin/gradle /usr/local/bin/gradle
 fi
@@ -299,6 +309,7 @@ if [[ $PACKER -eq 1 ]] && ! have packer; then
   log "Packer"
   PKV=$(curl -fsSL https://checkpoint-api.hashicorp.com/v1/check/packer | jq -r .current_version)
   curl -fsSL -o $TMPD/packer.zip "https://releases.hashicorp.com/packer/$PKV/packer_${PKV}_linux_${ARCH_GO}.zip"
+  sha256_check $TMPD/packer.zip "$(sums_lookup "https://releases.hashicorp.com/packer/$PKV/packer_${PKV}_SHA256SUMS" "packer_${PKV}_linux_${ARCH_GO}.zip")"
   unzip -oq $TMPD/packer.zip packer -d /usr/local/bin; rm -f $TMPD/packer.zip
 fi
 

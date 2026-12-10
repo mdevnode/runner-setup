@@ -2,11 +2,12 @@
 .SYNOPSIS  GitLab Runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitLab-Runner.ps1 -Action Install -Url https://gitlab.example.com -Token glrt-XXXX [-Mode Native|Docker]
-        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker] [-DockerSocket]
   .\GitLab-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
 .NOTES
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitlab; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
-  Токен: -Token или RUNNER_TOKEN; пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
+  Токен: -Token или RUNNER_TOKEN (при регистрации передаётся через окружение CI_SERVER_TOKEN, а не аргументом); пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
+  -DockerSocket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
   Без -ServiceUser служба работает от LocalSystem. В Docker-режиме executor: shell или docker (Linux-контейнеры).
 #>
 [CmdletBinding()]
@@ -21,7 +22,8 @@ param(
     [string]$Dir = '',
     [string]$Folder = '',
     [string]$ServiceUser = '',
-    [string]$ServicePasswordFile = ''
+    [string]$ServicePasswordFile = '',
+    [switch]$DockerSocket
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
@@ -43,7 +45,8 @@ switch ($Action) {
         New-Item -ItemType Directory -Force $cfgDir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"
         if (-not $Image) { $Image = if ($Mode -eq 'Docker') { 'alpine:latest' } else { 'mcr.microsoft.com/windows/servercore:ltsc2022' } }
-        $reg = @('register','--non-interactive','--url',$Url,'--token',$Token,'--executor',$Executor,'--description',$Name)
+        $env:CI_SERVER_TOKEN = $Token   # токен — через окружение, а не аргументом командной строки
+        $reg = @('register','--non-interactive','--url',$Url,'--executor',$Executor,'--description',$Name)
         if ($Executor -eq 'shell' -and $Mode -eq 'Native') { $reg += @('--shell','powershell') }
         if ($Executor -like 'docker*') { $reg += @('--docker-image',$Image) }
         if ($Mode -eq 'Native') {
@@ -55,6 +58,7 @@ switch ($Action) {
             }
             Grant-DirAccess $Dir $ServiceUser
             & $exe @reg --config $cfg;  if ($LASTEXITCODE) { throw 'register не удался' }
+            Remove-Item Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
             $inst = @('install','--service',$service,'--working-directory',$Dir,'--config',$cfg)
             if ($ServiceUser) { $inst += @('--user',$ServiceUser); if ($ServicePassword) { $inst += @('--password',$ServicePassword) } }
             & $exe @inst;               if ($LASTEXITCODE) { Write-Warn 'Служба уже установлена' }
@@ -63,9 +67,12 @@ switch ($Action) {
         } else {
             if ($Executor -eq 'docker-windows') { throw 'В Docker-режиме используйте executor shell или docker' }
             Assert-Docker
-            Invoke-Docker run --rm -v "${cfgDir}:/etc/gitlab-runner" $glImage @reg
+            Invoke-Docker run --rm -e CI_SERVER_TOKEN -v "${cfgDir}:/etc/gitlab-runner" $glImage @reg
             $run = @('run','-d','--name',$container,'--restart','unless-stopped','-v',"${cfgDir}:/etc/gitlab-runner")
-            if ($Executor -eq 'docker') { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock') }
+            if ($Executor -eq 'docker') {
+                if ($DockerSocket) { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock') }
+                else { Write-Warn 'docker.sock не проброшен (нужен -DockerSocket): executor docker не сможет запускать задания' }
+            }
             docker rm -f $container *> $null
             Invoke-Docker @run $glImage
             Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"

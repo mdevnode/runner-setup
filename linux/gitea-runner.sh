@@ -3,23 +3,25 @@
 #
 #   sudo ./gitea-runner.sh install --url https://gitea.example.com --token TOKEN \
 #        [--mode native|docker] [--user act_runner] [--dir PATH | --folder NAME] \
-#        [--name NAME] [--labels "ubuntu-latest:docker://node:20-bookworm"]
+#        [--name NAME] [--labels "ubuntu-latest:docker://node:20-bookworm"] [--docker-socket]
 #   sudo ./gitea-runner.sh remove [--user ..] [--dir PATH | --folder NAME]
 #
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/gitea; Docker-файлы — в подпапке docker.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
-# Токен можно передать через RUNNER_TOKEN.
+# Токен можно передать через RUNNER_TOKEN. В Docker-режиме он хранится в env-файле 0600; в нативном act_runner принимает его только аргументом --token (на время регистрации).
+# --docker-socket: в Docker-режиме пробросить /var/run/docker.sock в контейнер (даёт контейнеру права root на хосте; по умолчанию выключено).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
 CMD=${1:-}; shift || true
 URL=""; TOKEN=${RUNNER_TOKEN:-}; NAME=$(hostname); LABELS=""; RUNNER_USER=act_runner
-OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native
+OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native; SOCK=0
 while [[ $# -gt 0 ]]; do case $1 in
   --url) URL=$2; shift 2 ;; --token) TOKEN=$2; shift 2 ;;
   --name) NAME=$2; shift 2 ;; --labels) LABELS=$2; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
   --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
   --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;; --mode) MODE=$2; shift 2 ;;
+  --docker-socket) SOCK=1; shift ;;
   *) die "Неизвестный аргумент: $1" ;;
 esac; done
 [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
@@ -74,7 +76,8 @@ UNITEOF
       write_envfile "$RUNNER_DIR/.env" "GITEA_INSTANCE_URL=$URL" "GITEA_RUNNER_REGISTRATION_TOKEN=$TOKEN" \
         "GITEA_RUNNER_NAME=$NAME" "GITEA_RUNNER_LABELS=$LABELS"
       DARGS=(-d --name "$CONTAINER" --restart unless-stopped --env-file "$RUNNER_DIR/.env" -v "$RUNNER_DIR/data:/data")
-      [[ -S /var/run/docker.sock ]] && DARGS+=(-v /var/run/docker.sock:/var/run/docker.sock)
+      if [[ $SOCK -eq 1 && -S /var/run/docker.sock ]]; then DARGS+=(-v /var/run/docker.sock:/var/run/docker.sock)
+      else warn "docker.sock не проброшен (нужен флаг --docker-socket): задания в контейнерах работать не будут"; fi
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
       docker run "${DARGS[@]}" gitea/act_runner:latest
       write_marker docker "$CONTAINER"; log "Готово: docker logs -f $CONTAINER"
@@ -89,5 +92,5 @@ UNITEOF
     fi
     log "Раннер остановлен. Удалите его в веб-интерфейсе Gitea; данные: $RUNNER_DIR"
     ;;
-  *) sed -n '2,9p' "$0"; exit 1 ;;
+  *) sed -n '2,11p' "$0"; exit 1 ;;
 esac

@@ -116,7 +116,7 @@
 | `native` / `Native` (по умолчанию) | systemd-сервис | служба Windows (GitHub, GitLab) / задача планировщика (Gitea) |
 | `docker` / `Docker` | контейнер с `--restart unless-stopped` | Linux-контейнер через Docker Desktop |
 
-В Docker-режиме: GitHub — собирается свой образ из `docker/github-runner` (официального нет; внутри Docker CLI, git, Python, сборочные инструменты), GitLab — `gitlab/gitlab-runner`, Gitea — `gitea/act_runner`. Токены передаются через env-файл с правами 0600 в каталоге раннера. `docker.sock` пробрасывается в GitLab (executor `docker`) и Gitea; для GitHub — по флагу `--docker-socket` / `-DockerSocket`. Если Docker не установлен, Linux-скрипты поставят его сами.
+В Docker-режиме: GitHub — собирается свой образ из `docker/github-runner` (официального нет; внутри Docker CLI, git, Python, сборочные инструменты), GitLab — `gitlab/gitlab-runner`, Gitea — `gitea/act_runner`. Токены передаются через env-файл с правами 0600 в каталоге раннера. `docker.sock` пробрасывается только по явному флагу `--docker-socket` / `-DockerSocket` (меню спрашивает) — для всех трёх площадок; без него GitLab (executor `docker`) и Gitea не смогут запускать задания в контейнерах. GitLab-токен при регистрации передаётся через окружение (`CI_SERVER_TOKEN`), а не аргументом; нативный `act_runner` принимает токен только аргументом `--token`. Для ряда инструментов (Node.js, Go, kubectl, Terraform, Packer, gh, Gradle, нативный gitlab-runner) `prepare-env.sh` и `gitlab-runner.sh` проверяют SHA-256 по опубликованным разработчиком суммам. Если Docker не установлен, Linux-скрипты поставят его сами.
 
 **Пользователь, пароль и проверка входа**
 
