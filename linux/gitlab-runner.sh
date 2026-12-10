@@ -48,7 +48,7 @@ case $CMD in
     if [[ $MODE == native ]]; then
       if [[ ! -x $BIN ]]; then
         log "Скачиваю gitlab-runner ($ARCH_GO)"
-        local_tmp=$(mktemp); curl -fsSL -o "$local_tmp" "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-${ARCH_GO}"
+        local_tmp=$(mktemp); run curl -fsSL -o "$local_tmp" "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-${ARCH_GO}"
         sha256_check "$local_tmp" "$(sums_lookup https://gitlab-runner-downloads.s3.amazonaws.com/latest/release.sha256 "binaries/gitlab-runner-linux-${ARCH_GO}")"
         install -m 0755 "$local_tmp" "$BIN"; rm -f "$local_tmp"
       fi
@@ -62,14 +62,14 @@ case $CMD in
     else
       ensure_docker
       log "Регистрирую раннер в контейнере"
-      docker run --rm -e CI_SERVER_TOKEN -v "$RUNNER_DIR/config:/etc/gitlab-runner" "$GL_IMAGE" "${REG[@]}"
+      run docker run --rm -e CI_SERVER_TOKEN -v "$RUNNER_DIR/config:/etc/gitlab-runner" "$GL_IMAGE" "${REG[@]}"
       DARGS=(-d --name "$CONTAINER" --restart unless-stopped -v "$RUNNER_DIR/config:/etc/gitlab-runner")
       if [[ $EXECUTOR == docker ]]; then
         if [[ $SOCK -eq 1 && -S /var/run/docker.sock ]]; then DARGS+=(-v /var/run/docker.sock:/var/run/docker.sock)
         else warn "docker.sock не проброшен (нужен флаг --docker-socket): executor docker не сможет запускать задания"; fi
       fi
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
-      docker run "${DARGS[@]}" "$GL_IMAGE"
+      run docker run "${DARGS[@]}" "$GL_IMAGE"
       write_marker docker "$CONTAINER"; log "Готово: docker logs -f $CONTAINER"
     fi
     ;;

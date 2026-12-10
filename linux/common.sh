@@ -3,9 +3,136 @@
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
-log()  { printf '\033[1;34m[+]\033[0m %s\n' "$*"; }
-warn() { printf '\033[1;33m[!]\033[0m %s\n' "$*" >&2; }
-die()  { printf '\033[1;31m[x]\033[0m %s\n' "$*" >&2; exit 1; }
+export DEBIAN_FRONTEND=noninteractive
+
+# ── вывод установки ──
+# Язык сообщений о ходе установки: MENU_LANG=ru|en (задаёт меню), по умолчанию русский.
+_l() { [[ ${MENU_LANG:-ru} == en ]] && printf '%s' "$2" || printf '%s' "$1"; }
+if [[ -t 1 ]]; then C_B=$'\033[1;34m' C_Y=$'\033[1;33m' C_R=$'\033[1;31m' C_G=$'\033[1;32m' C_D=$'\033[2m' C_H=$'\033[1m' C_0=$'\033[0m'
+else C_B='' C_Y='' C_R='' C_G='' C_D='' C_H='' C_0=''; fi
+_IND=''   # отступ сообщений внутри шага установки
+
+log()  { printf '%s%s[+]%s %s\n' "$_IND" "$C_B" "$C_0" "$*"; }
+warn() { printf '%s%s[!]%s %s\n' "$_IND" "$C_Y" "$C_0" "$*" >&2; [[ -n ${SEC_CUR:-} ]] && SEC_WARN=1; return 0; }
+die()  { printf '%s%s[x]%s %s\n' "$_IND" "$C_R" "$C_0" "$*" >&2; exit 1; }
+
+# Полный вывод команд пишется в лог; на экран — только команда и одна строка результата.
+RS_LOG_DIR=${RS_LOG_DIR:-/var/log/runner-setup}
+RS_LOG=${RS_LOG:-}
+_log_init() {
+  [[ -n $RS_LOG ]] && return 0
+  mkdir -p "$RS_LOG_DIR" 2>/dev/null || RS_LOG_DIR=${TMPDIR:-/tmp}
+  RS_LOG=$RS_LOG_DIR/install-$(date +%Y%m%d-%H%M%S).log
+  : >> "$RS_LOG"; chmod 600 "$RS_LOG" 2>/dev/null || true
+  export RS_LOG
+}
+# Время в читаемом виде: 7 с, 2 мин 05 с
+_dur() { local s=$1; if (( s < 60 )); then printf '%s %s' "$s" "$(_l с s)"; else printf '%d %s %02d %s' $((s/60)) "$(_l мин m)" $((s%60)) "$(_l с s)"; fi; }
+# Скрыть секреты в показываемой команде: значения после --token/--password/... и user:pass@ в URL
+mask_cmd() {
+  local out=() hide=0 a
+  for a in "$@"; do
+    if (( hide )); then out+=('***'); hide=0; continue; fi
+    case ${a,,} in
+      --*token|--*password|--*secret|--pat|-p|--registration-token) out+=("$a"); hide=1 ;;
+      --*token=*|--*password=*|--*secret=*) out+=("${a%%=*}=***") ;;
+      *://*:*@*) out+=("$(sed -E 's#(://[^:/]+):[^@]*@#\1:***@#' <<<"$a")") ;;
+      *) [[ $a == *' '* ]] && out+=("'$a'") || out+=("$a") ;;
+    esac
+  done
+  printf '%s' "${out[*]}"
+}
+
+# Шаги установки: section ФЛАГ "Заголовок" — печатает «[n/N] Заголовок», если флаг включён.
+# ФЛАГ — имя переменной (NODE=1) или ключ ON[...] (on jdks). N считается по вызовам section в скрипте.
+SEC_N=0 SEC_TOTAL=0 SEC_CUR='' SEC_T0=0 SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0
+SUM_ROWS=()
+flag_on() { local v=${1^^}; [[ ${!v:-0} == 1 ]] && return 0; [[ ${ON[${1,,}]:-0} == 1 ]] 2>/dev/null; }
+plan_init() { # $1 — путь к скрипту с вызовами section
+  local f
+  _log_init
+  SEC_TOTAL=0
+  for f in $(grep -oE '\bsection [A-Za-z_]+' "$1" | awk '{print $2}'); do flag_on "$f" && SEC_TOTAL=$((SEC_TOTAL+1)); done
+  printf '%s%s%s %s\n' "$C_H" "$(_l 'Подготовка окружения' 'Environment setup')" "$C_0" "$C_D($(_l 'шагов' 'steps'): $SEC_TOTAL, $(_l 'лог' 'log'): $RS_LOG)$C_0"
+}
+_sec_close() {
+  [[ -n $SEC_CUR ]] || return 0
+  local st
+  # ошибка, после которой сработал запасной вариант (pkg_install a || pkg_install b), — предупреждение
+  if   (( SEC_FAIL && ! SEC_OK )); then st=fail
+  elif (( SEC_FAIL || SEC_WARN )); then st=warn
+  elif (( SEC_OK ));      then st=ok
+  elif (( SEC_PRESENT )); then st=present
+  else st=done; fi
+  SUM_ROWS+=("$SEC_N|$SEC_CUR|$st|$(( $(date +%s) - SEC_T0 ))")
+  SEC_CUR=''; _IND=''
+}
+section() { # section ФЛАГ "Заголовок"
+  flag_on "$1" || return 1
+  _sec_close
+  SEC_N=$((SEC_N+1)); SEC_CUR=${2:-$1}; SEC_T0=$(date +%s); SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0
+  printf '\n%s[%d/%d]%s %s%s%s\n' "$C_B" "$SEC_N" "$SEC_TOTAL" "$C_0" "$C_H" "$SEC_CUR" "$C_0"
+  _IND='  '
+}
+# present КОМАНДА|/ПУТЬ ... — уже установлено (хотя бы одно найдено): печатает это и возвращает 0
+present() {
+  local x
+  for x in "$@"; do
+    if [[ $x == /* ]] && [[ -e $x ]] || [[ $x != /* ]] && command -v "$x" >/dev/null 2>&1; then
+      printf '  %s[=]%s %s %s\n' "$C_G" "$C_0" "$(_l 'уже установлено:' 'already installed:')" "$x"; SEC_PRESENT=1; return 0
+    fi
+  done
+  return 1
+}
+# run КОМАНДА [АРГ...] — показать команду, выполнить с выводом в лог, напечатать результат и время.
+# Код возврата — код команды. Для конвейеров: run_sh 'curl ... | sh'.
+run() {
+  _log_init
+  local t0 rc d e=$-
+  local shown=${RUN_SHOW:-$(mask_cmd "$@")} from
+  from=$(( $(wc -l < "$RS_LOG") + 3 ))   # начало вывода этой команды в логе (после заголовка)
+  printf '%s%s$%s %s\n' "$_IND" "$C_D" "$C_0" "$shown"
+  printf '\n===== %s $ %s\n' "$(date '+%F %T')" "$shown" >> "$RS_LOG"
+  t0=$(date +%s)
+  set +e; "$@" </dev/null >> "$RS_LOG" 2>&1; rc=$?; [[ $e == *e* ]] && set -e
+  d=$(_dur $(( $(date +%s) - t0 )))
+  if (( rc == 0 )); then
+    printf '%s  %s[OK]%s %s\n' "$_IND" "$C_G" "$C_0" "$d"; SEC_OK=1
+  else
+    printf '%s  %s[!!]%s %s %s · %s\n' "$_IND" "$C_R" "$C_0" "$(_l 'ошибка, код' 'failed, code')" "$rc" "$d"
+    tail -n +"$from" "$RS_LOG" | grep -vE '^\s*$' | tail -n 8 | sed "s/^/$_IND     | /"
+    printf '%s     %s%s %s%s\n' "$_IND" "$C_D" "$(_l 'Полный лог:' 'Full log:')" "$RS_LOG" "$C_0"
+    SEC_FAIL=1
+  fi
+  return $rc
+}
+# Конвейер одной строкой; на экране — сама строка (с замаскированными секретами), а не «bash -c ...»
+run_sh() { RUN_SHOW=$(sed -E 's#(://[^:/ ]+):[^@ ]*@#\1:***@#g; s#((token|password|secret)[=: ]+)[^ ]+#\1***#Ig' <<<"$1") run bash -o pipefail -c "$1"; }
+# Дополнить строку пробелами до ширины в символах (printf %-Ns считает байты, а не буквы)
+_pad() { local s=$1 w=$2; (( ${#s} > w )) && s=${s:0:w-1}…; printf '%s%*s' "$s" $(( w - ${#s} )) ''; }
+# Итоговая таблица по шагам
+summary() {
+  _sec_close
+  (( ${#SUM_ROWS[@]} )) || return 0
+  local r n t st d lbl ok=0 pr=0 fl=0 wr=0 c
+  printf '\n%s%s%s\n' "$C_H" "$(_l '─── Итог ───' '─── Summary ───')" "$C_0"
+  for r in "${SUM_ROWS[@]}"; do
+    IFS='|' read -r n t st d <<<"$r"
+    case $st in
+      ok)      lbl=$(_l 'установлено' 'installed');      c=$C_G; ok=$((ok+1)) ;;
+      done)    lbl=$(_l 'выполнено' 'done');              c=$C_G; ok=$((ok+1)) ;;
+      present) lbl=$(_l 'уже было' 'already present');   c=$C_D; pr=$((pr+1)) ;;
+      warn)    lbl=$(_l 'с предупреждениями' 'with warnings'); c=$C_Y; wr=$((wr+1)) ;;
+      fail)    lbl=$(_l 'ошибка' 'failed');               c=$C_R; fl=$((fl+1)) ;;
+    esac
+    printf '  %3s  %s %s%s%s %s\n' "$n" "$(_pad "$t" 44)" "$c" "$(_pad "$lbl" 18)" "$C_0" "$(_dur "$d")"
+  done
+  printf '  %s: %d · %s: %d · %s: %d · %s: %d · %s: %d\n' \
+    "$(_l 'установлено' 'installed')" "$ok" "$(_l 'уже было' 'present')" "$pr" "$(_l 'с предупреждениями' 'warnings')" "$wr" \
+    "$(_l 'ошибки' 'failed')" "$fl" "$(_l 'пропущено' 'skipped')" $(( SEC_TOTAL - ${#SUM_ROWS[@]} ))
+  printf '  %s%s %s%s\n' "$C_D" "$(_l 'Полный лог:' 'Full log:')" "$RS_LOG" "$C_0"
+  SUM_ROWS=()
+}
 
 require_root() { [[ $EUID -eq 0 ]] || die "Запустите от root (sudo $0 ...)"; }
 
@@ -22,13 +149,13 @@ detect_arch() {
 APT_UPDATED=0
 pkg_install() {
   if   command -v apt-get >/dev/null; then
-    if [[ $APT_UPDATED -eq 0 ]]; then DEBIAN_FRONTEND=noninteractive apt-get update -y && APT_UPDATED=1; fi   # индекс обновляем один раз за запуск
-    DEBIAN_FRONTEND=noninteractive apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
-  elif command -v dnf     >/dev/null; then dnf install -y "$@"
-  elif command -v yum     >/dev/null; then yum install -y "$@"
-  elif command -v zypper  >/dev/null; then zypper --non-interactive install --auto-agree-with-licenses "$@"
-  elif command -v pacman  >/dev/null; then pacman -Sy --needed --noconfirm "$@"
-  elif command -v apk     >/dev/null; then apk add --no-cache "$@"
+    if [[ $APT_UPDATED -eq 0 ]]; then run apt-get update -y && APT_UPDATED=1; fi   # индекс обновляем один раз за запуск
+    run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
+  elif command -v dnf     >/dev/null; then run dnf install -y "$@"
+  elif command -v yum     >/dev/null; then run yum install -y "$@"
+  elif command -v zypper  >/dev/null; then run zypper --non-interactive install --auto-agree-with-licenses "$@"
+  elif command -v pacman  >/dev/null; then run pacman -Sy --needed --noconfirm "$@"
+  elif command -v apk     >/dev/null; then run apk add --no-cache "$@"
   else die "Не найден поддерживаемый пакетный менеджер"; fi
 }
 

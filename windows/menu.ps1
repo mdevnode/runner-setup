@@ -9,7 +9,7 @@ Assert-Admin
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 
 # ───────────────────────── язык интерфейса / UI language ─────────────────────────
-# $env:MENU_LANG = ru|en пропускает вопрос о языке. Тексты самих скриптов установки остаются на русском.
+# $env:MENU_LANG = ru|en пропускает вопрос о языке. Тексты самих скриптов установки остаются на русском; ход установки (шаги, результаты, итог) — на выбранном языке.
 $script:Lang = $env:MENU_LANG
 function T([string]$ru, [string]$en) { if ($script:Lang -eq 'en') { $en } else { $ru } }   # T 'по-русски' 'English'
 function Select-Language {

@@ -1,9 +1,188 @@
 ﻿# Общие функции для скриптов раннеров. Подключается через dot-sourcing: . "$PSScriptRoot\Common.ps1"
 $ErrorActionPreference = 'Stop'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+# Без полос прогресса Invoke-WebRequest / Install-Module: в PowerShell 5.1 они замедляют загрузку и засоряют вывод
+$ProgressPreference = 'SilentlyContinue'
 
-function Write-Step([string]$Message) { Write-Host "[+] $Message" -ForegroundColor Cyan }
-function Write-Warn([string]$Message) { Write-Host "[!] $Message" -ForegroundColor Yellow }
+# ---------- вывод установки: шаги [n/N], команды, результат со временем, итог ----------
+# Язык сообщений о ходе установки: $env:MENU_LANG = ru|en (задаёт меню), по умолчанию русский.
+function L([string]$ru, [string]$en) { if ($env:MENU_LANG -eq 'en') { $en } else { $ru } }
+$script:Indent = ''      # отступ сообщений внутри шага
+$script:Sec = $null      # текущий шаг
+$script:SecN = 0; $script:PlanTotal = 0
+$script:SumRows = New-Object System.Collections.Generic.List[object]
+
+function Write-Step([string]$Message) { Write-Host "$($script:Indent)[+] $Message" -ForegroundColor Cyan }
+function Write-Warn([string]$Message) {
+    Write-Host "$($script:Indent)[!] $Message" -ForegroundColor Yellow
+    if ($script:Sec) { $script:Sec.Warn = $true }
+}
+
+# Полный вывод внешних команд (без кадров прогресс-баров) пишется сюда, на экран — команда и одна строка результата.
+function Get-InstallLog {
+    if (-not $env:RS_LOG) {
+        $dir = Join-Path $env:TEMP 'runner-setup'
+        New-Item -ItemType Directory -Force $dir | Out-Null
+        $env:RS_LOG = Join-Path $dir ('install-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
+    }
+    return $env:RS_LOG
+}
+function Format-Duration([double]$Seconds) {
+    $s = [int][Math]::Round($Seconds)
+    if ($s -lt 60) { return "$s $(L 'с' 's')" }
+    return '{0} {1} {2:00} {3}' -f [int][Math]::Floor($s / 60), (L 'мин' 'm'), ($s % 60), (L 'с' 's')
+}
+# Командная строка для показа: значения после -Token/--password/... и user:pass@ в URL скрыты
+function Format-CommandLine([string]$Exe, [string[]]$Arguments) {
+    $out = @((Split-Path $Exe -Leaf)); $hide = $false
+    foreach ($a in $Arguments) {
+        if ($hide) { $out += '***'; $hide = $false; continue }
+        if ($a -match '^--?[\w-]*(token|password|secret)$|^--pat$') { $out += $a; $hide = $true; continue }
+        $a = $a -replace '^(--?[\w-]*(token|password|secret))[=:].*$', '$1=***' -replace '(://[^:/@\s]+):[^@\s]*@', '$1:***@'
+        if ($a -match '\s') { $a = "'$a'" }
+        $out += $a
+    }
+    return ($out -join ' ')
+}
+# Строки, которые winget/choco печатают для обновления экрана: спиннер (- \ | /), полосы из блоков,
+# «1024 KB / 4.26 MB», проценты. В перехваченном выводе каждая превращается в отдельную строку — их пропускаем.
+$script:AnsiRx = [string][char]27 + '\[[0-9;?]*[A-Za-z]'
+function Test-ProgressLine([string]$Line) {
+    $t = $Line.Trim()
+    if ($t -eq '') { return $true }
+    if ($t -match '^[-\\|/]+$') { return $true }
+    if ($t -match '[▀-▟]') { return $true }
+    if ($t -match '[\d.,]+\s*[KMGT]?i?B\s*/\s*[\d.,]+\s*[KMGT]?i?B\s*$') { return $true }
+    if ($t -match '^\S{0,40}\s*\d{1,3}(\.\d+)?\s*%$') { return $true }
+    return $false
+}
+# Запуск внешней программы: показать команду, весь вывод — в лог, на экран ничего.
+# Возвращает объект { Code; Seconds; Tail } (Tail — последние значимые строки для сообщения об ошибке).
+function Invoke-Logged([string]$Exe, [string[]]$Arguments = @(), [string]$Show = '') {
+    if (-not $Show) { $Show = Format-CommandLine $Exe $Arguments }
+    Write-Host "$($script:Indent)" -NoNewline; Write-Host '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host $Show
+    $ErrorActionPreference = 'Continue'   # иначе в PowerShell 5.1 первая строка stderr при 2>&1 становится исключением
+    $tail = New-Object System.Collections.Generic.Queue[string]
+    $w = New-Object IO.StreamWriter((Get-InstallLog), $true, (New-Object Text.UTF8Encoding $false))
+    $oldEnc = $null; $oldWsl = $env:WSL_UTF8
+    $env:WSL_UTF8 = '1'   # wsl.exe при перехвате вывода иначе пишет UTF-16
+    try { $oldEnc = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { $oldEnc = $null }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $code = -1
+    try {
+        $w.WriteLine(''); $w.WriteLine("===== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') `$ $Show")
+        & $Exe @Arguments 2>&1 | ForEach-Object {
+            foreach ($seg in (("$_" -replace $script:AnsiRx, '') -split "`r")) {
+                if (Test-ProgressLine $seg) { continue }
+                $t = $seg.TrimEnd(); $w.WriteLine($t)
+                $tail.Enqueue($t.Trim()); if ($tail.Count -gt 8) { [void]$tail.Dequeue() }
+            }
+        }
+        $code = $LASTEXITCODE
+        if ($null -eq $code) { $code = 0 }
+    } catch {
+        $w.WriteLine("$_"); $tail.Enqueue("$_")
+    } finally {
+        $w.Dispose(); $env:WSL_UTF8 = $oldWsl
+        if ($oldEnc) { try { [Console]::OutputEncoding = $oldEnc } catch { } }
+    }
+    $sw.Stop()
+    return [pscustomobject]@{ Code = [int]$code; Seconds = $sw.Elapsed.TotalSeconds; Tail = @($tail.ToArray()) }
+}
+# Строка результата команды. $Kind: ok | present | reboot | fail
+function Write-CmdResult([string]$Kind, $R) {
+    $t = Format-Duration $R.Seconds
+    switch ($Kind) {
+        'ok'      { $tag = '[OK]'; $c = 'Green';    $m = L 'готово' 'done' }
+        'present' { $tag = '[=]';  $c = 'DarkGray'; $m = L 'уже установлено' 'already installed' }
+        'reboot'  { $tag = '[OK]'; $c = 'Yellow';   $m = L 'установлено, нужна перезагрузка' 'installed, reboot required' }
+        default   { $tag = '[!!]'; $c = 'Red';      $m = '{0} {1} (0x{1:X8})' -f (L 'ошибка, код' 'failed, code'), $R.Code }
+    }
+    Write-Host "$($script:Indent)  " -NoNewline; Write-Host $tag -ForegroundColor $c -NoNewline; Write-Host " $m · $t"
+    if ($Kind -eq 'fail') {
+        foreach ($l in $R.Tail) { Write-Host "$($script:Indent)     | $l" -ForegroundColor DarkGray }
+        Write-Host "$($script:Indent)     $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
+    }
+    if ($script:Sec) {
+        switch ($Kind) { 'present' { $script:Sec.Present++ } 'fail' { $script:Sec.Fail++ } default { $script:Sec.Ok++ } }
+    }
+}
+# Запуск GUI-установщика (msi/exe) с ожиданием: показать команду и результат. 3010/1641 — успех, нужна перезагрузка.
+function Invoke-Installer([string]$Exe, [string]$ArgLine) {
+    Write-Host "$($script:Indent)" -NoNewline; Write-Host '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host "$(Split-Path $Exe -Leaf) $ArgLine"
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $p = Start-Process $Exe -ArgumentList $ArgLine -Wait -PassThru
+    $r = [pscustomobject]@{ Code = [int]$p.ExitCode; Seconds = $sw.Elapsed.TotalSeconds; Tail = @() }
+    $kind = if ($r.Code -eq 0) { 'ok' } elseif ($r.Code -in 3010, 1641) { 'reboot' } else { 'fail' }
+    Write-CmdResult $kind $r
+    $global:LASTEXITCODE = $r.Code
+}
+# Выполнить внешнюю команду с показом и строкой результата; код возврата — в $LASTEXITCODE, как у обычного вызова.
+# Пример: Invoke-Cmd choco install nginx -y --no-progress
+function Invoke-Cmd {
+    $exe = [string]$args[0]
+    [string[]]$rest = @(); if ($args.Count -gt 1) { $rest = @($args[1..($args.Count - 1)] | ForEach-Object { [string]$_ }) }
+    $r = Invoke-Logged $exe $rest
+    Write-CmdResult $(if ($r.Code -eq 0) { 'ok' } else { 'fail' }) $r
+    $global:LASTEXITCODE = $r.Code
+}
+
+# План шагов: N — сколько вызовов «Section 'Флаг'» в скрипте относится к включённым флагам.
+function Start-Plan([string]$ScriptPath) {
+    $names = [regex]::Matches((Get-Content -LiteralPath $ScriptPath -Raw), "Section '(\w+)'") | ForEach-Object { $_.Groups[1].Value }
+    $script:PlanTotal = @($names | Where-Object { [bool](Get-Variable -Name $_ -ValueOnly -ErrorAction SilentlyContinue) }).Count
+    Write-Host ''
+    Write-Host (L 'Подготовка окружения' 'Environment setup') -ForegroundColor White -NoNewline
+    Write-Host (" ({0}: {1}, {2}: {3})" -f (L 'шагов' 'steps'), $script:PlanTotal, (L 'лог' 'log'), (Get-InstallLog)) -ForegroundColor DarkGray
+}
+function Close-Section {
+    $s = $script:Sec
+    if (-not $s) { return }
+    $st = if ($s.Skipped) { 'skipped' } elseif ($s.Fail -and -not $s.Ok) { 'fail' } elseif ($s.Fail -or $s.Warn) { 'warn' } elseif ($s.Ok) { 'ok' } elseif ($s.Present) { 'present' } else { 'done' }
+    $script:SumRows.Add([pscustomobject]@{ N = $s.N; Title = $s.Title; Status = $st; Seconds = $s.Watch.Elapsed.TotalSeconds })
+    $script:Sec = $null; $script:Indent = ''
+}
+# if (Section 'Node' 'Node.js') { ... } — печатает «[n/N] Node.js», если флаг $Node включён.
+# -Present: уже установлено (шаг отмечается и пропускается); -Skip: выполнить нельзя (например, нет sdkmanager).
+function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [bool]$Skip = $false) {
+    if (-not [bool](Get-Variable -Name $Flag -ValueOnly -ErrorAction SilentlyContinue)) { return $false }
+    Close-Section
+    $script:SecN++
+    if (-not $Title) { $Title = $Flag }
+    $script:Sec = [pscustomobject]@{ N = $script:SecN; Title = $Title; Ok = 0; Present = 0; Fail = 0; Warn = $false; Skipped = $false; Watch = [Diagnostics.Stopwatch]::StartNew() }
+    Write-Host ''
+    Write-Host ('[{0}/{1}] ' -f $script:SecN, $script:PlanTotal) -ForegroundColor Cyan -NoNewline; Write-Host $Title -ForegroundColor White
+    $script:Indent = '  '
+    if ($Present) { Write-Host '  [=] ' -ForegroundColor DarkGray -NoNewline; Write-Host (L 'уже установлено' 'already installed'); $script:Sec.Present++; return $false }
+    if ($Skip) { Write-Host '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host (L 'пропущено: не выполнено предыдущее условие' 'skipped: prerequisite missing'); $script:Sec.Skipped = $true; return $false }
+    return $true
+}
+# Итоговая таблица по шагам
+function Write-Summary {
+    Close-Section
+    if ($script:SumRows.Count -eq 0) { return }
+    Write-Host ''
+    Write-Host (L '─── Итог ───' '─── Summary ───') -ForegroundColor White
+    $cnt = @{ ok = 0; present = 0; warn = 0; fail = 0; skipped = 0 }
+    foreach ($r in $script:SumRows) {
+        switch ($r.Status) {
+            'ok'      { $lbl = L 'установлено' 'installed';            $c = 'Green';    $cnt.ok++ }
+            'done'    { $lbl = L 'выполнено' 'done';                    $c = 'Green';    $cnt.ok++ }
+            'present' { $lbl = L 'уже было' 'already present';          $c = 'DarkGray'; $cnt.present++ }
+            'warn'    { $lbl = L 'с предупреждениями' 'with warnings';  $c = 'Yellow';   $cnt.warn++ }
+            'skipped' { $lbl = L 'пропущено' 'skipped';                 $c = 'Yellow';   $cnt.skipped++ }
+            default   { $lbl = L 'ошибка' 'failed';                     $c = 'Red';      $cnt.fail++ }
+        }
+        $title = if ($r.Title.Length -gt 44) { $r.Title.Substring(0, 43) + '…' } else { $r.Title }
+        Write-Host ('  {0,3}  {1,-44} ' -f $r.N, $title) -NoNewline
+        Write-Host ('{0,-18}' -f $lbl) -ForegroundColor $c -NoNewline
+        Write-Host (' ' + (Format-Duration $r.Seconds))
+    }
+    $cnt.skipped += [Math]::Max(0, $script:PlanTotal - $script:SumRows.Count)
+    Write-Host ('  {0}: {1} · {2}: {3} · {4}: {5} · {6}: {7} · {8}: {9}' -f (L 'установлено' 'installed'), $cnt.ok, (L 'уже было' 'present'), $cnt.present, (L 'с предупреждениями' 'warnings'), $cnt.warn, (L 'ошибки' 'failed'), $cnt.fail, (L 'пропущено' 'skipped'), $cnt.skipped)
+    Write-Host "  $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
+    $script:SumRows.Clear()
+}
 
 function Assert-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
@@ -26,8 +205,11 @@ function Get-LatestGitHubTag([string]$Repo) {
 }
 
 function Save-File([string]$Url, [string]$Path) {
-    Write-Step "Скачиваю $Url"
-    Invoke-WebRequest -Uri $Url -OutFile $Path -UseBasicParsing
+    Write-Host "$($script:Indent)" -NoNewline; Write-Host '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host "Invoke-WebRequest $Url -OutFile $Path"
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    try { Invoke-WebRequest -Uri $Url -OutFile $Path -UseBasicParsing }
+    catch { Write-CmdResult 'fail' ([pscustomobject]@{ Code = -1; Seconds = $sw.Elapsed.TotalSeconds; Tail = @("$($_.Exception.Message)") }); throw }
+    Write-CmdResult 'ok' ([pscustomobject]@{ Code = 0; Seconds = $sw.Elapsed.TotalSeconds; Tail = @() })
 }
 
 # ---------- каталог, учётная запись, Docker ----------
@@ -107,32 +289,32 @@ $script:WingetOkCodes = @(0, -1978335189, -1978335135, -1978334963)
 # 0x8A150109: установлено, для завершения нужна перезагрузка
 $script:WingetRebootCodes = @(-1978334967)
 $script:WingetCertCode = -1978335138  # 0x8A15005E: сертификат сервера не совпал с ожидаемым
-$script:WingetInteractivityArg = $null
+$script:WingetExtraArgs = $null
 
 function Get-WingetCommonArgs {
-    if ($null -eq $script:WingetInteractivityArg) {
-        # --disable-interactivity есть в winget 1.4+; на старых версиях неизвестный ключ ломает команду
+    if ($null -eq $script:WingetExtraArgs) {
+        # Ключи есть не во всех версиях winget (неизвестный ключ ломает команду), поэтому проверяем по справке:
+        # --disable-interactivity — winget 1.4+, --no-progress — в новых версиях (прогресс-бары и спиннер не печатаются).
         $help = try { & winget install --help | Out-String } catch { '' }
-        $script:WingetInteractivityArg = if ($help -match 'disable-interactivity') { '--disable-interactivity' } else { '' }
+        $script:WingetExtraArgs = @(@('--disable-interactivity', '--no-progress') | Where-Object { $help -match [regex]::Escape($_) })
     }
-    $a = @('--source','winget','--accept-source-agreements')
-    if ($script:WingetInteractivityArg) { $a += $script:WingetInteractivityArg }
+    $a = @('--source','winget','--accept-source-agreements') + $script:WingetExtraArgs
     return ,$a
 }
 
 # Установка пакета из источника winget. $true — установлен (или уже был); при ошибке пакет попадает в $script:WingetFailed.
+# На экране: команда и одна строка результата; полный вывод winget — в логе (Get-InstallLog).
 function Invoke-WingetInstall([string]$Id, [string]$Override = '') {
     $a = @('install','--id',$Id,'-e','--silent','--accept-package-agreements') + (Get-WingetCommonArgs)
     if ($Override) { $a += @('--override',$Override) }
-    & winget @a | Out-Host  # вывод winget на экран, а не в возвращаемое значение функции
-    $code = $LASTEXITCODE
-    if ($script:WingetOkCodes -contains $code) { return $true }
-    if ($script:WingetRebootCodes -contains $code) { $script:WingetRebootNeeded = $true; Write-Warn "$Id установлен, но для завершения нужна перезагрузка."; return $true }
-    $hex = '0x{0:X8}' -f $code
+    $r = Invoke-Logged 'winget' $a
+    $code = $r.Code
+    if ($code -eq 0) { Write-CmdResult 'ok' $r; return $true }
+    if ($script:WingetOkCodes -contains $code) { Write-CmdResult 'present' $r; return $true }
+    if ($script:WingetRebootCodes -contains $code) { $script:WingetRebootNeeded = $true; Write-CmdResult 'reboot' $r; return $true }
+    Write-CmdResult 'fail' $r
     if ($code -eq $script:WingetCertCode) {
-        Write-Warn "Не удалось установить $Id ($hex): сертификат сервера не прошёл проверку. Обычно это прокси или антивирус, подменяющий HTTPS. Добавьте исключение для winget / *.cdn.winget.microsoft.com или установите пакет вручную."
-    } else {
-        Write-Warn "Не удалось установить $Id (winget вернул код $code, $hex). Пакет пропущен, установка продолжается."
+        Write-Warn "$Id`: сертификат сервера не прошёл проверку. Обычно это прокси или антивирус, подменяющий HTTPS. Добавьте исключение для winget / *.cdn.winget.microsoft.com или установите пакет вручную."
     }
     if (-not $script:WingetFailed.Contains($Id)) { $script:WingetFailed.Add($Id) }
     return $false
@@ -142,7 +324,7 @@ function Invoke-WingetInstall([string]$Id, [string]$Override = '') {
 function Install-DockerDesktop {
     if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Warn "winget не найден, автоматическая установка невозможна. $script:DockerInstallHint"; return $false }
     if (-not (Test-WslInstalled)) { Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) может не запуститься. Рекомендуется сначала установить WSL.'; if (Read-Confirm 'Установить WSL сейчас?') { [void](Install-Wsl) } }
-    Write-Step 'Устанавливаю Docker Desktop (winget)'
+    Write-Step (L 'Устанавливаю Docker Desktop (winget)' 'Installing Docker Desktop (winget)')
     if (-not (Invoke-WingetInstall 'Docker.DockerDesktop')) { Write-Warn $script:DockerInstallHint; return $false }
     Write-Warn 'Docker Desktop установлен. Дальше: перезагрузите хост, запустите Docker Desktop, примите лицензию и дождитесь «Engine running». Группа docker-users создана установщиком: добавьте в неё нужных пользователей (Add-LocalGroupMember -Group docker-users -Member NAME) и попросите их перелогиниться.'
     return $true
@@ -161,10 +343,10 @@ function Install-WslDistro([string]$Name = 'Ubuntu') {
 function Install-Wsl {
     Write-Step 'Включаю WSL'
     try {
-        if (Get-Command wsl.exe -ErrorAction SilentlyContinue) { & wsl.exe --install --no-distribution; if ($LASTEXITCODE -ne 0) { throw "wsl --install вернул код $LASTEXITCODE" } }
+        if (Get-Command wsl.exe -ErrorAction SilentlyContinue) { Invoke-Cmd wsl.exe --install --no-distribution; if ($LASTEXITCODE -ne 0) { throw "wsl --install вернул код $LASTEXITCODE" } }
         else {
-            & dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart | Out-Null
-            & dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart | Out-Null
+            Invoke-Cmd dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
+            Invoke-Cmd dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
         }
     } catch { Write-Warn "Автоматическая установка WSL не удалась ($($_.Exception.Message)). $script:WslInstallHint"; return $false }
     Write-Warn 'WSL включён. Перезагрузите хост, затем при необходимости установите дистрибутив: wsl --install -d Ubuntu.'
@@ -216,7 +398,13 @@ function Assert-Docker([string]$Os = '') {
     }
 }
 
-function Invoke-Docker { & docker @args; if ($LASTEXITCODE) { throw "docker $($args[0]) завершился с кодом $LASTEXITCODE" } }
+# docker с показом команды и строкой результата; вывод (в т.ч. длинный лог docker build) — в журнал установки
+function Invoke-Docker {
+    [string[]]$a = @($args | ForEach-Object { [string]$_ })
+    $r = Invoke-Logged 'docker' $a
+    Write-CmdResult $(if ($r.Code -eq 0) { 'ok' } else { 'fail' }) $r
+    if ($r.Code) { throw "docker $($a[0]) завершился с кодом $($r.Code)" }
+}
 
 function Write-EnvFile([string]$Path, [string[]]$Lines) {
     # Сначала создаём пустой файл и закрываем доступ, и только потом пишем секреты
