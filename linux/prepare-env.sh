@@ -187,7 +187,7 @@ if [[ $AZURE -eq 1 ]] && ! have az; then
   log "Azure CLI"
   if have apt-get; then curl -fsSL https://aka.ms/InstallAzureCLIDeb | bash
   else
-    python3 -m venv /opt/azure-cli && /opt/azure-cli/bin/pip install --quiet azure-cli && ln -sf /opt/azure-cli/bin/az /usr/local/bin/az
+    python3 -m venv /opt/azure-cli && /opt/azure-cli/bin/pip install --quiet --disable-pip-version-check --no-input azure-cli && ln -sf /opt/azure-cli/bin/az /usr/local/bin/az
   fi
 fi
 
@@ -202,16 +202,16 @@ if [[ $ANDROID -eq 1 ]]; then
     unzip -oq $TMPD/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"; rm -f $TMPD/cmdline-tools.zip
     rm -rf "$ANDROID_HOME/cmdline-tools/latest"; mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
     SDKM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
-    yes | "$SDKM" --licenses >/dev/null || true
-    "$SDKM" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+    yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
+    "$SDKM" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
     printf 'export ANDROID_HOME=%s\nexport ANDROID_SDK_ROOT=%s\nexport PATH="$PATH:%s/cmdline-tools/latest/bin:%s/platform-tools"\n' \
       "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" > /etc/profile.d/android-sdk.sh
     log "ANDROID_HOME=$ANDROID_HOME (переменные в /etc/profile.d/android-sdk.sh; для systemd-раннера добавьте их в окружение сервиса)"
   fi
   if [[ $NDK -eq 1 && -x $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager ]]; then
     log "Android NDK 27.3.13750724"
-    yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null || true
-    "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "ndk;27.3.13750724"
+    yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
+    "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;27.3.13750724"
     grep -q ANDROID_NDK_HOME /etc/profile.d/android-sdk.sh 2>/dev/null || \
       printf 'export ANDROID_NDK_HOME=%s/ndk/27.3.13750724\nexport ANDROID_NDK_ROOT=%s/ndk/27.3.13750724\n' "$ANDROID_HOME" "$ANDROID_HOME" >> /etc/profile.d/android-sdk.sh
   fi
@@ -452,7 +452,7 @@ fi
 
 if on pipx && ! have pipx; then
   log "pipx"
-  if have apt-get; then pkg_install pipx; elif have dnf || have yum; then pkg_install pipx; else python3 -m pip install --break-system-packages pipx || pip3 install pipx; fi
+  if have apt-get; then pkg_install pipx; elif have dnf || have yum; then pkg_install pipx; else python3 -m pip install --quiet --disable-pip-version-check --no-input --break-system-packages pipx || pip3 install --quiet --disable-pip-version-check --no-input pipx; fi
 fi
 
 if on vcpkg && [[ ! -d /usr/local/share/vcpkg ]]; then
@@ -487,7 +487,7 @@ fi
 
 if on ansible && ! have ansible; then
   log "Ansible (venv /opt/ansible)"
-  python3 -m venv /opt/ansible && /opt/ansible/bin/pip install --quiet ansible
+  python3 -m venv /opt/ansible && /opt/ansible/bin/pip install --quiet --disable-pip-version-check --no-input ansible
   for b in ansible ansible-playbook ansible-galaxy ansible-vault; do ln -sf /opt/ansible/bin/$b /usr/local/bin/$b; done
 fi
 
@@ -554,13 +554,13 @@ if on imagemagick && ! have convert && ! have magick; then log "ImageMagick"; pk
 
 if on androidextra && [[ -x /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager ]]; then
   log "Android: дополнительные платформы, build-tools, CMake и эмулятор"
-  yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --licenses >/dev/null || true
-  /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager "emulator" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "cmake;3.31.5" "extras;google;m2repository" "extras;android;m2repository" "extras;google;google_play_services"
+  yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/opt/android-sdk --licenses >/dev/null || true
+  /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/opt/android-sdk "emulator" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "cmake;3.31.5" "extras;google;m2repository" "extras;android;m2repository" "extras;google;google_play_services"
 fi
 
 if on npmtools; then
   log "Node-инструменты: newman, lerna, parcel, yarn"
-  have npm && npm install -g newman lerna parcel yarn || warn "npm не найден"
+  have npm && npm install -g --no-fund --no-audit newman lerna parcel yarn || warn "npm не найден"
 fi
 
 if on pulumi && ! have pulumi; then
@@ -597,7 +597,7 @@ if on nvm && [[ ! -d /usr/local/nvm ]]; then
   mkdir -p /usr/local/nvm
   curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | NVM_DIR=/usr/local/nvm PROFILE=/dev/null bash
   printf 'export NVM_DIR=/usr/local/nvm\n[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"\n' > /etc/profile.d/nvm.sh
-  have npm && npm install -g n || warn "n не установлен (нужен Node: --node)"
+  have npm && npm install -g --no-fund --no-audit n || warn "n не установлен (нужен Node: --node)"
 fi
 
 if on pythons && ! have uv; then
@@ -652,7 +652,7 @@ if on iactools; then
   gh_install tflint terraform-linters/tflint "^tflint_linux_$ARCH_GO\\.zip\$"
   gh_install terragrunt gruntwork-io/terragrunt "^terragrunt_linux_$ARCH_GO\$"
   gh_install terraform-docs terraform-docs/terraform-docs "^terraform-docs-v[0-9.]+-linux-$ARCH_GO\\.tar\\.gz\$"
-  if ! have checkov; then python3 -m venv /opt/checkov && /opt/checkov/bin/pip install --quiet checkov && ln -sf /opt/checkov/bin/checkov /usr/local/bin/checkov || warn "checkov не установился"; fi
+  if ! have checkov; then python3 -m venv /opt/checkov && /opt/checkov/bin/pip install --quiet --disable-pip-version-check --no-input checkov && ln -sf /opt/checkov/bin/checkov /usr/local/bin/checkov || warn "checkov не установился"; fi
 fi
 
 if on golangci; then
@@ -711,7 +711,7 @@ fi
 if on playwright; then
   log "Playwright (браузеры в /opt/ms-playwright)"
   if have npm; then
-    npm install -g playwright && PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright playwright install --with-deps chromium firefox webkit || warn "playwright install завершился с ошибкой"
+    npm install -g --no-fund --no-audit playwright && PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright playwright install --with-deps chromium firefox webkit || warn "playwright install завершился с ошибкой"
     echo 'export PLAYWRIGHT_BROWSERS_PATH=/opt/ms-playwright' > /etc/profile.d/playwright.sh
   else warn "npm не найден (--node)"; fi
 fi

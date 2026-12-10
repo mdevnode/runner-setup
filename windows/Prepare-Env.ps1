@@ -51,13 +51,7 @@ if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
 
 function Install-Pkg([string]$Id, [string]$Override = '') {
     Write-Step "Устанавливаю $Id"
-    $a = @('install','--id',$Id,'-e','--silent','--accept-package-agreements','--accept-source-agreements')
-    if ($Override) { $a += @('--override',$Override) }
-    winget @a
-    # -1978335189 (0x8A15002B) / -1978335135: уже установлено или нет обновлений
-    if ($LASTEXITCODE -ne 0 -and $LASTEXITCODE -ne -1978335189 -and $LASTEXITCODE -ne -1978335135) {
-        Write-Warn "winget вернул код $LASTEXITCODE для $Id"
-    }
+    [void](Invoke-WingetInstall $Id $Override)
 }
 
 foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
@@ -108,7 +102,7 @@ if ($Pwsh) {
     Install-Pkg 'Microsoft.PowerShell'
     $pwshExe = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
     if (Test-Path $pwshExe) {
-        & $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Pester,PSScriptAnalyzer -Scope AllUsers -Force -SkipPublisherCheck'
+        & $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Pester,PSScriptAnalyzer -Repository PSGallery -Scope AllUsers -Force -SkipPublisherCheck'
         if ($LASTEXITCODE) { Write-Warn 'Модули Pester/PSScriptAnalyzer не установились' }
     } else { Write-Warn 'pwsh.exe не найден — перезапустите оболочку и поставьте модули Pester и PSScriptAnalyzer вручную' }
 }
@@ -165,8 +159,8 @@ if ($Android) {
         Move-Item (Join-Path $tmp 'cmdline-tools') (Join-Path $sdk 'cmdline-tools\latest')
         # sdkmanager требует JAVA_HOME/java в PATH текущей сессии
         $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-        'y','y','y','y','y','y','y','y' | & $sdkm --licenses | Out-Null
-        & $sdkm 'platform-tools' 'platforms;android-34' 'build-tools;34.0.0'
+        'y','y','y','y','y','y','y','y' | & $sdkm "--sdk_root=$sdk" --licenses | Out-Null
+        & $sdkm "--sdk_root=$sdk" 'platform-tools' 'platforms;android-34' 'build-tools;34.0.0'
         if ($LASTEXITCODE) { Write-Warn "sdkmanager вернул код $LASTEXITCODE (перезапустите оболочку, чтобы подхватился JAVA_HOME, и повторите)" }
         [Environment]::SetEnvironmentVariable('ANDROID_HOME', $sdk, 'Machine')
         [Environment]::SetEnvironmentVariable('ANDROID_SDK_ROOT', $sdk, 'Machine')
@@ -177,7 +171,7 @@ if ($Android) {
 }
 if ($Ndk -and (Test-Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat')) {
     Write-Step 'Устанавливаю Android NDK 27.3.13750724'
-    & 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' 'ndk;27.3.13750724'
+    & 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' '--sdk_root=C:\Android\sdk' 'ndk;27.3.13750724'
     if ($LASTEXITCODE) { Write-Warn "sdkmanager (ndk) вернул код $LASTEXITCODE" }
     [Environment]::SetEnvironmentVariable('ANDROID_NDK_HOME', 'C:\Android\sdk\ndk\27.3.13750724', 'Machine')
     [Environment]::SetEnvironmentVariable('ANDROID_NDK_ROOT', 'C:\Android\sdk\ndk\27.3.13750724', 'Machine')
@@ -213,7 +207,7 @@ if ($Julia)     { Install-Pkg 'Julialang.Julia' }
 if ($R)         { Install-Pkg 'RProject.R' }
 if ($Perl)      { Install-Pkg 'StrawberryPerl.StrawberryPerl' }
 if ($Miniconda) { Install-Pkg 'Anaconda.Miniconda3' }
-if ($Pipx)      { python -m pip install --quiet pipx; if ($LASTEXITCODE) { Write-Warn 'pipx не установился (перезапустите оболочку, чтобы python был в PATH)' } }
+if ($Pipx)      { python -m pip install --quiet --disable-pip-version-check --no-input pipx; if ($LASTEXITCODE) { Write-Warn 'pipx не установился (перезапустите оболочку, чтобы python был в PATH)' } }
 if ($Vcpkg -and -not (Test-Path 'C:\vcpkg')) {
     Write-Step 'Устанавливаю vcpkg (C:\vcpkg)'
     git clone --depth 1 https://github.com/microsoft/vcpkg C:\vcpkg
@@ -253,7 +247,7 @@ if ($Imagemagick)  { Install-Pkg 'ImageMagick.ImageMagick' }
 if ($Winappdriver) { Install-Pkg 'Microsoft.WinAppDriver' }
 if ($Npmtools) {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command npm -ErrorAction SilentlyContinue) { npm install -g newman lerna parcel yarn } else { Write-Warn 'npm не найден — перезапустите оболочку и повторите' }
+    if (Get-Command npm -ErrorAction SilentlyContinue) { npm install -g --no-fund --no-audit newman lerna parcel yarn } else { Write-Warn 'npm не найден — перезапустите оболочку и повторите' }
 }
 if ($Fastlane) {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
@@ -261,7 +255,7 @@ if ($Fastlane) {
 }
 if ($Androidextra -and (Test-Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat')) {
     Write-Step 'Android: дополнительные платформы, build-tools, CMake и эмулятор'
-    & 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' 'emulator' 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'cmake;3.31.5' 'extras;google;m2repository' 'extras;android;m2repository' 'extras;google;google_play_services'
+    & 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' '--sdk_root=C:\Android\sdk' 'emulator' 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'cmake;3.31.5' 'extras;google;m2repository' 'extras;android;m2repository' 'extras;google;google_play_services'
 }
 
 # ---------- третья волна: остальное из hosted-образов и инструменты сверх них ----------
@@ -287,15 +281,15 @@ if ($Codeql -and -not (Test-Path 'C:\codeql')) {
 }
 if ($Pwshmodules) {
     $pwshExe = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
-    if (Test-Path $pwshExe) { & $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph,AWSPowerShell.NetCore -Scope AllUsers -Force -SkipPublisherCheck'
-    try { Install-Module PSWindowsUpdate,MarkdownPS -Scope AllUsers -Force } catch { Write-Warn 'PSWindowsUpdate/MarkdownPS не установились' }
+    if (Test-Path $pwshExe) { & $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph,AWSPowerShell.NetCore -Repository PSGallery -Scope AllUsers -Force -SkipPublisherCheck'
+    try { Install-Module PSWindowsUpdate,MarkdownPS -Repository PSGallery -Scope AllUsers -Force } catch { Write-Warn 'PSWindowsUpdate/MarkdownPS не установились' }
     } else { Write-Warn 'pwsh.exe не найден (-Pwsh) — модули не установлены' }
 }
 if ($Security)   { foreach ($id in 'AquaSecurity.Trivy','Anchore.Grype','Anchore.Syft','Sigstore.Cosign','Hadolint.Hadolint','Gitleaks.Gitleaks') { Install-Pkg $id } }
 if ($K8stools)   { foreach ($id in 'Derailed.k9s','Argoproj.ArgoCD','FluxCD.Flux','GoogleContainerTools.Skaffold') { Install-Pkg $id } }
 if ($Iactools) {
     foreach ($id in 'TerraformLinters.tflint','Gruntwork.Terragrunt','Hashicorp.TerraformDocs') { Install-Pkg $id }
-    if (Get-Command python -ErrorAction SilentlyContinue) { python -m pip install --quiet checkov } else { Write-Warn 'python не найден — checkov не установлен' }
+    if (Get-Command python -ErrorAction SilentlyContinue) { python -m pip install --quiet --disable-pip-version-check --no-input checkov } else { Write-Warn 'python не найден — checkov не установлен' }
 }
 if ($Golangci)   { Install-Pkg 'GolangCI.golangci-lint' }
 if ($Buildcache) { Install-Pkg 'Mozilla.sccache'; Ensure-Choco; choco install ccache -y --no-progress }
@@ -311,7 +305,7 @@ if ($Flutter -and -not (Test-Path 'C:\flutter')) {
 if ($Playwright) {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
     if (Get-Command npm -ErrorAction SilentlyContinue) {
-        npm install -g playwright
+        npm install -g --no-fund --no-audit playwright
         [Environment]::SetEnvironmentVariable('PLAYWRIGHT_BROWSERS_PATH', 'C:\ms-playwright', 'Machine'); $env:PLAYWRIGHT_BROWSERS_PATH = 'C:\ms-playwright'
         playwright install chromium firefox webkit
     } else { Write-Warn 'npm не найден (-Node) — перезапустите оболочку и повторите' }
@@ -323,7 +317,7 @@ if ($Vs) {
     Write-Warn 'Visual Studio Community: проверьте условия лицензии (индивидуальные разработчики, OSS, малые команды). Для Enterprise установите свою лицензию вручную.'
     Install-Pkg 'Microsoft.VisualStudio.2022.Community' '--wait --quiet --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.NetWeb --add Microsoft.VisualStudio.Workload.Azure --includeRecommended'
 }
-if ($Sqltools)   { try { Install-Module SqlServer -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; foreach ($id in 'Microsoft.Sqlcmd','Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id }; Install-Pkg 'MongoDB.Shell' }
+if ($Sqltools)   { try { Install-Module SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; foreach ($id in 'Microsoft.Sqlcmd','Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id }; Install-Pkg 'MongoDB.Shell' }
 if ($Cosmosdb)   { Install-Pkg 'Microsoft.Azure.CosmosEmulator' }
 if ($Servicefabric) {
     Write-Step 'Устанавливаю Service Fabric Runtime и SDK'
@@ -362,4 +356,12 @@ if ($Installers) {
 }
 
 try { & git lfs install --system } catch { Write-Warn 'git lfs install не выполнен (появится после перезапуска оболочки)' }
-Write-Step 'Готово. Перезапустите оболочку, чтобы обновился PATH (и перезагрузите хост, если ставились Build Tools или Docker).'
+if ($script:WingetFailed.Count -gt 0) {
+    Write-Warn ("Не установлено пакетов: {0} из-за ошибок winget:" -f $script:WingetFailed.Count)
+    foreach ($id in $script:WingetFailed) { Write-Host "      - $id" -ForegroundColor Yellow }
+    Write-Warn ('Повторите позже или установите вручную: winget install -e --source winget --id <Id>')
+    Write-Step 'Завершено с ошибками. Перезапустите оболочку, чтобы обновился PATH (и перезагрузите хост, если ставились Build Tools или Docker).'
+} else {
+    Write-Step 'Готово. Перезапустите оболочку, чтобы обновился PATH (и перезагрузите хост, если ставились Build Tools или Docker).'
+}
+if ($script:WingetRebootNeeded) { Write-Warn 'Часть пакетов требует перезагрузки хоста для завершения установки.' }

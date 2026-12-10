@@ -459,7 +459,7 @@ function Invoke-WslSetup {
     if (-not (Test-WslInstalled)) {
         Write-Warn (T 'WSL не установлен. Установка (потребуется перезагрузка): wsl --install -d Ubuntu' 'WSL is not installed. Install it (a reboot is required): wsl --install -d Ubuntu')
         if (Read-YesNo (T 'Установить WSL сейчас?' 'Install WSL now?') $true) {
-            if ((Install-Wsl) -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { wsl.exe --install -d Ubuntu }
+            if ((Install-Wsl) -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { [void](Install-WslDistro 'Ubuntu') }
             Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.')
         } else { Write-Hint $script:WslInstallHint }
         return
@@ -470,7 +470,7 @@ function Invoke-WslSetup {
     if (-not $distros.Count) {
         Write-Warn (T 'Нет установленных дистрибутивов WSL.' 'No WSL distributions are installed.')
         if (-not (Read-YesNo (T 'Установить Ubuntu сейчас?' 'Install Ubuntu now?'))) { Write-Hint (T 'Вручную: wsl --install -d Ubuntu (потребуется перезагрузка и первый запуск Ubuntu).' 'Manually: wsl --install -d Ubuntu (reboot and first Ubuntu launch required).') }
-        else { wsl.exe --install -d Ubuntu; Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
+        else { [void](Install-WslDistro 'Ubuntu'); Write-Step (T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.') }
         return
     }
     Write-Host (T 'Дистрибутивы WSL:' 'WSL distributions:') -ForegroundColor White
