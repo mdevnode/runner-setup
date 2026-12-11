@@ -59,6 +59,7 @@ case $CMD in
       [[ -n $EPH_API ]] || warn "$(_l "Для перерегистрации после каждого задания нужен личный токен (PAT; RUNNER_API_TOKEN) или вход gh. Без него раннер выполнит одно задание и снимется с регистрации." "Re-registration after each job needs a personal access token (PAT; RUNNER_API_TOKEN) or a gh login. Without it the runner takes one job and unregisters.")"
     fi
     detect_arch; ensure_cmds curl tar jq
+    LABELS=$(runner_labels github "$MODE" "$LABELS"); log_labels "$LABELS"   # обязательные метки + свои
     [[ -n $EPH_API ]] || ensure_token github
     setup_runner_user "$RUNNER_USER"
     prepare_dir

@@ -351,6 +351,81 @@ function Get-RunnerArch {
     }
 }
 
+# ---------- обязательные метки раннера ----------
+# Всегда добавляются при регистрации и не убираются вводом пользователя: self-hosted, ОС (Linux/Windows),
+# архитектура (X64/X86/ARM/ARM64) и docker, если раннер работает в Docker-контейнере. Регистр — как у GitHub.
+function Get-ArchLabel {
+    switch ($env:PROCESSOR_ARCHITECTURE) {
+        'AMD64' { 'X64' }
+        'ARM64' { 'ARM64' }
+        'x86'   { 'X86' }
+        'ARM'   { 'ARM' }
+        default { '' }
+    }
+}
+# ОС метки: нативный раннер — Windows; в Docker — ОС контейнера (Linux/Windows)
+function Get-RequiredLabels([string]$Mode, [string]$ContainerOs = 'Windows') {
+    $os = if ($Mode -eq 'Docker') { $ContainerOs } else { 'Windows' }
+    $r = New-Object -TypeName System.Collections.Generic.List[string]
+    $r.Add('self-hosted'); $r.Add($os)
+    $arch = Get-ArchLabel; if ($arch) { $r.Add($arch) }
+    if ($Mode -eq 'Docker') { $r.Add('docker') }
+    return $r.ToArray()
+}
+# Склейка: обязательные первыми (в своём регистре), затем свои без повторов. Метка вида «имя:схема» (act_runner)
+# сравнивается по имени; если пользователь задал обязательное имя со схемой, берётся его схема, иначе — $Scheme.
+function Merge-Labels([string[]]$Required, [string]$User, [string]$Scheme = '', [bool]$IgnoreCase = $false) {
+    $usr = New-Object -TypeName System.Collections.Generic.List[string]
+    foreach ($l in $User.Split(',')) { $t = $l.Trim(); if ($t) { $usr.Add($t) } }
+    $by = @{}
+    foreach ($l in $usr) {
+        $k = $l.Split(':')[0]; if ($IgnoreCase) { $k = $k.ToLowerInvariant() }
+        if (-not $by.ContainsKey($k)) { $by[$k] = $l }
+    }
+    $seen = New-Object -TypeName System.Collections.Generic.HashSet[string]
+    $out = New-Object -TypeName System.Collections.Generic.List[string]
+    foreach ($n in $Required) {
+        $k = $n; if ($IgnoreCase) { $k = $k.ToLowerInvariant() }
+        if (-not $seen.Add($k)) { continue }
+        $u = if ($by.ContainsKey($k)) { [string]$by[$k] } else { '' }
+        if ($u.Contains(':')) { $out.Add("${n}:$($u.Substring($u.IndexOf(':') + 1))") }
+        elseif ($Scheme) { $out.Add("${n}:$Scheme") }
+        else { $out.Add($n) }
+    }
+    foreach ($l in $usr) {
+        $k = $l.Split(':')[0]; if ($IgnoreCase) { $k = $k.ToLowerInvariant() }
+        if ($seen.Add($k)) { $out.Add($l) }
+    }
+    return ($out.ToArray() -join ',')
+}
+$script:ActDefaultLabels = 'ubuntu-latest:docker://docker.gitea.com/runner-images:ubuntu-latest,ubuntu-24.04:docker://docker.gitea.com/runner-images:ubuntu-24.04,ubuntu-22.04:docker://docker.gitea.com/runner-images:ubuntu-22.04'
+# Итоговые метки: github | gitea (act_runner) | gitlab (теги)
+function Get-RunnerLabels([string]$Plat, [string]$Mode, [string]$User, [string]$ContainerOs = 'Windows') {
+    $req = Get-RequiredLabels -Mode $Mode -ContainerOs $ContainerOs
+    switch ($Plat) {
+        'github' { return (Merge-Labels -Required $req -User $User -Scheme '' -IgnoreCase $true) }
+        'gitea' {
+            if (-not $User.Trim(',', ' ') -and $Mode -ne 'Native') { $User = $script:ActDefaultLabels }   # пусто — как у act_runner; нативный раннер на Windows — только обязательные
+            return (Merge-Labels -Required $req -User $User -Scheme 'host')   # обязательные метки работают на самом раннере (схема host)
+        }
+        default { return (Merge-Labels -Required $req -User $User) }
+    }
+}
+function Write-RunnerLabels([string]$Labels) {
+    Write-Step ((L 'Метки раннера (обязательные: self-hosted, ОС, архитектура, docker в контейнере)' 'Runner labels (required: self-hosted, OS, architecture, docker in a container)') + ": $Labels")
+}
+# act_runner: метки из config.yaml перекрывают --labels, поэтому в сгенерированном конфиге список меток очищается
+function Clear-ActConfigLabels([string]$Path) {
+    $out = New-Object -TypeName System.Collections.Generic.List[string]
+    $skip = $false
+    foreach ($line in [System.IO.File]::ReadAllLines($Path)) {
+        if ($line -match '^  labels:') { $out.Add('  labels: []'); $skip = $true; continue }
+        if ($skip -and $line -match '^    - ') { continue }
+        $skip = $false; $out.Add($line)
+    }
+    [System.IO.File]::WriteAllLines($Path, $out.ToArray(), (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false))
+}
+
 function Get-LatestGitHubTag([string]$Repo) {
     (Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest").tag_name.TrimStart('v')
 }

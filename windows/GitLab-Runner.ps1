@@ -55,7 +55,10 @@ switch ($Action) {
     'Install' {
         Assert-RunnerSpace 'gitlab' $Dir ($Mode -eq 'Docker') ([bool]$NoSpaceCheck)
         if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
-        $Token = Resolve-RegToken $Token 'gitlab' (Get-RegTarget 'gitlab' $ri $Url) $Name
+        $tags = Get-RunnerLabels -Plat 'gitlab' -Mode $Mode -User '' -ContainerOs $(if ($Mode -eq 'Docker') { 'Linux' } else { 'Windows' }); Write-RunnerLabels $tags   # обязательные теги GitLab
+        $tokenGiven = [bool]$Token
+        $env:RS_GITLAB_TAGS = $tags   # раннер, созданный через API, сразу получает теги (tag_list)
+        try { $Token = Resolve-RegToken $Token 'gitlab' (Get-RegTarget 'gitlab' $ri $Url) $Name } finally { Remove-Item -Path Env:\RS_GITLAB_TAGS -ErrorAction SilentlyContinue }
         New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"
         if (-not $Image) { $Image = if ($Mode -eq 'Docker') { 'alpine:latest' } else { 'mcr.microsoft.com/windows/servercore:ltsc2022' } }
@@ -63,6 +66,8 @@ switch ($Action) {
         $reg = @('register','--non-interactive','--url',$Url,'--executor',$Executor,'--description',$Name)
         if ($Executor -eq 'shell' -and $Mode -eq 'Native') { $reg += @('--shell','powershell') }
         if ($Executor -like 'docker*') { $reg += @('--docker-image',$Image) }
+        if (-not $Token.StartsWith('glrt-')) { $reg += @('--tag-list',$tags) }   # старый токен регистрации: теги задаются при регистрации
+        elseif ($tokenGiven) { Write-Warn "$(L 'Токен glrt-… создан в GitLab заранее: GitLab не принимает теги при регистрации. Добавьте их в настройках раннера в GitLab' 'The glrt-… token was created in GitLab beforehand: GitLab does not accept tags at registration. Add them in the runner settings in GitLab'): $tags" }
         if ($Mode -eq 'Native') {
             if ($Executor -eq 'docker') { throw 'Для нативного режима используйте executor shell или docker-windows' }
             if ($Executor -eq 'docker-windows') { Assert-WinContainerLicense; Assert-Docker }   # нужен Docker Desktop в режиме Windows-контейнеров; без него — executor shell

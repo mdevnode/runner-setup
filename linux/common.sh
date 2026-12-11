@@ -239,6 +239,59 @@ detect_arch() {
   esac
 }
 
+# ---------- обязательные метки раннера ----------
+# Всегда добавляются при регистрации и не убираются вводом пользователя: self-hosted, ОС (Linux/Windows),
+# архитектура (X64/X86/ARM/ARM64) и docker, если раннер работает в Docker-контейнере. Регистр — как у GitHub.
+host_arch_label() { # → X64|X86|ARM64|ARM (пусто — неизвестная архитектура)
+  case "$(uname -m)" in
+    x86_64|amd64) echo X64 ;; i?86|x86) echo X86 ;; aarch64|arm64) echo ARM64 ;; armv*|arm) echo ARM ;; *) echo "" ;;
+  esac
+}
+required_labels() { # РЕЖИМ(native|docker) [ОС=Linux] → «self-hosted,Linux,X64[,docker]»
+  local a; a=$(host_arch_label)
+  printf 'self-hosted,%s%s%s' "${2:-Linux}" "${a:+,$a}" "$([[ $1 == docker ]] && echo ,docker)"
+}
+# merge_labels ОБЯЗАТЕЛЬНЫЕ ПОЛЬЗОВАТЕЛЬСКИЕ [СХЕМА] [ci] → итоговый список через запятую без повторов.
+# Обязательные — первыми, в своём регистре. Метка вида «имя:схема» (act_runner) сравнивается по имени; если пользователь
+# задал обязательное имя со схемой, берётся его схема, иначе — СХЕМА (если задана). ci — имена без учёта регистра (GitHub).
+merge_labels() {
+  local req=$1 usr=$2 sch=${3:-} ci=${4:-} l n k u seen=" " out=() uu=() R U
+  local -A by=()
+  IFS=, read -ra U <<<"$usr"
+  for l in "${U[@]}"; do l=${l#"${l%%[![:space:]]*}"}; l=${l%"${l##*[![:space:]]}"}; [[ -n $l ]] && uu+=("$l"); done
+  for l in "${uu[@]}"; do n=${l%%:*}; k=$n; [[ -n $ci ]] && k=${k,,}; [[ -n ${by[$k]+x} ]] || by[$k]=$l; done
+  IFS=, read -ra R <<<"$req"
+  for n in "${R[@]}"; do
+    k=$n; [[ -n $ci ]] && k=${k,,}; [[ $seen == *" $k "* ]] && continue; seen+="$k "
+    u=${by[$k]:-}
+    if [[ $u == *:* ]]; then out+=("$n:${u#*:}"); elif [[ -n $sch ]]; then out+=("$n:$sch"); else out+=("$n"); fi
+  done
+  for l in "${uu[@]}"; do n=${l%%:*}; k=$n; [[ -n $ci ]] && k=${k,,}; [[ $seen == *" $k "* ]] && continue; seen+="$k "; out+=("$l"); done
+  local IFS=,; printf '%s' "${out[*]}"
+}
+# Метки act_runner по умолчанию (как у «act_runner register» без --labels)
+ACT_DEFAULT_LABELS="ubuntu-latest:docker://docker.gitea.com/runner-images:ubuntu-latest,ubuntu-24.04:docker://docker.gitea.com/runner-images:ubuntu-24.04,ubuntu-22.04:docker://docker.gitea.com/runner-images:ubuntu-22.04"
+# runner_labels ПЛОЩАДКА РЕЖИМ ПОЛЬЗОВАТЕЛЬСКИЕ [ОС] → итоговые метки (GitHub, act_runner) или теги (GitLab)
+runner_labels() {
+  local plat=$1 mode=$2 usr=$3 os=${4:-Linux} req
+  req=$(required_labels "$mode" "$os")
+  case $plat in
+    github) merge_labels "$req" "$usr" "" ci ;;
+    gitea)  # пусто — как у act_runner: метки по умолчанию (Docker-образы); у нативного раннера на Windows — только обязательные
+            [[ -z ${usr//[[:space:],]/} && ! ( $os == Windows && $mode == native ) ]] && usr=$ACT_DEFAULT_LABELS
+            merge_labels "$req" "$usr" host ;;   # обязательные метки работают на самом раннере (схема host)
+    *)      merge_labels "$req" "$usr" ;;
+  esac
+}
+# act_runner: метки из config.yaml перекрывают --labels, поэтому в сгенерированном конфиге список меток очищается
+act_config_clear_labels() { # ФАЙЛ
+  local f=$1 t; t=$(mktemp)
+  awk '/^  labels:/ { print "  labels: []"; skip=1; next } skip && /^    - / { next } { skip=0; print }' "$f" > "$t" && cat "$t" > "$f"; rm -f "$t"
+}
+log_labels() { # МЕТКИ — вывести итог в консоль и журнал
+  log "$(_l "Метки раннера (обязательные: self-hosted, ОС, архитектура, docker в контейнере)" "Runner labels (required: self-hosted, OS, architecture, docker in a container)"): $1"
+}
+
 APT_UPDATED=0
 pkg_install() {
   pkg_watch "$@"

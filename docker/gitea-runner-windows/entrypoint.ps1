@@ -7,7 +7,7 @@ $exe = 'C:\act\act_runner.exe'
 if (-not (Test-Path -Path .runner)) {
     if (-not $env:GITEA_INSTANCE_URL -or -not $env:GITEA_RUNNER_REGISTRATION_TOKEN) { throw 'Нужны GITEA_INSTANCE_URL и GITEA_RUNNER_REGISTRATION_TOKEN' }
     $name = if ($env:GITEA_RUNNER_NAME) { $env:GITEA_RUNNER_NAME } else { $env:COMPUTERNAME }
-    $labels = if ($env:GITEA_RUNNER_LABELS) { $env:GITEA_RUNNER_LABELS } else { 'windows:host' }
+    $labels = if ($env:GITEA_RUNNER_LABELS) { $env:GITEA_RUNNER_LABELS } else { 'self-hosted:host,Windows:host,docker:host' }   # install-скрипты всегда передают полный список
     $eph = @(); if ($env:GITEA_RUNNER_EPHEMERAL -eq '1') { $eph = @('--ephemeral') }
     & $exe register --no-interactive --instance $env:GITEA_INSTANCE_URL --token $env:GITEA_RUNNER_REGISTRATION_TOKEN --name $name --labels $labels @eph
     if ($LASTEXITCODE) { throw 'register не удался' }
