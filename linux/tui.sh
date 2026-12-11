@@ -4,8 +4,8 @@
 #
 # Виджеты: tui_list (список с курсором — меню, чекбоксы, дерево), tui_menu, tui_form (поля ввода: текст, скрытый ввод,
 # имя с фильтром, флажок, выбор из вариантов), tui_confirm, tui_msg и экран хода установки tui_progress_*.
-# Клавиши: ↑↓ PgUp PgDn Home End — перемещение, Enter — выбрать/готово, Esc — назад, Пробел — отметить, Tab — следующее поле.
-# Условия работы: интерактивный терминал не меньше 60×20, TERM не dumb, RUNNER_NONINTERACTIVE и RUNNER_PLAIN не равны 1.
+# Клавиши: ^v PgUp PgDn Home End — перемещение, Enter — выбрать/готово, Esc — назад, Пробел — отметить, Tab — следующее поле.
+# Условия работы: интерактивный терминал не меньше 60x20, TERM не dumb, RUNNER_NONINTERACTIVE и RUNNER_PLAIN не равны 1.
 shopt -s extglob
 
 # ── оформление ──
@@ -14,7 +14,7 @@ TUI_ON=0 TUI_APP="RUNNER SETUP" TUI_TITLE="" TUI_FOOT="" TUI_STEP=0 TUI_LANG=ru
 TUI_STEPS=() TUI_INFO=() BODY=()
 TUI_RESIZED=0 TUI_STTY=""
 TUI_CUR_ROW=0 TUI_CUR_COL=0   # где показать курсор после отрисовки (0 — скрыть)
-SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)   # кадры значка ожидания (tui_busy, экран хода установки)
+SPIN=('|' '/' '-' '\')   # кадры значка ожидания (tui_busy, экран хода установки)
 
 # Строка интерфейса на выбранном языке: _tt "по-русски" "English"
 _tt() { if [[ $TUI_LANG == en ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
@@ -84,18 +84,18 @@ tui_wrap() {
 tui_info_add() { local l; tui_wrap "$1" $(( TUI_IW - 2 )); for l in "${WRAP[@]}"; do TUI_INFO+=("${2:-}$l${2:+$T_0}"); done; return 0; }
 
 # ── отрисовка рамки ──
-# Строка шагов мастера: ✓ пройденные, ● текущий, ○ следующие; если не помещается — у остальных шагов только номера.
+# Строка шагов мастера: + пройденные, * текущий, o следующие; если не помещается — у остальных шагов только номера.
 tui_stepbar() {
-  local i n=${#TUI_STEPS[@]} plain="" s compact=0 sep=" › "
+  local i n=${#TUI_STEPS[@]} plain="" s compact=0 sep=" > "
   STEPBAR=""
   (( TUI_STEP > 0 && n > 0 )) || { STEPBAR="$T_DM$TUI_SUB$T_0"; return 0; }
-  for i in "${!TUI_STEPS[@]}"; do plain+="✓ $((i + 1)) ${TUI_STEPS[i]}"; (( i < n - 1 )) && plain+=$sep; done
+  for i in "${!TUI_STEPS[@]}"; do plain+="+ $((i + 1)) ${TUI_STEPS[i]}"; (( i < n - 1 )) && plain+=$sep; done
   (( ${#plain} > TUI_IW )) && compact=1
   for i in "${!TUI_STEPS[@]}"; do
-    if (( i + 1 == TUI_STEP )); then s="$T_B$T_G● $((i + 1)) ${TUI_STEPS[i]}$T_0"
-    elif (( compact )); then if (( i + 1 < TUI_STEP )); then s="$T_DM✓ $((i + 1))$T_0"; else s="$T_DM○ $((i + 1))$T_0"; fi
-    elif (( i + 1 < TUI_STEP )); then s="$T_DM✓ $((i + 1)) ${TUI_STEPS[i]}$T_0"
-    else s="$T_DM○ $((i + 1)) ${TUI_STEPS[i]}$T_0"; fi
+    if (( i + 1 == TUI_STEP )); then s="$T_B$T_G* $((i + 1)) ${TUI_STEPS[i]}$T_0"
+    elif (( compact )); then if (( i + 1 < TUI_STEP )); then s="$T_DM+ $((i + 1))$T_0"; else s="$T_DMo $((i + 1))$T_0"; fi
+    elif (( i + 1 < TUI_STEP )); then s="$T_DM+ $((i + 1)) ${TUI_STEPS[i]}$T_0"
+    else s="$T_DMo $((i + 1)) ${TUI_STEPS[i]}$T_0"; fi
     STEPBAR+=$s; (( i < n - 1 )) && STEPBAR+="$T_DM$sep$T_0"
   done
   return 0
@@ -110,10 +110,10 @@ tui_line() { # одна строка содержимого в рамке; $1 �
 tui_draw() {
   local out=$'\e[H' i app=" $TUI_APP " tag=" ${TUI_LANG^^} " title foot
   if (( TUI_W0 < 60 || TUI_H0 < 20 )); then
-    printf '\e[H\e[2J%s' "$(_tt "Окно слишком маленькое: нужно не меньше 60×20 (сейчас ${TUI_W0}×${TUI_H0})." "The window is too small: at least 60×20 is needed (now ${TUI_W0}×${TUI_H0}).")"
+    printf '\e[H\e[2J%s' "$(_tt "Окно слишком маленькое: нужно не меньше 60x20 (сейчас ${TUI_W0}x${TUI_H0})." "The window is too small: at least 60x20 is needed (now ${TUI_W0}x${TUI_H0}).")"
     return 0
   fi
-  tui_rep ─ $(( TUI_W - 4 - ${#app} - ${#tag} )); out+="$T_FR╭─$T_0$T_B$app$T_0$T_FR$REP$T_0$T_DM$tag$T_0$T_FR─╮$T_0"$'\e[K\n'
+  tui_rep ─ $(( TUI_W - 4 - ${#app} - ${#tag} )); out+="$T_FR┌─$T_0$T_B$app$T_0$T_FR$REP$T_0$T_DM$tag$T_0$T_FR─┐$T_0"$'\e[K\n'
   tui_stepbar; tui_line "$STEPBAR"; out+=$LINE
   tui_rep ─ $(( TUI_W - 2 )); out+="$T_FR├$REP┤$T_0"$'\e[K\n'
   tui_fit "$TUI_TITLE" "$TUI_IW"; tui_line "$T_B$FIT"; out+=$LINE
@@ -121,7 +121,7 @@ tui_draw() {
   for (( i = 0; i < TUI_BH; i++ )); do tui_line "${BODY[i]:-}"; out+=$LINE; done
   tui_rep ─ $(( TUI_W - 2 )); out+="$T_FR├$REP┤$T_0"$'\e[K\n'
   tui_fit "$TUI_FOOT" "$TUI_IW"; tui_line "$T_DM$FIT"; out+=$LINE
-  tui_rep ─ $(( TUI_W - 2 )); out+="$T_FR╰$REP╯$T_0"$'\e[K'
+  tui_rep ─ $(( TUI_W - 2 )); out+="$T_FR└$REP┘$T_0"$'\e[K'
   out+=$'\e[J'
   if (( TUI_CUR_ROW > 0 )); then out+=$'\e['"$TUI_CUR_ROW;${TUI_CUR_COL}H"$'\e[?25h'; else out+=$'\e[?25l'; fi
   printf '%s' "$out"
@@ -189,7 +189,7 @@ tui_list() {
       # пояснение — серым у правого края; если не помещается, текст важнее
       (( ${#R_NOTE} + 12 > tw )) && R_NOTE=""
       if [[ -n $R_NOTE ]]; then tui_fit "$R_TEXT" $(( tw - ${#R_NOTE} - 2 )); text="$FIT  "; else tui_fit "$R_TEXT" "$tw"; text=$FIT; fi
-      if (( i == CUR )); then line="$T_C$T_B▸$T_0 $mark$T_RV$T_B$text$T_0"
+      if (( i == CUR )); then line="$T_C$T_B>$T_0 $mark$T_RV$T_B$text$T_0"
       elif (( R_OFF )); then line="  $mark$T_DM$text$T_0"
       else line="  $mark$text"; fi
       [[ -n $R_NOTE ]] && line+="$T_DM$R_NOTE$T_0"
@@ -234,7 +234,7 @@ tui_list_move() {
 }
 
 # ── меню ──
-# tui_menu ПО_УМОЛЧАНИЮ "ключ|текст|пояснение|off" ...  → MENU_KEY (ключ выбранного пункта); код 1 — Esc (назад).
+# tui_menu ПО_УМОЛЧАНИЮ "ключ|текст|пояснение|off" ...  -> MENU_KEY (ключ выбранного пункта); код 1 — Esc (назад).
 # Пункты с «off» не показываются; ключ «-» — заголовок раздела.
 # Цифра на клавиатуре сразу выбирает пункт с этим ключом.
 MENU_ITEMS=()
@@ -254,7 +254,7 @@ tui_menu() {
   shift; MENU_ITEMS=()
   for i in "$@"; do [[ $i == *'|off' ]] || MENU_ITEMS+=("$i"); done   # недоступные пункты не показываем
   for i in "${!MENU_ITEMS[@]}"; do k=${MENU_ITEMS[i]%%|*}; [[ $k == "$def" ]] && start=$i; done
-  [[ -z $TUI_FOOT ]] && TUI_FOOT="$(_tt "↑↓ — выбор · Enter — далее · цифра — пункт · Esc — назад" "↑↓ — move · Enter — next · digit — item · Esc — back")"
+  [[ -z $TUI_FOOT ]] && TUI_FOOT="$(_tt "^v — выбор · Enter — далее · цифра — пункт · Esc — назад" "^v — move · Enter — next · digit — item · Esc — back")"
   if tui_list _menu_row ${#MENU_ITEMS[@]} _menu_key "$start"; then MENU_KEY=${MENU_ITEMS[CUR]%%|*}; TUI_FOOT=""; return 0; fi
   TUI_FOOT=""; return 1
 }
@@ -319,8 +319,8 @@ tui_busy() { local rc=0; tui_busy_start "$1"; shift; "$@" || rc=$?; tui_busy_sto
 #   FL — подпись, FT — тип (text | secret | name | bool | choice), FV — значение (bool: 1/0; choice: один из вариантов),
 #   FO — варианты для choice через «/», FR — обязательное (1/0), FH — подсказка к полю.
 # Валидация: функция FORM_CHECK (если задана) возвращает ненулевой код и пишет FORM_ERR / FORM_FOCUS.
-# FORM_SHOW (если задана) — функция i → 0, если поле i сейчас нужно показать (например, «образ» только при executor docker).
-# tui_form "Заголовок" → код 0 (Продолжить) или 1 (Esc).
+# FORM_SHOW (если задана) — функция i -> 0, если поле i сейчас нужно показать (например, «образ» только при executor docker).
+# tui_form "Заголовок" -> код 0 (Продолжить) или 1 (Esc).
 FL=() FT=() FV=() FO=() FR=() FH=()
 FORM_CHECK="" FORM_SHOW="" FORM_ERR="" FORM_FOCUS=-1 FORM_BTN=""
 _form_vis() { [[ -z $FORM_SHOW ]] || $FORM_SHOW "$1"; }
@@ -354,8 +354,8 @@ tui_form() {
       case ${FT[i]} in
         bool)   if (( v )); then shown="[x] $(_tt да yes)"; else shown="[ ] $(_tt нет no)"; fi; tui_fit "$shown" "$vw" ;;
         choice) opts=""; IFS=/ read -ra o <<<"${FO[i]}"; for k in "${o[@]}"; do if [[ $k == "$v" ]]; then opts+="($k) "; else opts+=" $k  "; fi; done
-                tui_fit "◂ ${opts% } ▸" "$vw" ;;
-        secret) tui_rep • ${#v}; shown=$REP ;;&
+                tui_fit "< ${opts% } >" "$vw" ;;
+        secret) tui_rep * ${#v}; shown=$REP ;;&
         text|name) shown=$v ;;&
         secret|text|name)
           # окно ввода: показываем хвост, если не помещается
@@ -376,11 +376,11 @@ tui_form() {
     if (( i >= 0 )) && [[ -n ${FH[i]:-} ]]; then tui_wrap "${FH[i]}" $(( TUI_IW - 2 )); for v in "${WRAP[@]}"; do BODY+=("$T_DM$v$T_0"); done; fi
     if (( i >= 0 )); then
       case ${FT[i]} in
-        bool)   TUI_FOOT="$(_tt "Пробел — переключить · ↑↓/Tab — поля · Esc — назад" "Space — toggle · ↑↓/Tab — fields · Esc — back")" ;;
-        choice) TUI_FOOT="$(_tt "←→/Пробел — вариант · ↑↓/Tab — поля · Esc — назад" "←→/Space — option · ↑↓/Tab — fields · Esc — back")" ;;
-        *)      TUI_FOOT="$(_tt "Ввод текста · Enter/↓ — следующее поле · ↑ — предыдущее · Esc — назад" "Type text · Enter/↓ — next field · ↑ — previous · Esc — back")" ;;
+        bool)   TUI_FOOT="$(_tt "Пробел — переключить · ^v/Tab — поля · Esc — назад" "Space — toggle · ^v/Tab — fields · Esc — back")" ;;
+        choice) TUI_FOOT="$(_tt "<-->/Пробел — вариант · ^v/Tab — поля · Esc — назад" "<-->/Space — option · ^v/Tab — fields · Esc — back")" ;;
+        *)      TUI_FOOT="$(_tt "Ввод текста · Enter/v — следующее поле · ^ — предыдущее · Esc — назад" "Type text · Enter/v — next field · ^ — previous · Esc — back")" ;;
       esac
-    else TUI_FOOT="$(_tt "Enter — продолжить · ↑ — к полям · Esc — назад" "Enter — continue · ↑ — back to fields · Esc — back")"; fi
+    else TUI_FOOT="$(_tt "Enter — продолжить · ^ — к полям · Esc — назад" "Enter — continue · ^ — back to fields · Esc — back")"; fi
     tui_draw
     tui_key
     case $KEY in
@@ -453,10 +453,10 @@ pg_init() { # $@ — заголовки этапов
   return 0
 }
 pg_add_phase() { PG_PH+=("$1"); PG_PS+=(wait); PG_PT+=(0); return 0; }
-_pg_mark() { # $1 состояние → MK (цветной значок)
+_pg_mark() { # $1 состояние -> MK (цветной значок)
   case $1 in
-    ok|done) MK="$T_G✓$T_0" ;; present) MK="$T_DM=$T_0" ;; warn) MK="$T_Y!$T_0" ;; fail) MK="$T_R✗$T_0" ;;
-    run) MK="$T_C${SPIN[$(( SECONDS_TICK % ${#SPIN[@]} ))]}$T_0" ;; *) MK="$T_DM○$T_0" ;;
+    ok|done) MK="$T_G+$T_0" ;; present) MK="$T_DM=$T_0" ;; warn) MK="$T_Y!$T_0" ;; fail) MK="$T_Rx$T_0" ;;
+    run) MK="$T_C${SPIN[$(( SECONDS_TICK % ${#SPIN[@]} ))]}$T_0" ;; *) MK="$T_DMo$T_0" ;;
   esac
 }
 _pg_events() { # прочитать новые события этапа
@@ -475,7 +475,7 @@ _pg_events() { # прочитать новые события этапа
       res)  if (( ! PG_SEC )); then local k=$(( ${#PG_ROWS[@]} - 1 )); (( k >= 0 )) && { if [[ $a == 0 ]]; then PG_RS[k]=ok; else PG_RS[k]=fail; fi; PG_RT[k]=-$b; }; fi; PG_CMD="" ;;
       msg)  PG_MSG=$a ;;
       warn) PG_MSG="! $a"; PG_WARN=$(( PG_WARN + 1 )) ;;
-      err)  PG_MSG="✗ $a" ;;
+      err)  PG_MSG="x $a" ;;
       ask)  PG_ASKQ+=("$a") ;;   # скрипт ждёт ответа на вопрос о лицензии (linux/licenses.sh, lic_ask)
       lic)  PG_MSG="§ $c" ;;
     esac
@@ -493,9 +493,9 @@ _pg_draw() { # $1 — статус внизу
   local plain=""
   line=""
   for (( i = ${#PG_PH[@]} - 1; i >= 0; i-- )); do
-    if (( ${#plain} + ${#PG_PH[i]} + 7 > TUI_IW )) && [[ -n $plain ]]; then line="$T_DM…  ›  $T_0$line"; break; fi
+    if (( ${#plain} + ${#PG_PH[i]} + 7 > TUI_IW )) && [[ -n $plain ]]; then line="$T_DM…  >  $T_0$line"; break; fi
     _pg_mark "${PG_PS[i]}"
-    if [[ -n $plain ]]; then line="$MK ${PG_PH[i]}$T_DM  ›  $T_0$line"; plain="x ${PG_PH[i]}  ›  $plain"; else line="$MK ${PG_PH[i]}"; plain="x ${PG_PH[i]}"; fi
+    if [[ -n $plain ]]; then line="$MK ${PG_PH[i]}$T_DM  >  $T_0$line"; plain="x ${PG_PH[i]}  >  $plain"; else line="$MK ${PG_PH[i]}"; plain="x ${PG_PH[i]}"; fi
   done
   BODY+=("$line" "")
   nrows=${#PG_ROWS[@]}
@@ -536,7 +536,7 @@ pg_run() {
   PG_EV=$(mktemp "${TMPDIR:-/tmp}/rs-events.XXXXXX"); PG_EVN=0
   PG_ROWS=() PG_RS=() PG_RT=() PG_CMD="" PG_MSG="" PG_SEC=0 PG_TOTAL="?" PG_WARN=0
   PG_PS[ph]=run; t0=$(date +%s)
-  printf '\n━━ %s ━━\n' "${PG_PH[ph]}" >> "$PG_OUT"
+  printf '\n── %s ──\n' "${PG_PH[ph]}" >> "$PG_OUT"
   # Вопросы о лицензиях во время этапа: скрипт пишет событие ask ID и ждёт файл ID.ans в каталоге RS_ASK,
   # меню показывает окно (функция pg_ask, если она есть; без неё — «нет») и пишет ответ y|n.
   local askd q; askd=$(mktemp -d "${TMPDIR:-/tmp}/rs-ask.XXXXXX"); PG_ASKQ=()
@@ -572,7 +572,7 @@ pg_run() {
 }
 # Прервать текущий этап (Ctrl+C)
 pg_abort() { [[ -n ${PG_PID:-} ]] && { kill -TERM -- "-$PG_PID" 2>/dev/null || kill -TERM "$PG_PID" 2>/dev/null; }; return 0; }
-# Итоговый экран: этапы, время, логи; Enter — выйти
+# Итоговый экран: этапы, время, логи; Enter — дальше (главное меню)
 pg_finish() {
   local i line
   TUI_TITLE=$1; BODY=()
@@ -586,7 +586,7 @@ pg_finish() {
   for line in "${PG_LOGS[@]}"; do BODY+=("  $T_DM$line$T_0"); done
   BODY+=("$(_tt "Экранный вывод:" "Screen output:")" "  $T_DM$PG_OUT$T_0")
   [[ -n ${2:-} ]] && { BODY+=(""); tui_wrap "$2" $(( TUI_IW - 2 )); for line in "${WRAP[@]}"; do BODY+=("$T_Y$line$T_0"); done; }
-  TUI_FOOT="$(_tt "Enter — выйти (итог останется в терминале) · L — показать вывод" "Enter — exit (the summary stays in the terminal) · L — show output")"
+  TUI_FOOT="$(_tt "Enter — в главное меню (итог останется в терминале) · L — показать вывод" "Enter — main menu (the summary stays in the terminal) · L — show output")"
   while :; do
     TUI_CUR_ROW=0; tui_draw; tui_key
     case $KEY in
@@ -602,7 +602,7 @@ pg_view_out() {
   mapfile -t all < <(sed -E $'s/\e\\[[0-9;?]*[a-zA-Z]//g; s/\r//g' "$PG_OUT")
   n=${#all[@]}; top=$(( n > TUI_BH ? n - TUI_BH : 0 ))
   TUI_TITLE="$(_tt "Вывод установки" "Install output")"
-  TUI_FOOT="$(_tt "↑↓ PgUp PgDn Home End — прокрутка · Esc — назад" "↑↓ PgUp PgDn Home End — scroll · Esc — back")"
+  TUI_FOOT="$(_tt "^v PgUp PgDn Home End — прокрутка · Esc — назад" "^v PgUp PgDn Home End — scroll · Esc — back")"
   while :; do
     BODY=(); for (( i = top; i < top + TUI_BH && i < n; i++ )); do tui_fit "${all[i]}" "$TUI_IW"; BODY+=("$FIT"); done
     tui_draw; tui_key
@@ -625,7 +625,7 @@ pg_print_summary() {
     _pg_dur "${PG_PT[i]}"; printf '  %s %s %s(%s)%s\n' "$mk" "${PG_PH[i]}" "$T_DM" "$DUR" "$T_0"
   done
   # итоговые таблицы самих скриптов (из экранного вывода)
-  awk '/─── (Итог|Summary) ───/{p=1} /^━━ /{p=0} p' "$PG_OUT" 2>/dev/null | sed 's/^/  /' || true
+  awk '/─── (Итог|Summary) ───/{p=1} /^── /{p=0} p' "$PG_OUT" 2>/dev/null | sed 's/^/  /' || true
   for i in "${PG_LOGS[@]}"; do printf '  %s%s %s%s\n' "$T_DM" "$(_tt 'Лог команд:' 'Command log:')" "$i" "$T_0"; done
   printf '  %s%s %s%s\n' "$T_DM" "$(_tt 'Экранный вывод:' 'Screen output:')" "$PG_OUT" "$T_0"
   return 0

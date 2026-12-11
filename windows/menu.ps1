@@ -1,7 +1,7 @@
 ﻿<#
-.SYNOPSIS  Меню-мастер: площадка → пользователь → инструменты → токен → запуск.
+.SYNOPSIS  Меню-мастер: площадка -> пользователь -> инструменты -> токен -> запуск.
            Все вопросы (пользователь, пароль, токен) задаются ДО установки; тяжёлые операции начинаются после подтверждения.
-           В консоли не меньше 60×20 меню работает как полноэкранный TUI (windows\Tui.ps1): стрелки, чекбоксы, формы,
+           В консоли не меньше 60x20 меню работает как полноэкранный TUI (windows\Tui.ps1): стрелки, чекбоксы, формы,
            скрытый ввод, живой экран хода установки. Иначе — прежний режим «вопрос — ответ» (его же включают
            $env:RUNNER_PLAIN = 1 и $env:RUNNER_NONINTERACTIVE = 1).
 .EXAMPLE   .\menu-windows.cmd   (двойной клик или cmd; сам запросит права администратора)
@@ -24,13 +24,13 @@ function Select-Language {
     if ($script:Lang -notin 'ru', 'en') {
         if ($script:Tui) {
             Start-Tui
-            $script:TuiStep = 0; $script:TuiSub = 'Windows'; $script:TuiTitle = 'Язык / Language'; $script:TuiFoot = '↑↓ · Enter · Esc — выход / exit'
+            $script:TuiStep = 0; $script:TuiSub = 'Windows'; $script:TuiTitle = 'Язык / Language'; $script:TuiFoot = '^v · Enter · Esc — выход / exit'
             if (-not (Show-TuiMenu '1' @('1|Русский||', '2|English||'))) { Stop-Tui; exit 0 }
             $script:Lang = $(if ($script:MenuKey -eq '2') { 'en' } else { 'ru' })
         } else {
             Write-Host -Object ''; Write-Host -Object '  1) Русский'; Write-Host -Object '  2) English'
             while ($true) {
-                $r = Read-Host -Prompt '› Язык / Language [1]'
+                $r = Read-Host -Prompt '> Язык / Language [1]'
                 if (-not $r -or $r -in '1', 'ru', 'RU') { $script:Lang = 'ru'; break }
                 if ($r -in '2', 'en', 'EN') { $script:Lang = 'en'; break }
             }
@@ -49,17 +49,17 @@ $script:StepNames = if ($script:Lang -eq 'en') { @('Platform', 'User', 'Tools', 
 function Show-Header([int]$N, [string]$Title) {
     try { Clear-Host } catch { }
     $inner = (Get-Width) - 2
-    Write-Host -Object ('╔' + ('═' * $inner) + '╗') -ForegroundColor Cyan
-    Write-Host -Object '║ ' -NoNewline -ForegroundColor Cyan; Write-Host -Object (Get-Pad "RUNNER SETUP · Windows · $Title" ($inner - 1)) -NoNewline; Write-Host -Object '║' -ForegroundColor Cyan
-    Write-Host -Object ('╚' + ('═' * $inner) + '╝') -ForegroundColor Cyan
+    Write-Host -Object ('┌' + ('─' * $inner) + '┐') -ForegroundColor Cyan
+    Write-Host -Object '│ ' -NoNewline -ForegroundColor Cyan; Write-Host -Object (Get-Pad "RUNNER SETUP · Windows · $Title" ($inner - 1)) -NoNewline; Write-Host -Object '│' -ForegroundColor Cyan
+    Write-Host -Object ('└' + ('─' * $inner) + '┘') -ForegroundColor Cyan
     if ($N -gt 0) {
         Write-Host -Object ' ' -NoNewline
         for ($i = 0; $i -lt $script:StepNames.Count; $i++) {
             $t = "{0} {1}" -f ($i + 1), $script:StepNames[$i]
-            if ($i + 1 -eq $N) { Write-Host -Object "● $t" -NoNewline -ForegroundColor Green }
-            elseif ($i + 1 -lt $N) { Write-Host -Object "✓ $t" -NoNewline -ForegroundColor DarkGray }
-            else { Write-Host -Object "○ $t" -NoNewline -ForegroundColor DarkGray }
-            if ($i -lt $script:StepNames.Count - 1) { Write-Host -Object ' › ' -NoNewline -ForegroundColor DarkGray }
+            if ($i + 1 -eq $N) { Write-Host -Object "* $t" -NoNewline -ForegroundColor Green }
+            elseif ($i + 1 -lt $N) { Write-Host -Object "+ $t" -NoNewline -ForegroundColor DarkGray }
+            else { Write-Host -Object "o $t" -NoNewline -ForegroundColor DarkGray }
+            if ($i -lt $script:StepNames.Count - 1) { Write-Host -Object ' > ' -NoNewline -ForegroundColor DarkGray }
         }
         Write-Host -Object ''
     }
@@ -72,7 +72,7 @@ function Write-Row([string]$k, [string]$v) { Write-Host -Object (Get-Pad $k 14) 
 function Read-Value([string]$Prompt, [string]$Default = '', [switch]$Required) {
     while ($true) {
         $suffix = if ($Default) { " [$Default]" } else { '' }
-        $v = Read-Host -Prompt "› $Prompt$suffix"
+        $v = Read-Host -Prompt "> $Prompt$suffix"
         if (-not $v) { $v = $Default }
         if ($v -or -not $Required) { return $v }
         Write-Warn (T 'Поле обязательно' 'Required field')
@@ -107,7 +107,7 @@ function Assert-Placement([hashtable]$H) { if ($H.ContainsKey('Folder')) { Asser
 function ConvertTo-Plain([Security.SecureString]$s) { [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)) }
 function Read-Secret([string]$Prompt) {
     while ($true) {
-        $s = Read-Host -Prompt "› $Prompt $(T '(ввод скрыт)' '(input hidden)')" -AsSecureString
+        $s = Read-Host -Prompt "> $Prompt $(T '(ввод скрыт)' '(input hidden)')" -AsSecureString
         $v = ConvertTo-Plain $s
         if ($v) { return $v }
         Write-Warn (T 'Поле обязательно' 'Required field')
@@ -115,7 +115,7 @@ function Read-Secret([string]$Prompt) {
 }
 function Read-YesNo([string]$Prompt, [bool]$Default = $false) {
     $d = if ($Default) { 'Y/n' } else { 'y/N' }
-    $v = Read-Host -Prompt "› $Prompt ($d)"
+    $v = Read-Host -Prompt "> $Prompt ($d)"
     if (-not $v) { return $Default }
     return $v -match '^[yYдД]'
 }
@@ -184,7 +184,7 @@ function Switch-Version([string]$k, [string]$v) {   # отметить/снят�
 function Set-DefaultVersion([string]$k, [string]$v) { if ($k -eq 'Dotnetall') { return }; if (-not (Test-VerOn $k $v)) { Switch-Version $k $v }; $script:VerDef[$k] = $v }
 function Get-VerSummary([string]$k) {
     $s = @($script:VerSel[$k]); if (-not $s.Count) { return (T 'набор по умолчанию' 'default set') }
-    $t = $s -join ' '; if ($k -ne 'Dotnetall' -and $script:VerDef[$k]) { $t += " ★$($script:VerDef[$k])" }; return $t
+    $t = $s -join ' '; if ($k -ne 'Dotnetall' -and $script:VerDef[$k]) { $t += " *$($script:VerDef[$k])" }; return $t
 }
 function Get-StackLabel([string]$k) { if (Test-HasVers $k) { "$($script:Stacks[$k]) · $(Get-VerSummary $k)" } else { $script:Stacks[$k] } }
 function Get-EnvArgs {   # аргументы Prepare-Env.ps1 по отметкам и версиям
@@ -206,12 +206,12 @@ function Show-VersionScreen([string]$k) {
         for ($i = 0; $i -lt $opts.Count; $i++) {
             $m = if (Test-VerOn $k $opts[$i]) { 'x' } else { ' ' }
             Write-Host -Object ('  {0,2}) [{1}] {2} {3}' -f ($i + 1), $m, $script:VerName[$k], $opts[$i]) -NoNewline
-            if ($k -ne 'Dotnetall' -and $opts[$i] -eq $script:VerDef[$k]) { Write-Host -Object "  ★ $(T 'по умолчанию' 'default')" -ForegroundColor White } else { Write-Host -Object '' }
+            if ($k -ne 'Dotnetall' -and $opts[$i] -eq $script:VerDef[$k]) { Write-Host -Object "  * $(T 'по умолчанию' 'default')" -ForegroundColor White } else { Write-Host -Object '' }
         }
         Write-Host -Object ''; Write-Rule
         if ($k -eq 'Dotnetall') { Write-Hint (T 'Номер — отметить/снять (несколько через пробел) · Enter — назад' 'Number — toggle (several separated by spaces) · Enter — back') }
         else { Write-Hint (T 'Номер — отметить/снять (несколько через пробел) · dN — версия по умолчанию · Enter — назад' 'Number — toggle (several separated by spaces) · dN — default version · Enter — back') }
-        $line = (Read-Host -Prompt ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
+        $line = (Read-Host -Prompt ("> " + (T 'Выбор' 'Choice'))) -replace ',', ' '
         if (-not $line.Trim()) { return }
         foreach ($t in ($line -split '\s+' | Where-Object -FilterScript { $_ })) {
             if ($t -match '^[dDвВ](\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le $opts.Count) { Set-DefaultVersion $k $opts[[int]$Matches[1] - 1] }
@@ -270,7 +270,7 @@ function Show-GroupScreen([string]$g) {
         Write-Host -Object ''; Write-Rule
         Write-Hint (T 'Номер — переключить (можно несколько через пробел) · a — все в группе · Enter — назад к группам' 'Number — toggle (several separated by spaces) · a — whole group · Enter — back to groups')
         if (@($keys | Where-Object -FilterScript { Test-HasVers $_ }).Count) { Write-Hint (T 'vN — выбрать версии (Python, Node.js, JDK, Go, .NET)' 'vN — choose versions (Python, Node.js, JDK, Go, .NET)') }
-        $line = (Read-Host -Prompt ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
+        $line = (Read-Host -Prompt ("> " + (T 'Выбор' 'Choice'))) -replace ',', ' '
         if (-not $line.Trim()) { return }
         foreach ($t in ($line -split '\s+' | Where-Object -FilterScript { $_ })) {
             if ($t -in 'a', 'A', 'ф', 'Ф') { Switch-Group $g }
@@ -295,7 +295,7 @@ function Select-Tools {
         Write-Host -Object ''; Write-Rule
         Write-Hint (T 'N — открыть группу · tN — отметить/снять группу целиком · 0 — Full package · Enter — продолжить' 'N — open group · tN — toggle whole group · 0 — Full package · Enter — continue')
         if ($msg) { Write-Warn $msg; $msg = '' }
-        $line = (Read-Host -Prompt ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
+        $line = (Read-Host -Prompt ("> " + (T 'Выбор' 'Choice'))) -replace ',', ' '
         if (-not $line.Trim()) { break }
         foreach ($t in ($line -split '\s+' | Where-Object -FilterScript { $_ })) {
             if ($t -eq '0') { $v = -not (Test-AllSelected); foreach ($k in $script:Stacks.Keys) { $script:Sel[$k] = $v } }
@@ -321,7 +321,7 @@ function Set-TuiScreen([string]$Step, [string]$Title, [string]$InfoColor = '') {
     $script:TuiStep = [int]($Step.TrimStart('=')); $script:TuiTitle = $Title
     $script:TuiInfo.Clear(); foreach ($l in $script:UiInfo) { Add-TuiInfo $l $InfoColor }; $script:UiInfo.Clear()
 }
-# Invoke-Menu ШАГ 'Заголовок' ПО_УМОЛЧАНИЮ @('ключ|текст|пояснение|off', ...) → $script:MenuKey; $false — назад (Esc в TUI)
+# Invoke-Menu ШАГ 'Заголовок' ПО_УМОЛЧАНИЮ @('ключ|текст|пояснение|off', ...) -> $script:MenuKey; $false — назад (Esc в TUI)
 function Invoke-Menu([string]$Step, [string]$Title, [string]$Default, [string[]]$Items) {
     if ($script:Tui) {
         Set-TuiScreen $Step $Title
@@ -362,7 +362,7 @@ function Invoke-Form([string]$Step, [string]$Title) {
                 'text' { $x.Value = Read-Value $x.Label ([string]$x.Value) -Required:$x.Required }
                 'secret' {
                     if ($x.Required) { $x.Value = Read-Secret $x.Label }
-                    else { $x.Value = ConvertTo-Plain (Read-Host -Prompt "› $($x.Label) $(T '(ввод скрыт, Enter — пропустить)' '(input hidden, Enter to skip)')" -AsSecureString) }
+                    else { $x.Value = ConvertTo-Plain (Read-Host -Prompt "> $($x.Label) $(T '(ввод скрыт, Enter — пропустить)' '(input hidden, Enter to skip)')" -AsSecureString) }
                 }
                 'name' { $x.Value = Read-RunnerName $x.Label }
                 'bool' { $x.Value = Read-YesNo $x.Label ([bool]$x.Value) }
@@ -422,7 +422,7 @@ function Select-ToolsTui {
     Initialize-Groups
     $script:TuiStep = 3; $script:TuiTitle = T 'Набор инструментов' 'Tool set'
     $script:TuiInfo.Clear(); Add-TuiInfo (T 'Отметьте группы или отдельные инструменты. Базовая группа ставится всегда.' 'Select groups or single tools. The base group is always installed.') 'D'
-    $script:TuiFoot = T 'Пробел — отметить · → ← — раскрыть/свернуть (у ▸ стека — версии) · d — версия по умолчанию · a — всё · + − — все группы · Enter — далее · Esc — назад' 'Space — toggle · → ← — expand/collapse (▸ stack — versions) · d — default version · a — all · + − — all groups · Enter — next · Esc — back'
+    $script:TuiFoot = T 'Пробел — отметить · -> <- — раскрыть/свернуть (у > стека — версии) · d — версия по умолчанию · a — всё · + - — все группы · Enter — далее · Esc — назад' 'Space — toggle · -> <- — expand/collapse (> stack — versions) · d — default version · a — all · + - — all groups · Enter — next · Esc — back'
     Update-ToolRows
     $row = { param($i)
         $r = $script:TRows[$i]
@@ -430,18 +430,18 @@ function Select-ToolsTui {
         if ($r -eq 'full') { return @{ Mark = $(if (Test-AllSelected) { '[x]' } else { '[ ]' }); Text = "Full package — $(T 'все группы целиком' 'all groups')"; Note = "$(T 'выбрано' 'selected') $(Get-SelectedCount)/$($script:Stacks.Count)" } }
         if ($r.StartsWith('g:')) {
             $g = $r.Substring(2); $s = Get-GroupState $g
-            $arrow = $(if ($script:Exp[$g]) { '▾' } else { '▸' })
+            $arrow = $(if ($script:Exp[$g]) { 'v' } else { '>' })
             return @{ Mark = "[$(Get-GroupMark $g)]"; Text = "$arrow $(Get-GroupLabel $g)"; Note = "$($s.On)/$($s.Total)" }
         }
         if ($r.StartsWith('v:')) {
             $p = $r.Split('|'); $k = $p[1]; $v = $p[2]
             $h = @{ Mark = $(if (Test-VerOn $k $v) { '        [x]' } else { '        [ ]' }); Text = "$($script:VerName[$k]) $v" }
-            if ($k -ne 'Dotnetall' -and $v -eq $script:VerDef[$k]) { $h.Note = "★ $(T 'по умолчанию' 'default')" }
+            if ($k -ne 'Dotnetall' -and $v -eq $script:VerDef[$k]) { $h.Note = "* $(T 'по умолчанию' 'default')" }
             return $h
         }
         $k = $r.Split('|')[1]
         $h = @{ Mark = $(if ($script:Sel[$k]) { '    [x]' } else { '    [ ]' }); Text = $script:Stacks[$k] }
-        if (Test-HasVers $k) { $h.Text = $(if ($script:ExpK[$k]) { '▾ ' } else { '▸ ' }) + $h.Text; $h.Note = Get-VerSummary $k }
+        if (Test-HasVers $k) { $h.Text = $(if ($script:ExpK[$k]) { 'v ' } else { '> ' }) + $h.Text; $h.Note = Get-VerSummary $k }
         return $h
     }
     $keys = {
@@ -493,7 +493,7 @@ function Step-Tools {
 
 # ───────────────────────── шаги мастера ─────────────────────────
 $script:W = @{}    # состояние мастера
-# Путь «по ссылке»: ссылка или owner/repo → площадка, сервер, имя раннера, папка ($w.Repo, $w.Sys). $false — назад.
+# Путь «по ссылке»: ссылка или owner/repo -> площадка, сервер, имя раннера, папка ($w.Repo, $w.Sys). $false — назад.
 function Step-Repo {
     $w = $script:W
     while ($true) {
@@ -536,7 +536,7 @@ function Step-PickRunner {
     if (-not (Invoke-Confirm (T 'Удалить каталог?' 'Delete the directory?') "$(T 'Удалить вместе с раннером и его каталог' 'Delete the runner directory too'): $($sel.Dir)" $true)) { $w.RemArgs.KeepDir = $true }
     if ($sel.Platform -eq 'github') {
         Reset-Form
-        $script:UiInfo.Add((T 'Без токена раннер удаляется только на этой машине; регистрацию тогда удалите в Settings → Actions → Runners.' 'Without a token the runner is removed on this machine only; then delete the registration in Settings → Actions → Runners.'))
+        $script:UiInfo.Add((T 'Без токена раннер удаляется только на этой машине; регистрацию тогда удалите в Settings -> Actions -> Runners.' 'Without a token the runner is removed on this machine only; then delete the registration in Settings -> Actions -> Runners.'))
         Add-FormField secret (T 'Remove-токен GitHub (можно пусто)' 'GitHub remove token (may be empty)') '' -Hint (T 'Ввод скрыт.' 'Input is hidden.')
         if (-not (Invoke-Form '=1' (T 'Токен удаления' 'Removal token'))) { return $false }
         $t = [string](Get-FieldValue 0)
@@ -552,7 +552,7 @@ function Step-PurgeAll {
     $w.PurgeArgs = @{ Action = 'All'; Yes = $true; Local = $true }
     if (-not (Invoke-Confirm (T 'Удалить и пакеты?' 'Remove packages too?') (T 'Удалять пакеты winget, которые поставил runner-setup (только те, которых не было до установки)?' 'Remove winget packages installed by runner-setup (only those that were not there before)?') $true)) { $w.PurgeArgs.KeepPackages = $true }
 }
-# Область установки инструментов: все пользователи или один (учётная запись раннера) → $script:ScopeArgs
+# Область установки инструментов: все пользователи или один (учётная запись раннера) -> $script:ScopeArgs
 $script:ScopeArgs = @{}
 function Step-Scope {
     $w = $script:W
@@ -565,7 +565,7 @@ function Step-Scope {
     $script:ScopeArgs = if ($script:MenuKey -eq '2') { @{ Scope = 'User'; ScopeUser = $u } } else { @{ Scope = 'All' } }
     return $true
 }
-# Оценка места: Prepare-Env.ps1 -Estimate (+ раннер) → строка для сводки
+# Оценка места: Prepare-Env.ps1 -Estimate (+ раннер) -> строка для сводки
 function Get-SpaceDesc {
     $w = $script:W
     $ea = @{}; foreach ($k in $script:EnvArgs.Keys) { $ea[$k] = $script:EnvArgs[$k] }
@@ -583,6 +583,18 @@ function Get-SpaceDesc {
     return $d
 }
 
+# Папка логов: открыть в проводнике (создать, если ещё нет), показать последние файлы
+function Open-LogFolder {
+    $dir = Join-Path -Path $env:TEMP -ChildPath 'runner-setup'
+    if (-not (Test-Path -Path $dir)) { New-Item -Path $dir -ItemType Directory -Force | Out-Null }
+    $opened = $false
+    try { Start-Process -FilePath 'explorer.exe' -ArgumentList $dir; $opened = $true } catch { $opened = $false }
+    $files = @(Get-ChildItem -Path $dir -File -ErrorAction SilentlyContinue | Sort-Object -Property LastWriteTime -Descending | Select-Object -First 12 | ForEach-Object -Process { "  $($_.Name)" })
+    $text = @("$(T 'Папка логов:' 'Log folder:') $dir")
+    if ($opened) { $text += (T 'Открыта в проводнике.' 'Opened in Explorer.') }
+    if ($script:Tui) { Show-TuiMessage (T 'Логи установки' 'Install logs') ($text + $files) }
+    else { Write-Host -Object ''; foreach ($l in ($text + $files)) { Write-Host -Object $l } }
+}
 function Step-Platform {
     $w = $script:W
     while ($true) {
@@ -594,9 +606,11 @@ function Step-Platform {
             "5|$(T 'Удалить раннер' 'Remove a runner')||",
             "6|$(T 'Раннер внутри WSL (Linux в Windows)' 'Runner inside WSL (Linux on Windows)')||",
             "7|$(T 'Удалить всё, что поставил runner-setup' 'Remove everything runner-setup installed')|$(T 'раннеры, инструменты, переменные' 'runners, tools, variables')|",
+            "8|$(T 'Открыть папку логов' 'Open the log folder')|$(Join-Path -Path $env:TEMP -ChildPath 'runner-setup')|",
             "0|$(T 'Выход' 'Exit')||")
         if (-not $ok -or $script:MenuKey -eq '0') { return $false }
         $c = $script:MenuKey
+        if ($c -eq '8') { Open-LogFolder; continue }
         $w.Sys = $c; $w.Action = 'install'
         if ($c -eq 'r') { if (-not (Step-Repo)) { continue } }
         if ($c -eq '6') { $w.Action = 'wsl'; return $true }
@@ -812,7 +826,7 @@ function Step-RegisterRepo {
             $ghn = ''; if (Invoke-TuiBusy (T 'Проверка входа в gh' 'Checking the gh login') { Test-GhLoggedIn $rp.Server }) { $ghn = ' ' + (T 'Сейчас вход в gh выполнен — можно оставить пустым.' 'gh is logged in now — you can leave it empty.') }
             $script:UiInfo.Add((T 'Токен self-hosted раннера будет получен автоматически.' 'The self-hosted runner token will be fetched automatically.') + $ghn)
             Add-FormField secret (T 'Личный токен (PAT)' 'Personal access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже.' 'Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.') + ' ' + $tokHint)
-            Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет личного токена (PAT) и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа).' 'Only without a personal access token (PAT) and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).')
+            Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет личного токена (PAT) и входа gh: Settings -> Actions -> Runners -> New self-hosted runner (живёт около часа).' 'Only without a personal access token (PAT) and gh login: Settings -> Actions -> Runners -> New self-hosted runner (lives about an hour).')
             Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно. self-hosted, ОС, архитектура и docker добавятся сами.' 'Optional. self-hosted, OS, architecture and docker are added automatically.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
@@ -823,7 +837,7 @@ function Step-RegisterRepo {
             $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
             $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
             Add-FormField secret (T 'Личный токен (scope create_runner)' 'Personal token (create_runner scope)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Роль Maintainer в проекте. Пусто — glrt-токен ниже.' 'Maintainer role in the project. Empty — the glrt token below.') + ' ' + $tokHint)
-            Add-FormField secret (T 'Runner-токен (glrt-...)' 'Runner token (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена: Settings → CI/CD → Runners → New project runner.' 'Only without a personal token: Settings → CI/CD → Runners → New project runner.')
+            Add-FormField secret (T 'Runner-токен (glrt-...)' 'Runner token (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена: Settings -> CI/CD -> Runners -> New project runner.' 'Only without a personal token: Settings -> CI/CD -> Runners -> New project runner.')
             Add-FormField choice 'Executor' $ex -Options $opts -Hint (T 'shell — задания прямо в системе; docker — каждое задание в новом контейнере (одноразового режима у GitLab нет, чистоту даёт docker).' 'shell — jobs run directly on the system; docker — each job in a new container (GitLab has no ephemeral mode; docker gives a clean environment).')
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint (T 'Без него executor docker в контейнере не работает.' 'The docker executor in a container needs it.')
             $script:FormShow = { param($i) if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
@@ -831,7 +845,7 @@ function Step-RegisterRepo {
         '3' {
             $script:UiInfo.Add((T 'Токен self-hosted раннера будет получен автоматически.' 'The self-hosted runner token will be fetched automatically.'))
             Add-FormField secret (T 'Личный токен (PAT)' 'Personal access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже.' 'write:repository scope, you administer the repository. Empty — the self-hosted runner token below.') + ' ' + $tokHint)
-            Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена: Settings → Actions → Runners → Create new runner.' 'Only without a personal access token: Settings → Actions → Runners → Create new runner.')
+            Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена: Settings -> Actions -> Runners -> Create new runner.' 'Only without a personal access token: Settings -> Actions -> Runners -> Create new runner.')
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
             Add-FormField text (T 'Метки' 'Labels') $lab -Hint (T 'Обязательные метки добавятся сами. Пусто — остальные метки по умолчанию.' 'Required labels are added automatically. Empty — default extra labels.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
@@ -890,7 +904,7 @@ function Step-Register {
     Reset-Form
     switch ($w.Sys) {
         '1' {
-            $script:UiInfo.Add((T 'Токен: Settings → Actions → Runners → New self-hosted runner (действует около часа).' 'Token: Settings → Actions → Runners → New self-hosted runner (valid for about an hour).'))
+            $script:UiInfo.Add((T 'Токен: Settings -> Actions -> Runners -> New self-hosted runner (действует около часа).' 'Token: Settings -> Actions -> Runners -> New self-hosted runner (valid for about an hour).'))
             Add-FormField text (T 'URL репозитория или организации' 'Repository or organization URL') ([string]$old.Url) -Required -Hint 'https://github.com/OWNER[/REPO]'
             Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
@@ -900,7 +914,7 @@ function Step-Register {
             $script:FormShow = { param($i) ($i -ne 5) -or $script:RegLin }
         }
         '2' {
-            $script:UiInfo.Add((T 'Токен: Settings → CI/CD → Runners → New project runner (glrt-…).' 'Token: Settings → CI/CD → Runners → New project runner (glrt-…).'))
+            $script:UiInfo.Add((T 'Токен: Settings -> CI/CD -> Runners -> New project runner (glrt-…).' 'Token: Settings -> CI/CD -> Runners -> New project runner (glrt-…).'))
             $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
             $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
             Add-FormField text 'URL GitLab' $(if ($old.Url) { $old.Url } else { 'https://gitlab.com' })
@@ -911,7 +925,7 @@ function Step-Register {
             $script:FormShow = { param($i) if ($i -eq 3) { return ($script:Fields[3].Options.Contains('/')) }; if ($i -eq 4) { return ($script:RegLin -and $script:Fields[3].Value -eq 'docker') }; return $true }
         }
         '3' {
-            $script:UiInfo.Add((T 'Токен: Settings → Actions → Runners → Create new runner.' 'Token: Settings → Actions → Runners → Create new runner.'))
+            $script:UiInfo.Add((T 'Токен: Settings -> Actions -> Runners -> Create new runner.' 'Token: Settings -> Actions -> Runners -> Create new runner.'))
             Add-FormField text 'URL Gitea/Forgejo' ([string]$old.Url) -Required
             Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
@@ -950,7 +964,7 @@ function Step-Register {
 # Remove-токен GitHub; $false — назад
 function Read-RemoveToken([string]$Title) {
     Reset-Form
-    $script:UiInfo.Add((T 'Remove-токен: Settings → Actions → Runners → ваш раннер → Remove.' 'Remove token: Settings → Actions → Runners → your runner → Remove.'))
+    $script:UiInfo.Add((T 'Remove-токен: Settings -> Actions -> Runners -> ваш раннер -> Remove.' 'Remove token: Settings -> Actions -> Runners -> your runner -> Remove.'))
     Add-FormField secret (T 'Remove-токен GitHub' 'GitHub remove token') '' -Required -Hint (T 'Ввод скрыт.' 'Input is hidden.')
     if (-not (Invoke-Form '3' $Title)) { return $null }
     return [string](Get-FieldValue 0)
@@ -1049,7 +1063,7 @@ function Get-MenuLicenses {
     if ($w.Action -eq 'install' -and (($w.Place.Mode -eq 'Docker' -and $w.Place.ContainerOs -eq 'Windows') -or $w.Reg.Executor -eq 'docker-windows')) { $extra += '@wincontainer' }
     return @(Get-LicNeeded $script:EnvArgs $extra)
 }
-# Окно во время установки: этап ждёт согласия с условиями (Start-PgPhase вызывает Invoke-PgAsk ID) → 'y' | 'n'
+# Окно во время установки: этап ждёт согласия с условиями (Start-PgPhase вызывает Invoke-PgAsk ID) -> 'y' | 'n'
 function Invoke-PgAsk([string]$Id) {
     $li = Get-LicInfo $Id
     $script:TuiTitle = "§ $(T 'Лицензионное соглашение' 'License agreement')"; $script:TuiInfo.Clear()
@@ -1058,13 +1072,13 @@ function Invoke-PgAsk([string]$Id) {
     Add-TuiInfo "$($li.Vendor) — $(Get-LicTerms $li)" 'W'
     if ($li.Url) { Add-TuiInfo $li.Url 'C' }
     $n = Get-LicNote $li; if ($n) { Add-TuiInfo $n 'D' }
-    $script:TuiFoot = T '↑↓ — выбор · Enter — ответить · y — принять · n — отклонить' '↑↓ — move · Enter — answer · y — accept · n — decline'
+    $script:TuiFoot = T '^v — выбор · Enter — ответить · y — принять · n — отклонить' '^v — move · Enter — answer · y — accept · n — decline'
     $ok = Show-TuiMenu 'n' @("y|$(T 'Принять условия' 'Accept the terms')||", "n|$(T 'Отклонить (компонент будет пропущен)' 'Decline (the component is skipped)')||")
     $script:TuiInfo.Clear()
     if ($ok -and $script:MenuKey -eq 'y') { return 'y' }
     return 'n'
 }
-# Шаг 5: сводка → $script:SumChoice: run | place | tools | register | remtoken | restart | cancel | back | stay
+# Шаг 5: сводка -> $script:SumChoice: run | place | tools | register | remtoken | restart | cancel | back | stay
 function Step-Summary {
     $w = $script:W
     $rows = Get-SummaryRows
@@ -1072,9 +1086,9 @@ function Step-Summary {
         $script:TuiInfo.Clear()
         foreach ($r in $rows) { $script:TuiInfo.Add((Cl 'D' (Get-Fit $r[0] 14)) + ' ' + (Get-Fit ([string]$r[1]) ($script:IW - 15)).TrimEnd()) }
         $script:TuiStep = 5; $script:TuiTitle = T 'Проверьте параметры' 'Review the settings'
-        $script:TuiFoot = T '↑↓ — выбор · Enter — выполнить · Esc — назад к последнему шагу' '↑↓ — move · Enter — select · Esc — back to the last step'
+        $script:TuiFoot = T '^v — выбор · Enter — выполнить · Esc — назад к последнему шагу' '^v — move · Enter — select · Esc — back to the last step'
         $ok = Show-TuiMenu 'r' @(
-            "r|▶ $(T 'Запустить' 'Run')||",
+            "r|> $(T 'Запустить' 'Run')||",
             "2|$(T 'Изменить пользователя и каталог' 'Change user and directory')||$(if ($w.Action -in 'prepare', 'uninst', 'purge') { 'off' })",
             "3|$(T 'Изменить инструменты' 'Change tools')||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
             "4|$(T 'Изменить токен и регистрацию' 'Change token and registration')||$(if ($w.Action -in 'prepare', 'uninst', 'purge' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
@@ -1177,8 +1191,7 @@ function Invoke-Wizard {
                 Step-Summary
                 switch ($script:SumChoice) {
                     'run' { $script:Go = $true; return }
-                    'cancel' { Stop-Tui; Write-Host -Object (T 'Отменено.' 'Cancelled.'); $script:Quit = $true; return }
-                    'restart' { Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue; $st = 'platform' }
+                    { $_ -in 'cancel', 'restart' } { Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue; $st = 'platform' }
                     'back' { $edit = $true; $st = switch ($w.Action) { 'install' { 'register' } 'remove' { if ($w.Sys -eq '1') { 'remtoken' } else { 'place' } } { $_ -in 'uninst', 'purge' } { 'platform' } default { 'tools' } } }
                     { $_ -in 'place', 'tools', 'register', 'remtoken' } { $edit = $true; $st = $script:SumChoice }
                 }
@@ -1191,7 +1204,7 @@ function Invoke-Wizard {
 # Обычный режим: как раньше, вывод скриптов идёт прямо в консоль
 function Invoke-Plan {
     $w = $script:W
-    function Stage([string]$t) { Write-Host -Object ''; Write-Host -Object "━━ $t ━━" -ForegroundColor Green }
+    function Stage([string]$t) { Write-Host -Object ''; Write-Host -Object "── $t ──" -ForegroundColor Green }
     if ($w.Action -eq 'prepare') { Stage (T 'Подготовка окружения' 'Environment preparation'); $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea; return }
     if ($w.Action -eq 'uninst') { Stage (T 'Удаление раннера' 'Removing the runner'); $ua = $w.RemArgs; & "$WinDir\Uninstall.ps1" @ua; return }
     if ($w.Action -eq 'purge') { Stage (T 'Удаление всего, что поставил runner-setup' 'Removing everything runner-setup installed'); $ua = $w.PurgeArgs; & "$WinDir\Uninstall.ps1" @ua; return }
@@ -1246,10 +1259,10 @@ function Test-AutoRemoveToken { $w = $script:W; return ([bool]$w.Repo -and $w.Sy
 # TUI: этапы выполняются отдельными процессами, экран показывает шаги, команды и вывод; в конце — итоговый экран:
 # Enter — снова главное меню, Esc — выход (итог остаётся в консоли). Возвращает код выхода.
 function Complete-Tui([bool]$Ok, [string]$Message = '') {
-    Show-PgFinish $(if ($Ok) { T 'Готово' 'Done' } else { T 'Завершено с ошибкой' 'Finished with an error' }) $Message (T 'Enter — главное меню · Esc — выйти (итог останется в консоли) · L — вывод' 'Enter — main menu · Esc — exit (the summary stays in the console) · L — output')
-    $script:BackToMenu = $script:PgFinishKey -eq 'ENTER'
+    Show-PgFinish $(if ($Ok) { T 'Готово' 'Done' } else { T 'Завершено с ошибкой' 'Finished with an error' }) $Message (T 'Enter / Esc — главное меню (итог останется в консоли) · L — вывод' 'Enter / Esc — main menu (the summary stays in the console) · L — output')
+    $script:BackToMenu = $true   # Enter и Esc ведут в главное меню; закрывает программу только пункт «Выход»
     Stop-Tui
-    if (-not $script:BackToMenu) { Write-PgSummary; if ($Message) { Write-Warn $Message } }
+    Write-PgSummary; if ($Message) { Write-Warn $Message }
     if ($Ok) { return 0 } else { return 1 }
 }
 function Invoke-PlanTui {
@@ -1351,15 +1364,14 @@ function Read-BackToMenu {
     if ($env:RUNNER_NONINTERACTIVE -eq '1' -or -not [Environment]::UserInteractive) { return $false }
     try { if ([Console]::IsInputRedirected) { return $false } } catch { return $false }
     Write-Host -Object ''
-    Write-Host -Object (T 'Enter — вернуться в главное меню · Esc — выход' 'Enter — back to the main menu · Esc — exit') -ForegroundColor Cyan
+    Write-Host -Object (T 'Enter или Esc — вернуться в главное меню' 'Enter or Esc — back to the main menu') -ForegroundColor Cyan
     while ($true) {
         $k = [Console]::ReadKey($true)
-        if ($k.Key -eq 'Enter') { return $true }
-        if ($k.Key -eq 'Escape') { return $false }
+        if ($k.Key -in 'Enter', 'Escape') { return $true }
     }
 }
 
-# Главный цикл: после операции или ошибки — снова главное меню; выход — пункт «Выход», Esc на первом экране или Esc на итоге.
+# Главный цикл: после операции или ошибки — снова главное меню; выход — только пункт «Выход» или Esc на первом экране.
 $rc = 0
 while ($true) {
     $script:Quit = $false; $script:BackToMenu = $null   # $true/$false — уже решено на итоговом экране TUI; $null — спросить

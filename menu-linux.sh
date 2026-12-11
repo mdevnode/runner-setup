@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Интерактивное меню-мастер: площадка → пользователь → инструменты → регистрация → запуск.
+# Интерактивное меню-мастер: площадка -> пользователь -> инструменты -> регистрация -> запуск.
 # Все вопросы (пользователь, пароль, токен) задаются ДО установки; тяжёлые операции начинаются только после подтверждения.
-# В интерактивном терминале (не меньше 60×20) меню работает как полноэкранный TUI: стрелки, чекбоксы, формы, скрытый ввод
+# В интерактивном терминале (не меньше 60x20) меню работает как полноэкранный TUI: стрелки, чекбоксы, формы, скрытый ввод
 # секретов, живой экран хода установки. Иначе — прежний режим «вопрос — ответ» (его же включает RUNNER_PLAIN=1;
 # RUNNER_NONINTERACTIVE=1 тоже отключает TUI).
 # Использование: sudo ./menu-linux.sh
@@ -15,7 +15,7 @@ eval "_common_$(declare -f die)"
 die() { tui_stop; _common_die "$@"; }
 TUI=0; tui_available && TUI=1
 trap 'pg_abort; tui_stop' EXIT
-trap 'pg_abort; tui_stop; printf "\n%s\n" "$(_t "Прервано." "Interrupted.")" >&2; exit 130' INT
+trap 'exit 130' INT   # сообщение «Прервано.» печатает проход главного цикла (внизу файла)
 TUI_APP="RUNNER SETUP · Linux"
 
 # ───────────────────────── язык интерфейса / UI language ─────────────────────────
@@ -26,12 +26,12 @@ choose_language() {
   if [[ $UI_LANG != ru && $UI_LANG != en ]]; then
     if (( TUI )); then
       tui_start; TUI_STEP=0; TUI_SUB="Linux"; TUI_TITLE="Язык / Language"; TUI_INFO=()
-      TUI_FOOT="↑↓ · Enter · Esc — выход / exit"
+      TUI_FOOT="^v · Enter · Esc — выход / exit"
       tui_menu 1 "1|Русский||" "2|English||" || exit 0
       [[ $MENU_KEY == 2 ]] && UI_LANG=en || UI_LANG=ru
     else
       echo; echo "  1) Русский"; echo "  2) English"
-      local r; while :; do read -r -p "› Язык / Language [1]: " r; case ${r:-1} in 1|ru|RU) UI_LANG=ru; break ;; 2|en|EN) UI_LANG=en; break ;; esac; done
+      local r; while :; do read -r -p "> Язык / Language [1]: " r; case ${r:-1} in 1|ru|RU) UI_LANG=ru; break ;; 2|en|EN) UI_LANG=en; break ;; esac; done
     fi
   fi
   export MENU_LANG=$UI_LANG
@@ -39,7 +39,7 @@ choose_language() {
   return 0
 }
 choose_language
-(( TUI )) && tui_start
+(( TUI )) && tui_stop   # TUI включается в каждом проходе главного цикла (внизу файла)
 
 
 # ───────────────────────── оформление ─────────────────────────
@@ -52,15 +52,15 @@ if [[ $UI_LANG == en ]]; then STEPS=("Platform" "User" "Tools" "Token" "Run"); e
 header() { # $1 номер шага (0 — без индикатора), $2 заголовок экрана
   local n=$1 title=$2 i bar="" inner=$((COLS - 2))
   cls
-  printf '%s╔%s╗%s\n' "$CY" "$(rep ═ $inner)" "$RS"
-  printf '%s║%s %s%s%s%s║%s\n' "$CY" "$RS" "$B" "$(pad "RUNNER SETUP · Linux · $title" $((inner - 1)))" "$RS" "$CY" "$RS"
-  printf '%s╚%s╝%s\n' "$CY" "$(rep ═ $inner)" "$RS"
+  printf '%s┌%s┐%s\n' "$CY" "$(rep ─ $inner)" "$RS"
+  printf '%s│%s %s%s%s%s│%s\n' "$CY" "$RS" "$B" "$(pad "RUNNER SETUP · Linux · $title" $((inner - 1)))" "$RS" "$CY" "$RS"
+  printf '%s└%s┘%s\n' "$CY" "$(rep ─ $inner)" "$RS"
   if ((n > 0)); then
     for i in "${!STEPS[@]}"; do
-      if ((i + 1 == n)); then bar+="${B}${GR}● $((i + 1)) ${STEPS[i]}${RS}"
-      elif ((i + 1 < n)); then bar+="${D}✓ $((i + 1)) ${STEPS[i]}${RS}"
-      else bar+="${D}○ $((i + 1)) ${STEPS[i]}${RS}"; fi
-      ((i < ${#STEPS[@]} - 1)) && bar+="${D} › ${RS}"
+      if ((i + 1 == n)); then bar+="${B}${GR}* $((i + 1)) ${STEPS[i]}${RS}"
+      elif ((i + 1 < n)); then bar+="${D}+ $((i + 1)) ${STEPS[i]}${RS}"
+      else bar+="${D}o $((i + 1)) ${STEPS[i]}${RS}"; fi
+      ((i < ${#STEPS[@]} - 1)) && bar+="${D} > ${RS}"
     done
     printf ' %s\n' "$bar"
   fi
@@ -72,17 +72,17 @@ pause() { [[ -t 0 ]] && read -r -s -n1 -p "${D}$(_t 'Нажмите любую �
 
 ask() { # ask "Вопрос" [значение_по_умолчанию] -> REPLY
   local p=$1 d=${2:-}
-  read -r -p "${B}›${RS} $p${d:+ ${D}[$d]${RS}}: " REPLY; REPLY=${REPLY:-$d}
+  read -r -p "${B}>${RS} $p${d:+ ${D}[$d]${RS}}: " REPLY; REPLY=${REPLY:-$d}
 }
 ask_required() { while :; do ask "$@"; [[ -n $REPLY ]] && return; warn "$(_t "Поле обязательно" "Required field")"; done; }
-ask_secret() { while :; do read -r -s -p "${B}›${RS} $1 ${D}$(_t '(ввод скрыт)' '(input hidden)')${RS}: " REPLY; echo; [[ -n $REPLY ]] && return; warn "$(_t "Поле обязательно" "Required field")"; done; }
+ask_secret() { while :; do read -r -s -p "${B}>${RS} $1 ${D}$(_t '(ввод скрыт)' '(input hidden)')${RS}: " REPLY; echo; [[ -n $REPLY ]] && return; warn "$(_t "Поле обязательно" "Required field")"; done; }
 # Имя раннера: только строчная латиница, цифры и тире
 # Ввод имени с «живой» очисткой: недопустимые символы стираются сразу при наборе, заглавные становятся строчными.
 ask_name() {
   local prompt=$1 buf="" c
   while :; do
     if [[ -t 0 ]]; then
-      printf '%s %s: ' "${B}›${RS}" "$prompt" >&2
+      printf '%s %s: ' "${B}>${RS}" "$prompt" >&2
       buf=""
       while IFS= read -rsn1 c; do
         if [[ -z $c ]]; then break                                   # Enter
@@ -101,7 +101,7 @@ ask_name() {
     warn "$(_t "Имя не может быть пустым: допустимы строчные латинские буквы, цифры и тире" "The name cannot be empty: lowercase Latin letters, digits and dashes only")"
   done
 }
-ask_secret_opt() { read -r -s -p "${B}›${RS} $1: " REPLY; echo; }   # скрытый ввод, можно пустое
+ask_secret_opt() { read -r -s -p "${B}>${RS} $1: " REPLY; echo; }   # скрытый ввод, можно пустое
 
 STACK_KEYS=(docker node go java dotnet rust cloud installers ruby php terraform aws azure android ndk chrome firefox webdrivers gh utils llvm gradle pwsh podman packer gcloud
   jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane pulumi
@@ -169,11 +169,11 @@ ver_toggle() { # ключ версия: отметить/снять (поряд�
   return 0
 }
 ver_default() { [[ $1 == dotnetall ]] && return 0; ver_on "$1" "$2" || ver_toggle "$1" "$2"; VER_DEF[$1]=$2; }
-ver_summary() { # коротко для строки стека: «3.9 3.10 … ★3.12» или «LTS»
+ver_summary() { # коротко для строки стека: «3.9 3.10 … *3.12» или «LTS»
   local k=$1 v out=""
   [[ -z ${VER_SEL[$k]} ]] && { printf '%s' "$(_t "набор по умолчанию" "default set")"; return 0; }
   for v in ${VER_SEL[$k]}; do out+="$v "; done
-  out=${out% }; [[ -n ${VER_DEF[$k]} && $k != dotnetall ]] && out+=" ★${VER_DEF[$k]}"
+  out=${out% }; [[ -n ${VER_DEF[$k]} && $k != dotnetall ]] && out+=" *${VER_DEF[$k]}"
   printf '%s' "$out"
 }
 ver_args() { # добавить в ENV_ARGS флаги версий для отмеченных стеков
@@ -199,13 +199,13 @@ ver_screen() {
     for i in "${!opts[@]}"; do
       v=${opts[i]}; ver_on "$k" "$v" && m="${GR}x${RS}" || m=' '
       line="$(printf '  %2d) [%s] %s %s' $((i + 1)) "$m" "${VER_NAME[$k]}" "$v")"
-      [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && line+="  ${B}★ $(_t "по умолчанию" "default")${RS}"
+      [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && line+="  ${B}* $(_t "по умолчанию" "default")${RS}"
       echo "$line"
     done
     echo; hr
     if [[ $k == dotnetall ]]; then hint "$(_t 'Номер — отметить/снять (несколько через пробел) · Enter — назад' 'Number — toggle (several separated by spaces) · Enter — back')"
     else hint "$(_t 'Номер — отметить/снять (несколько через пробел) · dN — версия по умолчанию · Enter — назад' 'Number — toggle (several separated by spaces) · dN — default version · Enter — back')"; fi
-    read -r -p "${B}›${RS} $(_t Выбор Choice): " line; line=${line//,/ }
+    read -r -p "${B}>${RS} $(_t Выбор Choice): " line; line=${line//,/ }
     [[ -z ${line// /} ]] && return 0
     for t in $line; do
       if [[ $t =~ ^[dDвВ]([0-9]+)$ ]] && (( BASH_REMATCH[1] >= 1 && BASH_REMATCH[1] <= ${#opts[@]} )); then ver_default "$k" "${opts[BASH_REMATCH[1]-1]}"
@@ -268,7 +268,7 @@ group_screen() { # $1 номер группы: раскрытый список
     echo; hr
     hint "$(_t 'Номер — переключить (можно несколько через пробел) · a — все в группе · Enter — назад к группам' 'Number — toggle (several separated by spaces) · a — whole group · Enter — back to groups')"
     [[ -n $hv ]] && hint "$(_t 'vN — выбрать версии (Python, Node.js, JDK, Go, .NET)' 'vN — choose versions (Python, Node.js, JDK, Go, .NET)')"
-    read -r -p "${B}›${RS} $(_t Выбор Choice): " line; line=${line//,/ }
+    read -r -p "${B}>${RS} $(_t Выбор Choice): " line; line=${line//,/ }
     [[ -z ${line// /} ]] && return 0
     for n in $line; do
       if [[ $n == a || $n == A ]]; then group_toggle "$g"
@@ -296,7 +296,7 @@ choose_env() { # шаг «Инструменты»
     echo; hr
     hint "$(_t 'N — открыть группу · tN — отметить/снять группу целиком · 0 — Full package · Enter — продолжить' 'N — open group · tN — toggle whole group · 0 — Full package · Enter — continue')"
     [[ -n $msg ]] && { warn "$msg"; msg=""; }
-    read -r -p "${B}›${RS} $(_t Выбор Choice): " line; line=${line//,/ }
+    read -r -p "${B}>${RS} $(_t Выбор Choice): " line; line=${line//,/ }
     [[ -z ${line// /} ]] && break
     for n in $line; do
       if [[ $n == 0 ]]; then all_selected && set_all 0 || set_all 1
@@ -322,7 +322,7 @@ UI_INFO=()   # абзацы над списком/формой следующе�
 # Шаг: «2» — новый экран с полосой шагов; «=2» — в обычном режиме продолжение того же экрана (подзаголовок)
 _plain_head() { if [[ $1 == =* ]]; then echo; echo "${B}$2${RS}"; else header "$1" "$2"; fi
   local l; for l in "${UI_INFO[@]}"; do hint "$l"; done; return 0; }
-# ui_menu ШАГ "Заголовок" ПО_УМОЛЧАНИЮ "ключ|текст|пояснение|off" ... → MENU_KEY; код 1 — назад (Esc в TUI)
+# ui_menu ШАГ "Заголовок" ПО_УМОЛЧАНИЮ "ключ|текст|пояснение|off" ... -> MENU_KEY; код 1 — назад (Esc в TUI)
 ui_menu() {
   local step=$1 title=$2 def=$3 it k t n o valid=" "
   shift 3
@@ -373,7 +373,7 @@ ui_form() {
     warn "$FORM_ERR"
   done
 }
-# ui_confirm "Заголовок" "Текст" y|n → код 0 — да
+# ui_confirm "Заголовок" "Текст" y|n -> код 0 — да
 ui_confirm() {
   if (( TUI )); then TUI_STEP=0; tui_confirm "$1" "$2" "${3:-n}"; return $?; fi
   echo; warn "$2"
@@ -405,12 +405,12 @@ _tools_row() {
     full) if all_selected; then R_MARK="[x]"; else R_MARK="[ ]"; fi
           R_TEXT="Full package — $(_t "все группы целиком" "all groups")"; R_NOTE="$(_t выбрано selected) $(selected_count)/${#STACK_KEYS[@]}" ;;
     g:*)  g=${r#g:}; group_count "$g"; R_MARK="[$(group_mark "$g")]"
-          if (( ${EXP[$g]:-0} )); then R_TEXT="▾ ${GROUP_NAMES[g]}"; else R_TEXT="▸ ${GROUP_NAMES[g]}"; fi; R_NOTE="$GN/$GT" ;;
+          if (( ${EXP[$g]:-0} )); then R_TEXT="v ${GROUP_NAMES[g]}"; else R_TEXT="> ${GROUP_NAMES[g]}"; fi; R_NOTE="$GN/$GT" ;;
     k:*)  k=${r##*:}; if [[ ${SEL[$k]:-0} -eq 1 ]]; then R_MARK="    [x]"; else R_MARK="    [ ]"; fi; R_TEXT=${STACK_LABEL[$k]}
-          if has_vers "$k"; then if (( ${EXPK[$k]:-0} )); then R_TEXT="▾ $R_TEXT"; else R_TEXT="▸ $R_TEXT"; fi; R_NOTE=$(ver_summary "$k"); fi ;;
+          if has_vers "$k"; then if (( ${EXPK[$k]:-0} )); then R_TEXT="v $R_TEXT"; else R_TEXT="> $R_TEXT"; fi; R_NOTE=$(ver_summary "$k"); fi ;;
     v:*)  k=${r#v:*:}; v=${k#*:}; k=${k%%:*}
           if ver_on "$k" "$v"; then R_MARK="        [x]"; else R_MARK="        [ ]"; fi; R_TEXT="${VER_NAME[$k]} $v"
-          [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && R_NOTE="★ $(_t "по умолчанию" "default")" ;;
+          [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && R_NOTE="* $(_t "по умолчанию" "default")" ;;
   esac
   return 0
 }
@@ -452,7 +452,7 @@ step_tools() {
   if (( TUI )); then
     TUI_STEP=3; TUI_TITLE="$(_t "Набор инструментов" "Tool set")"; TUI_INFO=()
     tui_info_add "$(_t "Отметьте группы или отдельные инструменты. Базовая группа ставится всегда." "Select groups or single tools. The base group is always installed.")" "$T_DM"
-    TUI_FOOT="$(_t "Пробел — отметить · → ← — раскрыть/свернуть (у ▸ стека — версии) · d — версия по умолчанию · a — всё · + − — все группы · Enter — далее · Esc — назад" "Space — toggle · → ← — expand/collapse (▸ stack — versions) · d — default version · a — all · + − — all groups · Enter — next · Esc — back")"
+    TUI_FOOT="$(_t "Пробел — отметить · -> <- — раскрыть/свернуть (у > стека — версии) · d — версия по умолчанию · a — всё · + - — все группы · Enter — далее · Esc — назад" "Space — toggle · -> <- — expand/collapse (> stack — versions) · d — default version · a — all · + - — all groups · Enter — next · Esc — back")"
     tools_rows
     while :; do
       if ! tui_list _tools_row "$TUI_N" _tools_key 1; then TUI_FOOT=""; TUI_INFO=(); return 1; fi
@@ -467,7 +467,7 @@ step_tools() {
 }
 
 # ───────────────────────── шаги мастера ─────────────────────────
-# Путь «по ссылке»: ссылка или owner/repo → площадка, сервер, имя раннера, папка. Выход: REPO, REPO_MODE=1, SYS, RP_*.
+# Путь «по ссылке»: ссылка или owner/repo -> площадка, сервер, имя раннера, папка. Выход: REPO, REPO_MODE=1, SYS, RP_*.
 _chk_repo() { repo_parse "${FV[0]}" "${FV[1]}" && return 0; FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; }
 step_repo() { # код 1 — назад
   while :; do
@@ -491,7 +491,7 @@ step_repo() { # код 1 — назад
   done
 }
 
-# Шаг 1: площадка и действие → SYS, ACTION, PLAT, SCRIPT, DEFUSER. Код 1 — выход.
+# Шаг 1: площадка и действие -> SYS, ACTION, PLAT, SCRIPT, DEFUSER. Код 1 — выход.
 # Удаление найденного раннера: список из реестра и поиска маркеров (uninstall.sh list). ACTION=uninst, REM_SEL, REM_ARGS.
 _scan_runners() { mapfile -t rs < <(runners_scan); }   # заполняет rs вызывающей функции
 step_pick_runner() { # код 1 — назад; ACTION остаётся remove — «указать вручную»
@@ -507,7 +507,7 @@ step_pick_runner() { # код 1 — назад; ACTION остаётся remove �
   ui_confirm "$(_t "Удалить каталог?" "Delete the directory?")" "$(_t "Удалить вместе с раннером и его каталог" "Delete the runner directory too"): $base" y || REM_ARGS+=(--keep-dir)
   if [[ $plat == github ]]; then
     form_reset
-    UI_INFO=("$(_t "Без токена раннер удаляется только на этой машине; регистрацию тогда удалите в Settings → Actions → Runners." "Without a token the runner is removed on this machine only; then delete the registration in Settings → Actions → Runners.")")
+    UI_INFO=("$(_t "Без токена раннер удаляется только на этой машине; регистрацию тогда удалите в Settings -> Actions -> Runners." "Without a token the runner is removed on this machine only; then delete the registration in Settings -> Actions -> Runners.")")
     form_add secret "$(_t "Remove-токен GitHub (можно пусто)" "GitHub remove token (may be empty)")" "" 0 "$(_t "Ввод скрыт." "Input is hidden.")"
     ui_form "=1" "$(_t "Токен удаления" "Removal token")" || return 1
     if [[ -n ${FV[0]} ]]; then export RUNNER_TOKEN=${FV[0]}; else REM_ARGS+=(--local); fi; FV=()
@@ -524,7 +524,7 @@ step_purge_all() {
   return 0
 }
 
-# Область установки инструментов: все пользователи или один (пользователь раннера) → SCOPE_ARGS
+# Область установки инструментов: все пользователи или один (пользователь раннера) -> SCOPE_ARGS
 SCOPE_ARGS=()
 step_scope() { # код 1 — назад
   local u=${RUSER:-${SUDO_USER:-}}
@@ -536,7 +536,7 @@ step_scope() { # код 1 — назад
   if [[ $MENU_KEY == 2 ]]; then SCOPE_ARGS=(--scope user --scope-user "$u"); else SCOPE_ARGS=(--scope all); fi
   return 0
 }
-# Оценка места: prepare-env.sh --estimate по выбранным инструментам (+ раннер) → SPACE_DESC, SPACE_BAD
+# Оценка места: prepare-env.sh --estimate по выбранным инструментам (+ раннер) -> SPACE_DESC, SPACE_BAD
 space_estimate() {
   local extra=() out mb
   if [[ $ACTION == install && -n ${DIRDESC:-} ]]; then
@@ -547,6 +547,27 @@ space_estimate() {
   SPACE_DESC=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$out" | sed -n '2,$p' | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')
 }
 
+# Папка логов: открыть в файловом менеджере (если есть графика), иначе показать путь и последние файлы
+step_logs() {
+  local d=$RS_LOG_DIR files=() opened=0 f
+  [[ -d $d ]] || mkdir -p "$d" 2>/dev/null || true
+  if [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]] && command -v xdg-open >/dev/null 2>&1; then
+    if [[ -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then sudo -u "$SUDO_USER" -- xdg-open "$d" >/dev/null 2>&1 & opened=1
+    else xdg-open "$d" >/dev/null 2>&1 & opened=1; fi
+  fi
+  mapfile -t files < <(ls -1t -- "$d" 2>/dev/null | head -n 12)
+  if (( TUI )); then
+    local p=("$(_t "Папка логов:" "Log folder:") $d")
+    (( opened )) && p+=("$(_t "Открыта в файловом менеджере." "Opened in the file manager.")")
+    for f in "${files[@]}"; do p+=("  $f"); done
+    tui_msg "$(_t "Логи установки" "Install logs")" "${p[@]}"
+  else
+    echo; echo "$(_t "Папка логов:" "Log folder:") $d"
+    for f in "${files[@]}"; do echo "  $f"; done
+    (( opened )) && echo "$(_t "Открыта в файловом менеджере." "Opened in the file manager.")"
+  fi
+  return 0
+}
 step_platform() {
   while :; do
     UI_INFO=()
@@ -559,9 +580,10 @@ step_platform() {
       "1|GitHub Actions|$(_t "вручную: URL, имя, токен" "manual: URL, name, token")|" "2|GitLab Runner|$(_t вручную manual)|" "3|Gitea / Forgejo|$(_t вручную manual)|" \
       "4|$(_t "Только подготовить окружение (без раннера)" "Only prepare the environment (no runner)")||" \
       "5|$(_t "Удалить раннер" "Remove a runner")||" \
-      "6|$(_t "Удалить всё, что поставил runner-setup" "Remove everything runner-setup installed")|$(_t "раннеры, инструменты, переменные" "runners, tools, variables")|" "0|$(_t Выход Exit)||" || return 1
+      "6|$(_t "Удалить всё, что поставил runner-setup" "Remove everything runner-setup installed")|$(_t "раннеры, инструменты, переменные" "runners, tools, variables")|" "7|$(_t "Открыть папку логов" "Open the log folder")|${RS_LOG_DIR}|" "0|$(_t Выход Exit)||" || return 1
     SYS=$MENU_KEY
     [[ $SYS == 0 ]] && return 1
+    if [[ $SYS == 7 ]]; then step_logs; continue; fi
     ACTION=install
     if [[ $SYS == r ]]; then step_repo || continue; fi
     if [[ $SYS == 6 ]]; then step_purge_all || continue; return 0; fi
@@ -767,19 +789,19 @@ step_register_repo() {
     1) ghn=""; tui_busy "$(_t "Проверка входа в gh" "Checking the gh login")" gh_logged_in "$RP_SERVER" && ghn=" $(_t "Сейчас вход в gh выполнен — можно оставить пустым." "gh is logged in now — you can leave it empty.")"
        UI_INFO=("$(_t "Токен self-hosted раннера будет получен автоматически." "The self-hosted runner token will be fetched automatically.")$ghn")
        form_add secret "$(_t "Личный токен (PAT)" "Personal access token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже." "Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.") $tok_hint"
-       form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только если нет личного токена (PAT) и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа)." "Only without a personal access token (PAT) and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).")"
+       form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только если нет личного токена (PAT) и входа gh: Settings -> Actions -> Runners -> New self-hosted runner (живёт около часа)." "Only without a personal access token (PAT) and gh login: Settings -> Actions -> Runners -> New self-hosted runner (lives about an hour).")"
        form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно. self-hosted, ОС, архитектура и docker добавятся сами." "Optional. self-hosted, OS, architecture and docker are added automatically.")"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
     2) UI_INFO=("$(_t "С личным токеном раннер проекта будет создан через API, его glrt-токен получим автоматически." "With a personal token the project runner is created via the API and its glrt token is fetched automatically.")")
        form_add secret "$(_t "Личный токен (scope create_runner)" "Personal token (create_runner scope)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Роль Maintainer в проекте. Пусто — glrt-токен ниже." "Maintainer role in the project. Empty — the glrt token below.") $tok_hint"
-       form_add secret "$(_t "Runner-токен" "Runner token") (glrt-...)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена: Settings → CI/CD → Runners → New project runner." "Only without a personal token: Settings → CI/CD → Runners → New project runner.")"
+       form_add secret "$(_t "Runner-токен" "Runner token") (glrt-...)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена: Settings -> CI/CD -> Runners -> New project runner." "Only without a personal token: Settings -> CI/CD -> Runners -> New project runner.")"
        form_add choice "Executor" "${R_EXEC:-shell}" 0 "$(_t "shell — задания на хосте; docker — каждое задание в новом контейнере (одноразового режима у GitLab нет, чистоту даёт docker)." "shell — jobs on the host; docker — each job in a new container (GitLab has no ephemeral mode; docker gives a clean environment).")" "shell/docker"
        form_add text "$(_t "Docker-образ по умолчанию" "Default Docker image")" "${R_IMAGE:-alpine:latest}" 0 ""
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$(_t "Без него executor docker в контейнере не работает." "The docker executor in a container needs it.")" ;;
     3) UI_INFO=("$(_t "Токен self-hosted раннера будет получен автоматически." "The self-hosted runner token will be fetched automatically.")")
        form_add secret "$(_t "Личный токен (PAT)" "Personal access token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже." "write:repository scope, you administer the repository. Empty — the self-hosted runner token below.") $tok_hint"
-       form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена: Settings → Actions → Runners → Create new runner." "Only without a personal access token: Settings → Actions → Runners → Create new runner.")"
+       form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена: Settings -> Actions -> Runners -> Create new runner." "Only without a personal access token: Settings -> Actions -> Runners -> Create new runner.")"
        form_add text "$(_t Метки Labels)" "${R_LABELS:-}" 0 "$(_t "Необязательно; обязательные метки добавятся сами, напр." "Optional; required labels are added automatically, e.g.") ubuntu-latest:docker://node:20-bookworm"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
@@ -807,21 +829,21 @@ step_register() {
   sock_hint="$(_t "Нужно для docker-задач в workflow." "Needed for docker jobs in workflows.")"
   form_reset
   case $SYS in
-    1) UI_INFO=("$(_t Токен Token): Settings → Actions → Runners → New self-hosted runner ($(_t "действует около часа" "valid for about an hour")).")
+    1) UI_INFO=("$(_t Токен Token): Settings -> Actions -> Runners -> New self-hosted runner ($(_t "действует около часа" "valid for about an hour")).")
        form_add text "$(_t "URL репозитория или организации" "Repository or organization URL")" "${R_URL:-}" 1 "https://github.com/OWNER[/REPO]"
        form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение, не аргументом." "Input is hidden; the token is passed via the environment, not as an argument.")"
        form_add text "$(_t "Имя раннера" "Runner name")" "${R_NAME:-$(hostname)}" 0 ""
        form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно. self-hosted, ОС, архитектура и docker добавятся сами." "Optional. self-hosted, OS, architecture and docker are added automatically.")"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint) $(_t "Для перерегистрации нужен вход gh или путь «по ссылке» с личным токеном (PAT)." "Re-registration needs a gh login or the by-link path with a personal access token (PAT).")"
        [[ $MODE == docker ]] && form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
-    2) UI_INFO=("$(_t Токен Token): Settings → CI/CD → Runners → New project runner (glrt-…).")
+    2) UI_INFO=("$(_t Токен Token): Settings -> CI/CD -> Runners -> New project runner (glrt-…).")
        form_add text "URL GitLab" "${R_URL:-https://gitlab.com}" 0 ""
        form_add secret "$(_t "Runner-токен" "Runner token") (glrt-...)" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение, не аргументом." "Input is hidden; the token is passed via the environment, not as an argument.")"
        form_add text "$(_t "Имя раннера" "Runner name")" "${R_NAME:-$(hostname)}" 0 ""
        form_add choice "Executor" "${R_EXEC:-shell}" 0 "$(_t "shell — задания на хосте; docker — в контейнерах." "shell — jobs on the host; docker — in containers.")" "shell/docker"
        form_add text "$(_t "Docker-образ по умолчанию" "Default Docker image")" "${R_IMAGE:-alpine:latest}" 0 ""
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$(_t "Без него executor docker в контейнере не работает." "The docker executor in a container needs it.")" ;;
-    3) UI_INFO=("$(_t Токен Token): Settings → Actions → Runners → Create new runner.")
+    3) UI_INFO=("$(_t Токен Token): Settings -> Actions -> Runners -> Create new runner.")
        form_add text "URL Gitea/Forgejo" "${R_URL:-}" 1 ""
        form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение." "Input is hidden; the token is passed via the environment.")"
        form_add text "$(_t "Имя раннера" "Runner name")" "${R_NAME:-$(hostname)}" 0 ""
@@ -852,7 +874,7 @@ step_register() {
 # Remove-токен GitHub (для удаления раннера). Код 1 — назад.
 ask_remove_token() { # $1 — заголовок
   form_reset
-  UI_INFO=("Remove $(_t токен token): Settings → Actions → Runners → $(_t "ваш раннер" "your runner") → Remove.")
+  UI_INFO=("Remove $(_t токен token): Settings -> Actions -> Runners -> $(_t "ваш раннер" "your runner") -> Remove.")
   form_add secret "$(_t "Remove-токен GitHub" "GitHub remove token")" "" 1 "$(_t "Ввод скрыт." "Input is hidden.")"
   ui_form 3 "$1" || return 1
   REPLY=${FV[0]}; FV=(); return 0
@@ -886,7 +908,7 @@ token_desc() {
   else _t "не задан" "not set"; fi
   return 0
 }
-# Строки сводки → SR ("Ключ|Значение")
+# Строки сводки -> SR ("Ключ|Значение")
 summary_rows() {
   local lbl=("" "GitHub Actions" "GitLab Runner" "Gitea / Forgejo")
   SR=()
@@ -920,7 +942,7 @@ summary_rows() {
   act_rows
   return 0
 }
-# Шаги, где нужен ваш ввод или действие кроме лицензий (каталог ACT_DB — linux/licenses.sh) → строки сводки
+# Шаги, где нужен ваш ввод или действие кроме лицензий (каталог ACT_DB — linux/licenses.sh) -> строки сводки
 act_rows() {
   [[ $ACTION == install || $ACTION == prepare ]] || return 0
   act_needed "${ENV_ARGS[@]}" "${SCOPE_ARGS[@]}"
@@ -931,7 +953,7 @@ act_rows() {
   done
   return 0
 }
-# Лицензии сторонних компаний, которые встретятся при установке (каталог — linux/licenses.sh) → строки сводки
+# Лицензии сторонних компаний, которые встретятся при установке (каталог — linux/licenses.sh) -> строки сводки
 MENU_LIC_AUTO=0
 lic_rows() {
   [[ $ACTION == install || $ACTION == prepare ]] || return 0
@@ -948,7 +970,7 @@ lic_rows() {
 }
 # флаг для prepare-env.sh; LIC_AUTO=1 в окружении — для остальных скриптов (zypper в скриптах раннеров)
 lic_menu_args() { LIC_ARGS=(); (( MENU_LIC_AUTO )) && { LIC_ARGS=(--accept-licenses); export LIC_AUTO=1; }; return 0; }
-# Окно во время установки: скрипт ждёт согласия с условиями (pg_run в tui.sh вызывает pg_ask ID) → REPLY=y|n
+# Окно во время установки: скрипт ждёт согласия с условиями (pg_run в tui.sh вызывает pg_ask ID) -> REPLY=y|n
 pg_ask() {
   local id=$1 v t u n
   lic_vendor "$id"; v=$LF; lic_terms "$id"; t=$LF; lic_url "$id"; u=$LF; lic_note "$id"; n=$LF
@@ -958,7 +980,7 @@ pg_ask() {
   tui_info_add "$v — $t" "$T_B"
   [[ -n $u ]] && tui_info_add "$u" "$T_C"
   [[ -n $n ]] && tui_info_add "$n" "$T_DM"
-  TUI_FOOT="$(_t "↑↓ — выбор · Enter — ответить · y — принять · n — отклонить" "↑↓ — move · Enter — answer · y — accept · n — decline")"
+  TUI_FOOT="$(_t "^v — выбор · Enter — ответить · y — принять · n — отклонить" "^v — move · Enter — answer · y — accept · n — decline")"
   REPLY=n
   if tui_menu n "y|$(_t "Принять условия" "Accept the terms")||" "n|$(_t "Отклонить (компонент будет пропущен)" "Decline (the component is skipped)")||"; then
     [[ $MENU_KEY == y ]] && REPLY=y
@@ -966,7 +988,7 @@ pg_ask() {
   TUI_INFO=()
   return 0
 }
-# Шаг 5: сводка → SUM_CHOICE: run | place | tools | token | restart | cancel
+# Шаг 5: сводка -> SUM_CHOICE: run | place | tools | token | restart | cancel
 row() { printf '  %s%s%s %s\n' "$D" "$(pad "$1" 14)" "$RS" "$2"; }
 step_summary() {
   local r
@@ -975,8 +997,8 @@ step_summary() {
     UI_INFO=(); TUI_INFO=()
     for r in "${SR[@]}"; do tui_fit "${r%%|*}" 14; tui_fit "$T_DM$FIT$T_0 ${r#*|}" $(( TUI_IW + ${#T_DM} + ${#T_0} )); TUI_INFO+=("$FIT"); done
     TUI_STEP=5; TUI_TITLE="$(_t "Проверьте параметры" "Review the settings")"
-    TUI_FOOT="$(_t "↑↓ — выбор · Enter — выполнить · Esc — назад к последнему шагу" "↑↓ — move · Enter — select · Esc — back to the last step")"
-    if ! tui_menu r "r|▶ $(_t "Запустить" "Run")||" \
+    TUI_FOOT="$(_t "^v — выбор · Enter — выполнить · Esc — назад к последнему шагу" "^v — move · Enter — select · Esc — back to the last step")"
+    if ! tui_menu r "r|> $(_t "Запустить" "Run")||" \
          "2|$(_t "Изменить пользователя и каталог" "Change user and directory")||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
          "3|$(_t "Изменить инструменты" "Change tools")||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
          "4|$(_t "Изменить токен и регистрацию" "Change token and registration")||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge || ( $ACTION == remove && $SYS != 1 ) ]] && echo off)" \
@@ -1009,7 +1031,7 @@ run_wizard() {
   local st=platform edit=0
   while :; do
     case $st in
-      platform) step_platform || { tui_stop; exit 0; }; edit=0
+      platform) step_platform || { tui_stop; exit 99; }; edit=0   # 99 — явный «Выход»: главный цикл закрывает программу
                 case $ACTION in prepare) st=tools ;; uninst|purge) st=summary ;; *) st=place ;; esac ;;
       place)    if step_place; then
                   if (( edit )); then st=summary; elif [[ $ACTION == install ]]; then st=tools; else st=remtoken; fi
@@ -1022,8 +1044,7 @@ run_wizard() {
       summary)  step_summary
                 case $SUM_CHOICE in
                   run) return 0 ;;
-                  cancel) tui_stop; echo "$(_t Отменено Cancelled)."; exit 0 ;;
-                  restart) unset RUNNER_TOKEN RUNNER_API_TOKEN RUNNER_USER_PASSWORD; R_URL=; R_NAME=; R_LABELS=; R_EPH=0; REPO=; REPO_MODE=0; st=platform ;;
+                  cancel|restart) unset RUNNER_TOKEN RUNNER_API_TOKEN RUNNER_USER_PASSWORD; R_URL=; R_NAME=; R_LABELS=; R_EPH=0; REPO=; REPO_MODE=0; st=platform ;;
                   back) case $ACTION in install) st=register ;; remove) st=remtoken; [[ $SYS == 1 ]] || st=place ;; prepare) st=tools ;; uninst|purge) st=platform ;; esac; edit=1 ;;
                   place|tools|register|remtoken) st=$SUM_CHOICE; edit=1 ;;
                 esac ;;
@@ -1040,17 +1061,17 @@ set_folder() { local new=() i; for ((i=0; i<${#ARGS[@]}; i++)); do
   ARGS=("${new[@]}" --folder "$1"); (( REPO_MODE )) && ARGS+=(--name "$1"); return 0; }
 # GitHub, путь «по ссылке» с личным токеном (PAT) или входом gh: remove-токен скрипт получит сам
 auto_remove_token() { (( REPO_MODE )) && [[ $SYS == 1 ]] && { [[ -n ${RUNNER_API_TOKEN:-} ]] || gh_logged_in "$RP_SERVER"; }; }
-stage() { echo; printf '%s━━ %s ━━%s\n' "$B$GR" "$*" "$RS"; }
+stage() { echo; printf '%s── %s ──%s\n' "$B$GR" "$*" "$RS"; }
 WSL_RESTART_MSG() { _t "Включён systemd для WSL. Выполните в Windows: wsl --shutdown, затем снова откройте дистрибутив и запустите меню." "systemd was enabled for WSL. In Windows run: wsl --shutdown, then reopen the distribution and start the menu again."; }
 
 # Обычный режим: как раньше, вывод скриптов идёт прямо в терминал
 run_plain() {
-  if [[ $ACTION == prepare ]]; then stage "$(_t "Подготовка окружения" "Environment preparation")"; exec "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${LIC_ARGS[@]}"; fi
-  if [[ $ACTION == uninst ]]; then stage "$(_t "Удаление раннера" "Removing the runner")"; exec "$DIR/uninstall.sh" runner "${REM_ARGS[@]}"; fi
-  if [[ $ACTION == purge ]]; then stage "$(_t "Удаление всего, что поставил runner-setup" "Removing everything runner-setup installed")"; exec "$DIR/uninstall.sh" all "${PURGE_ARGS[@]}"; fi
+  if [[ $ACTION == prepare ]]; then stage "$(_t "Подготовка окружения" "Environment preparation")"; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${LIC_ARGS[@]}"; exit $?; fi
+  if [[ $ACTION == uninst ]]; then stage "$(_t "Удаление раннера" "Removing the runner")"; "$DIR/uninstall.sh" runner "${REM_ARGS[@]}"; exit $?; fi
+  if [[ $ACTION == purge ]]; then stage "$(_t "Удаление всего, что поставил runner-setup" "Removing everything runner-setup installed")"; "$DIR/uninstall.sh" all "${PURGE_ARGS[@]}"; exit $?; fi
   if [[ $ACTION == remove ]]; then
     recheck_names "${COMMON_ARGS[@]}"; stage "$(_t "Удаление раннера" "Removing the runner")"
-    exec "$DIR/$SCRIPT" remove "${COMMON_ARGS[@]}"
+    "$DIR/$SCRIPT" remove "${COMMON_ARGS[@]}"; exit $?
   fi
   ARGS=("${COMMON_ARGS[@]}" "${REG_ARGS[@]}")
   if [[ $USER_KIND == new ]]; then
@@ -1078,7 +1099,7 @@ run_plain() {
          if tui_busy "$(_t "Проверка входа в gh" "Checking the gh login")" auto_remove_token; then RT=""; PLACE+=(--repo "$REPO")
          elif [[ $SYS == 1 ]]; then ask_secret "$(_t "Remove-токен GitHub для удаления текущего раннера" "GitHub remove token to delete the current runner")"; RT=$REPLY; fi
          RUNNER_TOKEN=$RT "$DIR/$SCRIPT" remove "${PLACE[@]}" || die "$(_t "Не удалось удалить текущий раннер" "Could not remove the current runner")" ;;
-      *) exit 1 ;;
+      *) exit 0 ;;   # «Выход» в этом вопросе — назад в главное меню
     esac
   done
 }
@@ -1148,7 +1169,33 @@ run_tui() {
   done
 }
 
-R_URL=; R_NAME=; R_LABELS=; MODE=native; REPO=; REPO_MODE=0; RP_NAME=; RP_PATH=; RP_SERVER=; ENV_ARGS=(); LIC_ARGS=()
-run_wizard
-lic_menu_args
-if (( TUI )); then run_tui; else run_plain; fi
+# ───────────────────────── главный цикл ─────────────────────────
+# Каждый проход (мастер + операция) выполняется в отдельном подпроцессе: любая ошибка (die), отмена, Esc на сводке
+# и завершение операции только заканчивают проход, и меню открывается снова с чистым состоянием.
+# Закрывают программу только: пункт «Выход» / Esc на первом экране (код 99), Ctrl+C (130) и запуск без консоли
+# (RUNNER_NONINTERACTIVE=1, перенаправленный ввод) — после первой операции с её кодом возврата.
+menu_pass() {
+  trap 'pg_abort; tui_stop' EXIT
+  trap 'pg_abort; tui_stop; printf "\n%s\n" "$(_t "Прервано." "Interrupted.")" >&2; exit 130' INT
+  R_URL=; R_NAME=; R_LABELS=; MODE=native; REPO=; REPO_MODE=0; RP_NAME=; RP_PATH=; RP_SERVER=; ENV_ARGS=(); LIC_ARGS=()
+  (( TUI )) && tui_start
+  run_wizard
+  lic_menu_args
+  if (( TUI )); then run_tui; else run_plain; fi
+}
+# После прохода: Enter (или любая клавиша) — главное меню; закрывает программу только пункт «Выход»
+back_to_menu() {
+  local k
+  echo; read -r -s -n1 -p "${D}$(_t 'Enter — главное меню' 'Enter — main menu')${RS}" k || return 1
+  echo
+  return 0
+}
+INTERACTIVE=1; { [[ -t 0 && ${RUNNER_NONINTERACTIVE:-0} != 1 ]]; } || INTERACTIVE=0
+while :; do
+  rc=0; ( menu_pass ) || rc=$?
+  (( rc == 99 )) && exit 0
+  (( rc == 130 )) && exit 130
+  (( INTERACTIVE )) || exit "$rc"
+  back_to_menu || exit 0
+  unset RUNNER_TOKEN RUNNER_API_TOKEN RUNNER_USER_PASSWORD
+done
