@@ -4,6 +4,8 @@ set -euo pipefail
 export LC_ALL=C.UTF-8
 
 export DEBIAN_FRONTEND=noninteractive
+# needrestart (Ubuntu 22.04+) после apt: только список служб, без окна-вопроса и без перезапуска служб посреди установки
+export NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1 UCF_FORCE_CONFFOLD=1
 
 # ── вывод установки ──
 # Язык сообщений о ходе установки: MENU_LANG=ru|en (задаёт меню), по умолчанию русский.
@@ -95,6 +97,7 @@ section() { # section ФЛАГ "Заголовок"
     printf '  %s[-]%s %s\n' "$C_Y" "$C_0" "$(_l 'пропущено: условия лицензии не приняты' 'skipped: license terms not accepted')"
     SEC_SKIP=1; return 1
   done
+  act_note "$1"   # шаг, после которого нужно ваше действие (каталог ACT_DB — linux/licenses.sh)
   return 0
 }
 # present КОМАНДА|/ПУТЬ ... — уже установлено (хотя бы одно найдено): печатает это и возвращает 0

@@ -133,3 +133,64 @@ lic_summary() {
   done
   return 0
 }
+
+# ── Шаги, где нужен ваш ввод или действие (кроме согласия с лицензией) ──
+# Сама установка ничего не спрашивает (stdin — /dev/null, DEBIAN_FRONTEND=noninteractive, NEEDRESTART_MODE=l);
+# здесь — то, что нужно сделать до или после неё. Каталог: id|флаги|ru|en; флаги как в LIC_DB,
+# «@always» — любой запуск prepare-env.sh, «@scopeuser» — область «только пользователь».
+ACT_DB=(
+"docker|DOCKER|После установки Docker: пользователям группы docker нужно выйти и войти снова (или перезапустить службу раннера), иначе docker без sudo не работает|After Docker is installed, users in the docker group must log out and in again (or restart the runner service), otherwise docker does not work without sudo"
+"scopeuser|@scopeuser|Только пользователь: чтобы PATH и переменные подхватились, пользователю нужно открыть новый сеанс (войти снова), а службе раннера — перезапуститься|User only: the user must open a new session (log in again) and the runner service must restart to pick up PATH and variables"
+)
+ACT_NEED=()
+act_text() { local r f; for r in "${ACT_DB[@]}"; do [[ ${r%%|*} == "$1" ]] || continue; IFS='|' read -r -a f <<<"$r"; [[ ${MENU_LANG:-ru} == en ]] && LF=${f[3]} || LF=${f[2]}; return 0; done; LF=''; return 1; }
+# act_needed [аргументы prepare-env.sh] → ACT_NEED (меню передаёт аргументы, prepare-env.sh — нет)
+# shellcheck disable=SC2120
+act_needed() {
+  local r id fl f a scope=${SCOPE:-all}; ACT_NEED=(); _LIC_ARGS=()
+  for a in "$@"; do [[ $a == user ]] && scope=user; a=${a#--}; _LIC_ARGS[${a,,}]=1; done
+  (( $# )) && _LIC_ARGS[-]=1
+  for r in "${ACT_DB[@]}"; do
+    id=${r%%|*}; fl=${r#*|}; fl=${fl%%|*}
+    for f in $fl; do
+      case $f in
+        @always) ACT_NEED+=("$id"); break ;;
+        @scopeuser) [[ $scope == user ]] && { ACT_NEED+=("$id"); break; } ;;
+        *) _lic_on "$f" && { ACT_NEED+=("$id"); break; } ;;
+      esac
+    done
+  done
+  _LIC_ARGS=()
+  return 0
+}
+# Блок перед установкой + строка в журнале
+act_banner() {
+  act_needed
+  (( ${#ACT_NEED[@]} )) || return 0
+  local id
+  printf '\n%s━━ %s ━━%s\n' "$C_Y" "$(_l 'Нужен ваш ввод или действие' 'Your input or action is needed')" "$C_0"
+  _log_init
+  for id in "${ACT_NEED[@]}"; do
+    act_text "$id"; printf '  %s!%s %s\n' "$C_Y" "$C_0" "$LF"
+    printf '%s INPUT NEEDED: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$LF" >> "$RS_LOG"
+  done
+  return 0
+}
+# Перед шагом ФЛАГ: напомнить, что после него нужно ваше действие
+act_note() {
+  local r id fl f
+  for r in "${ACT_DB[@]}"; do
+    id=${r%%|*}; fl=${r#*|}; fl=${fl%%|*}
+    for f in $fl; do
+      [[ ${f,,} == "${1,,}" ]] || continue
+      act_text "$id"; printf '  %s[!]%s %s\n' "$C_Y" "$C_0" "$LF"; _ev msg "! $LF"
+      _log_init; printf '%s INPUT NEEDED (%s): %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$1" "$LF" >> "$RS_LOG"
+    done
+  done
+  return 0
+}
+# Что при области «только пользователь» всё равно ставится на всю машину
+scope_machine_text() {
+  _l 'Внимание: «только пользователь» касается только инструментов (кэш версий, ~/.local, переменные и PATH пользователя). На ВСЮ машину всё равно ставятся: системные пакеты apt/dnf/zypper/pacman (базовый набор, компиляторы, Java из пакетов, Ruby, PHP, R, базы данных, веб-серверы, Chrome, Edge, Azure CLI и др.), Docker Engine и его служба, репозитории и ключи пакетов, Homebrew (пользователь linuxbrew), службы systemd раннеров. Они доступны всем пользователям и удаляются только «Удалить всё» без --scope.' \
+     'Note: "user only" covers only the tools (version cache, ~/.local, the user'"'"'s variables and PATH). These are still installed for the WHOLE machine: system apt/dnf/zypper/pacman packages (base set, compilers, packaged Java, Ruby, PHP, R, databases, web servers, Chrome, Edge, Azure CLI and more), Docker Engine and its service, package repositories and keys, Homebrew (user linuxbrew), the runners'"'"' systemd services. All users can use them, and only "Remove everything" without --scope removes them.'
+}

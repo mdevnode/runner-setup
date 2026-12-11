@@ -302,6 +302,7 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
         Write-Host -Object '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host -Object (L 'пропущено: условия лицензии не приняты' 'skipped: license terms not accepted'); $script:Sec.Skipped = $true; return $false
     }
     if ($lic.Count) { $script:Sec.LicOk = $true }   # winget получит --accept-package-agreements для пакетов этого шага
+    Write-ActNote $Flag   # шаг, после которого нужно ваше действие (каталог ActDb — windows\Licenses.ps1)
     return $true
 }
 # Итоговая таблица по шагам
@@ -427,12 +428,28 @@ function Get-DockerOs { try { ((& docker info --format '{{.OSType}}') | Select-O
 $script:DockerInstallHint = 'Установите Docker Desktop: .\Prepare-Env.ps1 -Docker (или winget install --exact --id Docker.DockerDesktop --source winget; либо скачайте установщик с https://www.docker.com/products/docker-desktop/), затем перезагрузите хост, запустите Docker Desktop и выберите нужный режим контейнеров. Docker Desktop использует WSL 2: при необходимости сначала .\Prepare-Env.ps1 -Wsl. Без Docker используйте нативный режим (-Mode Native).'
 $script:WslInstallHint = 'Установите WSL: wsl --install --no-distribution (затем wsl --install --distribution Ubuntu) или .\Prepare-Env.ps1 -Wsl; потребуется перезагрузка. Нужна Windows 10 2004+ / Windows 11 / Server 2022+ и включённая виртуализация в BIOS/UEFI.'
 
-# Вопрос да/нет; в неинтерактивном запуске (или RUNNER_NONINTERACTIVE=1) всегда «нет»
+# Вопрос да/нет; без консоли для ответа (RUNNER_NONINTERACTIVE=1, служба, этап меню с пустым stdin) — всегда «нет» и строка об этом.
+# Раньше Read-Host на пустом stdin возвращал пустую строку, и срабатывал ответ по умолчанию «да» без участия человека.
 function Read-Confirm([string]$Question, [bool]$Default = $true) {
-    if ($env:RUNNER_NONINTERACTIVE -eq '1' -or -not [Environment]::UserInteractive) { return $false }
+    $redirected = try { [Console]::IsInputRedirected } catch { $true }
+    if ($env:RUNNER_NONINTERACTIVE -eq '1' -or -not [Environment]::UserInteractive -or $redirected) {
+        Write-Warn "$Question — $(L 'нет консоли для ответа: «нет»' 'no console to answer: "no"')"
+        return $false
+    }
     try { $a = Read-Host -Prompt "$Question [$(if ($Default) { 'Y/n' } else { 'y/N' })]" } catch { return $false }
     if (-not $a) { return $Default }
     return ($a -match '^(y|yes|д|да)$')
+}
+
+# Windows PowerShell 5.1: Install-Module сначала спрашивает про провайдер NuGet и «недоверенный репозиторий».
+# Без консоли такой вопрос падает или ждёт; ставим провайдер и доверие к PSGallery заранее, без вопросов.
+function Initialize-PsGallery {
+    if ($script:PsGalleryReady) { return }; $script:PsGalleryReady = $true
+    try {
+        [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
+        if (-not (Get-PackageProvider -Name NuGet -ListAvailable -ErrorAction SilentlyContinue)) { Install-PackageProvider -Name NuGet -MinimumVersion 2.8.5.201 -Scope AllUsers -Force -Confirm:$false | Out-Null }
+        Set-PSRepository -Name PSGallery -InstallationPolicy Trusted
+    } catch { Write-Warn "PSGallery: $($_.Exception.Message)" }
 }
 
 # --- winget ---------------------------------------------------------------
@@ -493,9 +510,13 @@ function Install-DockerDesktop {
 # Установка дистрибутива WSL. Сначала --web-download (загрузка с GitHub, а не из Microsoft Store:
 # работает, когда источник msstore недоступен), на старых wsl.exe без этого ключа — обычная установка.
 function Install-WslDistro([string]$Name = 'Ubuntu') {
-    & wsl.exe --install --distribution $Name --web-download
+    # --no-launch: не запускать дистрибутив сразу — его первый запуск спрашивает имя и пароль пользователя Linux,
+    # а у этапа меню нет консоли (вопрос завис бы). Этот ввод делает человек при первом запуске Ubuntu.
+    & wsl.exe --install --distribution $Name --web-download --no-launch
+    if ($LASTEXITCODE -ne 0) { & wsl.exe --install --distribution $Name --no-launch }
     if ($LASTEXITCODE -ne 0) { & wsl.exe --install --distribution $Name }
     if ($LASTEXITCODE -ne 0) { Write-Warn "wsl --install --distribution $Name вернул код $LASTEXITCODE"; return $false }
+    Write-Warn (L "Нужен ваш ввод: запустите $Name (wsl --distribution $Name) — при первом запуске он спросит имя и пароль пользователя Linux." "Your input is needed: start $Name (wsl --distribution $Name) — on first start it asks for a Linux user name and password.")
     return $true
 }
 

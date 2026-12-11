@@ -557,7 +557,8 @@ $script:ScopeArgs = @{}
 function Step-Scope {
     $w = $script:W
     $u = if ($w.Place -and $w.Place.ServiceUser) { [string]$w.Place.ServiceUser } else { $env:USERNAME }
-    $script:UiInfo.Add((T "Для одного пользователя инструменты ставятся в его профиль (runner-tools, hostedtoolcache), переменные и PATH — его; пакеты winget и choco — всегда для всей машины." "For one user, tools go to that user's profile (runner-tools, hostedtoolcache) with that user's variables and PATH; winget and choco packages are always machine-wide."))
+    $script:UiInfo.Add((T 'Для одного пользователя инструменты ставятся в его профиль (runner-tools, hostedtoolcache), переменные и PATH — его.' 'For one user, tools go to the profile (runner-tools, hostedtoolcache), with the user''s own variables and PATH.'))
+    $script:UiInfo.Add((Get-ScopeMachineText))
     if (-not (Invoke-Menu '=3' (T 'Для кого ставить инструменты?' 'Install tools for whom?') $(if ($script:ScopeArgs.Scope -eq 'User') { '2' } else { '1' }) @(
             "1|$(T 'Для всех пользователей' 'For all users')|C:\, C:\hostedtoolcache|",
             "2|$(T 'Только для пользователя' 'Only for user') $u|$(T 'профиль пользователя' 'user profile')|"))) { return $false }
@@ -1023,6 +1024,12 @@ function Get-SummaryRows {
     if ($ids.Count) { $rows.Add(@('', $(if ($script:LicAutoMenu) { T 'принимаются автоматически (включено ниже)' 'accepted automatically (enabled below)' } else { T 'согласие спросят на каждом таком шаге во время установки' 'consent is asked at each such step during the install' }))) }
     if ($w.Action -in 'install', 'prepare') {
         $rows.Add(@((T 'Область' 'Scope'), $(if ($script:ScopeArgs.Scope -eq 'User') { "$(T 'только пользователь' 'user only') $($script:ScopeArgs.ScopeUser)" } else { T 'все пользователи' 'all users' })))
+        if ($script:ScopeArgs.Scope -eq 'User') { $rows.Add(@('', "! $(T 'пакеты winget и choco, компоненты Windows и службы всё равно ставятся на всю машину' 'winget and choco packages, Windows features and services are still installed machine-wide')")) }
+        $act = @(Get-ActNeeded $script:EnvArgs)
+        for ($i = 0; $i -lt $act.Count; $i++) {
+            $t = Get-ActText ($script:ActDb | Where-Object -FilterScript { $_.Id -eq $act[$i] } | Select-Object -First 1)
+            $rows.Add(@($(if ($i -eq 0) { "! $(T 'Нужно от вас' 'Needed from you')" } else { '' }), $t))
+        }
         $rows.Add(@((T 'Место' 'Disk space'), (Get-SpaceDesc)))
     }
     return $rows

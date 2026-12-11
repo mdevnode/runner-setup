@@ -281,12 +281,15 @@ snap_take "$BIN" "$PREFIX" "$PREFIX/lib" "$PREFIX/include" "$PREFIX/share" "$OPT
   /etc/apt/sources.list.d /etc/apt/keyrings /usr/share/keyrings /etc/yum.repos.d
 trap 'rm -rf "$TMPD"; scope_finish; summary' EXIT
 if [[ $SCOPE == user ]]; then
-  log "$(_l "Область установки: только пользователь" "Install scope: user only") $SCOPE_USER ($PREFIX); $(_l "системные пакеты ставятся для всей машины" "system packages are installed machine-wide")"
+  log "$(_l "Область установки: только пользователь" "Install scope: user only") $SCOPE_USER ($PREFIX)"
+  warn "$(scope_machine_text)"
+  _log_init; printf '%s SCOPE user %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$SCOPE_USER" "$(scope_machine_text)" >> "$RS_LOG"
   [[ -d $SH/.config/runner-setup ]] || manifest_add path "$SH/.config/runner-setup"   # весь каталог — наш
   sudo -u "$SCOPE_USER" mkdir -p "$BIN" "$OPT" "$SHAREP" "$PROFILED"; sudo -u "$SCOPE_USER" touch "$ENVF"; scope_user_hook
   export PATH="$BIN:$PATH"
 else log "$(_l "Область установки: все пользователи" "Install scope: all users")"; fi
 lic_banner
+act_banner
 plan_init "$0"
 section BASE "$(_l 'Базовый набор' 'Base set')"
 if have apt-get; then
@@ -467,7 +470,7 @@ fi
 if section CHROME "Google Chrome" && ! present google-chrome google-chrome-stable; then
   if [[ $(uname -m) == x86_64 ]] && have apt-get; then
     run curl -fsSL -o $TMPD/chrome.deb https://dl.google.com/linux/direct/google-chrome-stable_current_amd64.deb
-    run apt-get install -y $TMPD/chrome.deb; rm -f $TMPD/chrome.deb
+    run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $TMPD/chrome.deb; rm -f $TMPD/chrome.deb
   elif [[ $(uname -m) == x86_64 ]] && { have dnf || have yum; }; then
     pkg_install https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm
   else
@@ -746,7 +749,7 @@ if section sam "AWS SAM CLI + Session Manager plugin" && ! present sam; then
     rm -rf $TMPD/sam-install; unzip -oq $TMPD/sam.zip -d $TMPD/sam-install; $TMPD/sam-install/install --update; rm -rf $TMPD/sam-install $TMPD/sam.zip
     if have apt-get; then
       run curl -fsSL -o $TMPD/ssm.deb "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/$SP/session-manager-plugin.deb"
-      run apt-get install -y $TMPD/ssm.deb || warn "session-manager-plugin не установился"; rm -f $TMPD/ssm.deb
+      run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $TMPD/ssm.deb || warn "session-manager-plugin не установился"; rm -f $TMPD/ssm.deb
     else warn "Session Manager plugin: автоматическая установка только для apt"; fi
   else warn "SAM CLI: неподдерживаемая архитектура"; fi
 fi
@@ -772,7 +775,7 @@ if section edge "Microsoft Edge" && ! present microsoft-edge microsoft-edge-stab
   if [[ $(uname -m) == x86_64 ]] && have apt-get; then
     curl -fsSL https://packages.microsoft.com/keys/microsoft.asc | gpg --dearmor --yes -o /usr/share/keyrings/microsoft-edge.gpg
     echo "deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-edge.gpg] https://packages.microsoft.com/repos/edge stable main" > /etc/apt/sources.list.d/microsoft-edge.list
-    run apt-get update -y && run apt-get install -y microsoft-edge-stable
+    run apt-get update -y && run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold microsoft-edge-stable
     EV=$(microsoft-edge --version 2>/dev/null | grep -oE '[0-9.]+' | head -n1)
     if [[ -n $EV ]]; then
       run curl -fsSL -o $TMPD/edgedriver.zip "https://msedgedriver.microsoft.com/$EV/edgedriver_linux64.zip" && unzip -oq $TMPD/edgedriver.zip msedgedriver -d $PREFIX/bin && chmod +x $PREFIX/bin/msedgedriver || warn "msedgedriver не установился"
@@ -952,7 +955,7 @@ if section mongodb "MongoDB (служба отключена)" && ! present mong
     . /etc/os-release
     curl -fsSL https://pgp.mongodb.com/server-8.0.asc | gpg --dearmor --yes -o /usr/share/keyrings/mongodb-server-8.0.gpg
     echo "deb [signed-by=/usr/share/keyrings/mongodb-server-8.0.gpg] https://repo.mongodb.org/apt/${ID} ${VERSION_CODENAME}/mongodb-org/8.0 $([[ $ID == ubuntu ]] && echo multiverse || echo main)" > /etc/apt/sources.list.d/mongodb-org-8.0.list
-    run apt-get update -y && run apt-get install -y mongodb-org || warn "MongoDB не установился (проверьте поддержку дистрибутива)"
+    run apt-get update -y && run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold mongodb-org || warn "MongoDB не установился (проверьте поддержку дистрибутива)"
     svc_off mongod
   else warn "MongoDB: автоматическая установка только для apt"; fi
 fi

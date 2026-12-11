@@ -213,9 +213,11 @@ Start-Snapshot @($script:ToolRoot, $script:ToolCache, "$env:SystemDrive\hostedto
 trap { Save-Snapshot; Dismount-ScopeHive; break }
 if ($Scope -eq 'User') {
     if (-not (Test-Path -LiteralPath $script:ToolRoot)) { New-Item -ItemType Directory -Force -Path $script:ToolRoot | Out-Null; Add-ManifestEntry 'path' $script:ToolRoot }
-    Write-Step "$(L 'Область установки: только пользователь' 'Install scope: user only') $ScopeUser ($script:ToolRoot); $(L 'пакеты winget и choco ставятся для всей машины' 'winget and choco packages are installed machine-wide')"
+    Write-Step "$(L 'Область установки: только пользователь' 'Install scope: user only') $ScopeUser ($script:ToolRoot)"
+    Write-Warn (Get-ScopeMachineText); Write-LogLine "SCOPE user ${ScopeUser}: $(Get-ScopeMachineText)"
 } else { Write-Step (L 'Область установки: все пользователи' 'Install scope: all users') }
 Write-LicBanner (Get-LicNeeded -Extra @('@winget'))
+Write-ActBanner (Get-ActNeeded)
 Start-Plan $PSCommandPath
 if (Section 'Base' (L 'Базовый набор' 'Base set')) { foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
     if (Get-Command -Name git -ErrorAction SilentlyContinue) { Invoke-Cmd git lfs install --system } else { Write-Warn 'git lfs install не выполнен: git появится в PATH после перезапуска оболочки' }
@@ -546,6 +548,7 @@ if (Section 'Codeql' 'CodeQL bundle' -Present (Test-Path -Path "$($script:ToolRo
 if (Section 'Pwshmodules' 'Az, Microsoft.Graph, AWS modules') {
     $pwshExe = Join-Path -Path $env:ProgramFiles -ChildPath 'PowerShell\7\pwsh.exe'
     if (Test-Path -Path $pwshExe) { Invoke-Cmd $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph,AWSPowerShell.NetCore -Repository PSGallery -Scope AllUsers -Force -SkipPublisherCheck'
+    Initialize-PsGallery
     try { Install-Module -Name PSWindowsUpdate,MarkdownPS -Repository PSGallery -Scope AllUsers -Force } catch { Write-Warn 'PSWindowsUpdate/MarkdownPS не установились' }
     } else { Write-Warn 'pwsh.exe не найден (-Pwsh) — модули не установлены' }
 }
@@ -580,7 +583,7 @@ if (Section 'Windowssdk' 'Windows SDK 10.0.26100') { Install-Pkg 'Microsoft.Wind
 if (Section 'Vs' 'Visual Studio 2022 Community') {
     Install-Pkg 'Microsoft.VisualStudio.2022.Community' '--wait --quiet --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.NetWeb --add Microsoft.VisualStudio.Workload.Azure --includeRecommended'
 }
-if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; Install-Pkg 'Microsoft.Sqlcmd'; if (Test-License 'mssdk') { foreach ($id in 'Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id '' $true } }; Install-Pkg 'MongoDB.Shell' }
+if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { Initialize-PsGallery; try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; Install-Pkg 'Microsoft.Sqlcmd'; if (Test-License 'mssdk') { foreach ($id in 'Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id '' $true } }; Install-Pkg 'MongoDB.Shell' }
 if (Section 'Cosmosdb' 'Cosmos DB Emulator')   { Install-Pkg 'Microsoft.Azure.CosmosEmulator' }
 if (Section 'Servicefabric' 'Service Fabric Runtime + SDK') {
     Write-Step 'Устанавливаю Service Fabric Runtime и SDK'

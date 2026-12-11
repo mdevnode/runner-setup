@@ -527,7 +527,7 @@ SCOPE_ARGS=()
 step_scope() { # код 1 — назад
   local u=${RUSER:-${SUDO_USER:-}}
   [[ -n $u && $u != root ]] || { SCOPE_ARGS=(); return 0; }
-  UI_INFO=("$(_t "Для одного пользователя инструменты ставятся в ~/.local и ~/.config/runner-setup (кэш инструментов — ~/.local/opt/hostedtoolcache); системные пакеты (apt, dnf, Docker) — всегда для всей машины." "For one user, tools go to ~/.local and ~/.config/runner-setup (tool cache ~/.local/opt/hostedtoolcache); system packages (apt, dnf, Docker) are always machine-wide.")")
+  UI_INFO=("$(_t "Для одного пользователя инструменты ставятся в ~/.local и ~/.config/runner-setup (кэш инструментов — ~/.local/opt/hostedtoolcache)." "For one user, tools go to ~/.local and ~/.config/runner-setup (tool cache: ~/.local/opt/hostedtoolcache).")" "$(scope_machine_text)")
   ui_menu "=3" "$(_t "Для кого ставить инструменты?" "Install tools for whom?")" "$([[ ${SCOPE_ARGS[1]:-all} == user ]] && echo 2 || echo 1)" \
     "1|$(_t "Для всех пользователей" "For all users")|/usr/local, /opt|" \
     "2|$(_t "Только для пользователя" "Only for user") $u|~$u/.local|" || return 1
@@ -905,11 +905,24 @@ summary_rows() {
   esac
   if [[ $ACTION == install || $ACTION == prepare ]]; then
     SR+=("$(_t Область Scope)|$([[ ${SCOPE_ARGS[1]:-all} == user ]] && echo "$(_t "только пользователь" "user only") ${SCOPE_ARGS[3]} (~/.local)" || _t "все пользователи" "all users")")
+    [[ ${SCOPE_ARGS[1]:-all} == user ]] && SR+=("|! $(_t "системные пакеты, Docker, репозитории и службы всё равно ставятся на всю машину" "system packages, Docker, repositories and services are still installed machine-wide")")
     space_estimate
     local bad=''; (( SPACE_BAD )) && bad=$(_t "НЕ ХВАТАЕТ — установка остановится: " "NOT ENOUGH — the install will stop: ")
     SR+=("$(_t "Место" "Disk space")|$bad$SPACE_DESC")
   fi
   lic_rows
+  act_rows
+  return 0
+}
+# Шаги, где нужен ваш ввод или действие кроме лицензий (каталог ACT_DB — linux/licenses.sh) → строки сводки
+act_rows() {
+  [[ $ACTION == install || $ACTION == prepare ]] || return 0
+  act_needed "${ENV_ARGS[@]}" "${SCOPE_ARGS[@]}"
+  local id first=1
+  for id in "${ACT_NEED[@]}"; do
+    act_text "$id"
+    if (( first )); then SR+=("! $(_t "Нужно от вас" "Needed from you")|$LF"); first=0; else SR+=("|$LF"); fi
+  done
   return 0
 }
 # Лицензии сторонних компаний, которые встретятся при установке (каталог — linux/licenses.sh) → строки сводки
