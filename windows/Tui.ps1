@@ -546,6 +546,9 @@ function Start-PgPhase([int]$Index, [string]$Body) {
     $n = $script:PgOutFiles.Count + 1
     $out = Join-Path -Path $script:PgDir -ChildPath ("menu-$($script:PgStamp)-$n.out"); $err = "$out.err"
     $script:PgOutFiles.Add($out)
+    # пустой stdin: ни этап, ни его программы не читают клавиатуру консоли (иначе вопрос вроде лицензии sdkmanager
+    # ждёт ввода, а Ctrl+C достаётся не меню)
+    $in = Join-Path -Path $script:PgDir -ChildPath ("menu-$($script:PgStamp)-$n.in"); [IO.File]::WriteAllText($in, '')
     $script:PgEv = Join-Path -Path $script:PgDir -ChildPath ("events-$($script:PgStamp)-$n.tsv"); [IO.File]::WriteAllText($script:PgEv, '')
     $script:PgEvN = 0; $script:PgRows = New-Object -TypeName System.Collections.Generic.List[object]; $script:PgLines = New-Object -TypeName System.Collections.Generic.List[string]
     $script:PgSec = $false; $script:PgTotal = '?'; $script:PgCmd = ''; $script:PgMsg = ''; $script:PgWarn = 0; $script:PgErr = ''
@@ -571,8 +574,8 @@ exit `$code
     $env:RS_EVENTS = $script:PgEv; $env:RUNNER_NONINTERACTIVE = '1'   # вопросы задаёт меню до запуска; дочерний процесс отвечает «нет»
     $ph.State = 'run'; $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
-        $script:PgProc = Start-Process -FilePath $exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', $enc `
-            -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
+        $script:PgProc = Start-Process -FilePath $exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', $enc `
+            -NoNewWindow -PassThru -RedirectStandardInput $in -RedirectStandardOutput $out -RedirectStandardError $err
         $null = $script:PgProc.Handle   # без этого у Start-Process -PassThru бывает пустой ExitCode
     } finally {
         Remove-Item -Path Env:\RS_EVENTS, Env:\RS_NEW_PW -ErrorAction SilentlyContinue
@@ -593,7 +596,7 @@ exit `$code
     foreach ($src in $script:PgReaders) { if ($src.Stream) { $src.Stream.Dispose() } }
     # экранный вывод этапа (stdout + stderr) — в один файл
     try { $e = [IO.File]::ReadAllText($err); if ($e.Trim()) { [IO.File]::AppendAllText($out, $e) }; Remove-Item -LiteralPath $err -ErrorAction SilentlyContinue } catch { }
-    Remove-Item -LiteralPath $script:PgEv -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $script:PgEv, $in -ErrorAction SilentlyContinue
     $ph.Seconds = $sw.Elapsed.TotalSeconds
     $fails = @($script:PgRows | Where-Object -FilterScript { $_.State -eq 'fail' }).Count
     if ($code -ne 0) { $ph.State = 'fail' } elseif ($fails -or $script:PgWarn) { $ph.State = 'warn' } else { $ph.State = 'ok' }

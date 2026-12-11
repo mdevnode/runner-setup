@@ -36,6 +36,29 @@ function Get-InstallLog {
     if (-not $script:EvLog) { $script:EvLog = $true; Send-Event logfile $env:RS_LOG }
     return $env:RS_LOG
 }
+# Отдельный лог шага: рядом с общим логом, в папке install-ДАТА\NN-Флаг.log (тот же вывод, только этого шага)
+function Get-StepLog {
+    if (-not $script:Sec) { return $null }
+    if (-not $script:Sec.Log) {
+        $base = Get-InstallLog
+        $dir = Join-Path -Path (Split-Path -Path $base -Parent) -ChildPath ([IO.Path]::GetFileNameWithoutExtension($base))
+        if (-not (Test-Path -LiteralPath $dir)) {
+            New-Item -ItemType Directory -Force -Path $dir | Out-Null
+            Send-Event logfile $dir
+        }
+        $script:Sec.Log = Join-Path -Path $dir -ChildPath ('{0:00}-{1}.log' -f $script:Sec.N, $script:Sec.Flag)
+    }
+    return $script:Sec.Log
+}
+# Писатели логов команды: общий лог и лог шага (если команда идёт внутри шага)
+function Open-CmdLogs {
+    $enc = New-Object -TypeName Text.UTF8Encoding -ArgumentList $false
+    $ws = @(New-Object -TypeName IO.StreamWriter -ArgumentList ((Get-InstallLog), $true, $enc))
+    $sl = Get-StepLog
+    if ($sl) { try { $ws += New-Object -TypeName IO.StreamWriter -ArgumentList ($sl, $true, $enc) } catch { } }
+    foreach ($w in $ws) { $w.AutoFlush = $true }
+    return ,$ws
+}
 function Format-Duration([double]$Seconds) {
     $s = [int][Math]::Round($Seconds)
     if ($s -lt 60) { return "$s $(L 'с' 's')" }
@@ -65,35 +88,125 @@ function Test-ProgressLine([string]$Line) {
     if ($t -match '^\S{0,40}\s*\d{1,3}(\.\d+)?\s*%$') { return $true }
     return $false
 }
+# Снять процесс со всеми потомками (sdkmanager.bat → java, установщик → msiexec …)
+function Stop-ProcessTree([int]$Id) {
+    if (Get-Command -Name taskkill.exe -CommandType Application -ErrorAction SilentlyContinue) { & taskkill.exe /PID $Id /T /F 2>&1 | Out-Null }
+    else { Stop-Process -Id $Id -Force -ErrorAction SilentlyContinue }
+}
 # Запуск внешней программы: показать команду, весь вывод — в лог, на экран ничего.
+# Каждая программа — отдельный дочерний процесс без доступа к клавиатуре консоли: stdin получает строки $InputLines
+# (по умолчанию ничего) и закрывается, поэтому неожиданный вопрос получает конец ввода, а не ждёт вечно, а Ctrl+C
+# остаётся у меню. Ctrl+C, исключение или тайм-аут снимают всё дерево процессов (taskkill /T).
+# $TimeoutSec / $StallSec: 0 — без ограничения; иначе по истечении (или без вывода столько секунд) — код 124.
+# Каждые $BeatSec секунд без завершения — строка «идёт N мин · последняя строка: …» на экран и в TUI.
 # Возвращает объект { Code; Seconds; Tail } (Tail — последние значимые строки для сообщения об ошибке).
-function Invoke-Logged([string]$Exe, [string[]]$Arguments = @(), [string]$Show = '') {
+function Invoke-Logged([string]$Exe, [string[]]$Arguments = @(), [string]$Show = '', [string[]]$InputLines = @(), [int]$TimeoutSec = 0, [int]$StallSec = 0, [int]$BeatSec = 60) {
     if (-not $Show) { $Show = Format-CommandLine $Exe $Arguments }
     Write-Host -Object "$($script:Indent)" -NoNewline; Write-Host -Object '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object $Show
+    # .exe/.cmd/.bat по PATH; для того, что не запускается как процесс (скрипт .ps1, функция), — прежний вызов через &
+    $app = Get-Command -Name $Exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $app) { return Invoke-LoggedInline $Exe $Arguments $Show }
+    $tail = New-Object -TypeName System.Collections.Generic.Queue[string]
+    $ws = Open-CmdLogs
+    foreach ($w in $ws) { $w.WriteLine(''); $w.WriteLine("===== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') `$ $Show") }
+    Send-Event cmd $Show
+    $utf8 = New-Object -TypeName Text.UTF8Encoding -ArgumentList $false
+    $psi = New-Object -TypeName Diagnostics.ProcessStartInfo
+    $psi.FileName = $app.Source
+    $psi.Arguments = (@($Arguments | ForEach-Object -Process { if ($_ -eq '' -or $_ -match '[\s"]') { '"' + ($_ -replace '"', '\"') + '"' } else { $_ } }) -join ' ')
+    # та же консоль (без нового окна): кодовая страница UTF-8 ниже наследуется, и программы пишут в UTF-8
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $false
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = $utf8; $psi.StandardErrorEncoding = $utf8
+    $psi.EnvironmentVariables['WSL_UTF8'] = '1'   # wsl.exe при перехвате вывода иначе пишет UTF-16
+    $oldEnc = $null
+    try { $oldEnc = [Console]::OutputEncoding; [Console]::OutputEncoding = $utf8 } catch { $oldEnc = $null }
+    $sw = [Diagnostics.Stopwatch]::StartNew()
+    $code = -1; $reason = ''; $p = $null
+    $last = ''; $lastBar = ''; $lastOut = 0.0; $nextBeat = [double]$BeatSec
+    try {
+        $p = [Diagnostics.Process]::Start($psi)
+        foreach ($l in $InputLines) { $p.StandardInput.WriteLine($l) }
+        $p.StandardInput.Close()
+        $readers = @{ out = $p.StandardOutput.ReadLineAsync(); err = $p.StandardError.ReadLineAsync() }
+        while ($readers.out -or $readers.err) {
+            $got = $false
+            foreach ($k in @('out', 'err')) {
+                $t = $readers[$k]
+                if (-not $t -or -not $t.IsCompleted) { continue }
+                $got = $true
+                $line = $t.Result
+                if ($null -eq $line) { $readers[$k] = $null; continue }
+                $readers[$k] = $(if ($k -eq 'out') { $p.StandardOutput.ReadLineAsync() } else { $p.StandardError.ReadLineAsync() })
+                $lastOut = $sw.Elapsed.TotalSeconds
+                $line = ($line -replace $script:AnsiRx, '').TrimEnd()
+                if (Test-ProgressLine $line) { continue }
+                # полоса вида «[==   ] 10% Текст» (sdkmanager): в лог — только когда меняется текст
+                if ($line -match '^\s*\[[=\s]*\]\s*\d{1,3}%\s*(.*)$') { if ($Matches[1] -eq $lastBar) { continue }; $lastBar = $Matches[1] }
+                foreach ($w in $ws) { $w.WriteLine($line) }
+                $last = $line.Trim()
+                $tail.Enqueue($last); if ($tail.Count -gt 8) { [void]$tail.Dequeue() }
+            }
+            if ($got) { continue }
+            Start-Sleep -Milliseconds 200
+            $el = $sw.Elapsed.TotalSeconds
+            if ($BeatSec -gt 0 -and $el -ge $nextBeat) {
+                $nextBeat += $BeatSec
+                $msg = '{0} {1} · {2}: {3}' -f (L 'идёт' 'running'), (Format-Duration $el), (L 'последняя строка' 'last line'), $(if ($last.Length -gt 100) { $last.Substring(0, 99) + '…' } else { $last })
+                Write-Host -Object "$($script:Indent)  … $msg" -ForegroundColor DarkGray
+                Send-Event msg $msg
+            }
+            if ($TimeoutSec -gt 0 -and $el -ge $TimeoutSec) { $reason = '{0} {1}' -f (L 'превышено время' 'timed out after'), (Format-Duration $TimeoutSec) }
+            elseif ($StallSec -gt 0 -and $el - $lastOut -ge $StallSec) { $reason = '{0} {1}' -f (L 'нет вывода' 'no output for'), (Format-Duration $StallSec) }
+            if ($reason) { break }
+        }
+        if ($reason) {
+            Stop-ProcessTree $p.Id
+            $code = 124
+            $m = '{0}: {1}; {2}' -f (L 'Остановлено' 'Stopped'), $reason, (L 'вероятно, программа ждёт ввода или зависла загрузка' 'the program is probably waiting for input or a download stalled')
+            foreach ($w in $ws) { $w.WriteLine("[runner-setup] $m") }
+            $tail.Enqueue($m)
+        } else {
+            $p.WaitForExit()
+            $code = $p.ExitCode
+        }
+    } catch {
+        foreach ($w in $ws) { $w.WriteLine("$_") }; $tail.Enqueue("$_")
+    } finally {
+        # Ctrl+C или исключение посреди работы: не оставлять дочерние процессы (sdkmanager/java, msiexec …)
+        if ($p -and -not $p.HasExited) { Stop-ProcessTree $p.Id }
+        foreach ($w in $ws) { $w.Dispose() }
+        if ($oldEnc) { try { [Console]::OutputEncoding = $oldEnc } catch { } }
+    }
+    $sw.Stop()
+    return [pscustomobject]@{ Code = [int]$code; Seconds = $sw.Elapsed.TotalSeconds; Tail = @($tail.ToArray()) }
+}
+# Запасной путь Invoke-Logged для команд, которые нельзя запустить отдельным процессом (скрипт .ps1, функция).
+function Invoke-LoggedInline([string]$Exe, [string[]]$Arguments, [string]$Show) {
     $ErrorActionPreference = 'Continue'   # иначе в PowerShell 5.1 первая строка stderr при 2>&1 становится исключением
     $tail = New-Object -TypeName System.Collections.Generic.Queue[string]
-    $w = New-Object -TypeName IO.StreamWriter -ArgumentList ((Get-InstallLog), $true, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
+    $ws = Open-CmdLogs
     $oldEnc = $null; $oldWsl = $env:WSL_UTF8
     $env:WSL_UTF8 = '1'   # wsl.exe при перехвате вывода иначе пишет UTF-16
     try { $oldEnc = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object -TypeName Text.UTF8Encoding -ArgumentList $false } catch { $oldEnc = $null }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $code = -1
     try {
-        $w.WriteLine(''); $w.WriteLine("===== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') `$ $Show")
+        foreach ($w in $ws) { $w.WriteLine(''); $w.WriteLine("===== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') `$ $Show") }
         Send-Event cmd $Show
         & $Exe @Arguments 2>&1 | ForEach-Object -Process {
             foreach ($seg in (("$_" -replace $script:AnsiRx, '') -split "`r")) {
                 if (Test-ProgressLine $seg) { continue }
-                $t = $seg.TrimEnd(); $w.WriteLine($t)
+                $t = $seg.TrimEnd(); foreach ($w in $ws) { $w.WriteLine($t) }
                 $tail.Enqueue($t.Trim()); if ($tail.Count -gt 8) { [void]$tail.Dequeue() }
             }
         }
         $code = $LASTEXITCODE
         if ($null -eq $code) { $code = 0 }
     } catch {
-        $w.WriteLine("$_"); $tail.Enqueue("$_")
+        foreach ($w in $ws) { $w.WriteLine("$_") }; $tail.Enqueue("$_")
     } finally {
-        $w.Dispose(); $env:WSL_UTF8 = $oldWsl
+        foreach ($w in $ws) { $w.Dispose() }; $env:WSL_UTF8 = $oldWsl
         if ($oldEnc) { try { [Console]::OutputEncoding = $oldEnc } catch { } }
     }
     $sw.Stop()
@@ -112,6 +225,8 @@ function Write-CmdResult([string]$Kind, $R) {
     Send-Event res $(if ($Kind -eq 'fail') { $R.Code } else { 0 }) ([int]$R.Seconds)
     if ($Kind -eq 'fail') {
         foreach ($l in $R.Tail) { Write-Host -Object "$($script:Indent)     | $l" -ForegroundColor DarkGray }
+        $sl = Get-StepLog
+        if ($sl) { Write-Host -Object "$($script:Indent)     $(L 'Лог шага:' 'Step log:') $sl" -ForegroundColor DarkGray }
         Write-Host -Object "$($script:Indent)     $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
     }
     if ($script:Sec) {
@@ -135,6 +250,13 @@ function Invoke-Cmd {
     $exe = [string]$args[0]
     [string[]]$rest = @(); if ($args.Count -gt 1) { $rest = @($args[1..($args.Count - 1)] | ForEach-Object -Process { [string]$_ }) }
     $r = Invoke-Logged $exe $rest
+    Write-CmdResult $(if ($r.Code -eq 0) { 'ok' } else { 'fail' }) $r
+    $global:LASTEXITCODE = $r.Code
+}
+
+# Invoke-Cmd с ответами на stdin и тайм-аутом (sdkmanager): Invoke-LoggedTimed exe @(арг) @('y',…) 3600 900
+function Invoke-LoggedTimed([string]$Exe, [string[]]$Arguments = @(), [string[]]$InputLines = @(), [int]$TimeoutSec = 3600, [int]$StallSec = 900) {
+    $r = Invoke-Logged $Exe $Arguments '' $InputLines $TimeoutSec $StallSec 30
     Write-CmdResult $(if ($r.Code -eq 0) { 'ok' } else { 'fail' }) $r
     $global:LASTEXITCODE = $r.Code
 }
@@ -163,7 +285,7 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
     Close-Section
     $script:SecN++
     if (-not $Title) { $Title = $Flag }
-    $script:Sec = [pscustomobject]@{ N = $script:SecN; Title = $Title; Ok = 0; Present = 0; Fail = 0; Warn = $false; Skipped = $false; Watch = [Diagnostics.Stopwatch]::StartNew() }
+    $script:Sec = [pscustomobject]@{ N = $script:SecN; Flag = $Flag; Log = $null; Title = $Title; Ok = 0; Present = 0; Fail = 0; Warn = $false; Skipped = $false; Watch = [Diagnostics.Stopwatch]::StartNew() }
     Write-Host -Object ''
     Write-Host -Object ('[{0}/{1}] ' -f $script:SecN, $script:PlanTotal) -ForegroundColor Cyan -NoNewline; Write-Host -Object $Title -ForegroundColor White
     Send-Event step $script:SecN $Title
@@ -196,6 +318,8 @@ function Write-Summary {
     $cnt.skipped += [Math]::Max(0, $script:PlanTotal - $script:SumRows.Count)
     Write-Host -Object ('  {0}: {1} · {2}: {3} · {4}: {5} · {6}: {7} · {8}: {9}' -f (L 'установлено' 'installed'), $cnt.ok, (L 'уже было' 'present'), $cnt.present, (L 'с предупреждениями' 'warnings'), $cnt.warn, (L 'ошибки' 'failed'), $cnt.fail, (L 'пропущено' 'skipped'), $cnt.skipped)
     Write-Host -Object "  $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
+    $sd = Join-Path -Path (Split-Path -Path (Get-InstallLog) -Parent) -ChildPath ([IO.Path]::GetFileNameWithoutExtension((Get-InstallLog)))
+    if (Test-Path -LiteralPath $sd) { Write-Host -Object "  $(L 'Логи по шагам:' 'Per-step logs:') $sd" -ForegroundColor DarkGray }
     $script:SumRows.Clear()
 }
 

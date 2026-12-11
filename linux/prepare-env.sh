@@ -327,26 +327,34 @@ if section AZURE "Azure CLI" && ! present az; then
   fi
 fi
 
+# sdkmanager: сначала принять лицензии (ответы «y» из файла на stdin), затем ставить пакеты. После ответов — конец ввода,
+# поэтому новый вопрос не ждёт клавиатуру; тайм-аут и «нет вывода 15 мин» снимают зависший sdkmanager/java.
+sdkm_install() {
+  local s=/opt/android-sdk/cmdline-tools/latest/bin/sdkmanager y=$TMPD/sdkmanager-yes
+  printf 'y\n%.0s' {1..200} > "$y"
+  RUN_INPUT=$y RUN_TIMEOUT=600 RUN_STALL=300 RUN_BEAT=30 run "$s" --sdk_root=/opt/android-sdk --licenses || true
+  RUN_INPUT=$y RUN_TIMEOUT=3600 RUN_STALL=900 RUN_BEAT=30 run "$s" --sdk_root=/opt/android-sdk "$@"
+}
 if section ANDROID "Android SDK (command-line tools, platform-tools, build-tools 34, platform 34)"; then
   have java || { warn "JDK не найден — ставлю OpenJDK 17"; if have apt-get; then pkg_install openjdk-17-jdk; else pkg_install java-17-openjdk-devel; fi; }
   export ANDROID_HOME=/opt/android-sdk
   if [[ $(uname -m) != x86_64 ]]; then warn "Android command-line tools для Linux доступны только для x86_64 — пропускаю"
-  elif [[ ! -x $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager ]]; then
-    mkdir -p "$ANDROID_HOME/cmdline-tools"
-    run curl -fsSL -o $TMPD/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
-    unzip -oq $TMPD/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"; rm -f $TMPD/cmdline-tools.zip
-    rm -rf "$ANDROID_HOME/cmdline-tools/latest"; mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
-    SDKM=$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager
-    yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
-    run "$SDKM" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
+  else
+    if [[ ! -x $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager ]]; then
+      mkdir -p "$ANDROID_HOME/cmdline-tools"
+      run curl -fsSL -o $TMPD/cmdline-tools.zip https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip
+      unzip -oq $TMPD/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"; rm -f $TMPD/cmdline-tools.zip
+      rm -rf "$ANDROID_HOME/cmdline-tools/latest"; mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
+    fi
+    # пакеты ставятся и при повторном запуске: прошлый запуск мог прерваться после распаковки cmdline-tools
+    sdkm_install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
     printf 'export ANDROID_HOME=%s\nexport ANDROID_SDK_ROOT=%s\nexport PATH="$PATH:%s/cmdline-tools/latest/bin:%s/platform-tools"\n' \
       "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" > /etc/profile.d/android-sdk.sh
     log "ANDROID_HOME=$ANDROID_HOME (переменные в /etc/profile.d/android-sdk.sh; для systemd-раннера добавьте их в окружение сервиса)"
   fi
   if [[ $NDK -eq 1 && -x $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager ]]; then
     log "Android NDK 27.3.13750724"
-    yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses >/dev/null || true
-    run "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_HOME" "ndk;27.3.13750724"
+    sdkm_install "ndk;27.3.13750724"
     grep -q ANDROID_NDK_HOME /etc/profile.d/android-sdk.sh 2>/dev/null || \
       printf 'export ANDROID_NDK_HOME=%s/ndk/27.3.13750724\nexport ANDROID_NDK_ROOT=%s/ndk/27.3.13750724\n' "$ANDROID_HOME" "$ANDROID_HOME" >> /etc/profile.d/android-sdk.sh
   fi
@@ -672,8 +680,7 @@ fi
 if section imagemagick "ImageMagick" && ! present convert magick; then pkg_install imagemagick || pkg_install ImageMagick; fi
 
 if section androidextra "Android: дополнительные платформы, build-tools, CMake и эмулятор" && [[ -x /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager ]]; then
-  yes | /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/opt/android-sdk --licenses >/dev/null || true
-  run /opt/android-sdk/cmdline-tools/latest/bin/sdkmanager --sdk_root=/opt/android-sdk "emulator" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "cmake;3.31.5" "extras;google;m2repository" "extras;android;m2repository" "extras;google;google_play_services"
+  sdkm_install "emulator" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "cmake;3.31.5" "extras;google;m2repository" "extras;android;m2repository" "extras;google;google_play_services"
 fi
 
 if section npmtools "Node-инструменты: newman, lerna, parcel, yarn"; then
