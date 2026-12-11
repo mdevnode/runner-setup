@@ -909,6 +909,42 @@ summary_rows() {
     local bad=''; (( SPACE_BAD )) && bad=$(_t "НЕ ХВАТАЕТ — установка остановится: " "NOT ENOUGH — the install will stop: ")
     SR+=("$(_t "Место" "Disk space")|$bad$SPACE_DESC")
   fi
+  lic_rows
+  return 0
+}
+# Лицензии сторонних компаний, которые встретятся при установке (каталог — linux/licenses.sh) → строки сводки
+MENU_LIC_AUTO=0
+lic_rows() {
+  [[ $ACTION == install || $ACTION == prepare ]] || return 0
+  lic_needed "${ENV_ARGS[@]}" --base
+  (( ${#LIC_NEED[@]} )) || return 0
+  local id first=1
+  for id in "${LIC_NEED[@]}"; do
+    lic_vendor "$id"; local v=$LF; lic_terms "$id"
+    if (( first )); then SR+=("§ $(_t Лицензии Licenses)|$v — $LF"); first=0; else SR+=("|$v — $LF"); fi
+  done
+  if (( MENU_LIC_AUTO )); then SR+=("|$(_t "принимаются автоматически (включено ниже)" "accepted automatically (enabled below)")")
+  else SR+=("|$(_t "согласие спросят на каждом таком шаге во время установки" "consent is asked at each such step during the install")"); fi
+  return 0
+}
+# флаг для prepare-env.sh; LIC_AUTO=1 в окружении — для остальных скриптов (zypper в скриптах раннеров)
+lic_menu_args() { LIC_ARGS=(); (( MENU_LIC_AUTO )) && { LIC_ARGS=(--accept-licenses); export LIC_AUTO=1; }; return 0; }
+# Окно во время установки: скрипт ждёт согласия с условиями (pg_run в tui.sh вызывает pg_ask ID) → REPLY=y|n
+pg_ask() {
+  local id=$1 v t u n
+  lic_vendor "$id"; v=$LF; lic_terms "$id"; t=$LF; lic_url "$id"; u=$LF; lic_note "$id"; n=$LF
+  TUI_TITLE="§ $(_t "Лицензионное соглашение" "License agreement")"; TUI_INFO=()
+  tui_info_add "$(_t "Для этого шага нужно ваше согласие с условиями другой компании. Если отклонить, компонент будет пропущен." "This step needs your consent to another company's terms. If you decline, the component is skipped.")" "$T_DM"
+  TUI_INFO+=("")
+  tui_info_add "$v — $t" "$T_B"
+  [[ -n $u ]] && tui_info_add "$u" "$T_C"
+  [[ -n $n ]] && tui_info_add "$n" "$T_DM"
+  TUI_FOOT="$(_t "↑↓ — выбор · Enter — ответить · y — принять · n — отклонить" "↑↓ — move · Enter — answer · y — accept · n — decline")"
+  REPLY=n
+  if tui_menu n "y|$(_t "Принять условия" "Accept the terms")||" "n|$(_t "Отклонить (компонент будет пропущен)" "Decline (the component is skipped)")||"; then
+    [[ $MENU_KEY == y ]] && REPLY=y
+  fi
+  TUI_INFO=()
   return 0
 }
 # Шаг 5: сводка → SUM_CHOICE: run | place | tools | token | restart | cancel
@@ -925,6 +961,7 @@ step_summary() {
          "2|$(_t "Изменить пользователя и каталог" "Change user and directory")||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
          "3|$(_t "Изменить инструменты" "Change tools")||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
          "4|$(_t "Изменить токен и регистрацию" "Change token and registration")||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge || ( $ACTION == remove && $SYS != 1 ) ]] && echo off)" \
+         "l|$( (( MENU_LIC_AUTO )) && echo '[x]' || echo '[ ]') $(_t "Автоматически принимать условия лицензий" "Automatically accept license terms")||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
          "1|$(_t "Начать заново" "Start over")||" "0|$(_t "Отмена" "Cancel")||"; then TUI_INFO=(); SUM_CHOICE=back; return 0; fi
     TUI_INFO=()
   else
@@ -932,11 +969,13 @@ step_summary() {
     for r in "${SR[@]}"; do row "${r%%|*}" "${r#*|}"; done
     echo; hr
     hint "$(_t "Enter — запустить · 2 — пользователь/каталог · 3 — инструменты · 4 — токен/регистрация · 1 — начать заново · 0 — отмена" "Enter — run · 2 — user/directory · 3 — tools · 4 — token/registration · 1 — start over · 0 — cancel")"
+    [[ $ACTION != remove ]] && hint "$(_t "l — автоматически принимать условия лицензий" "l — automatically accept license terms"): $( (( MENU_LIC_AUTO )) && _t вкл on || _t выкл off)"
     ask "$(_t Выбор Choice)" "$(_t запустить run)"
     case $REPLY in запустить|run|y|Y|д|Д|"") MENU_KEY=r ;; *) MENU_KEY=$REPLY ;; esac
   fi
   case $MENU_KEY in
     r) SUM_CHOICE=run ;; 0) SUM_CHOICE=cancel ;; 1) SUM_CHOICE=restart ;;
+    l|L|д|Д) [[ $ACTION != remove && $ACTION != uninst && $ACTION != purge ]] && MENU_LIC_AUTO=$(( 1 - MENU_LIC_AUTO )); SUM_CHOICE=stay ;;
     2) [[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && SUM_CHOICE=stay || SUM_CHOICE=place ;;
     3) [[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && SUM_CHOICE=stay || SUM_CHOICE=tools ;;
     4) case $ACTION in install) SUM_CHOICE=register ;; remove) SUM_CHOICE=remtoken ;; *) SUM_CHOICE=stay ;; esac ;;
@@ -987,7 +1026,7 @@ WSL_RESTART_MSG() { _t "Включён systemd для WSL. Выполните в
 
 # Обычный режим: как раньше, вывод скриптов идёт прямо в терминал
 run_plain() {
-  if [[ $ACTION == prepare ]]; then stage "$(_t "Подготовка окружения" "Environment preparation")"; exec "$DIR/prepare-env.sh" "${ENV_ARGS[@]}"; fi
+  if [[ $ACTION == prepare ]]; then stage "$(_t "Подготовка окружения" "Environment preparation")"; exec "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${LIC_ARGS[@]}"; fi
   if [[ $ACTION == uninst ]]; then stage "$(_t "Удаление раннера" "Removing the runner")"; exec "$DIR/uninstall.sh" runner "${REM_ARGS[@]}"; fi
   if [[ $ACTION == purge ]]; then stage "$(_t "Удаление всего, что поставил runner-setup" "Removing everything runner-setup installed")"; exec "$DIR/uninstall.sh" all "${PURGE_ARGS[@]}"; fi
   if [[ $ACTION == remove ]]; then
@@ -1000,7 +1039,7 @@ run_plain() {
     "$DIR/create-user.sh" --user "$RUSER" ${NEW_GROUPS:+--groups "$NEW_GROUPS"} --sudo "$NEW_SUDO" || die "$(_t "Не удалось создать пользователя" "Could not create user") $RUSER"
   fi
   local rc=0
-  stage "$(_t "Шаг 1 из 2 · Подготовка окружения" "Step 1 of 2 · Environment preparation")"; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" || rc=$?
+  stage "$(_t "Шаг 1 из 2 · Подготовка окружения" "Step 1 of 2 · Environment preparation")"; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${LIC_ARGS[@]}" || rc=$?
   (( rc == 5 )) && die "$(_t "Недостаточно места на диске: раннер не устанавливается" "Not enough disk space: the runner is not installed")"
   while :; do
     recheck_names "${ARGS[@]}"
@@ -1037,7 +1076,7 @@ run_tui() {
   TUI_STEP=5
   case $ACTION in
     prepare) pg_init "$(_t "Подготовка окружения" "Environment preparation")"
-             rc=0; pg_run 0 "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" || rc=$?; tui_done "$rc" ;;
+             rc=0; pg_run 0 "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${LIC_ARGS[@]}" || rc=$?; tui_done "$rc" ;;
     remove)  recheck_names "${COMMON_ARGS[@]}"
              pg_init "$(_t "Удаление раннера" "Removing the runner")"
              rc=0; pg_run 0 "$DIR/$SCRIPT" remove "${COMMON_ARGS[@]}" || rc=$?; tui_done "$rc" ;;
@@ -1055,7 +1094,7 @@ run_tui() {
     pg_run 0 "$DIR/create-user.sh" --user "$RUSER" ${NEW_GROUPS:+--groups "$NEW_GROUPS"} --sudo "$NEW_SUDO" || tui_done 1 "$(_t "Не удалось создать пользователя" "Could not create user") $RUSER"
     ph=1
   fi
-  rc=0; pg_run "$ph" "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" || rc=$?
+  rc=0; pg_run "$ph" "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${LIC_ARGS[@]}" || rc=$?
   (( rc == 5 )) && tui_done 5 "$(_t "Недостаточно места на диске: раннер не устанавливается" "Not enough disk space: the runner is not installed")"
   ph=$(( ph + 1 ))
   while :; do
@@ -1090,6 +1129,7 @@ run_tui() {
   done
 }
 
-R_URL=; R_NAME=; R_LABELS=; MODE=native; REPO=; REPO_MODE=0; RP_NAME=; RP_PATH=; RP_SERVER=
+R_URL=; R_NAME=; R_LABELS=; MODE=native; REPO=; REPO_MODE=0; RP_NAME=; RP_PATH=; RP_SERVER=; ENV_ARGS=(); LIC_ARGS=()
 run_wizard
+lic_menu_args
 if (( TUI )); then run_tui; else run_plain; fi

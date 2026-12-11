@@ -31,11 +31,13 @@ param(
     [string]$ServicePasswordFile = '',
     [switch]$Ephemeral,
     [switch]$DockerSocket,
+    [switch]$AcceptLicenses,   # принимать условия лицензий (Docker Desktop, базовые образы Windows-контейнеров) без вопроса
     [switch]$Purge,
     [switch]$Local,
     [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
+$script:LicAuto = [bool]$AcceptLicenses
 Assert-Admin
 $ServicePassword = Get-ServicePassword $ServicePasswordFile
 $ri = Resolve-RepoParams $Repo 'github' $PSBoundParameters ([ref]$Url) ([ref]$Name) ([ref]$Folder)

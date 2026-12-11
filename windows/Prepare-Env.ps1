@@ -28,6 +28,9 @@
     -K8stools (k9s, argocd, flux, skaffold) -Iactools (tflint, terragrunt, terraform-docs, checkov) -Golangci -Buildcache (sccache, ccache) -Webtools (pnpm, deno, bun) -Zig -Erlang (+Elixir)
     -Flutter -Playwright -Docs (pandoc, graphviz, doxygen) -Latex (MiKTeX) -Windowssdk -Vs (Visual Studio 2022 Community) -Sqltools -Cosmosdb -Servicefabric -Iedriver -Wsl
   -Installers   создание установщиков: WiX Toolset (MSI), NSIS и Inno Setup (EXE)
+  -AcceptLicenses  автоматически принимать условия лицензий сторонних компаний (winget, Visual Studio, Docker Desktop, Android SDK,
+                Chrome, Edge, Miniconda, CodeQL, MongoDB, программы Microsoft). Без него установка спрашивает на каждом таком шаге;
+                без консоли — условия отклоняются, компонент пропускается. Строка «Лицензия …: принята/отклонена» печатается всегда.
   Несколько версий рядом — в кэше инструментов раннера (%AGENT_TOOLSDIRECTORY%, по умолчанию C:\hostedtoolcache\windows),
   где их находят actions/setup-python, setup-node, setup-java, setup-go. Список — через запятую:
   -PythonVersion 3.9,3.12   CPython через winget (Python.Python.3.X, все пользователи) + py launcher; включает -Pythons
@@ -50,8 +53,9 @@
 param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver,[switch]$Pulumi,[switch]$Nvm,[switch]$Pythons,[switch]$Phpextras,[switch]$Codeql,[switch]$Pwshmodules,[switch]$Security,[switch]$K8stools,[switch]$Iactools,[switch]$Golangci,[switch]$Buildcache,[switch]$Webtools,[switch]$Zig,[switch]$Erlang,[switch]$Flutter,[switch]$Playwright,[switch]$Docs,[switch]$Latex,[switch]$Windowssdk,[switch]$Vs,[switch]$Sqltools,[switch]$Cosmosdb,[switch]$Servicefabric,[switch]$Iedriver,[switch]$Wsl,
       [string[]]$PythonVersion,[string]$PythonDefault,[string[]]$NodeVersion,[string]$NodeDefault,[string[]]$JavaVersion,[string]$JavaDefault,
       [string[]]$GoVersion,[string]$GoDefault,[string[]]$DotnetVersion,
-      [ValidateSet('All','User')][string]$Scope = 'All',[string]$ScopeUser = '',[switch]$Estimate,[switch]$NoSpaceCheck,[string[]]$EstimateExtra)
+      [ValidateSet('All','User')][string]$Scope = 'All',[string]$ScopeUser = '',[switch]$Estimate,[switch]$NoSpaceCheck,[string[]]$EstimateExtra,[switch]$AcceptLicenses)
 . "$PSScriptRoot\Common.ps1"
+$script:LicAuto = [bool]$AcceptLicenses
 Assert-Admin
 if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$Ruby=$Php=$Terraform=$Aws=$Azure=$Android=$Chrome=$Firefox=$Gh=$Utils=$Llvm=$Mingw=$Gradle=$Podman=$Packer=$Gcloud=$Pwsh=$Webdrivers=$Chocolatey=$Wix3=$Ndk=$Jdks=$Dotnetall=$Kotlin=$Swift=$Bazel=$Haskell=$Julia=$R=$Perl=$Miniconda=$Pipx=$Vcpkg=$Ant=$Sbt=$Databases=$Webservers=$Bicep=$Azcopy=$Sam=$Kind=$Azdevops=$Selenium=$Edge=$Imagemagick=$Androidextra=$Npmtools=$Fastlane=$Winappdriver=$Pulumi=$Nvm=$Pythons=$Phpextras=$Codeql=$Pwshmodules=$Security=$K8stools=$Iactools=$Golangci=$Buildcache=$Webtools=$Zig=$Erlang=$Flutter=$Playwright=$Docs=$Latex=$Windowssdk=$Vs=$Sqltools=$Cosmosdb=$Servicefabric=$Iedriver=$Wsl=$true }
 # зависимости между флагами (до установки)
@@ -101,9 +105,10 @@ if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) {
     throw 'winget не найден. Установите «App Installer» из Microsoft Store (Windows 10 1809+ / Server 2025).'
 }
 
-function Install-Pkg([string]$Id, [string]$Override = '') {
+# $Agree — условия пакета уже приняты (Test-License в коде шага): winget получит ключи согласия
+function Install-Pkg([string]$Id, [string]$Override = '', [bool]$Agree = $false) {
     Write-Step (L "Устанавливаю $Id" "Installing $Id")
-    [void](Invoke-WingetInstall $Id $Override)
+    [void](Invoke-WingetInstall $Id $Override $Agree)
 }
 
 # ── область установки: все пользователи (Machine) или один пользователь (его профиль, переменные и PATH) ──
@@ -176,7 +181,7 @@ function Get-JdkCacheVersion([string]$JdkDir) {
 $Base = $true
 # ── место на диске: размеры из data\sizes.tsv по включённым шагам, без уже установленного; на диске остаётся 5% ──
 $verLists = @{ pythons = $PyList; node = $NodeList; jdks = $JdkList; go = $GoList; dotnetall = $DotnetList }
-foreach ($k in @('Base') + @((Get-Command -Name $PSCommandPath).Parameters.Keys | Where-Object -FilterScript { (Get-Command -Name $PSCommandPath).Parameters[$_].SwitchParameter -and $_ -notin 'Full', 'Estimate', 'NoSpaceCheck' })) {
+foreach ($k in @('Base') + @((Get-Command -Name $PSCommandPath).Parameters.Keys | Where-Object -FilterScript { (Get-Command -Name $PSCommandPath).Parameters[$_].SwitchParameter -and $_ -notin 'Full', 'Estimate', 'NoSpaceCheck', 'AcceptLicenses' })) {
     if ($k -ne 'Base' -and -not (Get-Variable -Name $k -ValueOnly)) { continue }
     $chk = ''
     foreach ($l in Get-Content -LiteralPath $script:SizesFile -Encoding UTF8) { $p = $l -split "`t"; if ($p.Count -ge 6 -and $p[0] -eq $k.ToLowerInvariant()) { $chk = $p[5] } }
@@ -210,6 +215,7 @@ if ($Scope -eq 'User') {
     if (-not (Test-Path -LiteralPath $script:ToolRoot)) { New-Item -ItemType Directory -Force -Path $script:ToolRoot | Out-Null; Add-ManifestEntry 'path' $script:ToolRoot }
     Write-Step "$(L 'Область установки: только пользователь' 'Install scope: user only') $ScopeUser ($script:ToolRoot); $(L 'пакеты winget и choco ставятся для всей машины' 'winget and choco packages are installed machine-wide')"
 } else { Write-Step (L 'Область установки: все пользователи' 'Install scope: all users') }
+Write-LicBanner (Get-LicNeeded -Extra @('@winget'))
 Start-Plan $PSCommandPath
 if (Section 'Base' (L 'Базовый набор' 'Base set')) { foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
     if (Get-Command -Name git -ErrorAction SilentlyContinue) { Invoke-Cmd git lfs install --system } else { Write-Warn 'git lfs install не выполнен: git появится в PATH после перезапуска оболочки' }
@@ -274,7 +280,7 @@ if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
     }
 }
 if (Section 'Java' 'Temurin JDK 17 + Maven')       { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK'; Install-Pkg 'Apache.Maven' }
-if (Section 'Dotnet' '.NET SDK 8')     { Install-Pkg 'Microsoft.DotNet.SDK.8'; Install-Pkg 'Microsoft.DotNet.Framework.DeveloperPack_4' }
+if (Section 'Dotnet' '.NET SDK 8')     { Install-Pkg 'Microsoft.DotNet.SDK.8'; if (Test-License 'mssdk') { Install-Pkg 'Microsoft.DotNet.Framework.DeveloperPack_4' '' $true } }
 if (Section 'Rust' 'Rust (rustup)') {
     Install-Pkg 'Rustlang.Rustup'
     $rustup = Join-Path -Path $env:USERPROFILE -ChildPath '.cargo\bin\rustup.exe'
@@ -349,11 +355,13 @@ if (Section 'Aws' 'AWS CLI')       { Install-Pkg 'Amazon.AWSCLI' }
 if (Section 'Azure' 'Azure CLI')     { Install-Pkg 'Microsoft.AzureCLI' }
 if (Section 'Chrome' 'Google Chrome')    { Install-Pkg 'Google.Chrome' }
 if (Section 'Firefox' 'Mozilla Firefox')   { Install-Pkg 'Mozilla.Firefox' }
-# sdkmanager: сначала принять лицензии (ответы «y» на stdin), затем ставить пакеты. stdin закрыт после ответов,
+# sdkmanager: после согласия пользователя (Test-License 'android') принять лицензии (ответы «y» на stdin), затем ставить пакеты. stdin закрыт после ответов,
 # поэтому новый вопрос не ждёт клавиатуру; тайм-аут и «нет вывода 15 мин» снимают зависший sdkmanager/java.
 $script:AndroidSdk = "$($script:ToolRoot)\Android\sdk"
 $script:SdkManager = Join-Path -Path $script:AndroidSdk -ChildPath 'cmdline-tools\latest\bin\sdkmanager.bat'
 function Invoke-SdkManager([string[]]$Packages) {
+    # ответы «y» на лицензии sdkmanager — только после согласия пользователя
+    if (-not (Test-License 'android')) { Write-Warn (L 'Android: условия лицензии не приняты, пакеты не устанавливаются' 'Android: license terms not accepted, packages are not installed'); $global:LASTEXITCODE = 0; return }
     $yes = @('y') * 200
     Invoke-LoggedTimed $script:SdkManager @("--sdk_root=$($script:AndroidSdk)", '--licenses') $yes 600 300
     Invoke-LoggedTimed $script:SdkManager (@("--sdk_root=$($script:AndroidSdk)") + $Packages) $yes 3600 900
@@ -445,7 +453,7 @@ if (Section 'Vcpkg' 'vcpkg (C:\vcpkg)' -Present (Test-Path -Path "$($script:Tool
 if (Section 'Ant' 'Apache Ant')       { Ensure-Jdk; Install-Pkg 'Apache.Ant' }
 if (Section 'Sbt' 'sbt')       { Ensure-Jdk; Install-Pkg 'sbt.sbt' }
 if (Section 'Databases' 'PostgreSQL, MySQL, MongoDB') {
-    Install-Pkg 'PostgreSQL.PostgreSQL.17'; Install-Pkg 'Oracle.MySQL'; Install-Pkg 'MongoDB.Server'; Install-Pkg 'MongoDB.Shell'
+    Install-Pkg 'PostgreSQL.PostgreSQL.17'; Install-Pkg 'Oracle.MySQL'; if (Test-License 'mongodb') { Install-Pkg 'MongoDB.Server' '' $true }; Install-Pkg 'MongoDB.Shell'
     Disable-Svc @('postgresql*','MySQL*','MongoDB')
     Write-Step 'Службы баз данных остановлены и отключены (запуск: Set-Service ... -StartupType Manual; Start-Service ...)'
 }
@@ -570,10 +578,9 @@ if (Section 'Docs' 'pandoc, graphviz, doxygen')       { foreach ($id in 'JohnMac
 if (Section 'Latex' 'MiKTeX')      { Install-Pkg 'MiKTeX.MiKTeX' }
 if (Section 'Windowssdk' 'Windows SDK 10.0.26100') { Install-Pkg 'Microsoft.WindowsSDK.10.0.26100' }
 if (Section 'Vs' 'Visual Studio 2022 Community') {
-    Write-Warn 'Visual Studio Community: проверьте условия лицензии (индивидуальные разработчики, OSS, малые команды). Для Enterprise установите свою лицензию вручную.'
     Install-Pkg 'Microsoft.VisualStudio.2022.Community' '--wait --quiet --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.NetWeb --add Microsoft.VisualStudio.Workload.Azure --includeRecommended'
 }
-if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; foreach ($id in 'Microsoft.Sqlcmd','Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id }; Install-Pkg 'MongoDB.Shell' }
+if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; Install-Pkg 'Microsoft.Sqlcmd'; if (Test-License 'mssdk') { foreach ($id in 'Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id '' $true } }; Install-Pkg 'MongoDB.Shell' }
 if (Section 'Cosmosdb' 'Cosmos DB Emulator')   { Install-Pkg 'Microsoft.Azure.CosmosEmulator' }
 if (Section 'Servicefabric' 'Service Fabric Runtime + SDK') {
     Write-Step 'Устанавливаю Service Fabric Runtime и SDK'

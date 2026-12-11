@@ -11,9 +11,12 @@ $script:Indent = ''      # отступ сообщений внутри шага
 $script:Sec = $null      # текущий шаг
 $script:SecN = 0; $script:PlanTotal = 0
 $script:SumRows = New-Object -TypeName System.Collections.Generic.List[object]
+# Лицензионные соглашения сторонних компаний (каталог, вопрос на шаге, итог)
+. (Join-Path -Path $PSScriptRoot -ChildPath 'Licenses.ps1')
 
 # События для экрана хода установки в меню (TUI): если задан $env:RS_EVENTS, туда дописываются строки «тип<TAB>поля».
 # plan N ЛОГ · logfile ЛОГ · step n Заголовок · done n состояние секунды · cmd команда · res код секунды · msg/warn/err текст
+# ask ID (ждём ответ о лицензии в RS_ASK/ID.ans) · lic ID y|n текст
 function Send-Event {
     if (-not $env:RS_EVENTS) { return }
     $line = (@($args | ForEach-Object -Process { ([string]$_) -replace '[\t\r\n]', ' ' }) -join "`t") + "`n"
@@ -285,13 +288,20 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
     Close-Section
     $script:SecN++
     if (-not $Title) { $Title = $Flag }
-    $script:Sec = [pscustomobject]@{ N = $script:SecN; Flag = $Flag; Log = $null; Title = $Title; Ok = 0; Present = 0; Fail = 0; Warn = $false; Skipped = $false; Watch = [Diagnostics.Stopwatch]::StartNew() }
+    $script:Sec = [pscustomobject]@{ N = $script:SecN; Flag = $Flag; Log = $null; Title = $Title; Ok = 0; Present = 0; Fail = 0; Warn = $false; Skipped = $false; LicOk = $false; Watch = [Diagnostics.Stopwatch]::StartNew() }
     Write-Host -Object ''
     Write-Host -Object ('[{0}/{1}] ' -f $script:SecN, $script:PlanTotal) -ForegroundColor Cyan -NoNewline; Write-Host -Object $Title -ForegroundColor White
     Send-Event step $script:SecN $Title
     $script:Indent = '  '
     if ($Present) { Write-Host -Object '  [=] ' -ForegroundColor DarkGray -NoNewline; Write-Host -Object (L 'уже установлено' 'already installed'); $script:Sec.Present++; return $false }
     if ($Skip) { Write-Host -Object '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host -Object (L 'пропущено: не выполнено предыдущее условие' 'skipped: prerequisite missing'); $script:Sec.Skipped = $true; return $false }
+    # условия сторонних компаний, без которых шаг не выполняется (каталог — windows\Licenses.ps1)
+    $lic = @(Get-LicForFlag $Flag)
+    foreach ($id in $lic) {
+        if (Test-License $id) { continue }
+        Write-Host -Object '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host -Object (L 'пропущено: условия лицензии не приняты' 'skipped: license terms not accepted'); $script:Sec.Skipped = $true; return $false
+    }
+    if ($lic.Count) { $script:Sec.LicOk = $true }   # winget получит --accept-package-agreements для пакетов этого шага
     return $true
 }
 # Итоговая таблица по шагам
@@ -317,6 +327,7 @@ function Write-Summary {
     }
     $cnt.skipped += [Math]::Max(0, $script:PlanTotal - $script:SumRows.Count)
     Write-Host -Object ('  {0}: {1} · {2}: {3} · {4}: {5} · {6}: {7} · {8}: {9}' -f (L 'установлено' 'installed'), $cnt.ok, (L 'уже было' 'present'), $cnt.present, (L 'с предупреждениями' 'warnings'), $cnt.warn, (L 'ошибки' 'failed'), $cnt.fail, (L 'пропущено' 'skipped'), $cnt.skipped)
+    Write-LicSummary
     Write-Host -Object "  $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
     $sd = Join-Path -Path (Split-Path -Path (Get-InstallLog) -Parent) -ChildPath ([IO.Path]::GetFileNameWithoutExtension((Get-InstallLog)))
     if (Test-Path -LiteralPath $sd) { Write-Host -Object "  $(L 'Логи по шагам:' 'Per-step logs:') $sd" -ForegroundColor DarkGray }
@@ -443,14 +454,17 @@ function Get-WingetCommonArgs {
         $help = try { & winget install --help | Out-String } catch { '' }
         $script:WingetExtraArgs = @(@('--disable-interactivity', '--no-progress') | Where-Object -FilterScript { $help -match [regex]::Escape($_) })
     }
-    $a = @('--source','winget','--accept-source-agreements') + $script:WingetExtraArgs
+    $a = @('--source','winget') + $script:WingetExtraArgs
     return ,$a
 }
 
 # Установка пакета из источника winget. $true — установлен (или уже был); при ошибке пакет попадает в $script:WingetFailed.
 # На экране: команда и одна строка результата; полный вывод winget — в логе (Get-InstallLog).
-function Invoke-WingetInstall([string]$Id, [string]$Override = '') {
-    $a = @('install','--id',$Id,'--exact','--silent','--accept-package-agreements') + (Get-WingetCommonArgs)
+# Ключи согласия (--accept-package-agreements, --accept-source-agreements) — только с согласия пользователя: общего
+# (Test-License 'winget'), условий текущего шага ($script:Sec.LicOk) или переданного $Agree (условия уже приняты вызывающим).
+function Invoke-WingetInstall([string]$Id, [string]$Override = '', [bool]$Agree = $false) {
+    $a = @('install','--id',$Id,'--exact','--silent') + (Get-WingetCommonArgs)
+    if ($Agree -or ($script:Sec -and $script:Sec.LicOk) -or (Test-License 'winget')) { $a += @('--accept-package-agreements','--accept-source-agreements') }
     if ($Override) { $a += @('--override',$Override) }
     $r = Invoke-Logged 'winget' $a
     $code = $r.Code
@@ -469,8 +483,9 @@ function Invoke-WingetInstall([string]$Id, [string]$Override = '') {
 function Install-DockerDesktop {
     if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) { Write-Warn "winget не найден, автоматическая установка невозможна. $script:DockerInstallHint"; return $false }
     if (-not (Test-WslInstalled)) { Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) может не запуститься. Рекомендуется сначала установить WSL.'; if (Read-Confirm 'Установить WSL сейчас?') { [void](Install-Wsl) } }
+    if (-not (Test-License 'docker')) { Write-Warn (L 'Docker Desktop не устанавливается: условия лицензии не приняты.' 'Docker Desktop is not installed: license terms not accepted.'); return $false }
     Write-Step (L 'Устанавливаю Docker Desktop (winget)' 'Installing Docker Desktop (winget)')
-    if (-not (Invoke-WingetInstall 'Docker.DockerDesktop')) { Write-Warn $script:DockerInstallHint; return $false }
+    if (-not (Invoke-WingetInstall 'Docker.DockerDesktop' '' $true)) { Write-Warn $script:DockerInstallHint; return $false }
     Write-Warn 'Docker Desktop установлен. Дальше: перезагрузите хост, запустите Docker Desktop, примите лицензию и дождитесь «Engine running». Группа docker-users создана установщиком: добавьте в неё нужных пользователей (Add-LocalGroupMember -Group docker-users -Member NAME) и попросите их перелогиниться.'
     return $true
 }
@@ -518,8 +533,13 @@ function Switch-DockerOs([string]$Os) {
     return $false
 }
 
+# Базовые образы Windows-контейнеров (servercore) — только с согласия пользователя
+function Assert-WinContainerLicense {
+    if (-not (Test-License 'wincontainer')) { throw (L 'Не приняты условия лицензии базовых образов Windows-контейнеров: Windows-контейнер не собирается. Примите их (параметр -AcceptLicenses или ответ «y») либо выберите Linux-контейнер или нативный режим.' 'The Windows container base image license was not accepted: the Windows container is not built. Accept it (-AcceptLicenses or answer "y") or choose a Linux container or native mode.') }
+}
 # Docker готов к работе (демон отвечает, режим контейнеров совпадает с $Os). Если нет — предлагает установить/запустить/переключить.
 function Assert-Docker([string]$Os = '') {
+    if ($Os -eq 'windows') { Assert-WinContainerLicense }
     switch (Get-DockerState) {
         'missing' {
             if (Read-Confirm 'Docker не установлен. Установить Docker Desktop сейчас?') {

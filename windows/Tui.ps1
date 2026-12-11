@@ -467,6 +467,8 @@ function Read-PgEvents {
             'msg' { $script:PgMsg = $a }
             'warn' { $script:PgMsg = "! $a"; $script:PgWarn++ }
             'err' { $script:PgMsg = "× $a"; $script:PgErr = $a }
+            'ask' { $script:PgAskQ.Add($a) }   # этап ждёт ответа на вопрос о лицензии (windows\Licenses.ps1, Test-License)
+            'lic' { $script:PgMsg = "§ $c" }
         }
     }
 }
@@ -571,19 +573,30 @@ exit `$code
     $enc = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($wrapper))
     $exe = (Get-Process -Id $PID).Path
     $oldNI = $env:RUNNER_NONINTERACTIVE
-    $env:RS_EVENTS = $script:PgEv; $env:RUNNER_NONINTERACTIVE = '1'   # вопросы задаёт меню до запуска; дочерний процесс отвечает «нет»
+    # Вопросы о лицензиях во время этапа: этап пишет событие ask ID и ждёт файл ID.ans в каталоге RS_ASK;
+    # меню показывает окно (функция Invoke-PgAsk, если есть; без неё — «нет») и пишет ответ y|n.
+    $askDir = Join-Path -Path $script:PgDir -ChildPath ("ask-$($script:PgStamp)-$n"); New-Item -ItemType Directory -Force -Path $askDir | Out-Null
+    $script:PgAskQ = New-Object -TypeName System.Collections.Generic.List[string]
+    $env:RS_ASK = $askDir
+    $env:RS_EVENTS = $script:PgEv; $env:RUNNER_NONINTERACTIVE = '1'   # остальные вопросы задаёт меню до запуска; дочерний процесс отвечает «нет»
     $ph.State = 'run'; $sw = [Diagnostics.Stopwatch]::StartNew()
     try {
         $script:PgProc = Start-Process -FilePath $exe -ArgumentList '-NoProfile', '-ExecutionPolicy', 'Bypass', '-OutputFormat', 'Text', '-EncodedCommand', $enc `
             -NoNewWindow -PassThru -RedirectStandardInput $in -RedirectStandardOutput $out -RedirectStandardError $err
         $null = $script:PgProc.Handle   # без этого у Start-Process -PassThru бывает пустой ExitCode
     } finally {
-        Remove-Item -Path Env:\RS_EVENTS, Env:\RS_NEW_PW -ErrorAction SilentlyContinue
+        Remove-Item -Path Env:\RS_EVENTS, Env:\RS_NEW_PW, Env:\RS_ASK -ErrorAction SilentlyContinue
         if ($null -eq $oldNI) { Remove-Item -Path Env:\RUNNER_NONINTERACTIVE -ErrorAction SilentlyContinue } else { $env:RUNNER_NONINTERACTIVE = $oldNI }
     }
     $foot = TT 'L — весь вывод / шаги · Ctrl+C — прервать' 'L — full output / steps · Ctrl+C — abort'
     while (-not $script:PgProc.HasExited) {
         Read-PgEvents; Read-PgOutput
+        while ($script:PgAskQ.Count) {
+            $q = $script:PgAskQ[0]; $script:PgAskQ.RemoveAt(0)
+            $ans = 'n'; if (Get-Command -Name Invoke-PgAsk -CommandType Function -ErrorAction SilentlyContinue) { $ans = Invoke-PgAsk $q }
+            $tmp = Join-Path -Path $askDir -ChildPath "$q.tmp"; [IO.File]::WriteAllText($tmp, $ans)
+            Move-Item -LiteralPath $tmp -Destination (Join-Path -Path $askDir -ChildPath "$q.ans") -Force
+        }
         $script:TuiTitle = "$($ph.Title) · $(Format-PgDur $sw.Elapsed.TotalSeconds)"; $script:TuiFoot = $foot
         Show-PgScreen
         Read-TuiKey 300
@@ -597,6 +610,7 @@ exit `$code
     # экранный вывод этапа (stdout + stderr) — в один файл
     try { $e = [IO.File]::ReadAllText($err); if ($e.Trim()) { [IO.File]::AppendAllText($out, $e) }; Remove-Item -LiteralPath $err -ErrorAction SilentlyContinue } catch { }
     Remove-Item -LiteralPath $script:PgEv, $in -ErrorAction SilentlyContinue
+    Remove-Item -LiteralPath $askDir -Recurse -Force -ErrorAction SilentlyContinue
     $ph.Seconds = $sw.Elapsed.TotalSeconds
     $fails = @($script:PgRows | Where-Object -FilterScript { $_.State -eq 'fail' }).Count
     if ($code -ne 0) { $ph.State = 'fail' } elseif ($fails -or $script:PgWarn) { $ph.State = 'warn' } else { $ph.State = 'ok' }

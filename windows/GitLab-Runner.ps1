@@ -30,11 +30,13 @@ param(
     [string]$ServiceUser = '',
     [string]$ServicePasswordFile = '',
     [switch]$DockerSocket,
+    [switch]$AcceptLicenses,   # принимать условия лицензий (Docker Desktop, базовые образы Windows-контейнеров) без вопроса
     [switch]$Purge,
     [switch]$Local,
     [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
+$script:LicAuto = [bool]$AcceptLicenses
 Assert-Admin
 $ServicePassword = Get-ServicePassword $ServicePasswordFile
 $ri = Resolve-RepoParams $Repo 'gitlab' $PSBoundParameters ([ref]$Url) ([ref]$Name) ([ref]$Folder)
@@ -63,7 +65,7 @@ switch ($Action) {
         if ($Executor -like 'docker*') { $reg += @('--docker-image',$Image) }
         if ($Mode -eq 'Native') {
             if ($Executor -eq 'docker') { throw 'Для нативного режима используйте executor shell или docker-windows' }
-            if ($Executor -eq 'docker-windows') { Assert-Docker }   # нужен Docker Desktop в режиме Windows-контейнеров; без него — executor shell
+            if ($Executor -eq 'docker-windows') { Assert-WinContainerLicense; Assert-Docker }   # нужен Docker Desktop в режиме Windows-контейнеров; без него — executor shell
             if (-not (Test-Path -Path $exe)) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
                 $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
