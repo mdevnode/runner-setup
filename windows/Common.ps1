@@ -93,7 +93,7 @@ function Test-ProgressLine([string]$Line) {
 }
 # Снять процесс со всеми потомками (sdkmanager.bat → java, установщик → msiexec …)
 function Stop-ProcessTree([int]$Id) {
-    if (Get-Command -Name taskkill.exe -CommandType Application -ErrorAction SilentlyContinue) { & taskkill.exe /PID $Id /T /F 2>&1 | Out-Null }
+    if (Get-Command -Name taskkill.exe -CommandType Application -ErrorAction SilentlyContinue) { [void](Invoke-NativeText { & taskkill.exe /PID $Id /T /F }) }
     else { Stop-Process -Id $Id -Force -ErrorAction SilentlyContinue }
 }
 # Запуск внешней программы: показать команду, весь вывод — в лог, на экран ничего.
@@ -411,7 +411,7 @@ function Grant-DirAccess([string]$Path, [string]$User) {
 # Состояние Docker: missing (не установлен) | stopped (установлен, демон не отвечает) | ok
 function Get-DockerState {
     if (-not (Get-Command -Name docker -ErrorAction SilentlyContinue)) { return 'missing' }
-    try { & docker info *> $null; if ($LASTEXITCODE -eq 0) { return 'ok' } } catch { }
+    try { [void](Invoke-NativeText { & docker info }); if ($LASTEXITCODE -eq 0) { return 'ok' } } catch { }
     return 'stopped'
 }
 function Test-DockerReady { (Get-DockerState) -eq 'ok' }
@@ -419,7 +419,7 @@ function Test-DockerReady { (Get-DockerState) -eq 'ok' }
 # WSL: wsl.exe есть и компонент WSL включён (wsl --status возвращает 0)
 function Test-WslInstalled {
     if (-not (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue)) { return $false }
-    try { & wsl.exe --status *> $null; return ($LASTEXITCODE -eq 0) } catch { return $false }
+    try { [void](Invoke-NativeText { & wsl.exe --status }); return ($LASTEXITCODE -eq 0) } catch { return $false }
 }
 
 # ОС контейнеров, с которыми сейчас работает Docker: linux | windows
@@ -595,8 +595,8 @@ function Invoke-Docker {
 function Write-EnvFile([string]$Path, [string[]]$Lines) {
     # Сначала создаём пустой файл и закрываем доступ, и только потом пишем секреты
     [IO.File]::WriteAllText($Path, '')
-    icacls $Path /inheritance:r /grant:r "$($env:USERNAME):F" "SYSTEM:F" "Administrators:F" 2>$null | Out-Null
-    if ($LASTEXITCODE) { Remove-Item -Path $Path -Force -ErrorAction SilentlyContinue; throw "Не удалось ограничить доступ к $Path (icacls код $LASTEXITCODE)" }
+    $ic = @(Invoke-NativeText { & icacls.exe $Path /inheritance:r /grant:r "$($env:USERNAME):F" "SYSTEM:F" "Administrators:F" })
+    if ($LASTEXITCODE) { Remove-Item -Path $Path -Force -ErrorAction SilentlyContinue; throw "Не удалось ограничить доступ к $Path (icacls код $LASTEXITCODE): $($ic -join ' ')" }
     [IO.File]::WriteAllLines($Path, $Lines, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
 }
 
@@ -653,8 +653,8 @@ function Install-EphemeralTask([string]$Task, [string]$Account, [string]$Passwor
     New-Item -ItemType Directory -Force -Path $d | Out-Null
     $grant = @('SYSTEM:(OI)(CI)F', 'Administrators:(OI)(CI)F')
     if ($Account -and -not (Test-BuiltinAccount $Account)) { $grant += "$($Account):(OI)(CI)RX" }
-    icacls $d /inheritance:r /grant:r @grant 2>$null | Out-Null
-    if ($LASTEXITCODE) { throw "Не удалось ограничить доступ к $d (icacls код $LASTEXITCODE)" }
+    $ic = @(Invoke-NativeText { & icacls.exe $d /inheritance:r /grant:r @grant })
+    if ($LASTEXITCODE) { throw "Не удалось ограничить доступ к $d (icacls код $LASTEXITCODE): $($ic -join ' ')" }
     Copy-Item -Path "$PSScriptRoot\Forge.ps1" -Destination $d -Force
     [IO.File]::WriteAllText((Join-Path -Path $d -ChildPath 'secrets.json'), ($Secrets | ConvertTo-Json), (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
     $loop = @"
@@ -951,7 +951,7 @@ function Get-ScopeEnvKey {
 function Dismount-ScopeHive {
     if (-not $script:LoadedHive) { return }
     [GC]::Collect(); [GC]::WaitForPendingFinalizers()
-    & reg.exe unload "HKU\$($script:LoadedHive)" *> $null
+    [void](Invoke-NativeText { & reg.exe unload "HKU\$($script:LoadedHive)" })
     $script:LoadedHive = $null
 }
 function Get-ScopedEnv([string]$Name) {

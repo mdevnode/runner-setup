@@ -11,6 +11,16 @@
 
 function Get-ForgeText([string]$ru, [string]$en) { if ($env:MENU_LANG -eq 'en') { $en } else { $ru } }
 
+# Внешняя программа с перехватом stderr. В Windows PowerShell 5.1 при $ErrorActionPreference = 'Stop' первая строка
+# stderr под 2>&1, 2>$null или *>$null становится исключением NativeCommandError; здесь stderr — обычные строки.
+#   Invoke-NativeText { & gh auth token } [-NoStderr] → строки вывода (stderr — тоже, без -NoStderr); код — в $LASTEXITCODE
+# Блок видит переменные вызывающей функции; имя параметра необычное, чтобы их не перекрыть.
+function Invoke-NativeText([scriptblock]$NativeBlock, [switch]$NoStderr) {
+    $ErrorActionPreference = 'Continue'
+    if ($NoStderr) { & $NativeBlock 2>$null | ForEach-Object -Process { [string]$_ } }
+    else { & $NativeBlock 2>&1 | ForEach-Object -Process { [string]$_ } }
+}
+
 # Имя раннера из пути: строчная латиница, цифры и тире (owner/My.Repo → owner-my-repo)
 function Get-RepoRunnerName([string]$Path) {
     $s = $Path.ToLowerInvariant() -replace '[/._ ]', '-' -replace '[^a-z0-9-]', '' -replace '-+', '-'
@@ -103,7 +113,7 @@ function Get-ForgeHttpError($R) {
 }
 function Test-GhLoggedIn([string]$Server) {
     if (-not (Get-Command -Name gh -ErrorAction SilentlyContinue)) { return $false }
-    & gh auth status --hostname (Get-GhHost $Server) *> $null
+    [void](Invoke-NativeText { & gh auth status --hostname (Get-GhHost $Server) })
     return ($LASTEXITCODE -eq 0)
 }
 function Get-ForgeAuthKind([string]$Plat, [string]$Server) {
@@ -118,7 +128,7 @@ function Test-ForgeAccess([string]$Plat, [string]$Server, [string]$Path) {
     switch (Get-ForgeAuthKind $Plat $Server) {
         'gh' {
             if (-not $Path.Contains('/')) { return '' }
-            $adm = & gh api --hostname (Get-GhHost $Server) "repos/$Path" --jq .permissions.admin 2>&1
+            $adm = @(Invoke-NativeText { & gh api --hostname (Get-GhHost $Server) "repos/$Path" --jq .permissions.admin })
             if ($LASTEXITCODE) { return "gh: $(@($adm)[-1])" }
             if ("$adm".Trim() -ne 'true') { return (Get-ForgeText "gh: у вашей учётной записи нет прав администратора на $Path" "gh: your account has no admin rights on $Path") }
             return ''
@@ -143,7 +153,7 @@ function Get-ForgeRegToken([string]$Plat, [string]$Server, [string]$Path, [strin
     if ($env:RUNNER_TOKEN) { return $env:RUNNER_TOKEN }
     $ep = Get-ForgeEndpoint $Path; $t = ''; $r = @{ Code = 0; Text = '' }
     switch (Get-ForgeAuthKind $Plat $Server) {
-        'gh' { $t = [string](& gh api --hostname (Get-GhHost $Server) -X POST "$ep/actions/runners/$Kind" --jq .token 2>$null) }
+        'gh' { $t = (@(Invoke-NativeText { & gh api --hostname (Get-GhHost $Server) -X POST "$ep/actions/runners/$Kind" --jq .token } -NoStderr) -join '') }
         'api' {
             switch ($Plat) {
                 'github' { $r = Invoke-ForgeApi POST "$(Get-GhApiBase $Server)/$ep/actions/runners/$Kind" Bearer }
@@ -169,7 +179,7 @@ function Get-ForgeRegToken([string]$Plat, [string]$Server, [string]$Path, [strin
 
 function Get-ForgeApiToken([string]$Plat, [string]$Server) {
     if ($env:RUNNER_API_TOKEN) { return $env:RUNNER_API_TOKEN }
-    if ($Plat -eq 'github' -and (Test-GhLoggedIn $Server)) { return ([string](& gh auth token --hostname (Get-GhHost $Server) 2>$null)).Trim() }
+    if ($Plat -eq 'github' -and (Test-GhLoggedIn $Server)) { return (@(Invoke-NativeText { & gh auth token --hostname (Get-GhHost $Server) } -NoStderr) -join '').Trim() }
     return ''
 }
 

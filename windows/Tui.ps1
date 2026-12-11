@@ -619,10 +619,11 @@ exit `$code
 }
 # Остановить дочерний процесс этапа со всеми его потомками (winget, msiexec, …)
 function Stop-PgChild {
-    if ($script:PgProc -and -not $script:PgProc.HasExited) { & taskkill.exe /PID $script:PgProc.Id /T /F 2>&1 | Out-Null }
+    if ($script:PgProc -and -not $script:PgProc.HasExited) { [void](Invoke-NativeText { & taskkill.exe /PID $script:PgProc.Id /T /F }) }
 }
 # Итоговый экран: этапы, время, логи; Enter — выйти
-function Show-PgFinish([string]$Title, [string]$Message = '') {
+# $Foot — подсказка внизу (по умолчанию: Enter — продолжить); нажатая клавиша (ENTER/ESC) — в $script:PgFinishKey
+function Show-PgFinish([string]$Title, [string]$Message = '', [string]$Foot = '') {
     while ($true) {
         $script:TuiTitle = $Title; $script:Body.Clear()
         foreach ($ph in $script:PgPhases) {
@@ -633,9 +634,9 @@ function Show-PgFinish([string]$Title, [string]$Message = '') {
         if ($script:PgLogs.Count) { $script:Body.Add((TT 'Подробный лог команд:' 'Detailed command log:')); foreach ($l in $script:PgLogs) { $script:Body.Add('  ' + (Cl 'D' $l)) } }
         $script:Body.Add((TT 'Экранный вывод:' 'Screen output:')); foreach ($l in $script:PgOutFiles) { $script:Body.Add('  ' + (Cl 'D' $l)) }
         if ($Message) { $script:Body.Add(''); foreach ($l in (Split-Words $Message ($script:IW - 2))) { $script:Body.Add((Cl 'Y' $l)) } }
-        $script:TuiFoot = TT 'Enter — выйти (итог останется в консоли) · L — показать вывод' 'Enter — exit (the summary stays in the console) · L — show output'
+        $script:TuiFoot = if ($Foot) { $Foot } else { TT 'Enter — продолжить · L — показать вывод' 'Enter — continue · L — show output' }
         $script:CurRow = -1; Show-TuiFrame; Read-TuiKey
-        if ($script:Key -in 'ENTER', 'ESC') { break }
+        if ($script:Key -in 'ENTER', 'ESC') { $script:PgFinishKey = $script:Key; break }
         if ($script:Key -eq 'CHAR' -and $script:KCh -in 'l', 'L', 'д', 'Д') { Show-PgOutput }
     }
 }
