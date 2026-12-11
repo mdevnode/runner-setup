@@ -933,7 +933,38 @@ function Get-SummaryRows {
             if ($w.Reg.Labels) { $rows.Add(@((T 'Метки' 'Labels'), $w.Reg.Labels)) }
         }
     }
+    # лицензии сторонних компаний, которые встретятся при установке (каталог — windows\Licenses.ps1)
+    $ids = @(Get-MenuLicenses)
+    for ($i = 0; $i -lt $ids.Count; $i++) {
+        $li = Get-LicInfo $ids[$i]
+        $rows.Add(@($(if ($i -eq 0) { "§ $(T 'Лицензии' 'Licenses')" } else { '' }), "$($li.Vendor) — $(Get-LicTerms $li)"))
+    }
+    if ($ids.Count) { $rows.Add(@('', $(if ($script:LicAutoMenu) { T 'принимаются автоматически (включено ниже)' 'accepted automatically (enabled below)' } else { T 'согласие спросят на каждом таком шаге во время установки' 'consent is asked at each such step during the install' }))) }
     return $rows
+}
+# Лицензии для сводки: инструменты (аргументы Prepare-Env.ps1), winget, Windows-контейнеры раннера
+$script:LicAutoMenu = $false
+function Get-MenuLicenses {
+    $w = $script:W
+    if ($w.Action -eq 'remove') { return @() }
+    $extra = @('@winget')
+    if ($w.Action -eq 'install' -and (($w.Place.Mode -eq 'Docker' -and $w.Place.ContainerOs -eq 'Windows') -or $w.Reg.Executor -eq 'docker-windows')) { $extra += '@wincontainer' }
+    return @(Get-LicNeeded $script:EnvArgs $extra)
+}
+# Окно во время установки: этап ждёт согласия с условиями (Start-PgPhase вызывает Invoke-PgAsk ID) → 'y' | 'n'
+function Invoke-PgAsk([string]$Id) {
+    $li = Get-LicInfo $Id
+    $script:TuiTitle = "§ $(T 'Лицензионное соглашение' 'License agreement')"; $script:TuiInfo.Clear()
+    Add-TuiInfo (T 'Для этого шага нужно ваше согласие с условиями другой компании. Если отклонить, компонент будет пропущен.' "This step needs your consent to another company's terms. If you decline, the component is skipped.") 'D'
+    $script:TuiInfo.Add('')
+    Add-TuiInfo "$($li.Vendor) — $(Get-LicTerms $li)" 'W'
+    if ($li.Url) { Add-TuiInfo $li.Url 'C' }
+    $n = Get-LicNote $li; if ($n) { Add-TuiInfo $n 'D' }
+    $script:TuiFoot = T '↑↓ — выбор · Enter — ответить · y — принять · n — отклонить' '↑↓ — move · Enter — answer · y — accept · n — decline'
+    $ok = Show-TuiMenu 'n' @("y|$(T 'Принять условия' 'Accept the terms')||", "n|$(T 'Отклонить (компонент будет пропущен)' 'Decline (the component is skipped)')||")
+    $script:TuiInfo.Clear()
+    if ($ok -and $script:MenuKey -eq 'y') { return 'y' }
+    return 'n'
 }
 # Шаг 5: сводка → $script:SumChoice: run | place | tools | register | remtoken | restart | cancel | back | stay
 function Step-Summary {
@@ -949,6 +980,7 @@ function Step-Summary {
             "2|$(T 'Изменить пользователя и каталог' 'Change user and directory')||$(if ($w.Action -eq 'prepare') { 'off' })",
             "3|$(T 'Изменить инструменты' 'Change tools')||$(if ($w.Action -eq 'remove') { 'off' })",
             "4|$(T 'Изменить токен и регистрацию' 'Change token and registration')||$(if ($w.Action -eq 'prepare' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
+            "l|$(if ($script:LicAutoMenu) { '[x]' } else { '[ ]' }) $(T 'Автоматически принимать условия лицензий' 'Automatically accept license terms')||$(if ($w.Action -eq 'remove') { 'off' })",
             "1|$(T 'Начать заново' 'Start over')||", "0|$(T 'Отмена' 'Cancel')||")
         $script:TuiInfo.Clear()
         if (-not $ok) { $script:SumChoice = 'back'; return }
@@ -958,11 +990,13 @@ function Step-Summary {
         foreach ($r in $rows) { Write-Row $r[0] ([string]$r[1]) }
         Write-Host -Object ''; Write-Rule
         Write-Hint (T 'Enter — запустить · 2 — пользователь/каталог · 3 — инструменты · 4 — токен/регистрация · 1 — начать заново · 0 — отмена' 'Enter — run · 2 — user/directory · 3 — tools · 4 — token/registration · 1 — start over · 0 — cancel')
+        if ($w.Action -ne 'remove') { Write-Hint "$(T 'l — автоматически принимать условия лицензий' 'l — automatically accept license terms'): $(if ($script:LicAutoMenu) { T 'вкл' 'on' } else { T 'выкл' 'off' })" }
         $c = Read-Value (T 'Выбор' 'Choice') (T 'запустить' 'run')
         if ($c -match '^(запустить|run|y|Y|д|Д)$') { $c = 'r' }
     }
     $script:SumChoice = switch ($c) {
         'r' { 'run' } '0' { 'cancel' } '1' { 'restart' }
+        { $_ -in 'l', 'L', 'д', 'Д' } { if ($w.Action -ne 'remove') { $script:LicAutoMenu = -not $script:LicAutoMenu }; 'stay' }
         '2' { if ($w.Action -ne 'prepare') { 'place' } else { 'stay' } }
         '3' { if ($w.Action -ne 'remove') { 'tools' } else { 'stay' } }
         '4' { if ($w.Action -eq 'install') { 'register' } elseif ($w.Action -eq 'remove' -and $w.Sys -eq '1') { 'remtoken' } else { 'stay' } }
@@ -1207,6 +1241,7 @@ $rc = 0
 try {
     Invoke-Wizard
     if ($script:Go) {
+        if ($script:LicAutoMenu) { $script:EnvArgs.AcceptLicenses = $true; if ($script:W.Reg) { $script:W.Reg.AcceptLicenses = $true } }
         if ($script:Tui) { $rc = Invoke-PlanTui } else { Invoke-Plan }
     }
 } catch {

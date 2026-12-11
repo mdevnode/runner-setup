@@ -5,6 +5,9 @@
 #                         [--gh] [--utils] [--llvm] [--gradle] [--pwsh] [--webdrivers] [--podman] [--packer] [--gcloud] [--ndk]
 #   (без флагов) базовый набор: git, git-lfs, curl, jq, сборочные инструменты, cmake, python3+pip+venv
 #   --full       всё перечисленное ниже
+#   --accept-licenses  автоматически принимать условия лицензий сторонних компаний (Android SDK, Chrome, Edge, Miniconda,
+#                CodeQL, MongoDB, zypper). Без флага установка спрашивает на каждом таком шаге; без терминала —
+#                условия отклоняются, компонент пропускается. Строка «Лицензия …: принята/отклонена» печатается всегда.
 #   --docker     Docker Engine + compose + buildx
 #   --node       Node.js LTS (+ npm, corepack)
 #   --go         последний Go
@@ -87,6 +90,7 @@ while (( i < ${#ARGV[@]} )); do
   --android) ANDROID=1 ;; --chrome) CHROME=1 ;; --firefox) FIREFOX=1 ;;
   --gh) GH=1 ;; --utils) UTILS=1 ;; --llvm) LLVM=1 ;; --gradle) GRADLE=1 ;; --pwsh) PWSH=1 ;;
   --webdrivers) WEBDRIVERS=1 ;; --podman) PODMAN=1 ;; --packer) PACKER=1 ;; --gcloud) GCLOUD=1 ;; --ndk) NDK=1 ;;
+  --accept-licenses) LIC_AUTO=1 ;;
   --python) ;;  # python входит в базовый набор; со списком версий — см. выше
   -h|--help) sed -n '2,/^DIR=/p' "$0" | sed '$d'; exit 0 ;;
   --*) n=${a#--}
@@ -184,6 +188,7 @@ go_fetch() { # go_fetch go1.X.Y КАТАЛОГ (содержимое архив�
 }
 
 BASE=1
+lic_banner
 plan_init "$0"
 section BASE "$(_l 'Базовый набор' 'Base set')"
 if have apt-get; then
@@ -327,10 +332,11 @@ if section AZURE "Azure CLI" && ! present az; then
   fi
 fi
 
-# sdkmanager: сначала принять лицензии (ответы «y» из файла на stdin), затем ставить пакеты. После ответов — конец ввода,
+# sdkmanager: только после согласия пользователя (lic_ask android) принять лицензии (ответы «y» из файла на stdin), затем ставить пакеты. После ответов — конец ввода,
 # поэтому новый вопрос не ждёт клавиатуру; тайм-аут и «нет вывода 15 мин» снимают зависший sdkmanager/java.
 sdkm_install() {
   local s=/opt/android-sdk/cmdline-tools/latest/bin/sdkmanager y=$TMPD/sdkmanager-yes
+  lic_ask android || { warn "$(_l 'Android: условия лицензии не приняты, пакеты не устанавливаются' 'Android: license terms not accepted, packages are not installed')"; return 1; }
   printf 'y\n%.0s' {1..200} > "$y"
   RUN_INPUT=$y RUN_TIMEOUT=600 RUN_STALL=300 RUN_BEAT=30 run "$s" --sdk_root=/opt/android-sdk --licenses || true
   RUN_INPUT=$y RUN_TIMEOUT=3600 RUN_STALL=900 RUN_BEAT=30 run "$s" --sdk_root=/opt/android-sdk "$@"

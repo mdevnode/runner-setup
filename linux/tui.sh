@@ -438,6 +438,8 @@ _pg_events() { # прочитать новые события этапа
       msg)  PG_MSG=$a ;;
       warn) PG_MSG="! $a"; PG_WARN=$(( PG_WARN + 1 )) ;;
       err)  PG_MSG="✗ $a" ;;
+      ask)  PG_ASKQ+=("$a") ;;   # скрипт ждёт ответа на вопрос о лицензии (linux/licenses.sh, lic_ask)
+      lic)  PG_MSG="§ $c" ;;
     esac
   done
   return 0
@@ -497,16 +499,24 @@ pg_run() {
   PG_ROWS=() PG_RS=() PG_RT=() PG_CMD="" PG_MSG="" PG_SEC=0 PG_TOTAL="?" PG_WARN=0
   PG_PS[ph]=run; t0=$(date +%s)
   printf '\n━━ %s ━━\n' "${PG_PH[ph]}" >> "$PG_OUT"
+  # Вопросы о лицензиях во время этапа: скрипт пишет событие ask ID и ждёт файл ID.ans в каталоге RS_ASK,
+  # меню показывает окно (функция pg_ask, если она есть; без неё — «нет») и пишет ответ y|n.
+  local askd q; askd=$(mktemp -d "${TMPDIR:-/tmp}/rs-ask.XXXXXX"); PG_ASKQ=()
   # Новая группа процессов (setsid): Ctrl+C в меню останавливает этап целиком, включая apt/curl
   if command -v setsid >/dev/null 2>&1; then
-    RS_EVENTS=$PG_EV RUNNER_NONINTERACTIVE=1 setsid "$@" </dev/null >>"$PG_OUT" 2>&1 &
+    RS_ASK=$askd RS_EVENTS=$PG_EV RUNNER_NONINTERACTIVE=1 setsid "$@" </dev/null >>"$PG_OUT" 2>&1 &
   else
-    RS_EVENTS=$PG_EV RUNNER_NONINTERACTIVE=1 "$@" </dev/null >>"$PG_OUT" 2>&1 &
+    RS_ASK=$askd RS_EVENTS=$PG_EV RUNNER_NONINTERACTIVE=1 "$@" </dev/null >>"$PG_OUT" 2>&1 &
   fi
   pid=$!; PG_PID=$pid
   foot="$(_tt "L — весь вывод / шаги · Ctrl+C — прервать" "L — full output / steps · Ctrl+C — abort")"
   while kill -0 "$pid" 2>/dev/null; do
     _pg_events
+    while (( ${#PG_ASKQ[@]} )); do
+      q=${PG_ASKQ[0]}; PG_ASKQ=("${PG_ASKQ[@]:1}"); REPLY=n
+      declare -F pg_ask >/dev/null && pg_ask "$q"
+      printf '%s\n' "$REPLY" > "$askd/$q.tmp" && mv -f "$askd/$q.tmp" "$askd/$q.ans"
+    done
     TUI_TITLE="${PG_PH[ph]} · $(( $(date +%s) - t0 ))$(_tt с s)"
     _pg_draw "$foot"
     tui_key 3
@@ -519,7 +529,7 @@ pg_run() {
   local k fails=0
   for k in "${PG_RS[@]}"; do [[ $k == fail ]] && fails=$(( fails + 1 )); done
   if (( rc != 0 )); then PG_PS[ph]=fail; elif (( fails || PG_WARN )); then PG_PS[ph]=warn; else PG_PS[ph]=ok; fi
-  rm -f "$PG_EV"
+  rm -f "$PG_EV"; rm -rf "$askd"
   return $rc
 }
 # Прервать текущий этап (Ctrl+C)
