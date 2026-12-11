@@ -28,9 +28,9 @@ function Select-Language {
             if (-not (Show-TuiMenu '1' @('1|Русский||', '2|English||'))) { Stop-Tui; exit 0 }
             $script:Lang = $(if ($script:MenuKey -eq '2') { 'en' } else { 'ru' })
         } else {
-            Write-Host ''; Write-Host '  1) Русский'; Write-Host '  2) English'
+            Write-Host -Object ''; Write-Host -Object '  1) Русский'; Write-Host -Object '  2) English'
             while ($true) {
-                $r = Read-Host '› Язык / Language [1]'
+                $r = Read-Host -Prompt '› Язык / Language [1]'
                 if (-not $r -or $r -in '1', 'ru', 'RU') { $script:Lang = 'ru'; break }
                 if ($r -in '2', 'en', 'EN') { $script:Lang = 'en'; break }
             }
@@ -49,30 +49,30 @@ $script:StepNames = if ($script:Lang -eq 'en') { @('Platform', 'User', 'Tools', 
 function Show-Header([int]$N, [string]$Title) {
     try { Clear-Host } catch { }
     $inner = (Get-Width) - 2
-    Write-Host ('╔' + ('═' * $inner) + '╗') -ForegroundColor Cyan
-    Write-Host '║ ' -NoNewline -ForegroundColor Cyan; Write-Host (Get-Pad "RUNNER SETUP · Windows · $Title" ($inner - 1)) -NoNewline; Write-Host '║' -ForegroundColor Cyan
-    Write-Host ('╚' + ('═' * $inner) + '╝') -ForegroundColor Cyan
+    Write-Host -Object ('╔' + ('═' * $inner) + '╗') -ForegroundColor Cyan
+    Write-Host -Object '║ ' -NoNewline -ForegroundColor Cyan; Write-Host -Object (Get-Pad "RUNNER SETUP · Windows · $Title" ($inner - 1)) -NoNewline; Write-Host -Object '║' -ForegroundColor Cyan
+    Write-Host -Object ('╚' + ('═' * $inner) + '╝') -ForegroundColor Cyan
     if ($N -gt 0) {
-        Write-Host ' ' -NoNewline
+        Write-Host -Object ' ' -NoNewline
         for ($i = 0; $i -lt $script:StepNames.Count; $i++) {
             $t = "{0} {1}" -f ($i + 1), $script:StepNames[$i]
-            if ($i + 1 -eq $N) { Write-Host "● $t" -NoNewline -ForegroundColor Green }
-            elseif ($i + 1 -lt $N) { Write-Host "✓ $t" -NoNewline -ForegroundColor DarkGray }
-            else { Write-Host "○ $t" -NoNewline -ForegroundColor DarkGray }
-            if ($i -lt $script:StepNames.Count - 1) { Write-Host ' › ' -NoNewline -ForegroundColor DarkGray }
+            if ($i + 1 -eq $N) { Write-Host -Object "● $t" -NoNewline -ForegroundColor Green }
+            elseif ($i + 1 -lt $N) { Write-Host -Object "✓ $t" -NoNewline -ForegroundColor DarkGray }
+            else { Write-Host -Object "○ $t" -NoNewline -ForegroundColor DarkGray }
+            if ($i -lt $script:StepNames.Count - 1) { Write-Host -Object ' › ' -NoNewline -ForegroundColor DarkGray }
         }
-        Write-Host ''
+        Write-Host -Object ''
     }
-    Write-Host ''
+    Write-Host -Object ''
 }
-function Write-Hint([string]$t) { Write-Host $t -ForegroundColor DarkGray }
-function Write-Rule { Write-Host ('─' * (Get-Width)) -ForegroundColor DarkGray }
-function Write-Row([string]$k, [string]$v) { Write-Host (Get-Pad $k 14) -NoNewline -ForegroundColor DarkGray; Write-Host " $v" }
+function Write-Hint([string]$t) { Write-Host -Object $t -ForegroundColor DarkGray }
+function Write-Rule { Write-Host -Object ('─' * (Get-Width)) -ForegroundColor DarkGray }
+function Write-Row([string]$k, [string]$v) { Write-Host -Object (Get-Pad $k 14) -NoNewline -ForegroundColor DarkGray; Write-Host -Object " $v" }
 
 function Read-Value([string]$Prompt, [string]$Default = '', [switch]$Required) {
     while ($true) {
         $suffix = if ($Default) { " [$Default]" } else { '' }
-        $v = Read-Host "› $Prompt$suffix"
+        $v = Read-Host -Prompt "› $Prompt$suffix"
         if (-not $v) { $v = $Default }
         if ($v -or -not $Required) { return $v }
         Write-Warn (T 'Поле обязательно' 'Required field')
@@ -82,21 +82,21 @@ function Read-RunnerName([string]$Prompt) {
     while ($true) {
         $buf = ''
         try {
-            Write-Host "${Prompt}: " -NoNewline
+            Write-Host -Object "${Prompt}: " -NoNewline
             while ($true) {
                 $k = [Console]::ReadKey($true)
                 if ($k.Key -eq 'Enter') { break }
                 if ($k.Key -eq 'Backspace') {
-                    if ($buf.Length) { $buf = $buf.Substring(0, $buf.Length - 1); Write-Host "`b `b" -NoNewline }
+                    if ($buf.Length) { $buf = $buf.Substring(0, $buf.Length - 1); Write-Host -Object "`b `b" -NoNewline }
                     continue
                 }
                 $c = ([string]$k.KeyChar).ToLowerInvariant()
-                if ($c.Length -eq 1 -and (Test-RunnerName $c)) { $buf += $c; Write-Host $c -NoNewline }
+                if ($c.Length -eq 1 -and (Test-RunnerName $c)) { $buf += $c; Write-Host -Object $c -NoNewline }
             }
-            Write-Host ''
+            Write-Host -Object ''
         } catch [InvalidOperationException] {
             # ввод перенаправлен (не консоль): читаем строку и чистим целиком
-            $buf = (-join ((Read-Host $Prompt).ToLowerInvariant().ToCharArray() | Where-Object { Test-RunnerName ([string]$_) }))
+            $buf = (-join ((Read-Host -Prompt $Prompt).ToLowerInvariant().ToCharArray() | Where-Object -FilterScript { Test-RunnerName ([string]$_) }))
         }
         if ($buf) { return $buf }
         Write-Warn (T 'Имя не может быть пустым: допустимы строчные латинские буквы, цифры и тире.' 'The name cannot be empty: lowercase Latin letters, digits and dashes only.')
@@ -107,7 +107,7 @@ function Assert-Placement([hashtable]$H) { if ($H.ContainsKey('Folder')) { Asser
 function ConvertTo-Plain([Security.SecureString]$s) { [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)) }
 function Read-Secret([string]$Prompt) {
     while ($true) {
-        $s = Read-Host "› $Prompt $(T '(ввод скрыт)' '(input hidden)')" -AsSecureString
+        $s = Read-Host -Prompt "› $Prompt $(T '(ввод скрыт)' '(input hidden)')" -AsSecureString
         $v = ConvertTo-Plain $s
         if ($v) { return $v }
         Write-Warn (T 'Поле обязательно' 'Required field')
@@ -115,7 +115,7 @@ function Read-Secret([string]$Prompt) {
 }
 function Read-YesNo([string]$Prompt, [bool]$Default = $false) {
     $d = if ($Default) { 'Y/n' } else { 'y/N' }
-    $v = Read-Host "› $Prompt ($d)"
+    $v = Read-Host -Prompt "› $Prompt ($d)"
     if (-not $v) { return $Default }
     return $v -match '^[yYдД]'
 }
@@ -175,7 +175,7 @@ function Test-HasVers([string]$k) { $script:VerOpts.Contains($k) }
 function Test-VerOn([string]$k, [string]$v) { @($script:VerSel[$k]) -contains $v }
 function Switch-Version([string]$k, [string]$v) {   # отметить/снять версию (порядок — как в VerOpts)
     $on = -not (Test-VerOn $k $v)
-    $script:VerSel[$k] = @(($script:VerOpts[$k] -split ' ') | Where-Object { if ($_ -eq $v) { $on } else { Test-VerOn $k $_ } })
+    $script:VerSel[$k] = @(($script:VerOpts[$k] -split ' ') | Where-Object -FilterScript { if ($_ -eq $v) { $on } else { Test-VerOn $k $_ } })
     if ($k -ne 'Dotnetall' -and -not (Test-VerOn $k $script:VerDef[$k])) {   # по умолчанию — новейшая из оставшихся
         $script:VerDef[$k] = $(if (@($script:VerSel[$k]).Count) { @($script:VerSel[$k])[-1] } else { '' })
     }
@@ -204,15 +204,15 @@ function Show-VersionScreen([string]$k) {
         Show-Header 3 "$(T 'Инструменты' 'Tools') · $($script:VerName[$k]) · $(T 'версии' 'versions')"
         for ($i = 0; $i -lt $opts.Count; $i++) {
             $m = if (Test-VerOn $k $opts[$i]) { 'x' } else { ' ' }
-            Write-Host ('  {0,2}) [{1}] {2} {3}' -f ($i + 1), $m, $script:VerName[$k], $opts[$i]) -NoNewline
-            if ($k -ne 'Dotnetall' -and $opts[$i] -eq $script:VerDef[$k]) { Write-Host "  ★ $(T 'по умолчанию' 'default')" -ForegroundColor White } else { Write-Host '' }
+            Write-Host -Object ('  {0,2}) [{1}] {2} {3}' -f ($i + 1), $m, $script:VerName[$k], $opts[$i]) -NoNewline
+            if ($k -ne 'Dotnetall' -and $opts[$i] -eq $script:VerDef[$k]) { Write-Host -Object "  ★ $(T 'по умолчанию' 'default')" -ForegroundColor White } else { Write-Host -Object '' }
         }
-        Write-Host ''; Write-Rule
+        Write-Host -Object ''; Write-Rule
         if ($k -eq 'Dotnetall') { Write-Hint (T 'Номер — отметить/снять (несколько через пробел) · Enter — назад' 'Number — toggle (several separated by spaces) · Enter — back') }
         else { Write-Hint (T 'Номер — отметить/снять (несколько через пробел) · dN — версия по умолчанию · Enter — назад' 'Number — toggle (several separated by spaces) · dN — default version · Enter — back') }
-        $line = (Read-Host ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
+        $line = (Read-Host -Prompt ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
         if (-not $line.Trim()) { return }
-        foreach ($t in ($line -split '\s+' | Where-Object { $_ })) {
+        foreach ($t in ($line -split '\s+' | Where-Object -FilterScript { $_ })) {
             if ($t -match '^[dDвВ](\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le $opts.Count) { Set-DefaultVersion $k $opts[[int]$Matches[1] - 1] }
             elseif ($t -match '^\d+$' -and [int]$t -ge 1 -and [int]$t -le $opts.Count) { Switch-Version $k $opts[[int]$t - 1] }
         }
@@ -236,16 +236,16 @@ $script:Groups = [ordered]@{
 }
 $script:Sel = @{}
 function Initialize-Groups {
-    $listed = ($script:Groups.Values | ForEach-Object { $_ -split ' ' }) | Where-Object { $_ }
-    $script:Groups['Инструменты'] = ((@($script:Stacks.Keys) | Where-Object { $listed -notcontains $_ }) -join ' ')
+    $listed = ($script:Groups.Values | ForEach-Object -Process { $_ -split ' ' }) | Where-Object -FilterScript { $_ }
+    $script:Groups['Инструменты'] = ((@($script:Stacks.Keys) | Where-Object -FilterScript { $listed -notcontains $_ }) -join ' ')
     foreach ($k in $script:Stacks.Keys) { if (-not $script:Sel.ContainsKey($k)) { $script:Sel[$k] = $true } }   # по умолчанию отмечено всё
 }
-function Get-GroupKeys([string]$g) { @($script:Groups[$g] -split ' ' | Where-Object { $_ -and $script:Stacks.Contains($_) }) }
-function Get-GroupState([string]$g) { $ks = Get-GroupKeys $g; $n = @($ks | Where-Object { $script:Sel[$_] }).Count; return @{ On = $n; Total = $ks.Count } }
+function Get-GroupKeys([string]$g) { @($script:Groups[$g] -split ' ' | Where-Object -FilterScript { $_ -and $script:Stacks.Contains($_) }) }
+function Get-GroupState([string]$g) { $ks = Get-GroupKeys $g; $n = @($ks | Where-Object -FilterScript { $script:Sel[$_] }).Count; return @{ On = $n; Total = $ks.Count } }
 function Get-GroupMark([string]$g) { $s = Get-GroupState $g; if ($s.On -eq $s.Total) { 'x' } elseif ($s.On -eq 0) { ' ' } else { '~' } }
 function Switch-Group([string]$g) { $v = ((Get-GroupMark $g) -ne 'x'); foreach ($k in (Get-GroupKeys $g)) { $script:Sel[$k] = $v } }
 function Test-AllSelected { foreach ($k in $script:Stacks.Keys) { if (-not $script:Sel[$k]) { return $false } }; return $true }
-function Get-SelectedCount { @($script:Stacks.Keys | Where-Object { $script:Sel[$_] }).Count }
+function Get-SelectedCount { @($script:Stacks.Keys | Where-Object -FilterScript { $script:Sel[$_] }).Count }
 function Get-ToolsSummary { if (Test-AllSelected) { "Full package ($(T 'все' 'all') $(Get-SelectedCount)) + $(T 'базовая группа' 'base group')" } else { "$(T 'выбрано' 'selected') $(Get-SelectedCount) / $($script:Stacks.Count) + $(T 'базовая группа' 'base group')" } }
 
 function Show-GroupScreen([string]$g) {
@@ -253,9 +253,9 @@ function Show-GroupScreen([string]$g) {
     while ($true) {
         Show-Header 3 "$(T "Инструменты" "Tools") · $(Get-GroupLabel $g)"
         $st = Get-GroupState $g
-        Write-Host ("  [{0}] {3} ({1}/{2})   " -f (Get-GroupMark $g), $st.On, $st.Total, (T 'Все в группе' 'All in group')) -NoNewline
+        Write-Host -Object ("  [{0}] {3} ({1}/{2})   " -f (Get-GroupMark $g), $st.On, $st.Total, (T 'Все в группе' 'All in group')) -NoNewline
         Write-Hint (T '«a» — отметить/снять все' '«a» — select/clear all')
-        Write-Host ''
+        Write-Host -Object ''
         $colw = (Get-Width) - 6; $two = ((Get-Width) -ge 96); if ($two) { $colw = [int][Math]::Floor(((Get-Width) - 8) / 2) }
         $step = if ($two) { 2 } else { 1 }
         for ($i = 0; $i -lt $keys.Count; $i += $step) {
@@ -264,14 +264,14 @@ function Show-GroupScreen([string]$g) {
                 $m = if ($script:Sel[$keys[$n]]) { 'x' } else { ' ' }
                 $line += ('  {0,2}) [{1}] ' -f ($n + 1), $m) + (Get-Pad (Get-StackLabel $keys[$n]) ($colw - 10))
             }
-            Write-Host $line
+            Write-Host -Object $line
         }
-        Write-Host ''; Write-Rule
+        Write-Host -Object ''; Write-Rule
         Write-Hint (T 'Номер — переключить (можно несколько через пробел) · a — все в группе · Enter — назад к группам' 'Number — toggle (several separated by spaces) · a — whole group · Enter — back to groups')
-        if (@($keys | Where-Object { Test-HasVers $_ }).Count) { Write-Hint (T 'vN — выбрать версии (Python, Node.js, JDK, Go, .NET)' 'vN — choose versions (Python, Node.js, JDK, Go, .NET)') }
-        $line = (Read-Host ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
+        if (@($keys | Where-Object -FilterScript { Test-HasVers $_ }).Count) { Write-Hint (T 'vN — выбрать версии (Python, Node.js, JDK, Go, .NET)' 'vN — choose versions (Python, Node.js, JDK, Go, .NET)') }
+        $line = (Read-Host -Prompt ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
         if (-not $line.Trim()) { return }
-        foreach ($t in ($line -split '\s+' | Where-Object { $_ })) {
+        foreach ($t in ($line -split '\s+' | Where-Object -FilterScript { $_ })) {
             if ($t -in 'a', 'A', 'ф', 'Ф') { Switch-Group $g }
             elseif ($t -match '^[vVмМ](\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le $keys.Count -and (Test-HasVers $keys[[int]$Matches[1] - 1])) { Show-VersionScreen $keys[[int]$Matches[1] - 1] }
             elseif ($t -match '^\d+$' -and [int]$t -ge 1 -and [int]$t -le $keys.Count) { $k = $keys[[int]$t - 1]; $script:Sel[$k] = -not $script:Sel[$k] }
@@ -283,20 +283,20 @@ function Select-Tools {
     $names = @($script:Groups.Keys); $msg = ''
     while ($true) {
         Show-Header 3 (T 'Набор инструментов' 'Tool set')
-        Write-Host '  [x] ' -NoNewline -ForegroundColor DarkGray; Write-Host (T 'Базовая группа' 'Base group') -NoNewline; Write-Host (' — ' + (T 'Git, jq, CMake, Python, установка раннера (заблокирована)' 'Git, jq, CMake, Python, runner install (locked)')) -ForegroundColor DarkGray
+        Write-Host -Object '  [x] ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object (T 'Базовая группа' 'Base group') -NoNewline; Write-Host -Object (' — ' + (T 'Git, jq, CMake, Python, установка раннера (заблокирована)' 'Git, jq, CMake, Python, runner install (locked)')) -ForegroundColor DarkGray
         $m = if (Test-AllSelected) { 'x' } else { ' ' }
-        Write-Host ("   0) [{0}] Full package — {3}  ({4} {1}/{2})" -f $m, (Get-SelectedCount), $script:Stacks.Count, (T 'все группы целиком' 'all groups'), (T 'выбрано' 'selected'))
-        Write-Host ''
+        Write-Host -Object ("   0) [{0}] Full package — {3}  ({4} {1}/{2})" -f $m, (Get-SelectedCount), $script:Stacks.Count, (T 'все группы целиком' 'all groups'), (T 'выбрано' 'selected'))
+        Write-Host -Object ''
         for ($i = 0; $i -lt $names.Count; $i++) {
             $s = Get-GroupState $names[$i]
-            Write-Host ("  {0,2}) [{1}] {2} ({3}/{4})" -f ($i + 1), (Get-GroupMark $names[$i]), (Get-Pad (Get-GroupLabel $names[$i]) 26), $s.On, $s.Total)
+            Write-Host -Object ("  {0,2}) [{1}] {2} ({3}/{4})" -f ($i + 1), (Get-GroupMark $names[$i]), (Get-Pad (Get-GroupLabel $names[$i]) 26), $s.On, $s.Total)
         }
-        Write-Host ''; Write-Rule
+        Write-Host -Object ''; Write-Rule
         Write-Hint (T 'N — открыть группу · tN — отметить/снять группу целиком · 0 — Full package · Enter — продолжить' 'N — open group · tN — toggle whole group · 0 — Full package · Enter — continue')
         if ($msg) { Write-Warn $msg; $msg = '' }
-        $line = (Read-Host ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
+        $line = (Read-Host -Prompt ("› " + (T 'Выбор' 'Choice'))) -replace ',', ' '
         if (-not $line.Trim()) { break }
-        foreach ($t in ($line -split '\s+' | Where-Object { $_ })) {
+        foreach ($t in ($line -split '\s+' | Where-Object -FilterScript { $_ })) {
             if ($t -eq '0') { $v = -not (Test-AllSelected); foreach ($k in $script:Stacks.Keys) { $script:Sel[$k] = $v } }
             elseif ($t -match '^[tTтТ](\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le $names.Count) { Switch-Group $names[[int]$Matches[1] - 1] }
             elseif ($t -match '^\d+$' -and [int]$t -ge 1 -and [int]$t -le $names.Count) { Show-GroupScreen $names[[int]$t - 1] }
@@ -309,10 +309,10 @@ function Select-Tools {
 
 # ───────────────────────── общий интерфейс шагов: TUI или «вопрос — ответ» ─────────────────────────
 $script:TuiSteps = $script:StepNames
-$script:UiInfo = New-Object System.Collections.Generic.List[string]   # абзацы над списком/формой следующего экрана
+$script:UiInfo = New-Object -TypeName System.Collections.Generic.List[string]   # абзацы над списком/формой следующего экрана
 # Шаг: '2' — новый экран с полосой шагов; '=2' — в обычном режиме продолжение того же экрана (подзаголовок)
 function Show-PlainHead([string]$Step, [string]$Title) {
-    if ($Step.StartsWith('=')) { Write-Host ''; Write-Host $Title -ForegroundColor White } else { Show-Header ([int]$Step) $Title }
+    if ($Step.StartsWith('=')) { Write-Host -Object ''; Write-Host -Object $Title -ForegroundColor White } else { Show-Header ([int]$Step) $Title }
     foreach ($l in $script:UiInfo) { Write-Hint $l }
     $script:UiInfo.Clear()
 }
@@ -332,12 +332,12 @@ function Invoke-Menu([string]$Step, [string]$Title, [string]$Default, [string[]]
     foreach ($it in $Items) {
         $p = $it.Split('|')
         if ($p.Count -gt 3 -and $p[3] -eq 'off') { continue }
-        if ($p[0] -eq '-') { Write-Host $p[1] -ForegroundColor White; continue }
+        if ($p[0] -eq '-') { Write-Host -Object $p[1] -ForegroundColor White; continue }
         $valid += $p[0]
         $note = ''; if ($p.Count -gt 2 -and $p[2]) { $note = " ($($p[2]))" }
-        Write-Host "  $($p[0])) $($p[1])$note"
+        Write-Host -Object "  $($p[0])) $($p[1])$note"
     }
-    if (-not $Step.StartsWith('=')) { Write-Host ''; Write-Rule }
+    if (-not $Step.StartsWith('=')) { Write-Host -Object ''; Write-Rule }
     while ($true) {
         if ($Default) { $c = Read-Value (T 'Выбор' 'Choice') $Default } else { $c = Read-Value (T 'Выбор' 'Choice') -Required }
         if ($valid -contains $c) { $script:MenuKey = $c; return $true }
@@ -361,7 +361,7 @@ function Invoke-Form([string]$Step, [string]$Title) {
                 'text' { $x.Value = Read-Value $x.Label ([string]$x.Value) -Required:$x.Required }
                 'secret' {
                     if ($x.Required) { $x.Value = Read-Secret $x.Label }
-                    else { $x.Value = ConvertTo-Plain (Read-Host "› $($x.Label) $(T '(ввод скрыт, Enter — пропустить)' '(input hidden, Enter to skip)')" -AsSecureString) }
+                    else { $x.Value = ConvertTo-Plain (Read-Host -Prompt "› $($x.Label) $(T '(ввод скрыт, Enter — пропустить)' '(input hidden, Enter to skip)')" -AsSecureString) }
                 }
                 'name' { $x.Value = Read-RunnerName $x.Label }
                 'bool' { $x.Value = Read-YesNo $x.Label ([bool]$x.Value) }
@@ -403,7 +403,7 @@ function Invoke-HelperTask([string]$Title, [string]$Code, [scriptblock]$Plain) {
 # ───────────────────────── инструменты: дерево групп (TUI) ─────────────────────────
 $script:Exp = @{}; $script:ExpK = @{}   # ExpK — раскрытые списки версий у стеков
 function Update-ToolRows {
-    $rows = New-Object System.Collections.Generic.List[string]
+    $rows = New-Object -TypeName System.Collections.Generic.List[string]
     $rows.Add('base'); $rows.Add('full')
     foreach ($g in $script:Groups.Keys) {
         $rows.Add("g:$g")
@@ -586,7 +586,7 @@ function Read-NewUser {
 }
 # Существующий локальный пользователь: в TUI — список, в обычном режиме — номер или имя
 function Select-ExistingUser {
-    $names = @(Get-LocalUser -ErrorAction SilentlyContinue | Where-Object { $_.Enabled } | ForEach-Object { $_.Name })
+    $names = @(Get-LocalUser -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.Enabled } | ForEach-Object -Process { $_.Name })
     if ($script:Tui) {
         $items = @(for ($i = 0; $i -lt $names.Count; $i++) { "$($i + 1)|$($names[$i])||" }) + @("m|$(T 'Ввести имя вручную (можно DOMAIN\user)…' 'Enter a name manually (DOMAIN\user allowed)…')||")
         if (-not (Invoke-Menu '2' (T 'Существующие пользователи' 'Existing users') '1' $items)) { return $null }
@@ -596,8 +596,8 @@ function Select-ExistingUser {
         return [string](Get-FieldValue 0)
     }
     if ($names.Count) {
-        Write-Host ''; Write-Host (T 'Существующие пользователи:' 'Existing users:') -ForegroundColor White
-        for ($i = 0; $i -lt $names.Count; $i++) { Write-Host ("  {0,2}) {1}" -f ($i + 1), $names[$i]) }
+        Write-Host -Object ''; Write-Host -Object (T 'Существующие пользователи:' 'Existing users:') -ForegroundColor White
+        for ($i = 0; $i -lt $names.Count; $i++) { Write-Host -Object ("  {0,2}) {1}" -f ($i + 1), $names[$i]) }
         Write-Hint (T 'Номер из списка или имя пользователя (можно DOMAIN\user).' 'A number from the list or a user name (DOMAIN\user is allowed).')
     }
     $u = Read-Value (T 'Пользователь' 'User') $(if ($names.Count) { $names[0] } else { '' }) -Required
@@ -610,7 +610,7 @@ function Step-User([hashtable]$p) {
     $cur = "$env:USERDOMAIN\$env:USERNAME"
     :userLoop while ($true) {
         $w.UserKind = 'system'; $p.Remove('ServiceUser')
-        Remove-Item Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue
+        Remove-Item -Path Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue
         $ok = Invoke-Menu '=2' (T 'Пользователь (учётная запись службы), от которого работает раннер' 'User (service account) the runner runs as') '1' @(
             "1|$(T 'Системная учётная запись' 'System account')|$(T 'по умолчанию, пароль не нужен' 'default, no password needed')|",
             "2|$(T 'Текущий пользователь' 'Current user'): $cur||",
@@ -695,7 +695,7 @@ function Step-Place {
                 $s = 2
             }
             2 {
-                $profile_ = if ($r.ServiceUser) { Join-Path "$env:SystemDrive\Users" ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
+                $profile_ = if ($r.ServiceUser) { Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
                 $script:UiInfo.Add((T 'В Docker-режиме файлы лежат в подпапке docker.' 'In Docker mode the files are in the docker subfolder.'))
                 $rp = $w.Repo
                 if (-not (Invoke-Menu '=2' (T 'Каталог раннера' 'Runner directory') $(if ($rp) { 'r' } else { '1' }) @(
@@ -783,10 +783,10 @@ function Step-RegisterRepo {
             }
             if ($kind -ne 'reg') { $e = Test-ForgeAccess $rp.Plat $rp.Server $rp.Path; if ($e) { $script:FormErr = $e; $script:FormFocus = 0; return $false } }
             return $true
-        } finally { Remove-Item Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue }
+        } finally { Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue }
     }
     if (-not (Invoke-Form '4' "$(T 'Доступ к репозиторию' 'Repository access') · $($rp.Path)")) { return $false }
-    Remove-Item Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
+    Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
     if (Get-FieldValue 0) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 0) }
     if (Get-FieldValue 1) { $env:RUNNER_TOKEN = [string](Get-FieldValue 1) }
     $p = @{ Repo = $w.RepoRef; Name = $rp.Name }   # URL, папку и площадку выводит сам скрипт из -Repo
@@ -807,7 +807,7 @@ function Step-RegisterRepo {
 # Шаг 4: регистрация (токен вводится здесь, скрыто). $false — назад.
 function Step-Register {
     if ($script:W.Repo) { return (Step-RegisterRepo) }
-    Remove-Item Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue
+    Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue
     $w = $script:W; $old = $w.Reg; if (-not $old) { $old = @{} }
     $docker = ($w.Place.Mode -eq 'Docker')
     $lin = $docker -and ($w.Place.ContainerOs -ne 'Windows')   # docker.sock есть только у Linux-контейнеров
@@ -910,7 +910,7 @@ function Get-TokenDesc {
 # Строки сводки
 function Get-SummaryRows {
     $w = $script:W; $names = @{ '1' = 'GitHub Actions'; '2' = 'GitLab Runner'; '3' = 'Gitea / Forgejo' }
-    $rows = New-Object System.Collections.Generic.List[object]
+    $rows = New-Object -TypeName System.Collections.Generic.List[object]
     switch ($w.Action) {
         'prepare' { $rows.Add(@((T 'Действие' 'Action'), (T 'Подготовка окружения' 'Environment preparation'))); $rows.Add(@((T 'Инструменты' 'Tools'), (Get-ToolsSummary))) }
         'remove' {
@@ -956,7 +956,7 @@ function Step-Summary {
     } else {
         Show-Header 5 (T 'Проверьте параметры' 'Review the settings')
         foreach ($r in $rows) { Write-Row $r[0] ([string]$r[1]) }
-        Write-Host ''; Write-Rule
+        Write-Host -Object ''; Write-Rule
         Write-Hint (T 'Enter — запустить · 2 — пользователь/каталог · 3 — инструменты · 4 — токен/регистрация · 1 — начать заново · 0 — отмена' 'Enter — run · 2 — user/directory · 3 — tools · 4 — token/registration · 1 — start over · 0 — cancel')
         $c = Read-Value (T 'Выбор' 'Choice') (T 'запустить' 'run')
         if ($c -match '^(запустить|run|y|Y|д|Д)$') { $c = 'r' }
@@ -976,39 +976,39 @@ function Invoke-WslSetup {
     if (-not $script:Tui) { Show-Header 0 (T 'Раннер внутри WSL' 'Runner inside WSL') }
     $after = T 'После перезагрузки и первого запуска Ubuntu запустите это меню снова.' 'After rebooting and the first Ubuntu launch, run this menu again.'
     if (-not (Test-WslInstalled)) {
-        if (Invoke-Confirm (T 'WSL не установлен' 'WSL is not installed') (T 'WSL не установлен. Установить сейчас (wsl --install -d Ubuntu, потребуется перезагрузка)?' 'WSL is not installed. Install it now (wsl --install -d Ubuntu, a reboot is required)?') $true) {
-            [void](Invoke-HelperTask (T 'Установка WSL' 'Installing WSL') "if (-not (Install-Wsl)) { throw 'WSL не установлен' }`nif (Get-Command wsl.exe -ErrorAction SilentlyContinue) { [void](Install-WslDistro 'Ubuntu') }" { if ((Install-Wsl) -and (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { [void](Install-WslDistro 'Ubuntu') }; $true })
+        if (Invoke-Confirm (T 'WSL не установлен' 'WSL is not installed') (T 'WSL не установлен. Установить сейчас (wsl --install --distribution Ubuntu, потребуется перезагрузка)?' 'WSL is not installed. Install it now (wsl --install --distribution Ubuntu, a reboot is required)?') $true) {
+            [void](Invoke-HelperTask (T 'Установка WSL' 'Installing WSL') "if (-not (Install-Wsl)) { throw 'WSL не установлен' }`nif (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { [void](Install-WslDistro -Name 'Ubuntu') }" { if ((Install-Wsl) -and (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue)) { [void](Install-WslDistro 'Ubuntu') }; $true })
             Show-Note 'WSL' @($after)
         } else { Show-Note 'WSL' @($script:WslInstallHint) }
         return
     }
     $old = [Console]::OutputEncoding
-    try { [Console]::OutputEncoding = [Text.Encoding]::Unicode; $distros = @(wsl.exe -l -q | ForEach-Object { ($_ -replace "`0", '').Trim() } | Where-Object { $_ }) } finally { [Console]::OutputEncoding = $old }
-    $distros = @($distros | Where-Object { $_ -notmatch '^docker-desktop' })
+    try { [Console]::OutputEncoding = [Text.Encoding]::Unicode; $distros = @(wsl.exe --list --quiet | ForEach-Object -Process { ($_ -replace "`0", '').Trim() } | Where-Object -FilterScript { $_ }) } finally { [Console]::OutputEncoding = $old }
+    $distros = @($distros | Where-Object -FilterScript { $_ -notmatch '^docker-desktop' })
     if (-not $distros.Count) {
         if (Invoke-Confirm (T 'Нет дистрибутивов' 'No distributions') (T 'Нет установленных дистрибутивов WSL. Установить Ubuntu сейчас?' 'No WSL distributions are installed. Install Ubuntu now?') $false) {
             [void](Invoke-HelperTask (T 'Установка Ubuntu' 'Installing Ubuntu') "if (-not (Install-WslDistro 'Ubuntu')) { throw 'Ubuntu не установлена' }" { Install-WslDistro 'Ubuntu' })
             Show-Note 'WSL' @($after)
-        } else { Show-Note 'WSL' @((T 'Вручную: wsl --install -d Ubuntu (потребуется перезагрузка и первый запуск Ubuntu).' 'Manually: wsl --install -d Ubuntu (reboot and first Ubuntu launch required).')) }
+        } else { Show-Note 'WSL' @((T 'Вручную: wsl --install --distribution Ubuntu (потребуется перезагрузка и первый запуск Ubuntu).' 'Manually: wsl --install --distribution Ubuntu (reboot and first Ubuntu launch required).')) }
         return
     }
     $script:UiInfo.Add((T 'Если в дистрибутиве выключен systemd, мастер включит его в /etc/wsl.conf и попросит выполнить wsl --shutdown.' 'If systemd is disabled in the distribution, the wizard will enable it in /etc/wsl.conf and ask you to run wsl --shutdown.'))
     $items = @(for ($i = 0; $i -lt $distros.Count; $i++) { "$($i + 1)|$($distros[$i])||" })
     if (-not (Invoke-Menu '1' (T 'Дистрибутивы WSL' 'WSL distributions') '1' $items)) { return }
     $d = $distros[[int]$script:MenuKey - 1]
-    $linuxMenu = (& wsl.exe -d $d -u root -- wslpath -a ("$PSScriptRoot\..\menu-linux.sh" -replace '\\', '/')).Trim()
+    $linuxMenu = (& wsl.exe --distribution $d --user root -- wslpath -a ("$PSScriptRoot\..\menu-linux.sh" -replace '\\', '/')).Trim()
     if (-not $linuxMenu) { Stop-Tui; throw (T 'Не удалось получить путь к menu-linux.sh внутри WSL' 'Could not get the path of menu-linux.sh inside WSL') }
     Stop-Tui   # дальше консоль принадлежит Linux-меню
     Write-Step (T "Запускаю Linux-меню в $d" "Starting the Linux menu in $d")
     # Start-Process -NoNewWindow: wsl.exe получает саму консоль (не перехваченный вывод), и Linux-меню включает свой полноэкранный режим
-    $wslArgs = '-d "{0}" -u root -- env MENU_LANG={1} bash "{2}"' -f $d, $script:Lang, $linuxMenu
+    $wslArgs = '--distribution "{0}" --user root -- env MENU_LANG={1} bash "{2}"' -f $d, $script:Lang, $linuxMenu
     $code = (Start-Process -FilePath 'wsl.exe' -ArgumentList $wslArgs -NoNewWindow -Wait -PassThru).ExitCode
     if ($code -eq 4) {
         if (Read-YesNo (T 'Перезапустить WSL сейчас (wsl --shutdown), чтобы включить systemd?' 'Restart WSL now (wsl --shutdown) to enable systemd?') $true) { wsl.exe --shutdown; Write-Step (T 'WSL остановлен. Запустите пункт «Раннер внутри WSL» снова.' 'WSL has been stopped. Run the "Runner inside WSL" option again.') }
         return
     }
     if (Read-YesNo (T "WSL останавливается без активных процессов. Создать задачу автозапуска, которая держит $d запущенным (при входе в Windows)?" "WSL stops when it has no active processes. Create a logon task that keeps $d running?")) {
-        $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-WindowStyle Hidden -NoProfile -Command `"wsl.exe -d '$d' -u root -- sleep infinity`""
+        $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-WindowStyle Hidden -NoProfile -Command `"wsl.exe --distribution '$d' --user root -- sleep infinity`""
         $trg = New-ScheduledTaskTrigger -AtLogOn -User "$env:USERDOMAIN\$env:USERNAME"
         $set = New-ScheduledTaskSettingsSet -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero)
         Register-ScheduledTask -TaskName "WSL-keepalive-$d" -Action $act -Trigger $trg -Settings $set -Force | Out-Null
@@ -1044,8 +1044,8 @@ function Invoke-Wizard {
                 Step-Summary
                 switch ($script:SumChoice) {
                     'run' { $script:Go = $true; return }
-                    'cancel' { Stop-Tui; Write-Host (T 'Отменено.' 'Cancelled.'); return }
-                    'restart' { Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue; $st = 'platform' }
+                    'cancel' { Stop-Tui; Write-Host -Object (T 'Отменено.' 'Cancelled.'); return }
+                    'restart' { Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue; $st = 'platform' }
                     'back' { $edit = $true; $st = switch ($w.Action) { 'install' { 'register' } 'remove' { if ($w.Sys -eq '1') { 'remtoken' } else { 'place' } } default { 'tools' } } }
                     { $_ -in 'place', 'tools', 'register', 'remtoken' } { $edit = $true; $st = $script:SumChoice }
                 }
@@ -1058,7 +1058,7 @@ function Invoke-Wizard {
 # Обычный режим: как раньше, вывод скриптов идёт прямо в консоль
 function Invoke-Plan {
     $w = $script:W
-    function Stage([string]$t) { Write-Host ''; Write-Host "━━ $t ━━" -ForegroundColor Green }
+    function Stage([string]$t) { Write-Host -Object ''; Write-Host -Object "━━ $t ━━" -ForegroundColor Green }
     if ($w.Action -eq 'prepare') { Stage (T 'Подготовка окружения' 'Environment preparation'); $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea; return }
     if ($w.Action -eq 'remove') {
         Assert-Placement $w.Place; Stage (T 'Удаление раннера' 'Removing the runner')
@@ -1071,7 +1071,7 @@ function Invoke-Plan {
     foreach ($k in $w.Reg.Keys) { $p[$k] = $w.Reg[$k] }
     if ($w.UserKind -eq 'new') {
         Stage (T "Создание пользователя $($w.NewName)" "Creating user $($w.NewName)")
-        $sec = ConvertTo-SecureString $w.NewPassword -AsPlainText -Force
+        $sec = ConvertTo-SecureString -String $w.NewPassword -AsPlainText -Force
         New-RunnerUser $w.NewName $sec $w.NewAdmin $w.NewDocker
         if (-not (Test-WindowsLogon $p.ServiceUser $w.NewPassword)) { throw (T "Созданный пользователь $($p.ServiceUser) не может войти" "The created user $($p.ServiceUser) cannot log in") }
         Write-Step (T "Вход от имени $($p.ServiceUser) проверен" "Login as $($p.ServiceUser) verified")
@@ -1085,7 +1085,7 @@ function Invoke-Plan {
         $existing = Find-ExistingRunner $w.Plat $p.Dir $p.Folder $p.ServiceUser
         if (-not $existing) { break }
         Write-Warn (T "Раннер с таким именем и площадкой уже существует: $existing" "A runner with this name and platform already exists: $existing")
-        Write-Host (T '  1) Выбрать другое имя' '  1) Choose another name'); Write-Host (T '  2) Удалить текущий раннер и установить заново' '  2) Remove the current runner and reinstall'); Write-Host (T '  0) Выход' '  0) Exit')
+        Write-Host -Object (T '  1) Выбрать другое имя' '  1) Choose another name'); Write-Host -Object (T '  2) Удалить текущий раннер и установить заново' '  2) Remove the current runner and reinstall'); Write-Host -Object (T '  0) Выход' '  0) Exit')
         switch (Read-Value (T 'Выбор' 'Choice') -Required) {
             '1' { $p.Remove('Dir'); $p.Folder = Read-RunnerName (T 'Новое имя — строчная латиница, цифры, тире' 'New name — lowercase Latin letters, digits, dashes'); if ($w.Repo) { $p.Name = $p.Folder } }
             '2' {
@@ -1093,7 +1093,7 @@ function Invoke-Plan {
                 $rm = @{ Action = 'Remove' }
                 foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
                 $saved = $env:RUNNER_TOKEN
-                if (Test-AutoRemoveToken) { Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue; $rm.Repo = $w.RepoRef }
+                if (Test-AutoRemoveToken) { Remove-Item -Path Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue; $rm.Repo = $w.RepoRef }
                 elseif ($w.Sys -eq '1') { $env:RUNNER_TOKEN = Read-Secret (T 'Remove-токен GitHub для удаления текущего раннера' 'GitHub remove token to delete the current runner') }
                 try { & "$WinDir\$($w.Script)" @rm } finally { $env:RUNNER_TOKEN = $saved }
             }
@@ -1151,7 +1151,7 @@ function Invoke-PlanTui {
         $nameQ = $w.NewName -replace "'", "''"; $userQ = $p.ServiceUser -replace "'", "''"
         $code = @"
 . '$($script:WinDirQ)\Common.ps1'
-`$sec = ConvertTo-SecureString `$env:RS_NEW_PW -AsPlainText -Force
+`$sec = ConvertTo-SecureString -String `$env:RS_NEW_PW -AsPlainText -Force
 New-RunnerUser '$nameQ' `$sec `$$($w.NewAdmin.ToString().ToLower()) `$$($w.NewDocker.ToString().ToLower())
 if (-not (Test-WindowsLogon '$userQ' `$env:RS_NEW_PW)) { throw '$(T "Созданный пользователь не может войти" "The created user cannot log in")' }
 Write-Step '$(T "Вход проверен" "Login verified")'
@@ -1184,7 +1184,7 @@ Write-Step '$(T "Вход проверен" "Login verified")'
                 $rm = @{ Action = 'Remove' }
                 foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
                 $saved = $env:RUNNER_TOKEN
-                if (Test-AutoRemoveToken) { Remove-Item Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue; $rm.Repo = $w.RepoRef }
+                if (Test-AutoRemoveToken) { Remove-Item -Path Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue; $rm.Repo = $w.RepoRef }
                 elseif ($w.Sys -eq '1') {
                     $t = Read-RemoveToken (T 'Remove-токен для удаления текущего раннера' 'Remove token to delete the current runner')
                     if (-not $t) { return (Complete-Tui $false) }
@@ -1214,6 +1214,6 @@ try {
     throw
 } finally {
     Stop-Tui
-    Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN, Env:\RS_NEW_PW -ErrorAction SilentlyContinue   # не оставляем секреты в сессии
+    Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN, Env:\RS_NEW_PW -ErrorAction SilentlyContinue   # не оставляем секреты в сессии
 }
 exit $rc

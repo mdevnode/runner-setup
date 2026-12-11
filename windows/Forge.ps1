@@ -27,10 +27,10 @@ function Get-RepoPlatByHost([string]$HostName) {
 }
 # Площадка по ответу API (свой сервер с «безликим» именем)
 function Get-RepoPlatByProbe([string]$Server) {
-    try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 "$Server/api/v1/version"; if ($r.Content -match '"version"') { return 'gitea' } } catch { }
-    try { $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 "$Server/api/v4/version"; return 'gitlab' }
+    try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 -Uri "$Server/api/v1/version"; if ($r.Content -match '"version"') { return 'gitea' } } catch { }
+    try { $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 -Uri "$Server/api/v4/version"; return 'gitlab' }
     catch { if ($_.Exception.Response -and [int]$_.Exception.Response.StatusCode -eq 401) { return 'gitlab' } }
-    try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 "$Server/api/v3/meta"; if ($r.Content -match 'installed_version') { return 'github' } } catch { }
+    try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 -Uri "$Server/api/v3/meta"; if ($r.Content -match 'installed_version') { return 'github' } } catch { }
     return ''
 }
 
@@ -59,7 +59,7 @@ function ConvertFrom-RepoRef([string]$Ref, [string]$Hint = '') {
         $hostName = @{ github = 'github.com'; gitlab = 'gitlab.com'; gitea = 'gitea.com' }[$o.Plat]
     }
     if ($o.Plat -notin 'github', 'gitlab', 'gitea') { $o.Err = "$(Get-ForgeText 'Неизвестная площадка' 'Unknown service'): $($o.Plat)"; return $o }
-    $seg = @($path -split '/' | Where-Object { $_ -ne '' })
+    $seg = @($path -split '/' | Where-Object -FilterScript { $_ -ne '' })
     if ($seg.Count -lt 2) { $o.Err = $(if ($o.Plat -eq 'gitlab') { Get-ForgeText 'Нужен путь вида группа/проект' 'A path of the form group/project is needed' } else { Get-ForgeText 'Нужен путь вида владелец/репозиторий' 'A path of the form owner/repo is needed' }); return $o }
     if ($o.Plat -ne 'gitlab') { $path = "$($seg[0])/$($seg[1])"; if ($path.EndsWith('.git')) { $path = $path.Substring(0, $path.Length - 4) } } else { $path = $seg -join '/' }
     if ($path -cnotmatch '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$') { $o.Err = "$(Get-ForgeText 'Недопустимые символы в пути репозитория' 'Invalid characters in the repository path'): $path"; return $o }
@@ -102,7 +102,7 @@ function Get-ForgeHttpError($R) {
     }
 }
 function Test-GhLoggedIn([string]$Server) {
-    if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { return $false }
+    if (-not (Get-Command -Name gh -ErrorAction SilentlyContinue)) { return $false }
     & gh auth status --hostname (Get-GhHost $Server) *> $null
     return ($LASTEXITCODE -eq 0)
 }
@@ -180,7 +180,7 @@ function Remove-ForgeRunner([string]$Plat, [string]$Server, [string]$Path, [stri
     $r = Invoke-ForgeApi GET "${base}?per_page=100" $sch
     if (-not $r.Body) { return $false }
     $list = if ($r.Body.runners) { $r.Body.runners } else { $r.Body }
-    $x = @($list | Where-Object { $_.name -eq $Name }) | Select-Object -First 1
+    $x = @($list | Where-Object -FilterScript { $_.name -eq $Name }) | Select-Object -First 1
     if (-not $x) { return $false }
     $d = Invoke-ForgeApi DELETE "$base/$($x.id)" $sch
     return ($d.Code -ge 200 -and $d.Code -lt 300)

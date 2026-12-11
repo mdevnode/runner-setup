@@ -60,11 +60,11 @@ if ($Azdevops) { $Azure = $true }
 # ── несколько версий рядом: списки, версия по умолчанию ──
 function ConvertTo-VersionKey([string]$v) { $p = @($v -split '\.'); while ($p.Count -lt 3) { $p += '0' }; [version](($p[0..2]) -join '.') }
 function Get-VersionList($Given, [string]$Default, [string]$Flag, [string]$Extra = '') {
-    $l = @(@($Given) | ForEach-Object { "$_" -split '[,\s]+' } | Where-Object { $_ })
+    $l = @(@($Given) | ForEach-Object -Process { "$_" -split '[,\s]+' } | Where-Object -FilterScript { $_ })
     if (-not $l.Count -and $Default) { $l = @($Default -split ',') }
     if ($Extra) { $l += $Extra }
     foreach ($v in $l) { if ($v -notmatch '^\d+(\.\d+)*$') { throw "-$Flag`: $(L 'неверная версия' 'invalid version') '$v' ($(L 'пример' 'example'): 3.9,3.12)" } }
-    return ,@($l | Select-Object -Unique | Sort-Object { ConvertTo-VersionKey $_ })
+    return ,@($l | Select-Object -Unique | Sort-Object -Property { ConvertTo-VersionKey $_ })
 }
 function Get-DefaultVersion([string[]]$List, [string]$Given, [string]$Preferred) {
     if ($Given) { return $Given }
@@ -83,14 +83,14 @@ if ($Pythons) { $PyList = Get-VersionList $PythonVersion '3.9,3.10,3.11,3.12,3.1
 if ($NodeVersion) { $NodeList = Get-VersionList $NodeVersion '' 'NodeVersion' $NodeDefault }
 if ($Jdks) { $JdkList = Get-VersionList $JavaVersion '8,11,17,21,25' 'JavaVersion' $JavaDefault }
 if ($GoVersion) { $GoList = Get-VersionList $GoVersion '' 'GoVersion' $GoDefault }
-if ($Dotnetall) { $DotnetList = @((Get-VersionList $DotnetVersion '8,9,10' 'DotnetVersion') | ForEach-Object { ($_ -split '\.')[0] } | Select-Object -Unique) }
+if ($Dotnetall) { $DotnetList = @((Get-VersionList $DotnetVersion '8,9,10' 'DotnetVersion') | ForEach-Object -Process { ($_ -split '\.')[0] } | Select-Object -Unique) }
 $PyDef = Get-DefaultVersion $PyList $PythonDefault '3.12'
 $NodeDef = Get-DefaultVersion $NodeList $NodeDefault '24'
 $JdkDef = Get-DefaultVersion $JdkList $JavaDefault '17'
 $GoDef = Get-DefaultVersion $GoList $GoDefault ''
 function Format-VersionTitle([string[]]$List, [string]$Def) { $t = $List -join ' '; if ($Def) { $t += " ($(L 'по умолчанию' 'default') $Def)" }; return $t }
 
-if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) {
     throw 'winget не найден. Установите «App Installer» из Microsoft Store (Windows 10 1809+ / Server 2025).'
 }
 
@@ -105,11 +105,11 @@ $script:TcArch = try { Get-RunnerArch } catch { 'x64' }
 $script:TcReady = $false
 function Initialize-ToolCache {
     if ($script:TcReady) { return }; $script:TcReady = $true
-    New-Item -ItemType Directory -Force $script:ToolCache | Out-Null
+    New-Item -ItemType Directory -Force -Path $script:ToolCache | Out-Null
     # раннер-служба получает переменные машины после перезапуска службы
     foreach ($n in 'AGENT_TOOLSDIRECTORY', 'RUNNER_TOOL_CACHE') { [Environment]::SetEnvironmentVariable($n, $script:ToolCache, 'Machine') }
 }
-function Test-ToolCache([string]$Tool, [string]$Ver) { Test-Path (Join-Path $script:ToolCache "$Tool\$Ver\$($script:TcArch).complete") }
+function Test-ToolCache([string]$Tool, [string]$Ver) { Test-Path -Path (Join-Path -Path $script:ToolCache -ChildPath "$Tool\$Ver\$($script:TcArch).complete") }
 function Remove-DirOrLink([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     $it = Get-Item -LiteralPath $Path -Force
@@ -119,22 +119,22 @@ function Remove-DirOrLink([string]$Path) {
 # Add-ToolCache Инструмент Версия Каталог [move|link] — положить каталог в кэш (link — junction на установленный каталог)
 function Add-ToolCache([string]$Tool, [string]$Ver, [string]$Src, [string]$Mode = 'move') {
     Initialize-ToolCache
-    $dst = Join-Path $script:ToolCache "$Tool\$Ver\$($script:TcArch)"
+    $dst = Join-Path -Path $script:ToolCache -ChildPath "$Tool\$Ver\$($script:TcArch)"
     Remove-DirOrLink $dst; Remove-Item -LiteralPath "$dst.complete" -Force -ErrorAction SilentlyContinue
-    New-Item -ItemType Directory -Force (Split-Path $dst) | Out-Null
+    New-Item -ItemType Directory -Force -Path (Split-Path -Path $dst) | Out-Null
     if ($Mode -eq 'link') { New-Item -ItemType Junction -Path $dst -Target $Src | Out-Null } else { Move-Item -LiteralPath $Src -Destination $dst }
-    New-Item -ItemType File -Force "$dst.complete" | Out-Null
+    New-Item -ItemType File -Force -Path "$dst.complete" | Out-Null
     Write-Step "$(L 'в кэше инструментов' 'in the tool cache'): $Tool $Ver → $dst"
 }
 # Поставить каталог первым в PATH машины, убрав из PATH прежние каталоги, подходящие под $DropPattern (другие версии того же инструмента)
 function Set-MachinePathFirst([string[]]$Dirs, [string]$DropPattern) {
-    $cur = @([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' | Where-Object { $_ -and $Dirs -notcontains $_ -and ($_ -notmatch $DropPattern) })
+    $cur = @([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' | Where-Object -FilterScript { $_ -and $Dirs -notcontains $_ -and ($_ -notmatch $DropPattern) })
     [Environment]::SetEnvironmentVariable('Path', ((@($Dirs) + $cur) -join ';'), 'Machine')
     $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
 }
 # Скачать zip и проверить SHA-256; распаковать во временный каталог; вернуть путь к единственному вложенному каталогу
 function Get-VerifiedZip([string]$Url, [string]$Sha, [string]$Name) {
-    $zip = Join-Path $env:TEMP "$Name.zip"; $x = Join-Path $env:TEMP "$Name-x"
+    $zip = Join-Path -Path $env:TEMP -ChildPath "$Name.zip"; $x = Join-Path -Path $env:TEMP -ChildPath "$Name-x"
     Save-File $Url $zip
     Assert-Sha256 $zip $Sha
     Remove-DirOrLink $x; Expand-Archive -LiteralPath $zip -DestinationPath $x -Force; Remove-Item -LiteralPath $zip -Force
@@ -143,8 +143,8 @@ function Get-VerifiedZip([string]$Url, [string]$Sha, [string]$Name) {
 }
 # Версия JDK для кэша, как у setup-java: 17.0.13+11 → 17.0.13-11, 1.8.0_432-b06 → 8.0.432-6
 function Get-JdkCacheVersion([string]$JdkDir) {
-    $rel = Join-Path $JdkDir 'release'
-    if (-not (Test-Path $rel)) { return '' }
+    $rel = Join-Path -Path $JdkDir -ChildPath 'release'
+    if (-not (Test-Path -Path $rel)) { return '' }
     $m = Select-String -LiteralPath $rel -Pattern '^JAVA_RUNTIME_VERSION="([^"]+)"' | Select-Object -First 1
     if (-not $m) { return '' }
     $r = $m.Matches[0].Groups[1].Value -replace '-LTS$', ''
@@ -156,7 +156,7 @@ function Get-JdkCacheVersion([string]$JdkDir) {
 $Base = $true
 Start-Plan $PSCommandPath
 if (Section 'Base' (L 'Базовый набор' 'Base set')) { foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
-    if (Get-Command git -ErrorAction SilentlyContinue) { Invoke-Cmd git lfs install --system } else { Write-Warn 'git lfs install не выполнен: git появится в PATH после перезапуска оболочки' }
+    if (Get-Command -Name git -ErrorAction SilentlyContinue) { Invoke-Cmd git lfs install --system } else { Write-Warn 'git lfs install не выполнен: git появится в PATH после перезапуска оболочки' }
 }
 if (Section 'BuildTools' 'Visual Studio 2022 Build Tools') { Install-Pkg 'Microsoft.VisualStudio.Locator'; Install-Pkg 'Microsoft.VisualStudio.2022.BuildTools' '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended' }
 if (Section 'Docker' 'Docker Desktop') {
@@ -171,23 +171,23 @@ if (Section 'Node' "Node.js $(if ($NodeList.Count) { Format-VersionTitle $NodeLi
     if (-not $NodeList.Count) { Install-Pkg 'OpenJS.NodeJS.LTS' }
     else {
         $na = $(if ($script:TcArch -eq 'arm64') { 'arm64' } else { 'x64' })
-        $idx = Invoke-RestMethod 'https://nodejs.org/dist/index.json'
+        $idx = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json'
         foreach ($v in $NodeList) {
-            $nv = (@($idx | Where-Object { $_.version.StartsWith("v$v.") }) | Select-Object -First 1).version
+            $nv = (@($idx | Where-Object -FilterScript { $_.version.StartsWith("v$v.") }) | Select-Object -First 1).version
             if (-not $nv) { Write-Warn "Node.js $v`: $(L 'версия не найдена на nodejs.org' 'version not found on nodejs.org')"; continue }
             $ver = $nv.TrimStart('v')
             if (Test-ToolCache 'node' $ver) { Write-Step "Node.js $nv`: $(L 'уже в кэше инструментов' 'already in the tool cache')" }
             else {
                 try {
                     $f = "node-$nv-win-$na.zip"
-                    $sha = ((Invoke-WebRequest "https://nodejs.org/dist/$nv/SHASUMS256.txt" -UseBasicParsing).Content -split "`n" | Where-Object { $_ -match "\s$([regex]::Escape($f))$" } | Select-Object -First 1) -replace '\s.*$', ''
+                    $sha = ((Invoke-WebRequest -Uri "https://nodejs.org/dist/$nv/SHASUMS256.txt" -UseBasicParsing).Content -split "`n" | Where-Object -FilterScript { $_ -match "\s$([regex]::Escape($f))$" } | Select-Object -First 1) -replace '\s.*$', ''
                     $dir = Get-VerifiedZip "https://nodejs.org/dist/$nv/$f" $sha "node-$ver"
                     Add-ToolCache 'node' $ver $dir
                 } catch { Write-Warn "Node.js $nv $(L 'не установился' 'failed to install'): $($_.Exception.Message)"; continue }
             }
             if ($v -eq $NodeDef) {
                 Write-Step "$(L 'Node.js по умолчанию' 'Default Node.js'): $nv"
-                Set-MachinePathFirst @((Join-Path $script:ToolCache "node\$ver\$($script:TcArch)")) '\\node\\[\d.]+\\(x64|arm64)\\?$'
+                Set-MachinePathFirst @((Join-Path -Path $script:ToolCache -ChildPath "node\$ver\$($script:TcArch)")) '\\node\\[\d.]+\\(x64|arm64)\\?$'
             }
         }
     }
@@ -196,15 +196,15 @@ if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
     if (-not $GoList.Count) { Install-Pkg 'GoLang.Go' }
     else {
         $ga = $(if ($script:TcArch -eq 'arm64') { 'arm64' } else { 'amd64' })
-        $gj = Invoke-RestMethod 'https://go.dev/dl/?mode=json&include=all'
+        $gj = Invoke-RestMethod -Uri 'https://go.dev/dl/?mode=json&include=all'
         foreach ($v in $GoList) {
-            $rel = @($gj | Where-Object { $_.stable -and ($_.version -eq "go$v" -or $_.version.StartsWith("go$v.")) }) | Select-Object -First 1
+            $rel = @($gj | Where-Object -FilterScript { $_.stable -and ($_.version -eq "go$v" -or $_.version.StartsWith("go$v.")) }) | Select-Object -First 1
             if (-not $rel) { Write-Warn "Go $v`: $(L 'версия не найдена на go.dev' 'version not found on go.dev')"; continue }
             $ver = $rel.version.Substring(2)
             if (Test-ToolCache 'go' $ver) { Write-Step "Go $ver`: $(L 'уже в кэше инструментов' 'already in the tool cache')" }
             else {
                 try {
-                    $file = @($rel.files | Where-Object { $_.filename -eq "$($rel.version).windows-$ga.zip" }) | Select-Object -First 1
+                    $file = @($rel.files | Where-Object -FilterScript { $_.filename -eq "$($rel.version).windows-$ga.zip" }) | Select-Object -First 1
                     if (-not $file) { throw "$($rel.version).windows-$ga.zip" }
                     $dir = Get-VerifiedZip "https://go.dev/dl/$($file.filename)" $file.sha256 "go-$ver"
                     Add-ToolCache 'go' $ver $dir
@@ -212,7 +212,7 @@ if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
             }
             if ($v -eq $GoDef) {
                 Write-Step "$(L 'Go по умолчанию' 'Default Go'): $ver"
-                Set-MachinePathFirst @((Join-Path $script:ToolCache "go\$ver\$($script:TcArch)\bin")) '\\go\\[\d.]+\\(x64|arm64)\\bin\\?$'
+                Set-MachinePathFirst @((Join-Path -Path $script:ToolCache -ChildPath "go\$ver\$($script:TcArch)\bin")) '\\go\\[\d.]+\\(x64|arm64)\\bin\\?$'
             }
         }
     }
@@ -221,8 +221,8 @@ if (Section 'Java' 'Temurin JDK 17 + Maven')       { Install-Pkg 'EclipseAdoptiu
 if (Section 'Dotnet' '.NET SDK 8')     { Install-Pkg 'Microsoft.DotNet.SDK.8'; Install-Pkg 'Microsoft.DotNet.Framework.DeveloperPack_4' }
 if (Section 'Rust' 'Rust (rustup)') {
     Install-Pkg 'Rustlang.Rustup'
-    $rustup = Join-Path $env:USERPROFILE '.cargo\bin\rustup.exe'
-    if (Test-Path $rustup) { Invoke-Cmd $rustup default stable; Invoke-Cmd $rustup component add clippy rustfmt }
+    $rustup = Join-Path -Path $env:USERPROFILE -ChildPath '.cargo\bin\rustup.exe'
+    if (Test-Path -Path $rustup) { Invoke-Cmd $rustup default stable; Invoke-Cmd $rustup component add clippy rustfmt }
     else { Write-Warn 'rustup не найден — после перезапуска оболочки: rustup default stable; rustup component add clippy rustfmt' }
 }
 if (Section 'Cloud' 'kubectl, Helm')      { Install-Pkg 'Kubernetes.kubectl'; Install-Pkg 'Helm.Helm' }
@@ -232,7 +232,7 @@ if (Section 'Gh' 'GitHub CLI')         { Install-Pkg 'GitHub.cli' }
 if (Section 'Utils' 'yq, shellcheck, zstd, aria2, OpenSSL, SWIG, NuGet')      { Install-Pkg 'MikeFarah.yq'; Install-Pkg 'koalaman.shellcheck'; Install-Pkg 'Meta.Zstandard'; Install-Pkg 'aria2.aria2'; Install-Pkg 'ShiningLight.OpenSSL.Light'; Install-Pkg 'SWIG.SWIG'; Install-Pkg 'Microsoft.NuGet' }
 if (Section 'Llvm' 'LLVM / Clang')       { Install-Pkg 'LLVM.LLVM' }
 if (Section 'Gradle' 'Gradle') {
-    if (-not (Get-Command java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' }
+    if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' }
     Install-Pkg 'Gradle.Gradle'
 }
 if (Section 'Podman' 'Podman')     { Install-Pkg 'RedHat.Podman' }
@@ -241,51 +241,51 @@ if (Section 'Gcloud' 'Google Cloud SDK')     { Install-Pkg 'Google.CloudSDK' }
 if (Section 'Mingw' 'MSYS2 + MinGW (gcc, gdb, make)') {
     Install-Pkg 'MSYS2.MSYS2'
     $bash = 'C:\msys64\usr\bin\bash.exe'
-    if (Test-Path $bash) { Invoke-Cmd $bash -lc 'pacman -S --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gdb make' }
+    if (Test-Path -Path $bash) { Invoke-Cmd $bash --login -c 'pacman --sync --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gdb make' }
     else { Write-Warn 'MSYS2 не найден в C:\msys64 — установите gcc вручную' }
 }
-if (Section 'Chocolatey' 'Chocolatey' -Present ([bool](Get-Command choco -ErrorAction SilentlyContinue))) {
+if (Section 'Chocolatey' 'Chocolatey' -Present ([bool](Get-Command -Name choco -ErrorAction SilentlyContinue))) {
     Write-Step 'Устанавливаю Chocolatey'
-    Set-ExecutionPolicy Bypass -Scope Process -Force
-    Invoke-Expression ((New-Object Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+    Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process -Force
+    Invoke-Expression -Command ((New-Object -TypeName Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
 }
 if (Section 'Pwsh' 'PowerShell 7 + Pester, PSScriptAnalyzer') {
     Install-Pkg 'Microsoft.PowerShell'
-    $pwshExe = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
-    if (Test-Path $pwshExe) {
+    $pwshExe = Join-Path -Path $env:ProgramFiles -ChildPath 'PowerShell\7\pwsh.exe'
+    if (Test-Path -Path $pwshExe) {
         Invoke-Cmd $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Pester,PSScriptAnalyzer -Repository PSGallery -Scope AllUsers -Force -SkipPublisherCheck'
     } else { Write-Warn 'pwsh.exe не найден — перезапустите оболочку и поставьте модули Pester и PSScriptAnalyzer вручную' }
 }
 if (Section 'Webdrivers' 'ChromeDriver, Geckodriver, EdgeDriver') {
     Write-Step 'Устанавливаю ChromeDriver и Geckodriver'
     $wd = 'C:\SeleniumWebDrivers'
-    $cdUrl = ((Invoke-RestMethod 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json').channels.Stable.downloads.chromedriver | Where-Object platform -eq 'win64').url
-    $zip = Join-Path $env:TEMP 'chromedriver.zip'; Save-File $cdUrl $zip
-    $tmp = Join-Path $env:TEMP 'chromedriver-x'; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-    Expand-Archive $zip -DestinationPath $tmp -Force
-    New-Item -ItemType Directory -Force "$wd\ChromeDriver", "$wd\GeckoDriver" | Out-Null
-    Copy-Item (Join-Path $tmp 'chromedriver-win64\chromedriver.exe') "$wd\ChromeDriver\" -Force
-    $gk = Invoke-RestMethod 'https://api.github.com/repos/mozilla/geckodriver/releases/latest'
-    $asset = $gk.assets | Where-Object name -like '*-win64.zip' | Select-Object -First 1
-    $gz = Join-Path $env:TEMP 'geckodriver.zip'; Save-File $asset.browser_download_url $gz
-    Expand-Archive $gz -DestinationPath "$wd\GeckoDriver" -Force
+    $cdUrl = ((Invoke-RestMethod -Uri 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json').channels.Stable.downloads.chromedriver | Where-Object -Property platform -eq -Value 'win64').url
+    $zip = Join-Path -Path $env:TEMP -ChildPath 'chromedriver.zip'; Save-File $cdUrl $zip
+    $tmp = Join-Path -Path $env:TEMP -ChildPath 'chromedriver-x'; Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
+    Expand-Archive -Path $zip -DestinationPath $tmp -Force
+    New-Item -ItemType Directory -Force -Path "$wd\ChromeDriver", "$wd\GeckoDriver" | Out-Null
+    Copy-Item -Path (Join-Path -Path $tmp -ChildPath 'chromedriver-win64\chromedriver.exe') -Destination "$wd\ChromeDriver\" -Force
+    $gk = Invoke-RestMethod -Uri 'https://api.github.com/repos/mozilla/geckodriver/releases/latest'
+    $asset = $gk.assets | Where-Object -Property name -like -Value '*-win64.zip' | Select-Object -First 1
+    $gz = Join-Path -Path $env:TEMP -ChildPath 'geckodriver.zip'; Save-File $asset.browser_download_url $gz
+    Expand-Archive -Path $gz -DestinationPath "$wd\GeckoDriver" -Force
     [Environment]::SetEnvironmentVariable('CHROMEWEBDRIVER', "$wd\ChromeDriver", 'Machine')
     [Environment]::SetEnvironmentVariable('GECKOWEBDRIVER', "$wd\GeckoDriver", 'Machine')
     try {
-        $ev = (Invoke-WebRequest 'https://msedgedriver.microsoft.com/LATEST_STABLE' -UseBasicParsing).Content.Trim([char]0xFEFF).Trim()
-        $ez = Join-Path $env:TEMP 'edgedriver.zip'; Save-File "https://msedgedriver.microsoft.com/$ev/edgedriver_win64.zip" $ez
-        New-Item -ItemType Directory -Force "$wd\EdgeDriver" | Out-Null; Expand-Archive $ez -DestinationPath "$wd\EdgeDriver" -Force
+        $ev = (Invoke-WebRequest -Uri 'https://msedgedriver.microsoft.com/LATEST_STABLE' -UseBasicParsing).Content.Trim([char]0xFEFF).Trim()
+        $ez = Join-Path -Path $env:TEMP -ChildPath 'edgedriver.zip'; Save-File "https://msedgedriver.microsoft.com/$ev/edgedriver_win64.zip" $ez
+        New-Item -ItemType Directory -Force -Path "$wd\EdgeDriver" | Out-Null; Expand-Archive -Path $ez -DestinationPath "$wd\EdgeDriver" -Force
         [Environment]::SetEnvironmentVariable('EDGEWEBDRIVER', "$wd\EdgeDriver", 'Machine')
     } catch { Write-Warn 'Edge WebDriver не установился' }
 }
 if (Section 'Wix3' 'WiX Toolset 3.14') {
     Write-Step 'Устанавливаю WiX Toolset 3.14 (нужен компонент Windows «.NET Framework 3.5»)'
-    $wx = Join-Path $env:TEMP 'wix314.exe'
+    $wx = Join-Path -Path $env:TEMP -ChildPath 'wix314.exe'
     Save-File 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314.exe' $wx
     Invoke-Installer $wx '/quiet'
-    $wixBin = Join-Path ${env:ProgramFiles(x86)} 'WiX Toolset v3.14\bin'
+    $wixBin = Join-Path -Path ${env:ProgramFiles(x86)} -ChildPath 'WiX Toolset v3.14\bin'
     $mp = [Environment]::GetEnvironmentVariable('Path','Machine')
-    if ((Test-Path $wixBin) -and $mp -notlike "*$wixBin*") { [Environment]::SetEnvironmentVariable('Path', "$mp;$wixBin", 'Machine') }
+    if ((Test-Path -Path $wixBin) -and $mp -notlike "*$wixBin*") { [Environment]::SetEnvironmentVariable('Path', "$mp;$wixBin", 'Machine') }
 }
 if (Section 'Ruby' 'Ruby + DevKit')      { Install-Pkg 'RubyInstallerTeam.RubyWithDevKit.3.3' }
 if (Section 'Php' 'PHP 8.3 + Composer')       { Install-Pkg 'PHP.PHP.8.3'; Install-Pkg 'Composer.Composer' }
@@ -295,18 +295,18 @@ if (Section 'Azure' 'Azure CLI')     { Install-Pkg 'Microsoft.AzureCLI' }
 if (Section 'Chrome' 'Google Chrome')    { Install-Pkg 'Google.Chrome' }
 if (Section 'Firefox' 'Mozilla Firefox')   { Install-Pkg 'Mozilla.Firefox' }
 if (Section 'Android' 'Android SDK') {
-    if (-not (Get-Command java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' }
+    if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' }
     $sdk = 'C:\Android\sdk'
-    $sdkm = Join-Path $sdk 'cmdline-tools\latest\bin\sdkmanager.bat'
-    if (-not (Test-Path $sdkm)) {
+    $sdkm = Join-Path -Path $sdk -ChildPath 'cmdline-tools\latest\bin\sdkmanager.bat'
+    if (-not (Test-Path -Path $sdkm)) {
         Write-Step 'Устанавливаю Android SDK (command-line tools)'
-        $zip = Join-Path $env:TEMP 'cmdline-tools.zip'
+        $zip = Join-Path -Path $env:TEMP -ChildPath 'cmdline-tools.zip'
         Save-File 'https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip' $zip
-        $tmp = Join-Path $env:TEMP 'android-cmdline'; Remove-Item $tmp -Recurse -Force -ErrorAction SilentlyContinue
-        Expand-Archive $zip -DestinationPath $tmp -Force; Remove-Item $zip
-        New-Item -ItemType Directory -Force (Join-Path $sdk 'cmdline-tools') | Out-Null
-        Remove-Item (Join-Path $sdk 'cmdline-tools\latest') -Recurse -Force -ErrorAction SilentlyContinue
-        Move-Item (Join-Path $tmp 'cmdline-tools') (Join-Path $sdk 'cmdline-tools\latest')
+        $tmp = Join-Path -Path $env:TEMP -ChildPath 'android-cmdline'; Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
+        Expand-Archive -Path $zip -DestinationPath $tmp -Force; Remove-Item -Path $zip
+        New-Item -ItemType Directory -Force -Path (Join-Path -Path $sdk -ChildPath 'cmdline-tools') | Out-Null
+        Remove-Item -Path (Join-Path -Path $sdk -ChildPath 'cmdline-tools\latest') -Recurse -Force -ErrorAction SilentlyContinue
+        Move-Item -Path (Join-Path -Path $tmp -ChildPath 'cmdline-tools') -Destination (Join-Path -Path $sdk -ChildPath 'cmdline-tools\latest')
         # sdkmanager требует JAVA_HOME/java в PATH текущей сессии
         $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
         'y','y','y','y','y','y','y','y' | & $sdkm "--sdk_root=$sdk" --licenses | Out-Null
@@ -319,35 +319,35 @@ if (Section 'Android' 'Android SDK') {
         [Environment]::SetEnvironmentVariable('Path', $mp, 'Machine')
     }
 }
-if (Section 'Ndk' 'Android NDK 27.3.13750724' -Skip (-not (Test-Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat'))) {
+if (Section 'Ndk' 'Android NDK 27.3.13750724' -Skip (-not (Test-Path -Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat'))) {
     Write-Step 'Устанавливаю Android NDK 27.3.13750724'
     Invoke-Cmd 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' '--sdk_root=C:\Android\sdk' 'ndk;27.3.13750724'
     [Environment]::SetEnvironmentVariable('ANDROID_NDK_HOME', 'C:\Android\sdk\ndk\27.3.13750724', 'Machine')
     [Environment]::SetEnvironmentVariable('ANDROID_NDK_ROOT', 'C:\Android\sdk\ndk\27.3.13750724', 'Machine')
 }
 
-function Ensure-Jdk { if (-not (Get-Command java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' } }
+function Ensure-Jdk { if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' } }
 function Ensure-Choco {
-    if (-not (Get-Command choco -ErrorAction SilentlyContinue)) {
+    if (-not (Get-Command -Name choco -ErrorAction SilentlyContinue)) {
         Write-Step 'Устанавливаю Chocolatey'
-        Set-ExecutionPolicy Bypass -Scope Process -Force
-        Invoke-Expression ((New-Object Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
+        Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process -Force
+        Invoke-Expression -Command ((New-Object -TypeName Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
         $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
     }
 }
 function Disable-Svc([string[]]$Patterns) {
-    foreach ($p in $Patterns) { Get-Service -Name $p -ErrorAction SilentlyContinue | ForEach-Object { Stop-Service $_ -Force -ErrorAction SilentlyContinue; Set-Service $_ -StartupType Disabled } }
+    foreach ($p in $Patterns) { Get-Service -Name $p -ErrorAction SilentlyContinue | ForEach-Object -Process { Stop-Service -InputObject $_ -Force -ErrorAction SilentlyContinue; Set-Service -InputObject $_ -StartupType Disabled } }
 }
 function Get-GhAsset([string]$Repo, [string]$Pattern) {
-    ((Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest").assets | Where-Object name -match $Pattern | Select-Object -First 1).browser_download_url
+    ((Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest").assets | Where-Object -Property name -match -Value $Pattern | Select-Object -First 1).browser_download_url
 }
 
 if (Section 'Jdks' "Temurin JDK $(Format-VersionTitle $JdkList $JdkDef)") {
-    $jroot = Join-Path $env:ProgramFiles 'Eclipse Adoptium'
+    $jroot = Join-Path -Path $env:ProgramFiles -ChildPath 'Eclipse Adoptium'
     foreach ($v in $JdkList) {
         Install-Pkg "EclipseAdoptium.Temurin.$v.JDK"
-        $d = @(Get-ChildItem -LiteralPath $jroot -Directory -ErrorAction SilentlyContinue | Where-Object { $_.Name -match "^jdk-$([regex]::Escape($v))[.+_-]" } |
-               Sort-Object { ConvertTo-VersionKey (($_.Name -replace '^jdk-', '' -replace '[^\d.].*$', '').TrimEnd('.')) } | Select-Object -Last 1)
+        $d = @(Get-ChildItem -LiteralPath $jroot -Directory -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.Name -match "^jdk-$([regex]::Escape($v))[.+_-]" } |
+               Sort-Object -Property { ConvertTo-VersionKey (($_.Name -replace '^jdk-', '' -replace '[^\d.].*$', '').TrimEnd('.')) } | Select-Object -Last 1)
         if (-not $d) { Write-Warn "JDK $v`: $(L 'каталог не найден в' 'folder not found in') $jroot"; continue }
         $jh = $d[0].FullName
         [Environment]::SetEnvironmentVariable("JAVA_HOME_$($v)_$($script:TcArch.ToUpperInvariant())", $jh, 'Machine')
@@ -356,25 +356,25 @@ if (Section 'Jdks' "Temurin JDK $(Format-VersionTitle $JdkList $JdkDef)") {
         if ($v -eq $JdkDef) {
             Write-Step "$(L 'JDK по умолчанию' 'Default JDK'): $v ($jh)"
             [Environment]::SetEnvironmentVariable('JAVA_HOME', $jh, 'Machine')
-            Set-MachinePathFirst @((Join-Path $jh 'bin')) '\\Eclipse Adoptium\\jdk-[^\\]+\\bin\\?$'
+            Set-MachinePathFirst @((Join-Path -Path $jh -ChildPath 'bin')) '\\Eclipse Adoptium\\jdk-[^\\]+\\bin\\?$'
         }
     }
 }
 if (Section 'Dotnetall' ".NET SDK $($DotnetList -join ' ')") {
     foreach ($v in $DotnetList) { Install-Pkg "Microsoft.DotNet.SDK.$v" }
-    $dn = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
-    if (Test-Path $dn) { Invoke-Cmd $dn tool install nbgv --tool-path (Join-Path $env:ProgramFiles 'dotnet-tools') }
+    $dn = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet\dotnet.exe'
+    if (Test-Path -Path $dn) { Invoke-Cmd $dn tool install nbgv --tool-path (Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet-tools') }
 }
 if (Section 'Kotlin' 'Kotlin')    { Ensure-Jdk; Install-Pkg 'JetBrains.Kotlin.Compiler' }
 if (Section 'Swift' 'Swift')     { Install-Pkg 'Swift.Toolchain' }
 if (Section 'Bazel' 'Bazelisk')     { Install-Pkg 'Bazel.Bazelisk' }
-if (Section 'Haskell' 'Haskell (GHC, Cabal, Stack)')   { Ensure-Choco; Invoke-Cmd choco install ghc cabal haskell-stack -y --no-progress }
+if (Section 'Haskell' 'Haskell (GHC, Cabal, Stack)')   { Ensure-Choco; Invoke-Cmd choco install ghc cabal haskell-stack --yes --no-progress }
 if (Section 'Julia' 'Julia')     { Install-Pkg 'Julialang.Julia' }
 if (Section 'R' 'R')         { Install-Pkg 'RProject.R' }
 if (Section 'Perl' 'Strawberry Perl')      { Install-Pkg 'StrawberryPerl.StrawberryPerl' }
 if (Section 'Miniconda' 'Miniconda') { Install-Pkg 'Anaconda.Miniconda3' }
 if (Section 'Pipx' 'pipx')      { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input pipx; if ($LASTEXITCODE) { Write-Warn 'pipx не установился (перезапустите оболочку, чтобы python был в PATH)' } }
-if (Section 'Vcpkg' 'vcpkg (C:\vcpkg)' -Present (Test-Path 'C:\vcpkg')) {
+if (Section 'Vcpkg' 'vcpkg (C:\vcpkg)' -Present (Test-Path -Path 'C:\vcpkg')) {
     Write-Step 'Устанавливаю vcpkg (C:\vcpkg)'
     Invoke-Cmd git clone --depth 1 https://github.com/microsoft/vcpkg 'C:\vcpkg'
     Invoke-Cmd 'C:\vcpkg\bootstrap-vcpkg.bat' -disableMetrics
@@ -388,7 +388,7 @@ if (Section 'Databases' 'PostgreSQL, MySQL, MongoDB') {
     Write-Step 'Службы баз данных остановлены и отключены (запуск: Set-Service ... -StartupType Manual; Start-Service ...)'
 }
 if (Section 'Webservers' 'nginx, Apache') {
-    Ensure-Choco; Invoke-Cmd choco install nginx apache-httpd -y --no-progress
+    Ensure-Choco; Invoke-Cmd choco install nginx apache-httpd --yes --no-progress
     Disable-Svc @('nginx','Apache*')
 }
 if (Section 'Bicep' 'Bicep')     { Install-Pkg 'Microsoft.Bicep' }
@@ -397,12 +397,12 @@ if (Section 'Sam' 'AWS SAM CLI + Session Manager')       { Install-Pkg 'Amazon.S
 if (Section 'Kind' 'kind, minikube, kustomize')      { Install-Pkg 'Kubernetes.kind'; Install-Pkg 'Kubernetes.minikube'; Install-Pkg 'Kubernetes.kustomize' }
 if (Section 'Azdevops' 'Azure DevOps CLI') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command az -ErrorAction SilentlyContinue) { Invoke-Cmd az extension add -n azure-devops --yes } else { Write-Warn 'az не найден — перезапустите оболочку и выполните: az extension add -n azure-devops' }
+    if (Get-Command -Name az -ErrorAction SilentlyContinue) { Invoke-Cmd az extension add --name azure-devops --yes } else { Write-Warn 'az не найден — перезапустите оболочку и выполните: az extension add -n azure-devops' }
 }
 if (Section 'Selenium' 'Selenium server') {
     Ensure-Jdk
     Write-Step 'Устанавливаю Selenium server (C:\selenium)'
-    New-Item -ItemType Directory -Force 'C:\selenium' | Out-Null
+    New-Item -ItemType Directory -Force -Path 'C:\selenium' | Out-Null
     Save-File (Get-GhAsset 'SeleniumHQ/selenium' '^selenium-server-[0-9.]+\.jar$') 'C:\selenium\selenium-server.jar'
     [Environment]::SetEnvironmentVariable('SELENIUM_JAR_PATH', 'C:\selenium\selenium-server.jar', 'Machine')
 }
@@ -412,13 +412,13 @@ if (Section 'Imagemagick' 'ImageMagick')  { Install-Pkg 'ImageMagick.ImageMagick
 if (Section 'Winappdriver' 'WinAppDriver') { Install-Pkg 'Microsoft.WinAppDriver' }
 if (Section 'Npmtools' 'newman, lerna, parcel, yarn') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command npm -ErrorAction SilentlyContinue) { Invoke-Cmd npm install -g --no-fund --no-audit newman lerna parcel yarn } else { Write-Warn 'npm не найден — перезапустите оболочку и повторите' }
+    if (Get-Command -Name npm -ErrorAction SilentlyContinue) { Invoke-Cmd npm install --global --no-fund --no-audit newman lerna parcel yarn } else { Write-Warn 'npm не найден — перезапустите оболочку и повторите' }
 }
 if (Section 'Fastlane' 'fastlane') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command gem -ErrorAction SilentlyContinue) { Invoke-Cmd gem install fastlane --no-document } else { Write-Warn 'gem не найден — перезапустите оболочку и выполните: gem install fastlane' }
+    if (Get-Command -Name gem -ErrorAction SilentlyContinue) { Invoke-Cmd gem install fastlane --no-document } else { Write-Warn 'gem не найден — перезапустите оболочку и выполните: gem install fastlane' }
 }
-if (Section 'Androidextra' 'Android: emulator, API 35/36, CMake' -Skip (-not (Test-Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat'))) {
+if (Section 'Androidextra' 'Android: emulator, API 35/36, CMake' -Skip (-not (Test-Path -Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat'))) {
     Write-Step 'Android: дополнительные платформы, build-tools, CMake и эмулятор'
     Invoke-Cmd 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' '--sdk_root=C:\Android\sdk' 'emulator' 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'cmake;3.31.5' 'extras;google;m2repository' 'extras;android;m2repository' 'extras;google;google_play_services'
 }
@@ -429,77 +429,77 @@ if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher
     # CPython из winget для всех пользователей (C:\Program Files\Python3XX), без правки PATH: PATH и py.ini задаёт версия по умолчанию
     function Find-PythonDir([string]$v) {
         $n = "Python" + ($v -replace '\.', '')
-        foreach ($d in (Join-Path $env:ProgramFiles $n), (Join-Path $env:LOCALAPPDATA "Programs\Python\$n")) { if (Test-Path (Join-Path $d 'python.exe')) { return $d } }
-        if (Get-Command py -ErrorAction SilentlyContinue) {   # установлен иначе — спрашиваем py launcher
+        foreach ($d in (Join-Path -Path $env:ProgramFiles -ChildPath $n), (Join-Path -Path $env:LOCALAPPDATA -ChildPath "Programs\Python\$n")) { if (Test-Path -Path (Join-Path -Path $d -ChildPath 'python.exe')) { return $d } }
+        if (Get-Command -Name py -ErrorAction SilentlyContinue) {   # установлен иначе — спрашиваем py launcher
             $p = try { (& py "-$v" -c 'import sys; print(sys.prefix)' 2>$null | Select-Object -First 1) } catch { '' }
-            if ($p -and (Test-Path (Join-Path $p.Trim() 'python.exe'))) { return $p.Trim() }
+            if ($p -and (Test-Path -Path (Join-Path -Path $p.Trim() -ChildPath 'python.exe'))) { return $p.Trim() }
         }
         return ''
     }
     foreach ($v in $PyList) {
         $pdir = Find-PythonDir $v
         if (-not $pdir) {
-            $pdir = Join-Path $env:ProgramFiles ("Python" + ($v -replace '\.', ''))
+            $pdir = Join-Path -Path $env:ProgramFiles -ChildPath ("Python" + ($v -replace '\.', ''))
             Install-Pkg "Python.Python.$v" "/quiet InstallAllUsers=1 PrependPath=0 Include_launcher=1 InstallLauncherAllUsers=1 Include_test=0 TargetDir=`"$pdir`""
             $pdir = Find-PythonDir $v
         }
         if (-not $pdir) { Write-Warn "Python $v`: $(L 'не найден после установки' 'not found after install')"; continue }
         if ($pdir.StartsWith($env:LOCALAPPDATA)) { Write-Warn "Python $v $(L 'установлен только для текущего пользователя' 'is installed for the current user only'): $pdir" }
-        $exe = Join-Path $pdir 'python.exe'
+        $exe = Join-Path -Path $pdir -ChildPath 'python.exe'
         $full = ([string](& $exe -c 'import platform; print(platform.python_version())' | Select-Object -First 1)).Trim()
         if ($full -and -not (Test-ToolCache 'Python' $full)) { Add-ToolCache 'Python' $full $pdir 'link' }
         if ($v -eq $PyDef) {
             Write-Step "$(L 'Python по умолчанию' 'Default Python'): $full (PATH, py.ini, PY_PYTHON)"
-            Set-MachinePathFirst @($pdir, (Join-Path $pdir 'Scripts')) '\\Python3\d+(\\Scripts)?\\?$'
-            Set-Content -LiteralPath (Join-Path $env:WINDIR 'py.ini') -Value "[defaults]`r`npython=$v" -Encoding ASCII
+            Set-MachinePathFirst @($pdir, (Join-Path -Path $pdir -ChildPath 'Scripts')) '\\Python3\d+(\\Scripts)?\\?$'
+            Set-Content -LiteralPath (Join-Path -Path $env:WINDIR -ChildPath 'py.ini') -Value "[defaults]`r`npython=$v" -Encoding ASCII
             [Environment]::SetEnvironmentVariable('PY_PYTHON', $v, 'Machine')
         }
     }
     Install-Pkg 'astral-sh.uv'
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command uv -ErrorAction SilentlyContinue) {
+    if (Get-Command -Name uv -ErrorAction SilentlyContinue) {
         Invoke-Cmd uv python install pypy3.10 pypy3.11
-        if (-not (Get-Command poetry -ErrorAction SilentlyContinue)) { Invoke-Cmd uv tool install poetry }
+        if (-not (Get-Command -Name poetry -ErrorAction SilentlyContinue)) { Invoke-Cmd uv tool install poetry }
     } else { Write-Warn (L 'uv не найден — перезапустите оболочку: uv python install pypy3.10 pypy3.11; uv tool install poetry' 'uv not found: restart the shell, then run uv python install pypy3.10 pypy3.11; uv tool install poetry') }
 }
 if (Section 'Phpextras' 'PHPUnit') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command composer -ErrorAction SilentlyContinue) { Invoke-Cmd composer global require phpunit/phpunit --no-interaction } else { Write-Warn 'composer не найден (-Php) — перезапустите оболочку' }
+    if (Get-Command -Name composer -ErrorAction SilentlyContinue) { Invoke-Cmd composer global require phpunit/phpunit --no-interaction } else { Write-Warn 'composer не найден (-Php) — перезапустите оболочку' }
 }
-if (Section 'Codeql' 'CodeQL bundle' -Present (Test-Path 'C:\codeql')) {
+if (Section 'Codeql' 'CodeQL bundle' -Present (Test-Path -Path 'C:\codeql')) {
     Write-Step 'Устанавливаю CodeQL bundle (около 1 ГБ)'
     $cq = Get-GhAsset 'github/codeql-action' '^codeql-bundle-win64\.tar\.gz$'
-    $tgz = Join-Path $env:TEMP 'codeql-bundle.tar.gz'; Save-File $cq $tgz
-    Invoke-Cmd tar -xzf $tgz -C 'C:\'; Remove-Item $tgz
+    $tgz = Join-Path -Path $env:TEMP -ChildPath 'codeql-bundle.tar.gz'; Save-File $cq $tgz
+    Invoke-Cmd tar.exe --extract --gzip --file $tgz --directory 'C:\'; Remove-Item -Path $tgz
     $mp = [Environment]::GetEnvironmentVariable('Path','Machine'); if ($mp -notlike '*C:\codeql*') { [Environment]::SetEnvironmentVariable('Path', "$mp;C:\codeql", 'Machine') }
 }
 if (Section 'Pwshmodules' 'Az, Microsoft.Graph, AWS modules') {
-    $pwshExe = Join-Path $env:ProgramFiles 'PowerShell\7\pwsh.exe'
-    if (Test-Path $pwshExe) { Invoke-Cmd $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph,AWSPowerShell.NetCore -Repository PSGallery -Scope AllUsers -Force -SkipPublisherCheck'
-    try { Install-Module PSWindowsUpdate,MarkdownPS -Repository PSGallery -Scope AllUsers -Force } catch { Write-Warn 'PSWindowsUpdate/MarkdownPS не установились' }
+    $pwshExe = Join-Path -Path $env:ProgramFiles -ChildPath 'PowerShell\7\pwsh.exe'
+    if (Test-Path -Path $pwshExe) { Invoke-Cmd $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph,AWSPowerShell.NetCore -Repository PSGallery -Scope AllUsers -Force -SkipPublisherCheck'
+    try { Install-Module -Name PSWindowsUpdate,MarkdownPS -Repository PSGallery -Scope AllUsers -Force } catch { Write-Warn 'PSWindowsUpdate/MarkdownPS не установились' }
     } else { Write-Warn 'pwsh.exe не найден (-Pwsh) — модули не установлены' }
 }
 if (Section 'Security' 'trivy, grype, syft, cosign, hadolint, gitleaks')   { foreach ($id in 'AquaSecurity.Trivy','Anchore.Grype','Anchore.Syft','Sigstore.Cosign','Hadolint.Hadolint','Gitleaks.Gitleaks') { Install-Pkg $id } }
 if (Section 'K8stools' 'k9s, argocd, flux, skaffold')   { foreach ($id in 'Derailed.k9s','Argoproj.ArgoCD','FluxCD.Flux','GoogleContainerTools.Skaffold') { Install-Pkg $id } }
 if (Section 'Iactools' 'tflint, terragrunt, terraform-docs, checkov') {
     foreach ($id in 'TerraformLinters.tflint','Gruntwork.Terragrunt','Hashicorp.TerraformDocs') { Install-Pkg $id }
-    if (Get-Command python -ErrorAction SilentlyContinue) { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input checkov } else { Write-Warn 'python не найден — checkov не установлен' }
+    if (Get-Command -Name python -ErrorAction SilentlyContinue) { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input checkov } else { Write-Warn 'python не найден — checkov не установлен' }
 }
 if (Section 'Golangci' 'golangci-lint')   { Install-Pkg 'GolangCI.golangci-lint' }
-if (Section 'Buildcache' 'sccache, ccache') { Install-Pkg 'Mozilla.sccache'; Ensure-Choco; Invoke-Cmd choco install ccache -y --no-progress }
+if (Section 'Buildcache' 'sccache, ccache') { Install-Pkg 'Mozilla.sccache'; Ensure-Choco; Invoke-Cmd choco install ccache --yes --no-progress }
 if (Section 'Webtools' 'pnpm, Deno, Bun')   { Install-Pkg 'pnpm.pnpm'; Install-Pkg 'DenoLand.Deno'; Install-Pkg 'Oven-sh.Bun' }
 if (Section 'Zig' 'Zig')        { Install-Pkg 'zig.zig' }
-if (Section 'Erlang' 'Erlang + Elixir')     { Install-Pkg 'Erlang.ErlangOTP'; Ensure-Choco; Invoke-Cmd choco install elixir -y --no-progress }
-if (Section 'Flutter' 'Flutter (C:\flutter)' -Present (Test-Path 'C:\flutter')) {
+if (Section 'Erlang' 'Erlang + Elixir')     { Install-Pkg 'Erlang.ErlangOTP'; Ensure-Choco; Invoke-Cmd choco install elixir --yes --no-progress }
+if (Section 'Flutter' 'Flutter (C:\flutter)' -Present (Test-Path -Path 'C:\flutter')) {
     Write-Step 'Устанавливаю Flutter (C:\flutter)'
-    Invoke-Cmd git clone --depth 1 -b stable https://github.com/flutter/flutter.git 'C:\flutter'
+    Invoke-Cmd git clone --depth 1 --branch stable https://github.com/flutter/flutter.git 'C:\flutter'
     $mp = [Environment]::GetEnvironmentVariable('Path','Machine'); if ($mp -notlike '*C:\flutter\bin*') { [Environment]::SetEnvironmentVariable('Path', "$mp;C:\flutter\bin", 'Machine') }
     Invoke-Cmd 'C:\flutter\bin\flutter.bat' precache
 }
 if (Section 'Playwright' 'Playwright + browsers') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command npm -ErrorAction SilentlyContinue) {
-        Invoke-Cmd npm install -g --no-fund --no-audit playwright
+    if (Get-Command -Name npm -ErrorAction SilentlyContinue) {
+        Invoke-Cmd npm install --global --no-fund --no-audit playwright
         [Environment]::SetEnvironmentVariable('PLAYWRIGHT_BROWSERS_PATH', 'C:\ms-playwright', 'Machine'); $env:PLAYWRIGHT_BROWSERS_PATH = 'C:\ms-playwright'
         Invoke-Cmd playwright install chromium firefox webkit
     } else { Write-Warn 'npm не найден (-Node) — перезапустите оболочку и повторите' }
@@ -511,26 +511,26 @@ if (Section 'Vs' 'Visual Studio 2022 Community') {
     Write-Warn 'Visual Studio Community: проверьте условия лицензии (индивидуальные разработчики, OSS, малые команды). Для Enterprise установите свою лицензию вручную.'
     Install-Pkg 'Microsoft.VisualStudio.2022.Community' '--wait --quiet --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.NetWeb --add Microsoft.VisualStudio.Workload.Azure --includeRecommended'
 }
-if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { try { Install-Module SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; foreach ($id in 'Microsoft.Sqlcmd','Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id }; Install-Pkg 'MongoDB.Shell' }
+if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; foreach ($id in 'Microsoft.Sqlcmd','Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id }; Install-Pkg 'MongoDB.Shell' }
 if (Section 'Cosmosdb' 'Cosmos DB Emulator')   { Install-Pkg 'Microsoft.Azure.CosmosEmulator' }
 if (Section 'Servicefabric' 'Service Fabric Runtime + SDK') {
     Write-Step 'Устанавливаю Service Fabric Runtime и SDK'
     foreach ($u in @('https://aka.ms/servicefabricruntime','https://aka.ms/servicefabricsdk')) {
-        $f = Join-Path $env:TEMP ([IO.Path]::GetRandomFileName() + '.msi')
+        $f = Join-Path -Path $env:TEMP -ChildPath ([IO.Path]::GetRandomFileName() + '.msi')
         try { Save-File $u $f; Invoke-Installer 'msiexec.exe' "/i `"$f`" /quiet /norestart" } catch { Write-Warn "Service Fabric: не удалось установить $u" }
     }
 }
 if (Section 'Iedriver' 'IEDriverServer') {
-    $wd = 'C:\SeleniumWebDrivers'; New-Item -ItemType Directory -Force "$wd\IEDriver" | Out-Null
+    $wd = 'C:\SeleniumWebDrivers'; New-Item -ItemType Directory -Force -Path "$wd\IEDriver" | Out-Null
     $iu = Get-GhAsset 'SeleniumHQ/selenium' '^IEDriverServer_Win32_[0-9.]+\.zip$'
-    if ($iu) { $z = Join-Path $env:TEMP 'iedriver.zip'; Save-File $iu $z; Expand-Archive $z -DestinationPath "$wd\IEDriver" -Force; [Environment]::SetEnvironmentVariable('IEWEBDRIVER', "$wd\IEDriver", 'Machine') }
+    if ($iu) { $z = Join-Path -Path $env:TEMP -ChildPath 'iedriver.zip'; Save-File $iu $z; Expand-Archive -Path $z -DestinationPath "$wd\IEDriver" -Force; [Environment]::SetEnvironmentVariable('IEWEBDRIVER', "$wd\IEDriver", 'Machine') }
     else { Write-Warn 'IEDriverServer не найден в релизах Selenium' }
 }
 if (Section 'Wsl' 'WSL') {
     Write-Step 'Включаю WSL (может потребоваться перезагрузка)'
     Invoke-Cmd dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
     Invoke-Cmd dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
-    if (Get-Command wsl.exe -ErrorAction SilentlyContinue) { try { Invoke-Cmd wsl.exe --install --no-distribution } catch { Write-Warn 'wsl --install не выполнен: компоненты включены через dism, установите WSL после перезагрузки (wsl --install)' } }
+    if (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { try { Invoke-Cmd wsl.exe --install --no-distribution } catch { Write-Warn 'wsl --install не выполнен: компоненты включены через dism, установите WSL после перезагрузки (wsl --install)' } }
     else { Write-Warn 'wsl.exe не найден (старая сборка Windows?): компоненты включены через dism, после перезагрузки выполните wsl --install или обновите Windows' }
     Write-Warn 'Для завершения установки WSL перезагрузите хост.'
 }
@@ -540,10 +540,10 @@ if (Section 'Installers' 'NSIS, Inno Setup, WiX (MSI/EXE)') {
     Install-Pkg 'JRSoftware.InnoSetup'
     # WiX v4+ ставится как глобальный .NET-инструмент (нужен .NET SDK)
     Install-Pkg 'Microsoft.DotNet.SDK.8'
-    $dotnet = Join-Path $env:ProgramFiles 'dotnet\dotnet.exe'
-    $wixDir = Join-Path $env:ProgramFiles 'WiX-CLI'
+    $dotnet = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet\dotnet.exe'
+    $wixDir = Join-Path -Path $env:ProgramFiles -ChildPath 'WiX-CLI'
     Write-Step 'Устанавливаю WiX Toolset (wix)'
-    if (Test-Path (Join-Path $wixDir 'wix.exe')) { Invoke-Cmd $dotnet tool update wix --tool-path $wixDir } else { Invoke-Cmd $dotnet tool install wix --tool-path $wixDir }
+    if (Test-Path -Path (Join-Path -Path $wixDir -ChildPath 'wix.exe')) { Invoke-Cmd $dotnet tool update wix --tool-path $wixDir } else { Invoke-Cmd $dotnet tool install wix --tool-path $wixDir }
     $machinePath = [Environment]::GetEnvironmentVariable('Path','Machine')
     if ($machinePath -notlike "*$wixDir*") { [Environment]::SetEnvironmentVariable('Path', "$machinePath;$wixDir", 'Machine') }
 }
@@ -551,8 +551,8 @@ if (Section 'Installers' 'NSIS, Inno Setup, WiX (MSI/EXE)') {
 Write-Summary
 if ($script:WingetFailed.Count -gt 0) {
     Write-Warn ("Не установлено пакетов: {0} из-за ошибок winget:" -f $script:WingetFailed.Count)
-    foreach ($id in $script:WingetFailed) { Write-Host "      - $id" -ForegroundColor Yellow }
-    Write-Warn ('Повторите позже или установите вручную: winget install -e --source winget --id <Id>')
+    foreach ($id in $script:WingetFailed) { Write-Host -Object "      - $id" -ForegroundColor Yellow }
+    Write-Warn ('Повторите позже или установите вручную: winget install --exact --source winget --id <Id>')
     Write-Step 'Завершено с ошибками. Перезапустите оболочку, чтобы обновился PATH (и перезагрузите хост, если ставились Build Tools или Docker).'
 } else {
     Write-Step 'Готово. Перезапустите оболочку, чтобы обновился PATH (и перезагрузите хост, если ставились Build Tools или Docker).'

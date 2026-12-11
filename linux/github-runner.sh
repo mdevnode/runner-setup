@@ -65,7 +65,7 @@ case $CMD in
       grant_docker "$RUNNER_USER"
       if [[ ! -x $RUNNER_DIR/config.sh ]]; then
         VER=$(latest_ver); log "Скачиваю runner $VER ($ARCH_GH)"
-        run_sh "curl -fsSL 'https://github.com/actions/runner/releases/download/v${VER}/actions-runner-linux-${ARCH_GH}-${VER}.tar.gz' | tar xz -C '$RUNNER_DIR'"
+        run_sh "curl -fsSL 'https://github.com/actions/runner/releases/download/v${VER}/actions-runner-linux-${ARCH_GH}-${VER}.tar.gz' | tar -xz -C '$RUNNER_DIR'"
       fi
       chown -R "$RUNNER_USER": "$RUNNER_DIR"
       "$RUNNER_DIR/bin/installdependencies.sh" || warn "installdependencies.sh завершился с ошибкой"
@@ -150,7 +150,7 @@ t=\$(forge_reg_token github \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
         docker rm -f "$C" || true
       else warn "Docker не установлен или не запущен: контейнер $C не остановлен, регистрацию удалите вручную в веб-интерфейсе"; fi
     else
-      cd "$RUNNER_DIR"; ./svc.sh stop || true; ./svc.sh uninstall || true
+      cd "$RUNNER_DIR" || die "Нет каталога раннера: $RUNNER_DIR"; ./svc.sh stop || true; ./svc.sh uninstall || true
       ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh remove
     fi
     fi

@@ -22,6 +22,7 @@
 | `windows/GitHub-Runner.ps1`, `GitLab-Runner.ps1`, `Gitea-Runner.ps1` | Установка и удаление раннера (служба, задача планировщика или Docker) |
 | `docker/*` | Dockerfile и entrypoint образов раннеров (Linux: GitHub; Windows: GitHub, GitLab, Gitea). `RUNNER_EPHEMERAL=1` / `GITEA_RUNNER_EPHEMERAL=1` — одно задание на регистрацию |
 | `tests/forge-parse.test.sh` | Проверка разбора ссылок без сети: `bash tests/forge-parse.test.sh` |
+| `tests/ps-explicit.test.ps1` | Проверка явных вызовов в `.ps1` без запуска: синтаксис, нет псевдонимов (в вызовах и именах функций), у встроенных командлетов только именованные аргументы: `pwsh -NoProfile -File tests/ps-explicit.test.ps1` |
 | `docs/hosted-image-comparison.md` | Сравнение стека с образами GitHub-hosted |
 | `.gitattributes` | LF для `*.sh` |
 
@@ -67,9 +68,15 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 - Ход установки: `_l 'рус' 'eng'` (`linux/common.sh`, `linux/prepare-env.sh`) и `L 'рус' 'eng'` (`windows/Common.ps1`, `windows/Prepare-Env.ps1`); язык берётся из `MENU_LANG`. Сообщения об ошибках самих скриптов установки раннера в основном на русском.
 - Ссылки и API: `_fl` (`linux/forge.sh`), `Get-ForgeText` (`windows/Forge.ps1`; не `FL`: это встроенный псевдоним Format-List, а псевдонимы в PowerShell сильнее функций).
 
+## Явные вызовы команд
+
+- PowerShell: только полные имена командлетов, у встроенных командлетов все аргументы именованные (`Join-Path -Path … -ChildPath …`, `Write-Host -Object …`, `Where-Object -FilterScript { … }`), так же в генерируемых скриптах (here-string в `Install-EphemeralTask`, `Start-PgPhase`, тела задач раннеров). Позиционные аргументы оставлены только у функций проекта с фиксированной сигнатурой (`T`, `L`, `Cl`, `Install-Pkg`, `Section` …). Проверка — `tests/ps-explicit.test.ps1`.
+- Внешние программы: длинные ключи, где они есть (`wsl.exe --distribution … --user root`, `--list --quiet`, `choco install … --yes`, `npm install --global`, `git clone --branch`, `az … --name`, `tar --extract --gzip --file … --directory`, `winget … --exact --source winget`). Оставлены ключи без длинной формы: `python -m`, `wslpath -a`, `curl -fsSL`, `tar -xz` в bash.
+- Bash: псевдонимы в неинтерактивных скриптах не раскрываются; проверка — `bash -n` и `shellcheck -S warning` (оставшиеся предупреждения — намеренное разбиение слов в `menu-linux.sh` и ложное срабатывание в `clean_name`).
+
 ## Известные ограничения
 
-- PowerShell-скрипты в облачном окружении разработки проверяются разбором в pwsh 7 (ставится из packages.microsoft.com) и проверкой, что имена функций не совпадают со встроенными псевдонимами (псевдоним сильнее функции: так `FL` вызывал Format-List); запуск под Windows там невозможен; bash-скрипты — `bash -n` и частичным запуском.
+- PowerShell-скрипты в облачном окружении разработки проверяются в pwsh 7 (ставится из packages.microsoft.com) тестом `tests/ps-explicit.test.ps1` (синтаксис, псевдонимы, позиционные аргументы встроенных командлетов; псевдоним сильнее функции: так `FL` вызывал Format-List) и выборочным запуском чистых функций; запуск под Windows там невозможен, командлеты только для Windows (`*-ScheduledTask*`, `*-LocalUser`, `Get-Service` …) проверены вручную; bash-скрипты — `bash -n`, `shellcheck` и частичным запуском.
 - На хосте владельца winget-источник `msstore` не работает (ошибка сертификата): все вызовы winget идут с `--source winget`.
 - Кэш инструментов: раннер, установленный до подготовки окружения, видит его после перезапуска службы. Gitea act_runner и GitLab Runner кэш `setup-*` не используют (у act_runner в host-режиме свой каталог кэша).
 - Python 3.8 и 3.9, Node.js 18 и 20 вышли из поддержки; оставлены для старых проектов (в меню по умолчанию отмечен только Python 3.9).

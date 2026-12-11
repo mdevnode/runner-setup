@@ -19,7 +19,7 @@ RUN (getent group $GID >/dev/null || groupadd -g $GID runner) \
     && useradd -m -u $UID -g $GID -s /bin/bash runner \
     && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
 WORKDIR /actions-runner
-RUN curl -fsSL "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-${ARCH}-${RUNNER_VERSION}.tar.gz" | tar xz \
+RUN curl -fsSL "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-${ARCH}-${RUNNER_VERSION}.tar.gz" | tar -xz \
     && ./bin/installdependencies.sh && chown -R $UID:$GID /actions-runner
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh

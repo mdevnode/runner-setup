@@ -39,7 +39,7 @@ if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvaria
 if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitlab' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
 $Dir = Resolve-RunnerDir 'gitlab' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')
-$cfgDir = Join-Path $Dir 'config'; $cfg = Join-Path $cfgDir 'config.toml'
+$cfgDir = Join-Path -Path $Dir -ChildPath 'config'; $cfg = Join-Path -Path $cfgDir -ChildPath 'config.toml'
 $service = "gitlab-runner-$id"
 $container = "gitlab-runner-$(Get-SafeName $Name)"
 $glImage = 'gitlab/gitlab-runner:latest'
@@ -49,7 +49,7 @@ switch ($Action) {
     'Install' {
         if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
         $Token = Resolve-RegToken $Token 'gitlab' (Get-RegTarget 'gitlab' $ri $Url) $Name
-        New-Item -ItemType Directory -Force $cfgDir | Out-Null
+        New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"
         if (-not $Image) { $Image = if ($Mode -eq 'Docker') { 'alpine:latest' } else { 'mcr.microsoft.com/windows/servercore:ltsc2022' } }
         $env:CI_SERVER_TOKEN = $Token   # токен — через окружение, а не аргументом командной строки
@@ -59,14 +59,14 @@ switch ($Action) {
         if ($Mode -eq 'Native') {
             if ($Executor -eq 'docker') { throw 'Для нативного режима используйте executor shell или docker-windows' }
             if ($Executor -eq 'docker-windows') { Assert-Docker }   # нужен Docker Desktop в режиме Windows-контейнеров; без него — executor shell
-            if (-not (Test-Path $exe)) {
-                New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
+            if (-not (Test-Path -Path $exe)) {
+                New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
                 $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Save-File "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-windows-$arch.exe" $exe
             }
             Grant-DirAccess $Dir $ServiceUser
             & $exe @reg --config $cfg;  if ($LASTEXITCODE) { throw 'register не удался' }
-            Remove-Item Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
+            Remove-Item -Path Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
             $inst = @('install','--service',$service,'--working-directory',$Dir,'--config',$cfg)
             if ($ServiceUser) { $inst += @('--user',$ServiceUser); if ($ServicePassword) { $inst += @('--password',$ServicePassword) } }
             & $exe @inst;               if ($LASTEXITCODE) { Write-Warn 'Служба уже установлена' }
@@ -78,15 +78,15 @@ switch ($Action) {
                 if ($Executor -ne 'shell') { throw 'Для Windows-контейнера доступен только executor shell (PowerShell внутри контейнера)' }
                 Assert-Docker 'windows'
                 Write-Step 'Собираю образ gl-runner-win (Windows-контейнер)'
-                New-Item -ItemType Directory -Force "$Dir\build", "$Dir\data" | Out-Null
-                Copy-Item (Join-Path $PSScriptRoot '..\docker\gitlab-runner-windows\*') "$Dir\build" -Force
+                New-Item -ItemType Directory -Force -Path "$Dir\build", "$Dir\data" | Out-Null
+                Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath '..\docker\gitlab-runner-windows\*') -Destination "$Dir\build" -Force
                 $garch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Invoke-Docker build -t gl-runner-win --build-arg "ARCH=$garch" "$Dir\build"
                 Write-EnvFile "$Dir\.env" @("CI_SERVER_URL=$Url","CI_SERVER_TOKEN=$Token","RUNNER_NAME=$Name")
                 docker rm -f $container *> $null
                 Invoke-Docker run -d --name $container --restart unless-stopped --env-file "$Dir\.env" -v "$Dir\data:C:\data" gl-runner-win
                 Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
-                Remove-Item Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
+                Remove-Item -Path Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
                 return
             }
             Assert-Docker 'linux'
@@ -102,7 +102,7 @@ switch ($Action) {
         }
     }
     'Remove' {
-        if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
+        if (-not (Test-Path -Path $Dir)) { throw "Каталог $Dir не найден" }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
             $c = Get-Marker $Dir 'CONTAINER'
             if (Test-DockerReady) {

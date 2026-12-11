@@ -42,7 +42,7 @@ mask_cmd() {
   for a in "$@"; do
     if (( hide )); then out+=('***'); hide=0; continue; fi
     case ${a,,} in
-      --*token|--*password|--*secret|--pat|-p|--registration-token) out+=("$a"); hide=1 ;;
+      --*token|--*password|--*secret|--pat|-p) out+=("$a"); hide=1 ;;
       --*token=*|--*password=*|--*secret=*) out+=("${a%%=*}=***") ;;
       *://*:*@*) out+=("$(sed -E 's#(://[^:/]+):[^@]*@#\1:***@#' <<<"$a")") ;;
       *) [[ $a == *' '* ]] && out+=("'$a'") || out+=("$a") ;;
@@ -72,7 +72,7 @@ _sec_close() {
   elif (( SEC_FAIL || SEC_WARN )); then st=warn
   elif (( SEC_OK ));      then st=ok
   elif (( SEC_PRESENT )); then st=present
-  else st=done; fi
+  else st='done'; fi
   SUM_ROWS+=("$SEC_N|$SEC_CUR|$st|$(( $(date +%s) - SEC_T0 ))")
   _ev "done" "$SEC_N" "$st" $(( $(date +%s) - SEC_T0 ))
   SEC_CUR=''; _IND=''

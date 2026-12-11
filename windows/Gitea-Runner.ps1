@@ -53,27 +53,27 @@ switch ($Action) {
         $tg = Get-RegTarget 'gitea' $ri $Url
         $Token = Resolve-RegToken $Token 'gitea' $tg $Name   # токен регистрации Gitea многоразовый: одноразовая задача хранит его
         $sec = @{ RUNNER_TOKEN = $Token; T_PLAT = 'gitea'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
-        New-Item -ItemType Directory -Force $Dir | Out-Null
+        New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"
         if ($Mode -eq 'Native') {
             if (-not $Labels) { $Labels = 'windows:host' }
-            if (-not (Test-Path $exe)) {
-                New-Item -ItemType Directory -Force (Split-Path $exe) | Out-Null
-                $ver  = (Invoke-RestMethod 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
+            if (-not (Test-Path -Path $exe)) {
+                New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
+                $ver  = (Invoke-RestMethod -Uri 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
                 $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Save-File "https://dl.gitea.com/act_runner/$ver/act_runner-$ver-windows-$arch.exe" $exe
             }
             Grant-DirAccess $Dir $ServiceUser
-            Push-Location $Dir
-            try { & $exe generate-config | Out-File -Encoding utf8 config.yaml } finally { Pop-Location }
+            Push-Location -Path $Dir
+            try { & $exe generate-config | Out-File -Encoding utf8 -FilePath config.yaml } finally { Pop-Location }
             $reg = @('register','--no-interactive','--instance',$Url,'--name',$Name,'--labels',$Labels,'--config',"$Dir\config.yaml")
             if ($Ephemeral) {
                 Write-Step (L "Одноразовый раннер: задача $etask регистрирует его перед каждым заданием" "Ephemeral runner: task $etask registers it before each job")
                 $body = @"
-        Remove-Item .runner -Force -ErrorAction SilentlyContinue
+        Remove-Item -Path .runner -Force -ErrorAction SilentlyContinue
         `$t = Get-RegTokenNow
         & $(ConvertTo-PsLiteral $exe) $(ConvertTo-PsArray ($reg + '--ephemeral')) --token `$t
-        Remove-Variable t
+        Remove-Variable -Name t
         if (`$LASTEXITCODE) { throw "register: `$LASTEXITCODE" }
         & $(ConvertTo-PsLiteral $exe) daemon --config $(ConvertTo-PsLiteral "$Dir\config.yaml")
 "@
@@ -81,9 +81,9 @@ switch ($Action) {
                 Set-Marker $Dir 'native' '' $etask
                 return
             }
-            Push-Location $Dir
+            Push-Location -Path $Dir
             try {
-                Write-Host "  `$ $(Format-CommandLine $exe ($reg + @('--token', $Token)))" -ForegroundColor DarkGray
+                Write-Host -Object "  `$ $(Format-CommandLine $exe ($reg + @('--token', $Token)))" -ForegroundColor DarkGray
                 & $exe @reg --token $Token
                 if ($LASTEXITCODE) { throw 'register не удался' }
             } finally { Pop-Location }
@@ -102,12 +102,12 @@ switch ($Action) {
         } else {
             $win = ($ContainerOs -eq 'Windows')
             Assert-Docker $ContainerOs.ToLower()
-            New-Item -ItemType Directory -Force "$Dir\data" | Out-Null
+            New-Item -ItemType Directory -Force -Path "$Dir\data" | Out-Null
             if ($win) {
                 Write-Step 'Собираю образ gitea-runner-win (Windows-контейнер)'
-                New-Item -ItemType Directory -Force "$Dir\build" | Out-Null
-                Copy-Item (Join-Path $PSScriptRoot '..\docker\gitea-runner-windows\*') "$Dir\build" -Force
-                $ver = (Invoke-RestMethod 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
+                New-Item -ItemType Directory -Force -Path "$Dir\build" | Out-Null
+                Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath '..\docker\gitea-runner-windows\*') -Destination "$Dir\build" -Force
+                $ver = (Invoke-RestMethod -Uri 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
                 $aarch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Invoke-Docker build -t gitea-runner-win --build-arg "ACT_VERSION=$ver" --build-arg "ARCH=$aarch" "$Dir\build"
             }
@@ -120,14 +120,14 @@ switch ($Action) {
             if ($Ephemeral) {
                 # Каждое задание — новый контейнер без тома данных: регистрация каждый раз новая, кэша между заданиями нет
                 Write-Step (L "Одноразовый раннер: задача $etask запускает новый контейнер на каждое задание" "Ephemeral runner: task $etask starts a new container for each job")
-                $envf = Join-Path (Get-EphemeralDir $etask) 'run.env'
+                $envf = Join-Path -Path (Get-EphemeralDir $etask) -ChildPath 'run.env'
                 $static = @("GITEA_INSTANCE_URL=$Url", "GITEA_RUNNER_NAME=$Name", "GITEA_RUNNER_LABELS=$Labels", 'GITEA_RUNNER_EPHEMERAL=1')
                 $body = @"
         docker rm -f $(ConvertTo-PsLiteral $container) *> `$null
         `$t = Get-RegTokenNow
         [IO.File]::WriteAllLines($(ConvertTo-PsLiteral $envf), [string[]]($(ConvertTo-PsArray $static) + "GITEA_RUNNER_REGISTRATION_TOKEN=`$t"))
         try { & docker run --rm --name $(ConvertTo-PsLiteral $container) --env-file $(ConvertTo-PsLiteral $envf) @($(ConvertTo-PsArray $sock)) $(ConvertTo-PsLiteral $img) }
-        finally { Remove-Item $(ConvertTo-PsLiteral $envf) -Force -ErrorAction SilentlyContinue }
+        finally { Remove-Item -LiteralPath $(ConvertTo-PsLiteral $envf) -Force -ErrorAction SilentlyContinue }
 "@
                 Install-EphemeralTask $etask '' '' $Dir $body $sec
                 Set-Marker $Dir 'docker' $container $etask
@@ -140,7 +140,7 @@ switch ($Action) {
         }
     }
     'Remove' {
-        if (-not (Test-Path $Dir)) { throw "Каталог $Dir не найден" }
+        if (-not (Test-Path -Path $Dir)) { throw "Каталог $Dir не найден" }
         $eu = Get-Marker $Dir 'EPHEMERAL'
         if ($eu) {
             $null = Remove-EphemeralTask $eu

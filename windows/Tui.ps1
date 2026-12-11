@@ -10,8 +10,8 @@ $script:TuiOn = $false
 $script:Mk = [char]1          # маркер цвета в строке: [char]1 + код (G Y R C D W F I S 0) — см. Set-TuiColor
 $script:TuiApp = 'RUNNER SETUP · Windows'
 $script:TuiSteps = @(); $script:TuiStep = 0; $script:TuiTitle = ''; $script:TuiFoot = ''; $script:TuiSub = ''
-$script:TuiInfo = New-Object System.Collections.Generic.List[string]
-$script:Body = New-Object System.Collections.Generic.List[string]
+$script:TuiInfo = New-Object -TypeName System.Collections.Generic.List[string]
+$script:Body = New-Object -TypeName System.Collections.Generic.List[string]
 $script:TuiLang = 'ru'
 $script:CurRow = -1; $script:CurCol = 0
 $script:Key = ''; $script:KCh = ''
@@ -30,8 +30,8 @@ function Get-Fit([string]$s, [int]$w) {
 }
 # Перенос текста по словам
 function Split-Words([string]$Text, [int]$Width) {
-    $out = New-Object System.Collections.Generic.List[string]; $line = ''
-    foreach ($word in ($Text -split '\s+' | Where-Object { $_ })) {
+    $out = New-Object -TypeName System.Collections.Generic.List[string]; $line = ''
+    foreach ($word in ($Text -split '\s+' | Where-Object -FilterScript { $_ })) {
         if (-not $line) { $line = $word }
         elseif ($line.Length + 1 + $word.Length -le $Width) { $line += " $word" }
         else { $out.Add($line); $line = $word }
@@ -139,7 +139,7 @@ function Show-TuiFrame {
     $top = 0; try { $top = [Console]::WindowTop } catch { }
     $app = " $($script:TuiApp) "; $tag = " $($script:TuiLang.ToUpper()) "
     $hr = '─' * ($script:TW - 2)
-    $lines = New-Object System.Collections.Generic.List[string]
+    $lines = New-Object -TypeName System.Collections.Generic.List[string]
     $lines.Add((Cl 'F' '┌─') + (Cl 'W' $app) + (Cl 'F' ('─' * [Math]::Max(0, $script:TW - 4 - $app.Length - $tag.Length))) + (Cl 'D' $tag) + (Cl 'F' '─┐'))
     $lines.Add((Format-TuiRow (Get-StepBar)))
     $lines.Add((Cl 'F' "├$hr┤"))
@@ -188,8 +188,8 @@ function Read-TuiKey([int]$TimeoutMs = 0) {
 function Invoke-TuiInterrupt {
     Stop-PgChild
     Stop-Tui
-    Write-Host (TT 'Прервано.' 'Interrupted.') -ForegroundColor Yellow
-    Remove-Item Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\RS_NEW_PW -ErrorAction SilentlyContinue
+    Write-Host -Object (TT 'Прервано.' 'Interrupted.') -ForegroundColor Yellow
+    Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\RS_NEW_PW -ErrorAction SilentlyContinue
     exit 130
 }
 
@@ -261,7 +261,7 @@ function Move-ListCursor([int]$Step) {
 # Show-TuiMenu ПО_УМОЛЧАНИЮ @("ключ|текст|пояснение|off", ...) → $script:MenuKey; $false — Esc (назад).
 # Пункты с «off» не показываются; цифра/буква на клавиатуре сразу выбирает пункт с этим ключом.
 function Show-TuiMenu([string]$Default, [string[]]$Items) {
-    $script:MenuItems = @($Items | Where-Object { $_ -notlike '*|off' })
+    $script:MenuItems = @($Items | Where-Object -FilterScript { $_ -notlike '*|off' })
     $start = 0
     for ($i = 0; $i -lt $script:MenuItems.Count; $i++) { if ($script:MenuItems[$i].Split('|')[0] -eq $Default) { $start = $i } }
     if (-not $script:TuiFoot) { $script:TuiFoot = TT '↑↓ — выбор · Enter — далее · цифра — пункт · Esc — назад' '↑↓ — move · Enter — next · digit — item · Esc — back' }
@@ -303,7 +303,7 @@ function Show-TuiMessage([string]$Title, [string[]]$Paragraphs) {
 #   ТИП: text | secret | name (имя раннера: строчная латиница, цифры, тире) | bool | choice
 # $script:FormCheck — scriptblock проверки ($true — всё верно; иначе задайте $script:FormErr и $script:FormFocus),
 # $script:FormShow — scriptblock param($i) → $true, если поле i сейчас показывать.
-$script:Fields = New-Object System.Collections.Generic.List[object]
+$script:Fields = New-Object -TypeName System.Collections.Generic.List[object]
 $script:FormCheck = $null; $script:FormShow = $null; $script:FormErr = ''; $script:FormFocus = -1
 function Reset-Form { $script:Fields.Clear(); $script:FormCheck = $null; $script:FormShow = $null; $script:FormErr = ''; $script:FormFocus = -1; $script:TuiInfo.Clear() }
 function Add-FormField([string]$Type, [string]$Label, $Value = '', [switch]$Required, [string]$Hint = '', [string]$Options = '') {
@@ -338,7 +338,7 @@ function Show-TuiForm([string]$Title) {
             switch ($x.Type) {
                 'bool' { $shown = Get-Fit $(if ($x.Value) { "[x] $(TT 'да' 'yes')" } else { "[ ] $(TT 'нет' 'no')" }) $vw }
                 'choice' {
-                    $opts = ($x.Options.Split('/') | ForEach-Object { if ($_ -eq $x.Value) { "($_)" } else { " $_ " } }) -join ' '
+                    $opts = ($x.Options.Split('/') | ForEach-Object -Process { if ($_ -eq $x.Value) { "($_)" } else { " $_ " } }) -join ' '
                     $shown = Get-Fit "◂ $opts ▸" $vw
                 }
                 default {
@@ -425,14 +425,14 @@ function Show-TuiForm([string]$Title) {
 # Каждый этап запускается отдельным процессом powershell.exe в той же консоли; его вывод перенаправлен в файл,
 # а скрипты через $env:RS_EVENTS сообщают о шагах (см. Send-Event в Common.ps1). Экран показывает этапы, шаги с состоянием
 # и временем, текущую команду и последние строки вывода. L — развернуть/свернуть вывод.
-$script:PgPhases = New-Object System.Collections.Generic.List[object]
-$script:PgLogs = New-Object System.Collections.Generic.List[string]
-$script:PgOutFiles = New-Object System.Collections.Generic.List[string]
+$script:PgPhases = New-Object -TypeName System.Collections.Generic.List[object]
+$script:PgLogs = New-Object -TypeName System.Collections.Generic.List[string]
+$script:PgOutFiles = New-Object -TypeName System.Collections.Generic.List[string]
 $script:PgProc = $null; $script:PgFull = $false; $script:Spin = '|/-\'; $script:Tick = 0
 function Initialize-Pg([string[]]$Titles) {
     $script:PgPhases.Clear(); $script:PgLogs.Clear(); $script:PgOutFiles.Clear(); $script:PgFull = $false
     foreach ($t in $Titles) { Add-PgPhase $t }
-    $script:PgDir = Join-Path $env:TEMP 'runner-setup'; New-Item -ItemType Directory -Force $script:PgDir | Out-Null
+    $script:PgDir = Join-Path -Path $env:TEMP -ChildPath 'runner-setup'; New-Item -ItemType Directory -Force -Path $script:PgDir | Out-Null
     $script:PgStamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
 }
 function Add-PgPhase([string]$Title) { $script:PgPhases.Add([pscustomobject]@{ Title = $Title; State = 'wait'; Seconds = 0 }) }
@@ -477,9 +477,9 @@ function Read-PgOutput {
             if (-not (Test-Path -LiteralPath $src.Path)) { continue }
             try { $src.Stream = [IO.File]::Open($src.Path, 'Open', 'Read', 'ReadWrite') } catch { continue }
         }
-        $buf = New-Object byte[] 65536
+        $buf = New-Object -TypeName byte[] -ArgumentList 65536
         while (($n = $src.Stream.Read($buf, 0, $buf.Length)) -gt 0) {
-            $chars = New-Object char[] ($src.Decoder.GetCharCount($buf, 0, $n))
+            $chars = New-Object -TypeName char[] -ArgumentList ($src.Decoder.GetCharCount($buf, 0, $n))
             [void]$src.Decoder.GetChars($buf, 0, $n, $chars, 0)
             $text = $src.Rest + [string]::new($chars)
             $parts = $text -split "`n"
@@ -544,23 +544,23 @@ function ConvertTo-PsArgs([hashtable]$H) {
 function Start-PgPhase([int]$Index, [string]$Body) {
     $ph = $script:PgPhases[$Index]
     $n = $script:PgOutFiles.Count + 1
-    $out = Join-Path $script:PgDir ("menu-$($script:PgStamp)-$n.out"); $err = "$out.err"
+    $out = Join-Path -Path $script:PgDir -ChildPath ("menu-$($script:PgStamp)-$n.out"); $err = "$out.err"
     $script:PgOutFiles.Add($out)
-    $script:PgEv = Join-Path $script:PgDir ("events-$($script:PgStamp)-$n.tsv"); [IO.File]::WriteAllText($script:PgEv, '')
-    $script:PgEvN = 0; $script:PgRows = New-Object System.Collections.Generic.List[object]; $script:PgLines = New-Object System.Collections.Generic.List[string]
+    $script:PgEv = Join-Path -Path $script:PgDir -ChildPath ("events-$($script:PgStamp)-$n.tsv"); [IO.File]::WriteAllText($script:PgEv, '')
+    $script:PgEvN = 0; $script:PgRows = New-Object -TypeName System.Collections.Generic.List[object]; $script:PgLines = New-Object -TypeName System.Collections.Generic.List[string]
     $script:PgSec = $false; $script:PgTotal = '?'; $script:PgCmd = ''; $script:PgMsg = ''; $script:PgWarn = 0; $script:PgErr = ''
     $script:PgReaders = @(
         [pscustomobject]@{ Path = $out; Stream = $null; Decoder = [Text.Encoding]::UTF8.GetDecoder(); Rest = '' },
         [pscustomobject]@{ Path = $err; Stream = $null; Decoder = [Text.Encoding]::UTF8.GetDecoder(); Rest = '' })
     $wrapper = @"
 `$ErrorActionPreference = 'Stop'; `$ProgressPreference = 'SilentlyContinue'
-try { [Console]::OutputEncoding = New-Object Text.UTF8Encoding `$false } catch { }
+try { [Console]::OutputEncoding = New-Object -TypeName Text.UTF8Encoding -ArgumentList `$false } catch { }
 `$code = 0
 try {
 $Body
 } catch {
-    Write-Host ('[x] ' + `$_.Exception.Message)
-    try { [IO.File]::AppendAllText(`$env:RS_EVENTS, ('err' + [char]9 + (`$_.Exception.Message -replace '[\t\r\n]', ' ') + [char]10), (New-Object Text.UTF8Encoding `$false)) } catch { }
+    Write-Host -Object ('[x] ' + `$_.Exception.Message)
+    try { [IO.File]::AppendAllText(`$env:RS_EVENTS, ('err' + [char]9 + (`$_.Exception.Message -replace '[\t\r\n]', ' ') + [char]10), (New-Object -TypeName Text.UTF8Encoding -ArgumentList `$false)) } catch { }
     `$code = 1
 }
 exit `$code
@@ -575,8 +575,8 @@ exit `$code
             -NoNewWindow -PassThru -RedirectStandardOutput $out -RedirectStandardError $err
         $null = $script:PgProc.Handle   # без этого у Start-Process -PassThru бывает пустой ExitCode
     } finally {
-        Remove-Item Env:\RS_EVENTS, Env:\RS_NEW_PW -ErrorAction SilentlyContinue
-        if ($null -eq $oldNI) { Remove-Item Env:\RUNNER_NONINTERACTIVE -ErrorAction SilentlyContinue } else { $env:RUNNER_NONINTERACTIVE = $oldNI }
+        Remove-Item -Path Env:\RS_EVENTS, Env:\RS_NEW_PW -ErrorAction SilentlyContinue
+        if ($null -eq $oldNI) { Remove-Item -Path Env:\RUNNER_NONINTERACTIVE -ErrorAction SilentlyContinue } else { $env:RUNNER_NONINTERACTIVE = $oldNI }
     }
     $foot = TT 'L — весь вывод / шаги · Ctrl+C — прервать' 'L — full output / steps · Ctrl+C — abort'
     while (-not $script:PgProc.HasExited) {
@@ -595,7 +595,7 @@ exit `$code
     try { $e = [IO.File]::ReadAllText($err); if ($e.Trim()) { [IO.File]::AppendAllText($out, $e) }; Remove-Item -LiteralPath $err -ErrorAction SilentlyContinue } catch { }
     Remove-Item -LiteralPath $script:PgEv -ErrorAction SilentlyContinue
     $ph.Seconds = $sw.Elapsed.TotalSeconds
-    $fails = @($script:PgRows | Where-Object { $_.State -eq 'fail' }).Count
+    $fails = @($script:PgRows | Where-Object -FilterScript { $_.State -eq 'fail' }).Count
     if ($code -ne 0) { $ph.State = 'fail' } elseif ($fails -or $script:PgWarn) { $ph.State = 'warn' } else { $ph.State = 'ok' }
     $script:TuiFoot = ''
     return ($code -eq 0)
@@ -624,7 +624,7 @@ function Show-PgFinish([string]$Title, [string]$Message = '') {
 }
 # Просмотр всего экранного вывода с прокруткой
 function Show-PgOutput {
-    $all = New-Object System.Collections.Generic.List[string]
+    $all = New-Object -TypeName System.Collections.Generic.List[string]
     foreach ($f in $script:PgOutFiles) { try { foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) { $all.Add($l) } } catch { } }
     $top = [Math]::Max(0, $all.Count - $script:BH)
     $script:TuiTitle = TT 'Вывод установки' 'Install output'
@@ -644,17 +644,17 @@ function Show-PgOutput {
 }
 # После выхода из TUI: итог этапов в обычной консоли (остаётся в истории)
 function Write-PgSummary {
-    Write-Host ''
-    Write-Host (TT '─── Итог меню ───' '─── Menu summary ───') -ForegroundColor White
+    Write-Host -Object ''
+    Write-Host -Object (TT '─── Итог меню ───' '─── Menu summary ───') -ForegroundColor White
     foreach ($ph in $script:PgPhases) {
         switch ($ph.State) { 'ok' { $t = '[OK]'; $c = 'Green' } 'warn' { $t = '[!] '; $c = 'Yellow' } 'fail' { $t = '[!!]'; $c = 'Red' } default { $t = '[ ] '; $c = 'DarkGray' } }
-        Write-Host '  ' -NoNewline; Write-Host $t -ForegroundColor $c -NoNewline; Write-Host " $($ph.Title) " -NoNewline; Write-Host "($(Format-PgDur $ph.Seconds))" -ForegroundColor DarkGray
+        Write-Host -Object '  ' -NoNewline; Write-Host -Object $t -ForegroundColor $c -NoNewline; Write-Host -Object " $($ph.Title) " -NoNewline; Write-Host -Object "($(Format-PgDur $ph.Seconds))" -ForegroundColor DarkGray
     }
     # итоговые таблицы самих скриптов (из экранного вывода)
     foreach ($f in $script:PgOutFiles) {
         $on = $false
-        try { foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) { if ($l -match '─── (Итог|Summary) ───') { $on = $true }; if ($on) { Write-Host "  $l" } } } catch { }
+        try { foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) { if ($l -match '─── (Итог|Summary) ───') { $on = $true }; if ($on) { Write-Host -Object "  $l" } } } catch { }
     }
-    foreach ($l in $script:PgLogs) { Write-Host "  $(TT 'Лог команд:' 'Command log:') $l" -ForegroundColor DarkGray }
-    foreach ($l in $script:PgOutFiles) { Write-Host "  $(TT 'Экранный вывод:' 'Screen output:') $l" -ForegroundColor DarkGray }
+    foreach ($l in $script:PgLogs) { Write-Host -Object "  $(TT 'Лог команд:' 'Command log:') $l" -ForegroundColor DarkGray }
+    foreach ($l in $script:PgOutFiles) { Write-Host -Object "  $(TT 'Экранный вывод:' 'Screen output:') $l" -ForegroundColor DarkGray }
 }
