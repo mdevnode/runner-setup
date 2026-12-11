@@ -108,6 +108,8 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 - Состав: `self-hosted`, ОС, архитектура хоста, `docker` в контейнере; GitHub — без схемы, Gitea — схема `host`, GitLab — теги (`--tag-list` / `tag_list` в `forge_reg_token`, `RS_GITLAB_TAGS`). Для ephemeral метки вычисляются один раз при install и попадают в `RUNNER_LABELS` / `--labels` перерегистрации.
 - Тест: `bash tests/labels.test.sh`.
 
+- Токен в меню: поля подписаны «Автоматически: личный токен (PAT)» (или вход gh) и «Вручную: токен self-hosted раннера»; сводка — `token_desc` (`menu-linux.sh`) / `Get-TokenDesc` (`windows/menu.ps1`): «автоматически, через API/gh» либо «вручную: токен введён».
+
 ## Известные ограничения
 
 - GitLab: токен `glrt-…`, выданный вручную, теги не принимает (они задаются в GitLab); теги ставятся автоматически только когда раннер создаётся через API (личный токен). Метки `windows` на Linux-хосте в Docker-режиме Windows-контейнеров берутся по ОС контейнера.
