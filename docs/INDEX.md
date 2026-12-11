@@ -70,7 +70,7 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 | `--mode native\|docker` | `-Mode`, `-ContainerOs` | все | Способ установки |
 | `--user`, `--password-file` | `-ServiceUser`, `-ServicePasswordFile` | все | Учётная запись раннера (пароль — `RUNNER_USER_PASSWORD` / `RUNNER_SERVICE_PASSWORD`) |
 | `--folder NAME` / `--dir PATH` | `-Folder` / `-Dir` | все | `~/git-runner/NAME/<площадка>` / свой путь; по умолчанию `~/runner` |
-| `--name`, `--labels`, `--group` | `-Name`, `-Labels`, `-Group` | метки — GitHub, Gitea; группа — GitHub | Имя, метки, группа |
+| `--name`, `--labels`, `--group` | `-Name`, `-Labels`, `-Group` | метки — GitHub, Gitea; группа — GitHub | Имя, свои метки, группа. К меткам всегда добавляются обязательные (см. «Обязательные метки») |
 | `--ephemeral` | `-Ephemeral` | GitHub, Gitea | Одно задание на регистрацию + перерегистрация службой/задачей (GitLab: ошибка с подсказкой про executor docker) |
 | `--executor`, `--image` | `-Executor`, `-Image` | GitLab | Executor и образ по умолчанию |
 | `--docker-socket` | `-DockerSocket` | все | Проброс `docker.sock` |
@@ -99,7 +99,15 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 - Внешние программы: длинные ключи, где они есть (`wsl.exe --distribution … --user root`, `--list --quiet`, `choco install … --yes`, `npm install --global`, `git clone --branch`, `az … --name`, `tar --extract --gzip --file … --directory`, `winget … --exact --source winget`). Оставлены ключи без длинной формы: `python -m`, `wslpath -a`, `curl -fsSL`, `tar -xz` в bash.
 - Bash: псевдонимы в неинтерактивных скриптах не раскрываются; проверка — `bash -n` и `shellcheck -S warning` (оставшиеся предупреждения — намеренное разбиение слов в `menu-linux.sh` и ложное срабатывание в `clean_name`).
 
+## Обязательные метки
+
+- Код: Linux — `host_arch_label`, `required_labels`, `merge_labels`, `runner_labels`, `log_labels`, `act_config_clear_labels` в `linux/common.sh`; Windows — `Get-ArchLabel`, `Get-RequiredLabels`, `Merge-Labels`, `Get-RunnerLabels`, `Write-RunnerLabels`, `Clear-ActConfigLabels` в `windows/Common.ps1`. Вызываются из `*-runner.sh` / `*-Runner.ps1` при install; сводка меню — `summary_rows` (`menu-linux.sh`) и `windows/menu.ps1` (строка «Метки»/«Теги»).
+- Состав: `self-hosted`, ОС, архитектура хоста, `docker` в контейнере; GitHub — без схемы, Gitea — схема `host`, GitLab — теги (`--tag-list` / `tag_list` в `forge_reg_token`, `RS_GITLAB_TAGS`). Для ephemeral метки вычисляются один раз при install и попадают в `RUNNER_LABELS` / `--labels` перерегистрации.
+- Тест: `bash tests/labels.test.sh`.
+
 ## Известные ограничения
+
+- GitLab: токен `glrt-…`, выданный вручную, теги не принимает (они задаются в GitLab); теги ставятся автоматически только когда раннер создаётся через API (личный токен). Метки `windows` на Linux-хосте в Docker-режиме Windows-контейнеров берутся по ОС контейнера.
 
 - Журнал установки (для «удалить всё») ведётся с этой версии; раньше поставленные инструменты так не удаляются. Пакеты choco и файлы вне отслеживаемых каталогов (`/usr/local`, `/opt`, `/usr/share`, `/etc/profile.d`, apt-источники; Windows — `C:\` верхнего уровня, кэш инструментов, `runner-tools`) в журнал не попадают. Каталоги-корни (`bin`, `share`, `opt` …) удаляются только пустыми.
 - Область «один пользователь»: системные пакеты, Docker, репозитории и службы всё равно ставятся для всей машины (предупреждение в меню, выводе, логе `SCOPE user` и README); winget и choco всегда для машины. На Windows у пользователя должен быть профиль (хотя бы один вход).
