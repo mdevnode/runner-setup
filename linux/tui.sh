@@ -408,7 +408,7 @@ PG_ROWS=() PG_RS=() PG_RT=()   # шаги текущего этапа: заго�
 PG_OUT="" PG_EV="" PG_LOGS=() PG_FULL=0 PG_CMD="" PG_MSG=""
 SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
 pg_init() { # $@ — заголовки этапов
-  PG_PH=("$@"); PG_PS=(); PG_PT=(); local i; for i in "${!PG_PH[@]}"; do PG_PS[i]=wait; PG_PT[i]=0; done
+  PG_PH=("$@"); PG_PS=(); PG_PT=(); local i; for i in "${!PG_PH[@]}"; do PG_PS[i]='wait'; PG_PT[i]=0; done
   PG_LOGS=(); PG_FULL=0
   local d=${RS_LOG_DIR:-/var/log/runner-setup}; mkdir -p "$d" 2>/dev/null || d=${TMPDIR:-/tmp}
   PG_OUT=$d/menu-$(date +%Y%m%d-%H%M%S).out; : > "$PG_OUT"; chmod 600 "$PG_OUT" 2>/dev/null || true

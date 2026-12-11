@@ -10,18 +10,18 @@ function L([string]$ru, [string]$en) { if ($env:MENU_LANG -eq 'en') { $en } else
 $script:Indent = ''      # отступ сообщений внутри шага
 $script:Sec = $null      # текущий шаг
 $script:SecN = 0; $script:PlanTotal = 0
-$script:SumRows = New-Object System.Collections.Generic.List[object]
+$script:SumRows = New-Object -TypeName System.Collections.Generic.List[object]
 
 # События для экрана хода установки в меню (TUI): если задан $env:RS_EVENTS, туда дописываются строки «тип<TAB>поля».
 # plan N ЛОГ · logfile ЛОГ · step n Заголовок · done n состояние секунды · cmd команда · res код секунды · msg/warn/err текст
 function Send-Event {
     if (-not $env:RS_EVENTS) { return }
-    $line = (@($args | ForEach-Object { ([string]$_) -replace '[\t\r\n]', ' ' }) -join "`t") + "`n"
-    try { [IO.File]::AppendAllText($env:RS_EVENTS, $line, (New-Object Text.UTF8Encoding $false)) } catch { }
+    $line = (@($args | ForEach-Object -Process { ([string]$_) -replace '[\t\r\n]', ' ' }) -join "`t") + "`n"
+    try { [IO.File]::AppendAllText($env:RS_EVENTS, $line, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false)) } catch { }
 }
-function Write-Step([string]$Message) { Write-Host "$($script:Indent)[+] $Message" -ForegroundColor Cyan; Send-Event msg $Message }
+function Write-Step([string]$Message) { Write-Host -Object "$($script:Indent)[+] $Message" -ForegroundColor Cyan; Send-Event msg $Message }
 function Write-Warn([string]$Message) {
-    Write-Host "$($script:Indent)[!] $Message" -ForegroundColor Yellow
+    Write-Host -Object "$($script:Indent)[!] $Message" -ForegroundColor Yellow
     Send-Event warn $Message
     if ($script:Sec) { $script:Sec.Warn = $true }
 }
@@ -29,9 +29,9 @@ function Write-Warn([string]$Message) {
 # Полный вывод внешних команд (без кадров прогресс-баров) пишется сюда, на экран — команда и одна строка результата.
 function Get-InstallLog {
     if (-not $env:RS_LOG) {
-        $dir = Join-Path $env:TEMP 'runner-setup'
-        New-Item -ItemType Directory -Force $dir | Out-Null
-        $env:RS_LOG = Join-Path $dir ('install-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
+        $dir = Join-Path -Path $env:TEMP -ChildPath 'runner-setup'
+        New-Item -ItemType Directory -Force -Path $dir | Out-Null
+        $env:RS_LOG = Join-Path -Path $dir -ChildPath ('install-{0:yyyyMMdd-HHmmss}.log' -f (Get-Date))
     }
     if (-not $script:EvLog) { $script:EvLog = $true; Send-Event logfile $env:RS_LOG }
     return $env:RS_LOG
@@ -43,7 +43,7 @@ function Format-Duration([double]$Seconds) {
 }
 # Командная строка для показа: значения после -Token/--password/... и user:pass@ в URL скрыты
 function Format-CommandLine([string]$Exe, [string[]]$Arguments) {
-    $out = @((Split-Path $Exe -Leaf)); $hide = $false
+    $out = @((Split-Path -Path $Exe -Leaf)); $hide = $false
     foreach ($a in $Arguments) {
         if ($hide) { $out += '***'; $hide = $false; continue }
         if ($a -match '^--?[\w-]*(token|password|secret)$|^--pat$') { $out += $a; $hide = $true; continue }
@@ -69,19 +69,19 @@ function Test-ProgressLine([string]$Line) {
 # Возвращает объект { Code; Seconds; Tail } (Tail — последние значимые строки для сообщения об ошибке).
 function Invoke-Logged([string]$Exe, [string[]]$Arguments = @(), [string]$Show = '') {
     if (-not $Show) { $Show = Format-CommandLine $Exe $Arguments }
-    Write-Host "$($script:Indent)" -NoNewline; Write-Host '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host $Show
+    Write-Host -Object "$($script:Indent)" -NoNewline; Write-Host -Object '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object $Show
     $ErrorActionPreference = 'Continue'   # иначе в PowerShell 5.1 первая строка stderr при 2>&1 становится исключением
-    $tail = New-Object System.Collections.Generic.Queue[string]
-    $w = New-Object IO.StreamWriter((Get-InstallLog), $true, (New-Object Text.UTF8Encoding $false))
+    $tail = New-Object -TypeName System.Collections.Generic.Queue[string]
+    $w = New-Object -TypeName IO.StreamWriter -ArgumentList ((Get-InstallLog), $true, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
     $oldEnc = $null; $oldWsl = $env:WSL_UTF8
     $env:WSL_UTF8 = '1'   # wsl.exe при перехвате вывода иначе пишет UTF-16
-    try { $oldEnc = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object Text.UTF8Encoding $false } catch { $oldEnc = $null }
+    try { $oldEnc = [Console]::OutputEncoding; [Console]::OutputEncoding = New-Object -TypeName Text.UTF8Encoding -ArgumentList $false } catch { $oldEnc = $null }
     $sw = [Diagnostics.Stopwatch]::StartNew()
     $code = -1
     try {
         $w.WriteLine(''); $w.WriteLine("===== $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss') `$ $Show")
         Send-Event cmd $Show
-        & $Exe @Arguments 2>&1 | ForEach-Object {
+        & $Exe @Arguments 2>&1 | ForEach-Object -Process {
             foreach ($seg in (("$_" -replace $script:AnsiRx, '') -split "`r")) {
                 if (Test-ProgressLine $seg) { continue }
                 $t = $seg.TrimEnd(); $w.WriteLine($t)
@@ -108,11 +108,11 @@ function Write-CmdResult([string]$Kind, $R) {
         'reboot'  { $tag = '[OK]'; $c = 'Yellow';   $m = L 'установлено, нужна перезагрузка' 'installed, reboot required' }
         default   { $tag = '[!!]'; $c = 'Red';      $m = '{0} {1} (0x{1:X8})' -f (L 'ошибка, код' 'failed, code'), $R.Code }
     }
-    Write-Host "$($script:Indent)  " -NoNewline; Write-Host $tag -ForegroundColor $c -NoNewline; Write-Host " $m · $t"
+    Write-Host -Object "$($script:Indent)  " -NoNewline; Write-Host -Object $tag -ForegroundColor $c -NoNewline; Write-Host -Object " $m · $t"
     Send-Event res $(if ($Kind -eq 'fail') { $R.Code } else { 0 }) ([int]$R.Seconds)
     if ($Kind -eq 'fail') {
-        foreach ($l in $R.Tail) { Write-Host "$($script:Indent)     | $l" -ForegroundColor DarkGray }
-        Write-Host "$($script:Indent)     $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
+        foreach ($l in $R.Tail) { Write-Host -Object "$($script:Indent)     | $l" -ForegroundColor DarkGray }
+        Write-Host -Object "$($script:Indent)     $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
     }
     if ($script:Sec) {
         switch ($Kind) { 'present' { $script:Sec.Present++ } 'fail' { $script:Sec.Fail++ } default { $script:Sec.Ok++ } }
@@ -120,20 +120,20 @@ function Write-CmdResult([string]$Kind, $R) {
 }
 # Запуск GUI-установщика (msi/exe) с ожиданием: показать команду и результат. 3010/1641 — успех, нужна перезагрузка.
 function Invoke-Installer([string]$Exe, [string]$ArgLine) {
-    Write-Host "$($script:Indent)" -NoNewline; Write-Host '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host "$(Split-Path $Exe -Leaf) $ArgLine"
-    Send-Event cmd "$(Split-Path $Exe -Leaf) $ArgLine"
+    Write-Host -Object "$($script:Indent)" -NoNewline; Write-Host -Object '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object "$(Split-Path -Path $Exe -Leaf) $ArgLine"
+    Send-Event cmd "$(Split-Path -Path $Exe -Leaf) $ArgLine"
     $sw = [Diagnostics.Stopwatch]::StartNew()
-    $p = Start-Process $Exe -ArgumentList $ArgLine -Wait -PassThru
+    $p = Start-Process -FilePath $Exe -ArgumentList $ArgLine -Wait -PassThru
     $r = [pscustomobject]@{ Code = [int]$p.ExitCode; Seconds = $sw.Elapsed.TotalSeconds; Tail = @() }
     $kind = if ($r.Code -eq 0) { 'ok' } elseif ($r.Code -in 3010, 1641) { 'reboot' } else { 'fail' }
     Write-CmdResult $kind $r
     $global:LASTEXITCODE = $r.Code
 }
 # Выполнить внешнюю команду с показом и строкой результата; код возврата — в $LASTEXITCODE, как у обычного вызова.
-# Пример: Invoke-Cmd choco install nginx -y --no-progress
+# Пример: Invoke-Cmd choco install nginx --yes --no-progress
 function Invoke-Cmd {
     $exe = [string]$args[0]
-    [string[]]$rest = @(); if ($args.Count -gt 1) { $rest = @($args[1..($args.Count - 1)] | ForEach-Object { [string]$_ }) }
+    [string[]]$rest = @(); if ($args.Count -gt 1) { $rest = @($args[1..($args.Count - 1)] | ForEach-Object -Process { [string]$_ }) }
     $r = Invoke-Logged $exe $rest
     Write-CmdResult $(if ($r.Code -eq 0) { 'ok' } else { 'fail' }) $r
     $global:LASTEXITCODE = $r.Code
@@ -141,11 +141,11 @@ function Invoke-Cmd {
 
 # План шагов: N — сколько вызовов «Section 'Флаг'» в скрипте относится к включённым флагам.
 function Start-Plan([string]$ScriptPath) {
-    $names = [regex]::Matches((Get-Content -LiteralPath $ScriptPath -Raw), "Section '(\w+)'") | ForEach-Object { $_.Groups[1].Value }
-    $script:PlanTotal = @($names | Where-Object { [bool](Get-Variable -Name $_ -ValueOnly -ErrorAction SilentlyContinue) }).Count
-    Write-Host ''
-    Write-Host (L 'Подготовка окружения' 'Environment setup') -ForegroundColor White -NoNewline
-    Write-Host (" ({0}: {1}, {2}: {3})" -f (L 'шагов' 'steps'), $script:PlanTotal, (L 'лог' 'log'), (Get-InstallLog)) -ForegroundColor DarkGray
+    $names = [regex]::Matches((Get-Content -LiteralPath $ScriptPath -Raw), "Section '(\w+)'") | ForEach-Object -Process { $_.Groups[1].Value }
+    $script:PlanTotal = @($names | Where-Object -FilterScript { [bool](Get-Variable -Name $_ -ValueOnly -ErrorAction SilentlyContinue) }).Count
+    Write-Host -Object ''
+    Write-Host -Object (L 'Подготовка окружения' 'Environment setup') -ForegroundColor White -NoNewline
+    Write-Host -Object (" ({0}: {1}, {2}: {3})" -f (L 'шагов' 'steps'), $script:PlanTotal, (L 'лог' 'log'), (Get-InstallLog)) -ForegroundColor DarkGray
     Send-Event plan $script:PlanTotal (Get-InstallLog)
 }
 function Close-Section {
@@ -164,20 +164,20 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
     $script:SecN++
     if (-not $Title) { $Title = $Flag }
     $script:Sec = [pscustomobject]@{ N = $script:SecN; Title = $Title; Ok = 0; Present = 0; Fail = 0; Warn = $false; Skipped = $false; Watch = [Diagnostics.Stopwatch]::StartNew() }
-    Write-Host ''
-    Write-Host ('[{0}/{1}] ' -f $script:SecN, $script:PlanTotal) -ForegroundColor Cyan -NoNewline; Write-Host $Title -ForegroundColor White
+    Write-Host -Object ''
+    Write-Host -Object ('[{0}/{1}] ' -f $script:SecN, $script:PlanTotal) -ForegroundColor Cyan -NoNewline; Write-Host -Object $Title -ForegroundColor White
     Send-Event step $script:SecN $Title
     $script:Indent = '  '
-    if ($Present) { Write-Host '  [=] ' -ForegroundColor DarkGray -NoNewline; Write-Host (L 'уже установлено' 'already installed'); $script:Sec.Present++; return $false }
-    if ($Skip) { Write-Host '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host (L 'пропущено: не выполнено предыдущее условие' 'skipped: prerequisite missing'); $script:Sec.Skipped = $true; return $false }
+    if ($Present) { Write-Host -Object '  [=] ' -ForegroundColor DarkGray -NoNewline; Write-Host -Object (L 'уже установлено' 'already installed'); $script:Sec.Present++; return $false }
+    if ($Skip) { Write-Host -Object '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host -Object (L 'пропущено: не выполнено предыдущее условие' 'skipped: prerequisite missing'); $script:Sec.Skipped = $true; return $false }
     return $true
 }
 # Итоговая таблица по шагам
 function Write-Summary {
     Close-Section
     if ($script:SumRows.Count -eq 0) { return }
-    Write-Host ''
-    Write-Host (L '─── Итог ───' '─── Summary ───') -ForegroundColor White
+    Write-Host -Object ''
+    Write-Host -Object (L '─── Итог ───' '─── Summary ───') -ForegroundColor White
     $cnt = @{ ok = 0; present = 0; warn = 0; fail = 0; skipped = 0 }
     foreach ($r in $script:SumRows) {
         switch ($r.Status) {
@@ -189,19 +189,19 @@ function Write-Summary {
             default   { $lbl = L 'ошибка' 'failed';                     $c = 'Red';      $cnt.fail++ }
         }
         $title = if ($r.Title.Length -gt 44) { $r.Title.Substring(0, 43) + '…' } else { $r.Title }
-        Write-Host ('  {0,3}  {1,-44} ' -f $r.N, $title) -NoNewline
-        Write-Host ('{0,-18}' -f $lbl) -ForegroundColor $c -NoNewline
-        Write-Host (' ' + (Format-Duration $r.Seconds))
+        Write-Host -Object ('  {0,3}  {1,-44} ' -f $r.N, $title) -NoNewline
+        Write-Host -Object ('{0,-18}' -f $lbl) -ForegroundColor $c -NoNewline
+        Write-Host -Object (' ' + (Format-Duration $r.Seconds))
     }
     $cnt.skipped += [Math]::Max(0, $script:PlanTotal - $script:SumRows.Count)
-    Write-Host ('  {0}: {1} · {2}: {3} · {4}: {5} · {6}: {7} · {8}: {9}' -f (L 'установлено' 'installed'), $cnt.ok, (L 'уже было' 'present'), $cnt.present, (L 'с предупреждениями' 'warnings'), $cnt.warn, (L 'ошибки' 'failed'), $cnt.fail, (L 'пропущено' 'skipped'), $cnt.skipped)
-    Write-Host "  $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
+    Write-Host -Object ('  {0}: {1} · {2}: {3} · {4}: {5} · {6}: {7} · {8}: {9}' -f (L 'установлено' 'installed'), $cnt.ok, (L 'уже было' 'present'), $cnt.present, (L 'с предупреждениями' 'warnings'), $cnt.warn, (L 'ошибки' 'failed'), $cnt.fail, (L 'пропущено' 'skipped'), $cnt.skipped)
+    Write-Host -Object "  $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
     $script:SumRows.Clear()
 }
 
 function Assert-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
-    if (-not (New-Object Security.Principal.WindowsPrincipal $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
+    if (-not (New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
         throw 'Запустите PowerShell от имени администратора.'
     }
 }
@@ -216,11 +216,11 @@ function Get-RunnerArch {
 }
 
 function Get-LatestGitHubTag([string]$Repo) {
-    (Invoke-RestMethod "https://api.github.com/repos/$Repo/releases/latest").tag_name.TrimStart('v')
+    (Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/releases/latest").tag_name.TrimStart('v')
 }
 
 function Save-File([string]$Url, [string]$Path) {
-    Write-Host "$($script:Indent)" -NoNewline; Write-Host '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host "Invoke-WebRequest $Url -OutFile $Path"
+    Write-Host -Object "$($script:Indent)" -NoNewline; Write-Host -Object '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object "Invoke-WebRequest $Url -OutFile $Path"
     $sw = [Diagnostics.Stopwatch]::StartNew()
     try { Invoke-WebRequest -Uri $Url -OutFile $Path -UseBasicParsing }
     catch { Write-CmdResult 'fail' ([pscustomobject]@{ Code = -1; Seconds = $sw.Elapsed.TotalSeconds; Tail = @("$($_.Exception.Message)") }); throw }
@@ -258,12 +258,12 @@ function Get-RunnerId([string]$Dir, [string]$Folder) {
 }
 function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [bool]$Docker, [bool]$Remove) {
     $home_ = $env:USERPROFILE
-    if ($User) { $home_ = Join-Path "$env:SystemDrive\Users" ($User.Split('\')[-1]) }
+    if ($User) { $home_ = Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($User.Split('\')[-1]) }
     if ($Dir) { $base = if ($Dir.StartsWith('~')) { $home_ + $Dir.Substring(1) } else { $Dir } }
-    elseif ($Folder) { $base = Join-Path $home_ "git-runner\$(Get-RunnerId '' $Folder)\$Platform" }
-    else      { $base = Join-Path $home_ 'runner' }
-    $dockerDir = Join-Path $base 'docker'
-    if ($Remove) { if (Test-Path (Join-Path $dockerDir '.runner-setup')) { return $dockerDir } else { return $base } }
+    elseif ($Folder) { $base = Join-Path -Path $home_ -ChildPath "git-runner\$(Get-RunnerId '' $Folder)\$Platform" }
+    else      { $base = Join-Path -Path $home_ -ChildPath 'runner' }
+    $dockerDir = Join-Path -Path $base -ChildPath 'docker'
+    if ($Remove) { if (Test-Path -Path (Join-Path -Path $dockerDir -ChildPath '.runner-setup')) { return $dockerDir } else { return $base } }
     if ($Docker) { return $dockerDir }
     return $base
 }
@@ -274,7 +274,7 @@ function Grant-DirAccess([string]$Path, [string]$User) {
 
 # Состояние Docker: missing (не установлен) | stopped (установлен, демон не отвечает) | ok
 function Get-DockerState {
-    if (-not (Get-Command docker -ErrorAction SilentlyContinue)) { return 'missing' }
+    if (-not (Get-Command -Name docker -ErrorAction SilentlyContinue)) { return 'missing' }
     try { & docker info *> $null; if ($LASTEXITCODE -eq 0) { return 'ok' } } catch { }
     return 'stopped'
 }
@@ -282,20 +282,20 @@ function Test-DockerReady { (Get-DockerState) -eq 'ok' }
 
 # WSL: wsl.exe есть и компонент WSL включён (wsl --status возвращает 0)
 function Test-WslInstalled {
-    if (-not (Get-Command wsl.exe -ErrorAction SilentlyContinue)) { return $false }
+    if (-not (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue)) { return $false }
     try { & wsl.exe --status *> $null; return ($LASTEXITCODE -eq 0) } catch { return $false }
 }
 
 # ОС контейнеров, с которыми сейчас работает Docker: linux | windows
 function Get-DockerOs { try { ((& docker info --format '{{.OSType}}') | Select-Object -First 1).Trim() } catch { '' } }
 
-$script:DockerInstallHint = 'Установите Docker Desktop: .\Prepare-Env.ps1 -Docker (или winget install -e --id Docker.DockerDesktop --source winget; либо скачайте установщик с https://www.docker.com/products/docker-desktop/), затем перезагрузите хост, запустите Docker Desktop и выберите нужный режим контейнеров. Docker Desktop использует WSL 2: при необходимости сначала .\Prepare-Env.ps1 -Wsl. Без Docker используйте нативный режим (-Mode Native).'
-$script:WslInstallHint = 'Установите WSL: wsl --install --no-distribution (затем wsl --install -d Ubuntu) или .\Prepare-Env.ps1 -Wsl; потребуется перезагрузка. Нужна Windows 10 2004+ / Windows 11 / Server 2022+ и включённая виртуализация в BIOS/UEFI.'
+$script:DockerInstallHint = 'Установите Docker Desktop: .\Prepare-Env.ps1 -Docker (или winget install --exact --id Docker.DockerDesktop --source winget; либо скачайте установщик с https://www.docker.com/products/docker-desktop/), затем перезагрузите хост, запустите Docker Desktop и выберите нужный режим контейнеров. Docker Desktop использует WSL 2: при необходимости сначала .\Prepare-Env.ps1 -Wsl. Без Docker используйте нативный режим (-Mode Native).'
+$script:WslInstallHint = 'Установите WSL: wsl --install --no-distribution (затем wsl --install --distribution Ubuntu) или .\Prepare-Env.ps1 -Wsl; потребуется перезагрузка. Нужна Windows 10 2004+ / Windows 11 / Server 2022+ и включённая виртуализация в BIOS/UEFI.'
 
 # Вопрос да/нет; в неинтерактивном запуске (или RUNNER_NONINTERACTIVE=1) всегда «нет»
 function Read-Confirm([string]$Question, [bool]$Default = $true) {
     if ($env:RUNNER_NONINTERACTIVE -eq '1' -or -not [Environment]::UserInteractive) { return $false }
-    try { $a = Read-Host "$Question [$(if ($Default) { 'Y/n' } else { 'y/N' })]" } catch { return $false }
+    try { $a = Read-Host -Prompt "$Question [$(if ($Default) { 'Y/n' } else { 'y/N' })]" } catch { return $false }
     if (-not $a) { return $Default }
     return ($a -match '^(y|yes|д|да)$')
 }
@@ -303,7 +303,7 @@ function Read-Confirm([string]$Question, [bool]$Default = $true) {
 # --- winget ---------------------------------------------------------------
 # Всегда указываем --source winget: иначе winget ищет и в msstore, и если тот недоступен
 # (ошибка сертификата 0x8A15005E из-за прокси/антивируса с TLS-инспекцией), установка падает целиком.
-$script:WingetFailed = New-Object System.Collections.Generic.List[string]
+$script:WingetFailed = New-Object -TypeName System.Collections.Generic.List[string]
 $script:WingetRebootNeeded = $false
 # Коды, которые считаем успехом: 0x8A15002B нет применимого обновления, 0x8A150061 и 0x8A15010D уже установлено
 $script:WingetOkCodes = @(0, -1978335189, -1978335135, -1978334963)
@@ -317,7 +317,7 @@ function Get-WingetCommonArgs {
         # Ключи есть не во всех версиях winget (неизвестный ключ ломает команду), поэтому проверяем по справке:
         # --disable-interactivity — winget 1.4+, --no-progress — в новых версиях (прогресс-бары и спиннер не печатаются).
         $help = try { & winget install --help | Out-String } catch { '' }
-        $script:WingetExtraArgs = @(@('--disable-interactivity', '--no-progress') | Where-Object { $help -match [regex]::Escape($_) })
+        $script:WingetExtraArgs = @(@('--disable-interactivity', '--no-progress') | Where-Object -FilterScript { $help -match [regex]::Escape($_) })
     }
     $a = @('--source','winget','--accept-source-agreements') + $script:WingetExtraArgs
     return ,$a
@@ -326,7 +326,7 @@ function Get-WingetCommonArgs {
 # Установка пакета из источника winget. $true — установлен (или уже был); при ошибке пакет попадает в $script:WingetFailed.
 # На экране: команда и одна строка результата; полный вывод winget — в логе (Get-InstallLog).
 function Invoke-WingetInstall([string]$Id, [string]$Override = '') {
-    $a = @('install','--id',$Id,'-e','--silent','--accept-package-agreements') + (Get-WingetCommonArgs)
+    $a = @('install','--id',$Id,'--exact','--silent','--accept-package-agreements') + (Get-WingetCommonArgs)
     if ($Override) { $a += @('--override',$Override) }
     $r = Invoke-Logged 'winget' $a
     $code = $r.Code
@@ -343,7 +343,7 @@ function Invoke-WingetInstall([string]$Id, [string]$Override = '') {
 
 # Установка Docker Desktop через winget. $true — команда выполнена; перезагрузка и первый запуск всё равно нужны.
 function Install-DockerDesktop {
-    if (-not (Get-Command winget -ErrorAction SilentlyContinue)) { Write-Warn "winget не найден, автоматическая установка невозможна. $script:DockerInstallHint"; return $false }
+    if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) { Write-Warn "winget не найден, автоматическая установка невозможна. $script:DockerInstallHint"; return $false }
     if (-not (Test-WslInstalled)) { Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) может не запуститься. Рекомендуется сначала установить WSL.'; if (Read-Confirm 'Установить WSL сейчас?') { [void](Install-Wsl) } }
     Write-Step (L 'Устанавливаю Docker Desktop (winget)' 'Installing Docker Desktop (winget)')
     if (-not (Invoke-WingetInstall 'Docker.DockerDesktop')) { Write-Warn $script:DockerInstallHint; return $false }
@@ -364,33 +364,33 @@ function Install-WslDistro([string]$Name = 'Ubuntu') {
 function Install-Wsl {
     Write-Step 'Включаю WSL'
     try {
-        if (Get-Command wsl.exe -ErrorAction SilentlyContinue) { Invoke-Cmd wsl.exe --install --no-distribution; if ($LASTEXITCODE -ne 0) { throw "wsl --install вернул код $LASTEXITCODE" } }
+        if (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { Invoke-Cmd wsl.exe --install --no-distribution; if ($LASTEXITCODE -ne 0) { throw "wsl --install вернул код $LASTEXITCODE" } }
         else {
             Invoke-Cmd dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
             Invoke-Cmd dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
         }
     } catch { Write-Warn "Автоматическая установка WSL не удалась ($($_.Exception.Message)). $script:WslInstallHint"; return $false }
-    Write-Warn 'WSL включён. Перезагрузите хост, затем при необходимости установите дистрибутив: wsl --install -d Ubuntu.'
+    Write-Warn 'WSL включён. Перезагрузите хост, затем при необходимости установите дистрибутив: wsl --install --distribution Ubuntu.'
     return $true
 }
 
 # Запустить Docker Desktop и подождать демон (до 3 минут)
 function Start-DockerDesktop {
-    $exe = Join-Path $env:ProgramFiles 'Docker\Docker\Docker Desktop.exe'
-    if (-not (Test-Path $exe)) { return $false }
+    $exe = Join-Path -Path $env:ProgramFiles -ChildPath 'Docker\Docker\Docker Desktop.exe'
+    if (-not (Test-Path -Path $exe)) { return $false }
     Write-Step 'Запускаю Docker Desktop и жду готовности демона (до 3 минут)'
-    Start-Process $exe
-    for ($i = 0; $i -lt 36; $i++) { Start-Sleep 5; if (Test-DockerReady) { return $true } }
+    Start-Process -FilePath $exe
+    for ($i = 0; $i -lt 36; $i++) { Start-Sleep -Seconds 5; if (Test-DockerReady) { return $true } }
     return $false
 }
 
 # Переключить Docker Desktop между Linux и Windows контейнерами ($Os: linux|windows)
 function Switch-DockerOs([string]$Os) {
-    $cli = Join-Path $env:ProgramFiles 'Docker\Docker\DockerCli.exe'
-    if (-not (Test-Path $cli)) { return $false }
+    $cli = Join-Path -Path $env:ProgramFiles -ChildPath 'Docker\Docker\DockerCli.exe'
+    if (-not (Test-Path -Path $cli)) { return $false }
     Write-Step "Переключаю Docker Desktop на $Os-контейнеры"
     & $cli -SwitchDaemon
-    for ($i = 0; $i -lt 24; $i++) { Start-Sleep 5; if ((Test-DockerReady) -and (Get-DockerOs) -eq $Os) { return $true } }
+    for ($i = 0; $i -lt 24; $i++) { Start-Sleep -Seconds 5; if ((Test-DockerReady) -and (Get-DockerOs) -eq $Os) { return $true } }
     return $false
 }
 
@@ -421,7 +421,7 @@ function Assert-Docker([string]$Os = '') {
 
 # docker с показом команды и строкой результата; вывод (в т.ч. длинный лог docker build) — в журнал установки
 function Invoke-Docker {
-    [string[]]$a = @($args | ForEach-Object { [string]$_ })
+    [string[]]$a = @($args | ForEach-Object -Process { [string]$_ })
     $r = Invoke-Logged 'docker' $a
     Write-CmdResult $(if ($r.Code -eq 0) { 'ok' } else { 'fail' }) $r
     if ($r.Code) { throw "docker $($a[0]) завершился с кодом $($r.Code)" }
@@ -431,12 +431,12 @@ function Write-EnvFile([string]$Path, [string[]]$Lines) {
     # Сначала создаём пустой файл и закрываем доступ, и только потом пишем секреты
     [IO.File]::WriteAllText($Path, '')
     icacls $Path /inheritance:r /grant:r "$($env:USERNAME):F" "SYSTEM:F" "Administrators:F" 2>$null | Out-Null
-    if ($LASTEXITCODE) { Remove-Item $Path -Force -ErrorAction SilentlyContinue; throw "Не удалось ограничить доступ к $Path (icacls код $LASTEXITCODE)" }
-    [IO.File]::WriteAllLines($Path, $Lines, (New-Object Text.UTF8Encoding $false))
+    if ($LASTEXITCODE) { Remove-Item -Path $Path -Force -ErrorAction SilentlyContinue; throw "Не удалось ограничить доступ к $Path (icacls код $LASTEXITCODE)" }
+    [IO.File]::WriteAllLines($Path, $Lines, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
 }
 
 function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [string]$Ephemeral = '') {
-    Set-Content -Path (Join-Path $Dir '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral")
+    Set-Content -Path (Join-Path -Path $Dir -ChildPath '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral")
 }
 
 # ---------- ссылка на репозиторий и токен регистрации ----------
@@ -475,40 +475,40 @@ function Resolve-RegToken([string]$Token, [string]$Plat, $Target, [string]$Name)
 # в %ProgramData%\runner-setup\ЗАДАЧА\secrets.json; доступ — Administrators, SYSTEM и учётная запись задачи.
 # Перед вызовом раннера секреты убираются из окружения, чтобы задания их не унаследовали.
 function ConvertTo-PsLiteral([string]$s) { "'" + ($s -replace "'", "''") + "'" }
-function ConvertTo-PsArray([string[]]$a) { '@(' + ((@($a) | ForEach-Object { ConvertTo-PsLiteral $_ }) -join ', ') + ')' }
-function Get-EphemeralDir([string]$Task) { Join-Path $env:ProgramData "runner-setup\$Task" }
+function ConvertTo-PsArray([string[]]$a) { '@(' + ((@($a) | ForEach-Object -Process { ConvertTo-PsLiteral $_ }) -join ', ') + ')' }
+function Get-EphemeralDir([string]$Task) { Join-Path -Path $env:ProgramData -ChildPath "runner-setup\$Task" }
 # Install-EphemeralTask ЗАДАЧА УЧЁТКА ПАРОЛЬ КАТАЛОГ ТЕЛО @{секреты}. В теле доступна функция Get-RegTokenNow (свежий токен регистрации).
 function Install-EphemeralTask([string]$Task, [string]$Account, [string]$Password, [string]$WorkDir, [string]$Body, [hashtable]$Secrets) {
     $d = Get-EphemeralDir $Task
-    New-Item -ItemType Directory -Force $d | Out-Null
+    New-Item -ItemType Directory -Force -Path $d | Out-Null
     $grant = @('SYSTEM:(OI)(CI)F', 'Administrators:(OI)(CI)F')
     if ($Account -and -not (Test-BuiltinAccount $Account)) { $grant += "$($Account):(OI)(CI)RX" }
     icacls $d /inheritance:r /grant:r @grant 2>$null | Out-Null
     if ($LASTEXITCODE) { throw "Не удалось ограничить доступ к $d (icacls код $LASTEXITCODE)" }
-    Copy-Item "$PSScriptRoot\Forge.ps1" $d -Force
-    [IO.File]::WriteAllText((Join-Path $d 'secrets.json'), ($Secrets | ConvertTo-Json), (New-Object Text.UTF8Encoding $false))
+    Copy-Item -Path "$PSScriptRoot\Forge.ps1" -Destination $d -Force
+    [IO.File]::WriteAllText((Join-Path -Path $d -ChildPath 'secrets.json'), ($Secrets | ConvertTo-Json), (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
     $loop = @"
 # Цикл одноразового раннера (задача $Task): свежая регистрация → одно задание → снова. Создан runner-setup.
 `$ErrorActionPreference = 'Stop'
 `$ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 . '$($d -replace "'", "''")\Forge.ps1'
-`$S = Get-Content -Raw '$($d -replace "'", "''")\secrets.json' | ConvertFrom-Json
+`$S = Get-Content -Raw -LiteralPath '$($d -replace "'", "''")\secrets.json' | ConvertFrom-Json
 function Get-RegTokenNow {
-    foreach (`$p in `$S.PSObject.Properties) { if (`$p.Value) { Set-Item "Env:\`$(`$p.Name)" ([string]`$p.Value) } }
+    foreach (`$p in `$S.PSObject.Properties) { if (`$p.Value) { Set-Item -Path "Env:\`$(`$p.Name)" -Value ([string]`$p.Value) } }
     try { return (Get-ForgeRegToken `$S.T_PLAT `$S.T_SERVER `$S.T_PATH `$S.R_NAME) }
-    finally { foreach (`$p in `$S.PSObject.Properties) { Remove-Item "Env:\`$(`$p.Name)" -ErrorAction SilentlyContinue } }
+    finally { foreach (`$p in `$S.PSObject.Properties) { Remove-Item -Path "Env:\`$(`$p.Name)" -ErrorAction SilentlyContinue } }
 }
 Start-Transcript -Path '$($d -replace "'", "''")\ephemeral.log' -Append | Out-Null
-Set-Location '$($WorkDir -replace "'", "''")'
+Set-Location -LiteralPath '$($WorkDir -replace "'", "''")'
 while (`$true) {
     try {
 $Body
-    } catch { Write-Host "[!] `$(`$_.Exception.Message)"; Start-Sleep -Seconds 30 }
+    } catch { Write-Host -Object "[!] `$(`$_.Exception.Message)"; Start-Sleep -Seconds 30 }
     Start-Sleep -Seconds 3
 }
 "@
-    [IO.File]::WriteAllText((Join-Path $d 'loop.ps1'), $loop, (New-Object Text.UTF8Encoding $true))
+    [IO.File]::WriteAllText((Join-Path -Path $d -ChildPath 'loop.ps1'), $loop, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $true))
     $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$d\loop.ps1`"" -WorkingDirectory $WorkDir
     $trg = New-ScheduledTaskTrigger -AtStartup
     $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
@@ -525,30 +525,30 @@ $Body
 # Процессы, запущенные из каталога раннера (или с ним в командной строке): после остановки задачи их надо добить
 function Stop-ProcessUnder([string]$Dir) {
     if (-not $Dir) { return }
-    Get-CimInstance Win32_Process -ErrorAction SilentlyContinue | Where-Object { ($_.ExecutablePath -and $_.ExecutablePath -like "$Dir\*") -or ($_.CommandLine -and $_.CommandLine -like "*$Dir\*") } |
-        Where-Object { $_.ProcessId -ne $PID } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    Get-CimInstance -ClassName Win32_Process -ErrorAction SilentlyContinue | Where-Object -FilterScript { ($_.ExecutablePath -and $_.ExecutablePath -like "$Dir\*") -or ($_.CommandLine -and $_.CommandLine -like "*$Dir\*") } |
+        Where-Object -FilterScript { $_.ProcessId -ne $PID } | ForEach-Object -Process { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
 }
 # Остановить и удалить задачу; возвращает её секреты (для снятия регистрации) или $null
 function Remove-EphemeralTask([string]$Task) {
     Stop-ScheduledTask -TaskName $Task -ErrorAction SilentlyContinue
     Unregister-ScheduledTask -TaskName $Task -Confirm:$false -ErrorAction SilentlyContinue
     $d = Get-EphemeralDir $Task; $s = $null
-    if (Test-Path "$d\secrets.json") { $s = Get-Content -Raw "$d\secrets.json" | ConvertFrom-Json }
-    Remove-Item -Recurse -Force $d -ErrorAction SilentlyContinue
+    if (Test-Path -Path "$d\secrets.json") { $s = Get-Content -Raw -Path "$d\secrets.json" | ConvertFrom-Json }
+    Remove-Item -Recurse -Force -Path $d -ErrorAction SilentlyContinue
     return $s
 }
 function Get-Marker([string]$Dir, [string]$Key) {
-    $f = Join-Path $Dir '.runner-setup'
-    if (-not (Test-Path $f)) { return '' }
-    $l = Get-Content $f | Where-Object { $_ -like "$Key=*" } | Select-Object -First 1
+    $f = Join-Path -Path $Dir -ChildPath '.runner-setup'
+    if (-not (Test-Path -Path $f)) { return '' }
+    $l = Get-Content -Path $f | Where-Object -FilterScript { $_ -like "$Key=*" } | Select-Object -First 1
     if ($l) { $l.Substring($Key.Length + 1) } else { '' }
 }
 
 # Путь уже установленного раннера с тем же именем и площадкой (нативного или Docker), иначе $null.
 function Find-ExistingRunner([string]$Platform, [string]$Dir, [string]$Folder, [string]$User) {
     $base = Resolve-RunnerDir $Platform $Dir $Folder $User $false $false
-    foreach ($d in @($base, (Join-Path $base 'docker'))) {
-        if (Test-Path (Join-Path $d '.runner-setup')) { return $base }
+    foreach ($d in @($base, (Join-Path -Path $base -ChildPath 'docker'))) {
+        if (Test-Path -Path (Join-Path -Path $d -ChildPath '.runner-setup')) { return $base }
     }
     return $null
 }
@@ -564,11 +564,11 @@ function Assert-RunnerNotExists([string]$Platform, [string]$Dir, [string]$Folder
 # или файл -ServicePasswordFile (доступ только у владельца, Administrators и SYSTEM).
 function Get-ServicePassword([string]$File) {
     if ($File) {
-        if (-not (Test-Path $File)) { throw "Файл с паролем не найден: $File" }
+        if (-not (Test-Path -Path $File)) { throw "Файл с паролем не найден: $File" }
         $allowed = @('NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators', [Security.Principal.WindowsIdentity]::GetCurrent().Name)
-        $extra = (Get-Acl $File).Access | Where-Object { $_.AccessControlType -eq 'Allow' -and $allowed -notcontains $_.IdentityReference.Value }
+        $extra = (Get-Acl -LiteralPath $File).Access | Where-Object -FilterScript { $_.AccessControlType -eq 'Allow' -and $allowed -notcontains $_.IdentityReference.Value }
         if ($extra) { throw "Файл с паролем доступен другим пользователям ($($extra[0].IdentityReference)). Оставьте доступ только владельцу, Administrators и SYSTEM (аналог chmod 600)." }
-        return (Get-Content $File -TotalCount 1)
+        return (Get-Content -Path $File -TotalCount 1)
     }
     return $env:RUNNER_SERVICE_PASSWORD
 }
@@ -606,7 +606,7 @@ function Assert-ServiceAccount([string]$User, [string]$Password) {
 # Выдать учётной записи право «Вход в качестве службы» (SeServiceLogonRight) через LSA API (LsaAddAccountRights).
 # secedit /configure не используется: он падает с кодом 1 на экспортированном шаблоне (локализованные/неразрешимые SID, права на %TEMP\%) и скрывает причину.
 function Grant-LogonAsService([string]$Account) {
-    $sid = (New-Object Security.Principal.NTAccount($Account)).Translate([Security.Principal.SecurityIdentifier])
+    $sid = (New-Object -TypeName Security.Principal.NTAccount -ArgumentList ($Account)).Translate([Security.Principal.SecurityIdentifier])
     if (-not ('RunnerSetup.NativeLsa' -as [type])) {
         Add-Type -Namespace RunnerSetup -Name NativeLsa -MemberDefinition @'
 [StructLayout(LayoutKind.Sequential)] public struct LSA_OBJECT_ATTRIBUTES { public int Length; public IntPtr RootDirectory; public IntPtr ObjectName; public int Attributes; public IntPtr SecurityDescriptor; public IntPtr SecurityQualityOfService; }
@@ -628,7 +628,7 @@ public static void AddRight(byte[] sid, string right) {
 }
 '@ -UsingNamespace 'System.Runtime.InteropServices'
     }
-    $bytes = New-Object byte[] $sid.BinaryLength
+    $bytes = New-Object -TypeName byte[] -ArgumentList $sid.BinaryLength
     $sid.GetBinaryForm($bytes, 0)
     [RunnerSetup.NativeLsa]::AddRight($bytes, 'SeServiceLogonRight')
     Write-Step "Право «Вход в качестве службы» выдано: $Account"

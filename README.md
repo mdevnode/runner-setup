@@ -321,7 +321,7 @@ $env:RUNNER_TOKEN = 'XXXX'
 
 Удаление: `remove` (Linux) / `-Action Remove` (Windows). Для GitHub нужен remove-токен — или `--repo`/`--url` с токеном API либо входом `gh`, тогда он получается сам.
 
-Проверка разбора ссылок без сети: `bash tests/forge-parse.test.sh`. Карта файлов, флагов и точек входа — [docs/INDEX.md](docs/INDEX.md).
+Проверка разбора ссылок без сети: `bash tests/forge-parse.test.sh`. Проверка явных вызовов в PowerShell-скриптах: `pwsh -NoProfile -File tests/ps-explicit.test.ps1`. Карта файлов, флагов и точек входа — [docs/INDEX.md](docs/INDEX.md).
 
 ## Примечания
 

@@ -159,7 +159,7 @@ install_uv() {
   local t="uv-$a-unknown-linux-gnu"
   run curl -fsSL -o "$TMPD/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$t.tar.gz" || return 1
   sha256_check "$TMPD/uv.tar.gz" "${UV_SHA[$a]}"
-  tar -xzf "$TMPD/uv.tar.gz" -C "$TMPD"; install -m 0755 "$TMPD/$t/uv" "$TMPD/$t/uvx" /usr/local/bin/; rm -rf "$TMPD/$t" "$TMPD/uv.tar.gz"
+  tar -xzf "$TMPD/uv.tar.gz" -C "$TMPD"; install -m 0755 "$TMPD/$t/uv" "$TMPD/$t/uvx" /usr/local/bin/; rm -rf "${TMPD:?}/$t" "${TMPD:?}/uv.tar.gz"
 }
 NODE_INDEX='[]'
 node_resolve() { # 22 → v22.x.y (последний выпуск major-версии); NODE_INDEX загружается заранее
@@ -328,7 +328,7 @@ if section AZURE "Azure CLI" && ! present az; then
 fi
 
 if section ANDROID "Android SDK (command-line tools, platform-tools, build-tools 34, platform 34)"; then
-  have java || { warn "JDK не найден — ставлю OpenJDK 17"; pkg_install $(have apt-get && echo openjdk-17-jdk || echo java-17-openjdk-devel); }
+  have java || { warn "JDK не найден — ставлю OpenJDK 17"; if have apt-get; then pkg_install openjdk-17-jdk; else pkg_install java-17-openjdk-devel; fi; }
   export ANDROID_HOME=/opt/android-sdk
   if [[ $(uname -m) != x86_64 ]]; then warn "Android command-line tools для Linux доступны только для x86_64 — пропускаю"
   elif [[ ! -x $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager ]]; then
@@ -466,7 +466,7 @@ if section WEBDRIVERS "ChromeDriver и Geckodriver"; then
 fi
 
 # ---------- дополнительные стеки (паритет с GitHub-hosted образами) ----------
-ensure_jdk() { have java || { warn "JDK не найден — ставлю OpenJDK 17"; pkg_install $(have apt-get && echo openjdk-17-jdk || echo java-17-openjdk-devel); }; }
+ensure_jdk() { have java || { warn "JDK не найден — ставлю OpenJDK 17"; if have apt-get; then pkg_install openjdk-17-jdk; else pkg_install java-17-openjdk-devel; fi; }; }
 dl_gh_asset() { # repo, шаблон имени (grep -E) -> URL последнего релиза
   curl -fsSL "https://api.github.com/repos/$1/releases/latest" | jq -r --arg re "$2" '.assets[]|select(.name|test($re))|.browser_download_url' | head -n1
 }

@@ -1,10 +1,10 @@
 # Переменные: RUNNER_URL, RUNNER_TOKEN, RUNNER_NAME, [RUNNER_LABELS], [RUNNER_GROUP], [RUNNER_EPHEMERAL=1]
 # Конфигурация раннера сохраняется в C:\data, чтобы переживать перезапуск контейнера.
 $ErrorActionPreference = 'Stop'
-Set-Location C:\actions-runner
+Set-Location -Path C:\actions-runner
 $files = '.runner', '.credentials', '.credentials_rsaparams'
-if (Test-Path C:\data\.runner) {
-    foreach ($f in $files) { Copy-Item "C:\data\$f" . -Force }
+if (Test-Path -Path C:\data\.runner) {
+    foreach ($f in $files) { Copy-Item -Path "C:\data\$f" -Destination . -Force }
 } else {
     if (-not $env:RUNNER_URL -or -not $env:RUNNER_TOKEN) { throw 'Нужны RUNNER_URL и RUNNER_TOKEN' }
     $name = if ($env:RUNNER_NAME) { $env:RUNNER_NAME } else { $env:COMPUTERNAME }
@@ -15,7 +15,7 @@ if (Test-Path C:\data\.runner) {
     $env:ACTIONS_RUNNER_INPUT_TOKEN = $env:RUNNER_TOKEN
     & .\config.cmd @a
     if ($LASTEXITCODE) { throw "config.cmd завершился с кодом $LASTEXITCODE" }
-    if ($env:RUNNER_EPHEMERAL -ne '1') { foreach ($f in $files) { Copy-Item $f C:\data -Force } }
+    if ($env:RUNNER_EPHEMERAL -ne '1') { foreach ($f in $files) { Copy-Item -Path $f -Destination C:\data -Force } }
 }
 & .\run.cmd
 exit $LASTEXITCODE
