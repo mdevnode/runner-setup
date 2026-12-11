@@ -294,10 +294,19 @@ if (Section 'Aws' 'AWS CLI')       { Install-Pkg 'Amazon.AWSCLI' }
 if (Section 'Azure' 'Azure CLI')     { Install-Pkg 'Microsoft.AzureCLI' }
 if (Section 'Chrome' 'Google Chrome')    { Install-Pkg 'Google.Chrome' }
 if (Section 'Firefox' 'Mozilla Firefox')   { Install-Pkg 'Mozilla.Firefox' }
+# sdkmanager: сначала принять лицензии (ответы «y» на stdin), затем ставить пакеты. stdin закрыт после ответов,
+# поэтому новый вопрос не ждёт клавиатуру; тайм-аут и «нет вывода 15 мин» снимают зависший sdkmanager/java.
+$script:AndroidSdk = 'C:\Android\sdk'
+$script:SdkManager = Join-Path -Path $script:AndroidSdk -ChildPath 'cmdline-tools\latest\bin\sdkmanager.bat'
+function Invoke-SdkManager([string[]]$Packages) {
+    $yes = @('y') * 200
+    Invoke-LoggedTimed $script:SdkManager @("--sdk_root=$($script:AndroidSdk)", '--licenses') $yes 600 300
+    Invoke-LoggedTimed $script:SdkManager (@("--sdk_root=$($script:AndroidSdk)") + $Packages) $yes 3600 900
+}
 if (Section 'Android' 'Android SDK') {
     if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' }
-    $sdk = 'C:\Android\sdk'
-    $sdkm = Join-Path -Path $sdk -ChildPath 'cmdline-tools\latest\bin\sdkmanager.bat'
+    $sdk = $script:AndroidSdk
+    $sdkm = $script:SdkManager
     if (-not (Test-Path -Path $sdkm)) {
         Write-Step 'Устанавливаю Android SDK (command-line tools)'
         $zip = Join-Path -Path $env:TEMP -ChildPath 'cmdline-tools.zip'
@@ -307,21 +316,21 @@ if (Section 'Android' 'Android SDK') {
         New-Item -ItemType Directory -Force -Path (Join-Path -Path $sdk -ChildPath 'cmdline-tools') | Out-Null
         Remove-Item -Path (Join-Path -Path $sdk -ChildPath 'cmdline-tools\latest') -Recurse -Force -ErrorAction SilentlyContinue
         Move-Item -Path (Join-Path -Path $tmp -ChildPath 'cmdline-tools') -Destination (Join-Path -Path $sdk -ChildPath 'cmdline-tools\latest')
-        # sdkmanager требует JAVA_HOME/java в PATH текущей сессии
-        $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-        'y','y','y','y','y','y','y','y' | & $sdkm "--sdk_root=$sdk" --licenses | Out-Null
-        Invoke-Cmd $sdkm "--sdk_root=$sdk" 'platform-tools' 'platforms;android-34' 'build-tools;34.0.0'
-        if ($LASTEXITCODE) { Write-Warn "sdkmanager вернул код $LASTEXITCODE (перезапустите оболочку, чтобы подхватился JAVA_HOME, и повторите)" }
-        [Environment]::SetEnvironmentVariable('ANDROID_HOME', $sdk, 'Machine')
-        [Environment]::SetEnvironmentVariable('ANDROID_SDK_ROOT', $sdk, 'Machine')
-        $mp = [Environment]::GetEnvironmentVariable('Path','Machine')
-        foreach ($d in "$sdk\cmdline-tools\latest\bin", "$sdk\platform-tools") { if ($mp -notlike "*$d*") { $mp += ";$d" } }
-        [Environment]::SetEnvironmentVariable('Path', $mp, 'Machine')
     }
+    # sdkmanager требует JAVA_HOME/java в PATH текущей сессии
+    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    # пакеты ставятся и при повторном запуске: прошлый запуск мог прерваться после распаковки cmdline-tools
+    Invoke-SdkManager @('platform-tools', 'platforms;android-34', 'build-tools;34.0.0')
+    if ($LASTEXITCODE) { Write-Warn "sdkmanager вернул код $LASTEXITCODE (перезапустите оболочку, чтобы подхватился JAVA_HOME, и повторите)" }
+    [Environment]::SetEnvironmentVariable('ANDROID_HOME', $sdk, 'Machine')
+    [Environment]::SetEnvironmentVariable('ANDROID_SDK_ROOT', $sdk, 'Machine')
+    $mp = [Environment]::GetEnvironmentVariable('Path','Machine')
+    foreach ($d in "$sdk\cmdline-tools\latest\bin", "$sdk\platform-tools") { if ($mp -notlike "*$d*") { $mp += ";$d" } }
+    [Environment]::SetEnvironmentVariable('Path', $mp, 'Machine')
 }
-if (Section 'Ndk' 'Android NDK 27.3.13750724' -Skip (-not (Test-Path -Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat'))) {
+if (Section 'Ndk' 'Android NDK 27.3.13750724' -Skip (-not (Test-Path -Path $script:SdkManager))) {
     Write-Step 'Устанавливаю Android NDK 27.3.13750724'
-    Invoke-Cmd 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' '--sdk_root=C:\Android\sdk' 'ndk;27.3.13750724'
+    Invoke-SdkManager @('ndk;27.3.13750724')
     [Environment]::SetEnvironmentVariable('ANDROID_NDK_HOME', 'C:\Android\sdk\ndk\27.3.13750724', 'Machine')
     [Environment]::SetEnvironmentVariable('ANDROID_NDK_ROOT', 'C:\Android\sdk\ndk\27.3.13750724', 'Machine')
 }
@@ -418,9 +427,9 @@ if (Section 'Fastlane' 'fastlane') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
     if (Get-Command -Name gem -ErrorAction SilentlyContinue) { Invoke-Cmd gem install fastlane --no-document } else { Write-Warn 'gem не найден — перезапустите оболочку и выполните: gem install fastlane' }
 }
-if (Section 'Androidextra' 'Android: emulator, API 35/36, CMake' -Skip (-not (Test-Path -Path 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat'))) {
+if (Section 'Androidextra' 'Android: emulator, API 35/36, CMake' -Skip (-not (Test-Path -Path $script:SdkManager))) {
     Write-Step 'Android: дополнительные платформы, build-tools, CMake и эмулятор'
-    Invoke-Cmd 'C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat' '--sdk_root=C:\Android\sdk' 'emulator' 'platforms;android-35' 'platforms;android-36' 'build-tools;35.0.0' 'build-tools;36.0.0' 'cmake;3.31.5' 'extras;google;m2repository' 'extras;android;m2repository' 'extras;google;google_play_services'
+    Invoke-SdkManager @('emulator', 'platforms;android-35', 'platforms;android-36', 'build-tools;35.0.0', 'build-tools;36.0.0', 'cmake;3.31.5', 'extras;google;m2repository', 'extras;android;m2repository', 'extras;google;google_play_services')
 }
 
 # ---------- третья волна: остальное из hosted-образов и инструменты сверх них ----------

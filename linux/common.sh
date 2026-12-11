@@ -75,12 +75,12 @@ _sec_close() {
   else st='done'; fi
   SUM_ROWS+=("$SEC_N|$SEC_CUR|$st|$(( $(date +%s) - SEC_T0 ))")
   _ev "done" "$SEC_N" "$st" $(( $(date +%s) - SEC_T0 ))
-  SEC_CUR=''; _IND=''
+  SEC_CUR=''; SEC_LOG=''; _IND=''
 }
 section() { # section ФЛАГ "Заголовок"
   flag_on "$1" || return 1
   _sec_close
-  SEC_N=$((SEC_N+1)); SEC_CUR=${2:-$1}; SEC_T0=$(date +%s); SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0
+  SEC_N=$((SEC_N+1)); SEC_CUR=${2:-$1}; SEC_FLAG=$1; SEC_LOG=''; SEC_T0=$(date +%s); SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0
   printf '\n%s[%d/%d]%s %s%s%s\n' "$C_B" "$SEC_N" "$SEC_TOTAL" "$C_0" "$C_H" "$SEC_CUR" "$C_0"
   _ev step "$SEC_N" "$SEC_CUR"
   _IND='  '
@@ -95,28 +95,90 @@ present() {
   done
   return 1
 }
+# Отдельный лог шага: рядом с общим логом, в каталоге install-ДАТА/NN-флаг.log (тот же вывод, только этого шага)
+_step_log() {
+  [[ -n ${SEC_CUR:-} ]] || return 0
+  if [[ -z ${SEC_LOG:-} ]]; then
+    local d=${RS_LOG%.log}
+    [[ -d $d ]] || { mkdir -p "$d"; chmod 700 "$d" 2>/dev/null; _ev logfile "$d"; }
+    SEC_LOG=$(printf '%s/%02d-%s.log' "$d" "$SEC_N" "${SEC_FLAG,,}")
+  fi
+  printf '%s' "$SEC_LOG"
+}
 # run КОМАНДА [АРГ...] — показать команду, выполнить с выводом в лог, напечатать результат и время.
 # Код возврата — код команды. Для конвейеров: run_sh 'curl ... | sh'.
+# Команда — отдельный процесс в своей группе (setsid) без доступа к терминалу: stdin — файл RUN_INPUT (по умолчанию
+# /dev/null), Ctrl+C снимает всю группу. RUN_TIMEOUT / RUN_STALL (секунды; 0 — без ограничения): по истечении
+# или без вывода столько секунд группа снимается, код 124. Каждые RUN_BEAT секунд (60) — «идёт N · последняя строка».
+_RUN_PID=''
+_run_kill() {
+  [[ -n $_RUN_PID ]] || return 0
+  kill -TERM -- "-$_RUN_PID" 2>/dev/null || kill -TERM "$_RUN_PID" 2>/dev/null
+  sleep 2; kill -KILL -- "-$_RUN_PID" 2>/dev/null || true
+}
+_run_int() {
+  _run_kill
+  printf '\n%s%s%s %s %s\n' "$C_Y" "$(_l 'Прервано.' 'Interrupted.')" "$C_0" "$(_l 'Полный лог:' 'Full log:')" "$RS_LOG" >&2
+  _ev err "$(_l 'Прервано' 'Interrupted')"
+  exit 130
+}
 run() {
   _log_init
-  local t0 rc d e=$-
-  local shown=${RUN_SHOW:-$(mask_cmd "$@")} from
-  from=$(( $(wc -l < "$RS_LOG") + 3 ))   # начало вывода этой команды в логе (после заголовка)
+  local t0 rc d e=$- out sl now last ll sz lsz=0 lt reason=''
+  local beat=${RUN_BEAT:-60} tmo=${RUN_TIMEOUT:-0} stall=${RUN_STALL:-0}
+  local shown=${RUN_SHOW:-$(mask_cmd "$@")}
+  out=$(mktemp "${TMPDIR:-/tmp}/rs-run.XXXXXX")
+  sl=$(_step_log)
   printf '%s%s$%s %s\n' "$_IND" "$C_D" "$C_0" "$shown"
-  printf '\n===== %s $ %s\n' "$(date '+%F %T')" "$shown" >> "$RS_LOG"
+  printf '\n===== %s $ %s\n' "$(date '+%F %T')" "$shown" | tee -a ${sl:+"$sl"} >> "$RS_LOG"
   _ev cmd "$shown"
-  t0=$(date +%s)
-  set +e; "$@" </dev/null >> "$RS_LOG" 2>&1; rc=$?; [[ $e == *e* ]] && set -e
+  t0=$(date +%s); lt=$t0; last=$t0
+  set +e
+  local old_int old_term; old_int=$(trap -p INT); old_term=$(trap -p TERM)
+  trap _run_int INT TERM
+  if command -v setsid >/dev/null 2>&1 && [[ $(type -t "$1") == file ]]; then
+    setsid "$@" < "${RUN_INPUT:-/dev/null}" > "$out" 2>&1 &
+  else
+    "$@" < "${RUN_INPUT:-/dev/null}" > "$out" 2>&1 &
+  fi
+  _RUN_PID=$!
+  while kill -0 "$_RUN_PID" 2>/dev/null; do
+    sleep 0.2; now=$(date +%s)
+    sz=$(stat -c %s "$out" 2>/dev/null || echo 0)
+    (( sz != lsz )) && { lsz=$sz; lt=$now; }
+    if (( beat > 0 && now - last >= beat )); then
+      last=$now
+      ll=$(tr '\r' '\n' < "$out" | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-100)
+      printf '%s  %s… %s %s · %s: %s%s\n' "$_IND" "$C_D" "$(_l 'идёт' 'running')" "$(_dur $(( now - t0 )))" "$(_l 'последняя строка' 'last line')" "$ll" "$C_0"
+      _ev msg "$(_l 'идёт' 'running') $(_dur $(( now - t0 ))): $ll"
+    fi
+    if (( tmo > 0 && now - t0 >= tmo )); then reason="$(_l 'превышено время' 'timed out after') $(_dur "$tmo")"
+    elif (( stall > 0 && now - lt >= stall )); then reason="$(_l 'нет вывода' 'no output for') $(_dur "$stall")"; fi
+    [[ -n $reason ]] && { _run_kill; break; }
+  done
+  wait "$_RUN_PID" 2>/dev/null; rc=$?
+  _RUN_PID=''
+  trap - INT TERM; eval "$old_int"; eval "$old_term"   # вернуть ловушки вызывающего скрипта (меню)
+  if [[ -n $reason ]]; then
+    rc=124
+    printf '[runner-setup] %s: %s; %s\n' "$(_l 'Остановлено' 'Stopped')" "$reason" \
+      "$(_l 'вероятно, программа ждёт ввода или зависла загрузка' 'the program is probably waiting for input or a download stalled')" >> "$out"
+  fi
+  # в лог — без кадров полос прогресса (\r)
+  sed -e 's/\r$//' -e 's/.*\r//' "$out" | tee -a ${sl:+"$sl"} >> "$RS_LOG"
+  [[ $e == *e* ]] && set -e
   _ev res "$rc" $(( $(date +%s) - t0 ))
   d=$(_dur $(( $(date +%s) - t0 )))
   if (( rc == 0 )); then
     printf '%s  %s[OK]%s %s\n' "$_IND" "$C_G" "$C_0" "$d"; SEC_OK=1
   else
     printf '%s  %s[!!]%s %s %s · %s\n' "$_IND" "$C_R" "$C_0" "$(_l 'ошибка, код' 'failed, code')" "$rc" "$d"
-    tail -n +"$from" "$RS_LOG" | grep -vE '^\s*$' | tail -n 8 | sed "s/^/$_IND     | /"
+    sed -e 's/\r$//' -e 's/.*\r//' "$out" | grep -vE '^\s*$' | tail -n 8 | sed "s/^/$_IND     | /"
+    [[ -n $sl ]] && printf '%s     %s%s %s%s\n' "$_IND" "$C_D" "$(_l 'Лог шага:' 'Step log:')" "$sl" "$C_0"
     printf '%s     %s%s %s%s\n' "$_IND" "$C_D" "$(_l 'Полный лог:' 'Full log:')" "$RS_LOG" "$C_0"
     SEC_FAIL=1
   fi
+  rm -f "$out"
   return $rc
 }
 # Конвейер одной строкой; на экране — сама строка (с замаскированными секретами), а не «bash -c ...»
@@ -144,6 +206,7 @@ summary() {
     "$(_l 'установлено' 'installed')" "$ok" "$(_l 'уже было' 'present')" "$pr" "$(_l 'с предупреждениями' 'warnings')" "$wr" \
     "$(_l 'ошибки' 'failed')" "$fl" "$(_l 'пропущено' 'skipped')" $(( SEC_TOTAL - ${#SUM_ROWS[@]} ))
   printf '  %s%s %s%s\n' "$C_D" "$(_l 'Полный лог:' 'Full log:')" "$RS_LOG" "$C_0"
+  [[ -d ${RS_LOG%.log} ]] && printf '  %s%s %s%s\n' "$C_D" "$(_l 'Логи по шагам:' 'Per-step logs:')" "${RS_LOG%.log}" "$C_0"
   SUM_ROWS=()
 }
 
