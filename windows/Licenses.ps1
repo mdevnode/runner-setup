@@ -147,3 +147,65 @@ function Write-LicSummary {
         Write-Host -Object "$($i.Vendor) — $(Get-LicTerms $i)"
     }
 }
+
+# ── Шаги, где нужен ваш ввод или действие (кроме согласия с лицензией) ──
+# Сами установщики ничего не спрашивают (без ввода с консоли, тихие ключи); здесь — то, что нужно сделать после них.
+# Flags — как в LicDb; «@scopeuser» — область «только пользователь».
+$script:ActDb = @(
+    @{ Id = 'wsl'; Flags = 'Wsl'
+       Ru = 'После шага WSL нужна перезагрузка; первый запуск дистрибутива (Ubuntu) спросит имя и пароль пользователя Linux — это ваш ввод, скрипт его не делает'
+       En = 'The WSL step needs a reboot; the first start of the distro (Ubuntu) asks for a Linux user name and password — your input, the script does not do it' }
+    @{ Id = 'docker'; Flags = 'Docker'
+       Ru = 'После Docker Desktop: перезагрузка, затем первый запуск Docker Desktop под вашей учётной записью — его окно соглашения (Docker Subscription Service Agreement) и выбор режима контейнеров; вход в Docker Hub — по желанию'
+       En = 'After Docker Desktop: a reboot, then the first start of Docker Desktop under your account — its agreement window (Docker Subscription Service Agreement) and the container mode; Docker Hub sign-in is optional' }
+    @{ Id = 'vs'; Flags = 'Vs BuildTools'
+       Ru = 'Visual Studio / Build Tools могут потребовать перезагрузку (код 3010): скрипт сам не перезагружает, в итоге будет «нужна перезагрузка»'
+       En = 'Visual Studio / Build Tools may need a reboot (code 3010): the script never reboots by itself, the summary says "reboot required"' }
+    @{ Id = 'scopeuser'; Flags = '@scopeuser'
+       Ru = 'Только пользователь: чтобы PATH и переменные подхватились, пользователю нужно войти снова, а службе раннера — перезапуститься'
+       En = 'User only: the user must sign in again and the runner service must restart to pick up PATH and variables' }
+)
+# Строка в общий журнал установки с датой
+function Write-LogLine([string]$Text) {
+    try { [IO.File]::AppendAllText((Get-InstallLog), ('{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $Text) + [Environment]::NewLine, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false)) } catch { }
+}
+function Get-ActText($Info) { if ($env:MENU_LANG -eq 'en') { $Info.En } else { $Info.Ru } }
+# Какие шаги потребуют вашего действия. $EnvArgs — аргументы Prepare-Env.ps1 (меню); без них — переменные вызывающего скрипта.
+function Get-ActNeeded([hashtable]$EnvArgs = $null) {
+    $scope = if ($null -ne $EnvArgs) { [string]$EnvArgs.Scope } else { [string](Get-Variable -Name Scope -ValueOnly -ErrorAction SilentlyContinue) }
+    $out = New-Object -TypeName System.Collections.Generic.List[string]
+    foreach ($e in $script:ActDb) {
+        foreach ($f in ($e.Flags -split ' ')) {
+            $hit = if ($f -eq '@scopeuser') { $scope -eq 'User' }
+                   elseif ($null -ne $EnvArgs) { [bool]($EnvArgs.Full -or $EnvArgs[$f]) }
+                   else { [bool](Get-Variable -Name $f -ValueOnly -ErrorAction SilentlyContinue) }
+            if ($hit) { $out.Add($e.Id); break }
+        }
+    }
+    return ,$out
+}
+# Блок перед установкой + строка в журнале
+function Write-ActBanner([string[]]$Ids) {
+    if (-not @($Ids).Count) { return }
+    Write-Host -Object ''
+    Write-Host -Object "━━ $(L 'Нужен ваш ввод или действие' 'Your input or action is needed') ━━" -ForegroundColor Yellow
+    foreach ($id in $Ids) {
+        $t = Get-ActText ($script:ActDb | Where-Object -FilterScript { $_.Id -eq $id } | Select-Object -First 1)
+        Write-Host -Object '  ! ' -ForegroundColor Yellow -NoNewline; Write-Host -Object $t
+        Write-LogLine "INPUT NEEDED: $t"
+    }
+}
+# Перед шагом $Flag: напомнить, что после него нужно ваше действие
+function Write-ActNote([string]$Flag) {
+    foreach ($e in $script:ActDb) {
+        if (@($e.Flags -split ' ') -notcontains $Flag) { continue }
+        $t = Get-ActText $e
+        Write-Host -Object "$($script:Indent)[!] " -ForegroundColor Yellow -NoNewline; Write-Host -Object $t
+        Send-Event msg "! $t"
+        Write-LogLine "INPUT NEEDED ($Flag): $t"
+    }
+}
+# Что при области «только пользователь» всё равно ставится на всю машину
+function Get-ScopeMachineText {
+    L 'Внимание: «только пользователь» касается только инструментов (runner-tools и hostedtoolcache в профиле, переменные и PATH пользователя). На ВСЮ машину всё равно ставятся: пакеты winget (Git, CMake, Python, Visual Studio / Build Tools, Docker Desktop, Chrome, Edge, .NET SDK и др. — в Program Files), пакеты Chocolatey (C:\ProgramData\chocolatey), компоненты Windows (WSL, контейнеры), службы и задачи раннеров. Они доступны всем пользователям и удаляются только «Удалить всё» без -Scope.' 'Note: "user only" covers only the tools (runner-tools and hostedtoolcache in the profile, the user''s variables and PATH). These are still installed for the WHOLE machine: winget packages (Git, CMake, Python, Visual Studio / Build Tools, Docker Desktop, Chrome, Edge, .NET SDK and more — in Program Files), Chocolatey packages (C:\ProgramData\chocolatey), Windows features (WSL, containers), the runners'' services and tasks. All users can use them, and only "Remove everything" without -Scope removes them.'
+}

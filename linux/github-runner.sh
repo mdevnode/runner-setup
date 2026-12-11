@@ -4,7 +4,7 @@
 #   sudo ./github-runner.sh install (--repo OWNER/REPO|ССЫЛКА | --url https://github.com/OWNER[/REPO]) [--token TOKEN] \
 #        [--mode native|docker] [--user runner] [--dir PATH | --folder NAME] \
 #        [--name NAME] [--labels a,b] [--group G] [--ephemeral] [--docker-socket]
-#   sudo ./github-runner.sh remove [--token REMOVE_TOKEN] [--user ..] [--dir PATH | --folder NAME]
+#   sudo ./github-runner.sh remove [--purge] [--local] [--token REMOVE_TOKEN] [--user ..] [--dir PATH | --folder NAME]
 #
 # --repo: ссылка или owner/repo; из неё — URL регистрации, имя раннера и папка ~/git-runner/<owner-repo>/github.
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/github; Docker-файлы — в подпапке docker.
@@ -12,6 +12,8 @@
 # Токен: RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
 # --ephemeral: одно задание на регистрацию; служба systemd регистрирует раннер заново перед каждым заданием
 #   (нужен токен API или вход gh; в Docker-режиме каждый раз — новый контейнер). --docker-socket пробрасывает docker.sock.
+# remove --purge: удалить и каталог раннера; --local: без remove-токена только остановить и удалить службу локально
+#   (регистрацию тогда удалите в Settings → Actions → Runners).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
@@ -26,6 +28,7 @@ while [[ $# -gt 0 ]]; do case $1 in
   --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
   --mode) MODE=$2; shift 2 ;; --ephemeral) EPHEMERAL=1; shift ;;
   --docker-socket) SOCK=1; shift ;;
+  --purge) PURGE=1; shift ;; --local) LOCAL=1; shift ;; --no-space-check) NO_SPACE_CHECK=1; shift ;;
   *) die "Неизвестный аргумент: $1" ;;
 esac; done
 [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
@@ -46,6 +49,7 @@ case $CMD in
   install)
     check_exists
     check_platform "$MODE"
+    runner_space_check github
     [[ -n $URL ]] || die "Нужен --url или --repo"
     reg_target github
     EPH_API=""
@@ -139,22 +143,32 @@ t=\$(forge_reg_token github \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
       else warn "$(_l "Регистрацию не удалось снять через API: удалите раннер в Settings → Actions → Runners (одноразовые офлайн-раннеры GitHub удаляет сам через сутки)" "Could not remove the registration via the API: delete the runner in Settings → Actions → Runners (GitHub removes offline ephemeral runners itself after a day)")"; fi
     else
     if [[ -z $TOKEN ]]; then   # remove-токен: задан или через API / gh
+      if [[ -z $URL && -f $RUNNER_DIR/.runner ]]; then   # адрес и имя — из регистрации раннера
+        URL=$(sed '1s/^\xEF\xBB\xBF//' "$RUNNER_DIR/.runner" | jq -r '.gitHubUrl // empty' 2>/dev/null) || URL=''
+        (( NAME_GIVEN )) || NAME=$(sed '1s/^\xEF\xBB\xBF//' "$RUNNER_DIR/.runner" | jq -r '.agentName // empty' 2>/dev/null) || true
+        [[ -n $NAME ]] || NAME=$(hostname)
+      fi
       reg_target github
       if [[ -n $T_PATH && -n $(forge_auth_kind github "$T_SERVER") ]]; then TOKEN=$(forge_reg_token github "$T_SERVER" "$T_PATH" "$NAME" remove-token) || true; fi
-      [[ -n $TOKEN ]] || die "$(_l "Нужен --token (remove-токен) или --url/--repo с токеном API / входом gh" "Need --token (remove token) or --url/--repo with an API token / gh login")"
+      if [[ -z $TOKEN ]]; then
+        (( LOCAL )) || die "$(_l "Нужен --token (remove-токен) или --url/--repo с токеном API / входом gh (или --local: удалить только на этой машине)" "Need --token (remove token) or --url/--repo with an API token / gh login (or --local: remove on this machine only)")"
+        warn "$(_l "Remove-токена нет: раннер удаляется только на этой машине, регистрацию удалите в Settings → Actions → Runners" "No remove token: the runner is removed on this machine only; delete the registration in Settings → Actions → Runners")"
+      fi
     fi
     if [[ $(marker_get MODE) == docker ]]; then
       C=$(marker_get CONTAINER)
       if docker_ready; then
-        ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner "$C" ./config.sh remove || warn "Не удалось снять регистрацию"
+        [[ -n $TOKEN ]] && { ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner "$C" ./config.sh remove || warn "Не удалось снять регистрацию"; }
         docker rm -f "$C" || true
       else warn "Docker не установлен или не запущен: контейнер $C не остановлен, регистрацию удалите вручную в веб-интерфейсе"; fi
     else
       cd "$RUNNER_DIR" || die "Нет каталога раннера: $RUNNER_DIR"; ./svc.sh stop || true; ./svc.sh uninstall || true
-      ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh remove
+      if [[ -n $TOKEN ]]; then ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh remove || { (( LOCAL )) || die "$(_l "config.sh remove завершился с ошибкой" "config.sh remove failed")"; warn "$(_l "Регистрацию снять не удалось" "Could not remove the registration")"; }; fi
+      cd /
     fi
     fi
-    log "Раннер удалён (каталог $RUNNER_DIR оставлен)"
+    log "$(_l "Раннер удалён" "Runner removed")"
+    runner_purge
     ;;
   *) sed -n '2,15p' "$0"; exit 1 ;;
 esac

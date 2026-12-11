@@ -3,8 +3,9 @@
 .EXAMPLE
   .\GitLab-Runner.ps1 -Action Install (-Repo ССЫЛКА|group/project | -Url https://gitlab.example.com) [-Token glrt-XXXX] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker] [-DockerSocket]
-  .\GitLab-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
+  .\GitLab-Runner.ps1 -Action Remove [-Purge] [-Local] [-Dir PATH | -Folder NAME]
 .NOTES
+  -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitlab; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN (при регистрации передаётся через окружение CI_SERVER_TOKEN, а не аргументом); пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
   -DockerSocket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
@@ -29,7 +30,10 @@ param(
     [string]$ServiceUser = '',
     [string]$ServicePasswordFile = '',
     [switch]$DockerSocket,
-    [switch]$AcceptLicenses   # принимать условия лицензий (Docker Desktop, базовые образы Windows-контейнеров) без вопроса
+    [switch]$AcceptLicenses,   # принимать условия лицензий (Docker Desktop, базовые образы Windows-контейнеров) без вопроса
+    [switch]$Purge,
+    [switch]$Local,
+    [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
 $script:LicAuto = [bool]$AcceptLicenses
@@ -49,6 +53,7 @@ $exe = 'C:\GitLab-Runner\gitlab-runner.exe'
 
 switch ($Action) {
     'Install' {
+        Assert-RunnerSpace 'gitlab' $Dir ($Mode -eq 'Docker') ([bool]$NoSpaceCheck)
         if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
         $Token = Resolve-RegToken $Token 'gitlab' (Get-RegTarget 'gitlab' $ri $Url) $Name
         New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
@@ -114,6 +119,7 @@ switch ($Action) {
         } else {
             & $exe stop --service $service; & $exe unregister --all-runners --config $cfg; & $exe uninstall --service $service
         }
-        Write-Step "Раннер удалён (каталог $Dir оставлен)"
+        Write-Step (L 'Раннер удалён' 'Runner removed')
+        Remove-RunnerDir $Dir ([bool]$Purge)
     }
 }

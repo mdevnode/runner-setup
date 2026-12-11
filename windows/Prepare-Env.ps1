@@ -40,13 +40,20 @@
   -DotnetVersion 8,10       .NET SDK через winget рядом друг с другом; включает -Dotnetall (без списка: 8, 9, 10)
   -PythonDefault 3.12 | -NodeDefault 24 | -JavaDefault 17 | -GoDefault 1.26   версия «по умолчанию» (PATH, py.ini, JAVA_HOME)
     без флага: 3.12 / 24 / 17 / новейшая из списка; -Pythons без списка — 3.9–3.14
+  Область установки: -Scope All (по умолчанию: C:\, C:\hostedtoolcache, переменные машины) | -Scope User [-ScopeUser ИМЯ]
+    (профиль пользователя: %USERPROFILE%\runner-tools, %USERPROFILE%\hostedtoolcache\windows, его переменные и PATH;
+    без имени — текущий пользователь). Пакеты winget и choco ставятся для всей машины при любой области.
+  Место на диске: перед установкой оценивается по data\sizes.tsv (без уже установленного) и сравнивается со свободным
+    местом дисков; на каждом диске всегда остаётся 5% объёма. При нехватке — остановка (код 5). -Estimate — только
+    показать оценку (код 5 — не хватает), -NoSpaceCheck — не останавливаться.
 .EXAMPLE   .\Prepare-Env.ps1 -Full
 .EXAMPLE   .\Prepare-Env.ps1 -PythonVersion 3.8,3.10,3.12,3.13 -PythonDefault 3.12 -NodeVersion 22,24
 #>
 [CmdletBinding()]
 param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver,[switch]$Pulumi,[switch]$Nvm,[switch]$Pythons,[switch]$Phpextras,[switch]$Codeql,[switch]$Pwshmodules,[switch]$Security,[switch]$K8stools,[switch]$Iactools,[switch]$Golangci,[switch]$Buildcache,[switch]$Webtools,[switch]$Zig,[switch]$Erlang,[switch]$Flutter,[switch]$Playwright,[switch]$Docs,[switch]$Latex,[switch]$Windowssdk,[switch]$Vs,[switch]$Sqltools,[switch]$Cosmosdb,[switch]$Servicefabric,[switch]$Iedriver,[switch]$Wsl,
       [string[]]$PythonVersion,[string]$PythonDefault,[string[]]$NodeVersion,[string]$NodeDefault,[string[]]$JavaVersion,[string]$JavaDefault,
-      [string[]]$GoVersion,[string]$GoDefault,[string[]]$DotnetVersion,[switch]$AcceptLicenses)
+      [string[]]$GoVersion,[string]$GoDefault,[string[]]$DotnetVersion,
+      [ValidateSet('All','User')][string]$Scope = 'All',[string]$ScopeUser = '',[switch]$Estimate,[switch]$NoSpaceCheck,[string[]]$EstimateExtra,[switch]$AcceptLicenses)
 . "$PSScriptRoot\Common.ps1"
 $script:LicAuto = [bool]$AcceptLicenses
 Assert-Admin
@@ -104,6 +111,23 @@ function Install-Pkg([string]$Id, [string]$Override = '', [bool]$Agree = $false)
     [void](Invoke-WingetInstall $Id $Override $Agree)
 }
 
+# ── область установки: все пользователи (Machine) или один пользователь (его профиль, переменные и PATH) ──
+if ($ScopeUser) { $Scope = 'User' }
+$script:ToolRoot = $env:SystemDrive   # свои каталоги инструментов: C:\vcpkg, C:\Android …
+$scopeTag = 'all'
+if ($Scope -eq 'User') {
+    if (-not $ScopeUser) { $ScopeUser = $env:USERNAME }
+    $isMe = $ScopeUser.Split('\')[-1] -eq $env:USERNAME
+    $sid = try { Get-UserSid $ScopeUser } catch { $null }
+    $prof = if ($isMe) { $env:USERPROFILE } elseif ($sid) { Get-UserProfileDir $sid } else { $null }
+    if (-not $prof -and $Estimate) { $prof = Join-Path -Path "$env:SystemDrive\Users" -ChildPath $ScopeUser.Split('\')[-1] }   # пользователь будет создан меню
+    if (-not $prof) { throw "$(L 'Профиль пользователя не найден (пользователь должен хотя бы раз войти в систему)' 'User profile not found (the user must have signed in at least once)'): $ScopeUser" }
+    $script:ScopeTarget = if ($isMe) { 'User' } else { $sid }
+    $script:ToolRoot = Join-Path -Path $prof -ChildPath 'runner-tools'
+    $env:AGENT_TOOLSDIRECTORY = Join-Path -Path $prof -ChildPath 'hostedtoolcache\windows'
+    $scopeTag = "user-$($ScopeUser.Split('\')[-1])"
+}
+
 # ── кэш инструментов раннера (tool cache): <Инструмент>\<версия>\<arch> + <arch>.complete, как на GitHub-hosted ──
 $script:ToolCache = if ($env:AGENT_TOOLSDIRECTORY) { $env:AGENT_TOOLSDIRECTORY } else { 'C:\hostedtoolcache\windows' }
 $script:TcArch = try { Get-RunnerArch } catch { 'x64' }
@@ -112,7 +136,7 @@ function Initialize-ToolCache {
     if ($script:TcReady) { return }; $script:TcReady = $true
     New-Item -ItemType Directory -Force -Path $script:ToolCache | Out-Null
     # раннер-служба получает переменные машины после перезапуска службы
-    foreach ($n in 'AGENT_TOOLSDIRECTORY', 'RUNNER_TOOL_CACHE') { [Environment]::SetEnvironmentVariable($n, $script:ToolCache, 'Machine') }
+    foreach ($n in 'AGENT_TOOLSDIRECTORY', 'RUNNER_TOOL_CACHE') { Set-ScopedEnv $n $script:ToolCache }
 }
 function Test-ToolCache([string]$Tool, [string]$Ver) { Test-Path -Path (Join-Path -Path $script:ToolCache -ChildPath "$Tool\$Ver\$($script:TcArch).complete") }
 function Remove-DirOrLink([string]$Path) {
@@ -132,11 +156,7 @@ function Add-ToolCache([string]$Tool, [string]$Ver, [string]$Src, [string]$Mode 
     Write-Step "$(L 'в кэше инструментов' 'in the tool cache'): $Tool $Ver → $dst"
 }
 # Поставить каталог первым в PATH машины, убрав из PATH прежние каталоги, подходящие под $DropPattern (другие версии того же инструмента)
-function Set-MachinePathFirst([string[]]$Dirs, [string]$DropPattern) {
-    $cur = @([Environment]::GetEnvironmentVariable('Path', 'Machine') -split ';' | Where-Object -FilterScript { $_ -and $Dirs -notcontains $_ -and ($_ -notmatch $DropPattern) })
-    [Environment]::SetEnvironmentVariable('Path', ((@($Dirs) + $cur) -join ';'), 'Machine')
-    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
-}
+function Set-MachinePathFirst([string[]]$Dirs, [string]$DropPattern) { Add-ScopedPath -Dirs $Dirs -First -DropPattern $DropPattern }   # PATH выбранной области (-Scope)
 # Скачать zip и проверить SHA-256; распаковать во временный каталог; вернуть путь к единственному вложенному каталогу
 function Get-VerifiedZip([string]$Url, [string]$Sha, [string]$Name) {
     $zip = Join-Path -Path $env:TEMP -ChildPath "$Name.zip"; $x = Join-Path -Path $env:TEMP -ChildPath "$Name-x"
@@ -159,7 +179,45 @@ function Get-JdkCacheVersion([string]$JdkDir) {
 }
 
 $Base = $true
+# ── место на диске: размеры из data\sizes.tsv по включённым шагам, без уже установленного; на диске остаётся 5% ──
+$verLists = @{ pythons = $PyList; node = $NodeList; jdks = $JdkList; go = $GoList; dotnetall = $DotnetList }
+foreach ($k in @('Base') + @((Get-Command -Name $PSCommandPath).Parameters.Keys | Where-Object -FilterScript { (Get-Command -Name $PSCommandPath).Parameters[$_].SwitchParameter -and $_ -notin 'Full', 'Estimate', 'NoSpaceCheck', 'AcceptLicenses' })) {
+    if ($k -ne 'Base' -and -not (Get-Variable -Name $k -ValueOnly)) { continue }
+    $chk = ''
+    foreach ($l in Get-Content -LiteralPath $script:SizesFile -Encoding UTF8) { $p = $l -split "`t"; if ($p.Count -ge 6 -and $p[0] -eq $k.ToLowerInvariant()) { $chk = $p[5] } }
+    if ($chk -and $chk -ne '-' -and (Get-Command -Name $chk -ErrorAction SilentlyContinue)) { continue }   # уже установлено
+    $n = 0
+    foreach ($v in @($verLists[$k.ToLowerInvariant()])) {
+        if (-not $v) { continue }
+        $tool = switch ($k) { 'Node' { 'node' } 'Go' { 'go' } 'Pythons' { 'Python' } default { '' } }
+        if ($tool -and (Get-ChildItem -Path (Join-Path -Path $script:ToolCache -ChildPath "$tool\$v*\$($script:TcArch).complete") -ErrorAction SilentlyContinue)) { continue }
+        $n++
+    }
+    $mb = Get-SizeOf $k $n
+    $dest = switch (Get-SizeWhere $k) { 'tc' { $script:ToolCache } 'own' { $script:ToolRoot } default { $env:ProgramFiles } }
+    Add-SpaceNeed $dest $mb
+}
+Add-SpaceNeed $env:TEMP 1024   # загрузки
+foreach ($e in @($EstimateExtra)) { if ($e -match '^(.+)\|(\d+)$') { Add-SpaceNeed $Matches[1] ([int]$Matches[2]) } }   # «ПУТЬ|МБ» — меню: раннер
+$spaceOk = Show-SpaceReport
+if ($Estimate) { if ($spaceOk) { exit 0 } else { exit 5 } }
+if (-not $spaceOk) {
+    if ($NoSpaceCheck) { Write-Warn (L 'Места может не хватить; проверка отключена (-NoSpaceCheck)' 'There may not be enough space; the check is disabled (-NoSpaceCheck)') }
+    else {
+        Write-Host -Object "[x] $(L 'Недостаточно места на диске. Освободите место, уберите часть инструментов или запустите с -NoSpaceCheck' 'Not enough disk space. Free some space, deselect some tools or run with -NoSpaceCheck')" -ForegroundColor Red
+        Send-Event err (L 'Недостаточно места на диске' 'Not enough disk space'); exit 5
+    }
+}
+Initialize-Manifest $scopeTag
+Start-Snapshot @($script:ToolRoot, $script:ToolCache, "$env:SystemDrive\hostedtoolcache")
+trap { Save-Snapshot; Dismount-ScopeHive; break }
+if ($Scope -eq 'User') {
+    if (-not (Test-Path -LiteralPath $script:ToolRoot)) { New-Item -ItemType Directory -Force -Path $script:ToolRoot | Out-Null; Add-ManifestEntry 'path' $script:ToolRoot }
+    Write-Step "$(L 'Область установки: только пользователь' 'Install scope: user only') $ScopeUser ($script:ToolRoot)"
+    Write-Warn (Get-ScopeMachineText); Write-LogLine "SCOPE user ${ScopeUser}: $(Get-ScopeMachineText)"
+} else { Write-Step (L 'Область установки: все пользователи' 'Install scope: all users') }
 Write-LicBanner (Get-LicNeeded -Extra @('@winget'))
+Write-ActBanner (Get-ActNeeded)
 Start-Plan $PSCommandPath
 if (Section 'Base' (L 'Базовый набор' 'Base set')) { foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
     if (Get-Command -Name git -ErrorAction SilentlyContinue) { Invoke-Cmd git lfs install --system } else { Write-Warn 'git lfs install не выполнен: git появится в PATH после перезапуска оболочки' }
@@ -264,7 +322,7 @@ if (Section 'Pwsh' 'PowerShell 7 + Pester, PSScriptAnalyzer') {
 }
 if (Section 'Webdrivers' 'ChromeDriver, Geckodriver, EdgeDriver') {
     Write-Step 'Устанавливаю ChromeDriver и Geckodriver'
-    $wd = 'C:\SeleniumWebDrivers'
+    $wd = "$($script:ToolRoot)\SeleniumWebDrivers"
     $cdUrl = ((Invoke-RestMethod -Uri 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json').channels.Stable.downloads.chromedriver | Where-Object -Property platform -eq -Value 'win64').url
     $zip = Join-Path -Path $env:TEMP -ChildPath 'chromedriver.zip'; Save-File $cdUrl $zip
     $tmp = Join-Path -Path $env:TEMP -ChildPath 'chromedriver-x'; Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -275,13 +333,13 @@ if (Section 'Webdrivers' 'ChromeDriver, Geckodriver, EdgeDriver') {
     $asset = $gk.assets | Where-Object -Property name -like -Value '*-win64.zip' | Select-Object -First 1
     $gz = Join-Path -Path $env:TEMP -ChildPath 'geckodriver.zip'; Save-File $asset.browser_download_url $gz
     Expand-Archive -Path $gz -DestinationPath "$wd\GeckoDriver" -Force
-    [Environment]::SetEnvironmentVariable('CHROMEWEBDRIVER', "$wd\ChromeDriver", 'Machine')
-    [Environment]::SetEnvironmentVariable('GECKOWEBDRIVER', "$wd\GeckoDriver", 'Machine')
+    Set-ScopedEnv 'CHROMEWEBDRIVER' "$wd\ChromeDriver"
+    Set-ScopedEnv 'GECKOWEBDRIVER' "$wd\GeckoDriver"
     try {
         $ev = (Invoke-WebRequest -Uri 'https://msedgedriver.microsoft.com/LATEST_STABLE' -UseBasicParsing).Content.Trim([char]0xFEFF).Trim()
         $ez = Join-Path -Path $env:TEMP -ChildPath 'edgedriver.zip'; Save-File "https://msedgedriver.microsoft.com/$ev/edgedriver_win64.zip" $ez
         New-Item -ItemType Directory -Force -Path "$wd\EdgeDriver" | Out-Null; Expand-Archive -Path $ez -DestinationPath "$wd\EdgeDriver" -Force
-        [Environment]::SetEnvironmentVariable('EDGEWEBDRIVER', "$wd\EdgeDriver", 'Machine')
+        Set-ScopedEnv 'EDGEWEBDRIVER' "$wd\EdgeDriver"
     } catch { Write-Warn 'Edge WebDriver не установился' }
 }
 if (Section 'Wix3' 'WiX Toolset 3.14') {
@@ -290,8 +348,7 @@ if (Section 'Wix3' 'WiX Toolset 3.14') {
     Save-File 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314.exe' $wx
     Invoke-Installer $wx '/quiet'
     $wixBin = Join-Path -Path ${env:ProgramFiles(x86)} -ChildPath 'WiX Toolset v3.14\bin'
-    $mp = [Environment]::GetEnvironmentVariable('Path','Machine')
-    if ((Test-Path -Path $wixBin) -and $mp -notlike "*$wixBin*") { [Environment]::SetEnvironmentVariable('Path', "$mp;$wixBin", 'Machine') }
+    if (Test-Path -Path $wixBin) { Add-ScopedPath -Dirs $wixBin }
 }
 if (Section 'Ruby' 'Ruby + DevKit')      { Install-Pkg 'RubyInstallerTeam.RubyWithDevKit.3.3' }
 if (Section 'Php' 'PHP 8.3 + Composer')       { Install-Pkg 'PHP.PHP.8.3'; Install-Pkg 'Composer.Composer' }
@@ -302,7 +359,7 @@ if (Section 'Chrome' 'Google Chrome')    { Install-Pkg 'Google.Chrome' }
 if (Section 'Firefox' 'Mozilla Firefox')   { Install-Pkg 'Mozilla.Firefox' }
 # sdkmanager: после согласия пользователя (Test-License 'android') принять лицензии (ответы «y» на stdin), затем ставить пакеты. stdin закрыт после ответов,
 # поэтому новый вопрос не ждёт клавиатуру; тайм-аут и «нет вывода 15 мин» снимают зависший sdkmanager/java.
-$script:AndroidSdk = 'C:\Android\sdk'
+$script:AndroidSdk = "$($script:ToolRoot)\Android\sdk"
 $script:SdkManager = Join-Path -Path $script:AndroidSdk -ChildPath 'cmdline-tools\latest\bin\sdkmanager.bat'
 function Invoke-SdkManager([string[]]$Packages) {
     # ответы «y» на лицензии sdkmanager — только после согласия пользователя
@@ -330,17 +387,15 @@ if (Section 'Android' 'Android SDK') {
     # пакеты ставятся и при повторном запуске: прошлый запуск мог прерваться после распаковки cmdline-tools
     Invoke-SdkManager @('platform-tools', 'platforms;android-34', 'build-tools;34.0.0')
     if ($LASTEXITCODE) { Write-Warn "sdkmanager вернул код $LASTEXITCODE (перезапустите оболочку, чтобы подхватился JAVA_HOME, и повторите)" }
-    [Environment]::SetEnvironmentVariable('ANDROID_HOME', $sdk, 'Machine')
-    [Environment]::SetEnvironmentVariable('ANDROID_SDK_ROOT', $sdk, 'Machine')
-    $mp = [Environment]::GetEnvironmentVariable('Path','Machine')
-    foreach ($d in "$sdk\cmdline-tools\latest\bin", "$sdk\platform-tools") { if ($mp -notlike "*$d*") { $mp += ";$d" } }
-    [Environment]::SetEnvironmentVariable('Path', $mp, 'Machine')
+    Set-ScopedEnv 'ANDROID_HOME' $sdk
+    Set-ScopedEnv 'ANDROID_SDK_ROOT' $sdk
+    Add-ScopedPath -Dirs @("$sdk\cmdline-tools\latest\bin", "$sdk\platform-tools")
 }
 if (Section 'Ndk' 'Android NDK 27.3.13750724' -Skip (-not (Test-Path -Path $script:SdkManager))) {
     Write-Step 'Устанавливаю Android NDK 27.3.13750724'
     Invoke-SdkManager @('ndk;27.3.13750724')
-    [Environment]::SetEnvironmentVariable('ANDROID_NDK_HOME', 'C:\Android\sdk\ndk\27.3.13750724', 'Machine')
-    [Environment]::SetEnvironmentVariable('ANDROID_NDK_ROOT', 'C:\Android\sdk\ndk\27.3.13750724', 'Machine')
+    Set-ScopedEnv 'ANDROID_NDK_HOME' "$($script:ToolRoot)\Android\sdk\ndk\27.3.13750724"
+    Set-ScopedEnv 'ANDROID_NDK_ROOT' "$($script:ToolRoot)\Android\sdk\ndk\27.3.13750724"
 }
 
 function Ensure-Jdk { if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' } }
@@ -367,12 +422,12 @@ if (Section 'Jdks' "Temurin JDK $(Format-VersionTitle $JdkList $JdkDef)") {
                Sort-Object -Property { ConvertTo-VersionKey (($_.Name -replace '^jdk-', '' -replace '[^\d.].*$', '').TrimEnd('.')) } | Select-Object -Last 1)
         if (-not $d) { Write-Warn "JDK $v`: $(L 'каталог не найден в' 'folder not found in') $jroot"; continue }
         $jh = $d[0].FullName
-        [Environment]::SetEnvironmentVariable("JAVA_HOME_$($v)_$($script:TcArch.ToUpperInvariant())", $jh, 'Machine')
+        Set-ScopedEnv "JAVA_HOME_$($v)_$($script:TcArch.ToUpperInvariant())" $jh
         $jv = Get-JdkCacheVersion $jh
         if ($jv -and -not (Test-ToolCache 'Java_Temurin-Hotspot_jdk' $jv)) { Add-ToolCache 'Java_Temurin-Hotspot_jdk' $jv $jh 'link' }
         if ($v -eq $JdkDef) {
             Write-Step "$(L 'JDK по умолчанию' 'Default JDK'): $v ($jh)"
-            [Environment]::SetEnvironmentVariable('JAVA_HOME', $jh, 'Machine')
+            Set-ScopedEnv 'JAVA_HOME' $jh
             Set-MachinePathFirst @((Join-Path -Path $jh -ChildPath 'bin')) '\\Eclipse Adoptium\\jdk-[^\\]+\\bin\\?$'
         }
     }
@@ -391,11 +446,11 @@ if (Section 'R' 'R')         { Install-Pkg 'RProject.R' }
 if (Section 'Perl' 'Strawberry Perl')      { Install-Pkg 'StrawberryPerl.StrawberryPerl' }
 if (Section 'Miniconda' 'Miniconda') { Install-Pkg 'Anaconda.Miniconda3' }
 if (Section 'Pipx' 'pipx')      { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input pipx; if ($LASTEXITCODE) { Write-Warn 'pipx не установился (перезапустите оболочку, чтобы python был в PATH)' } }
-if (Section 'Vcpkg' 'vcpkg (C:\vcpkg)' -Present (Test-Path -Path 'C:\vcpkg')) {
+if (Section 'Vcpkg' 'vcpkg (C:\vcpkg)' -Present (Test-Path -Path "$($script:ToolRoot)\vcpkg")) {
     Write-Step 'Устанавливаю vcpkg (C:\vcpkg)'
-    Invoke-Cmd git clone --depth 1 https://github.com/microsoft/vcpkg 'C:\vcpkg'
-    Invoke-Cmd 'C:\vcpkg\bootstrap-vcpkg.bat' -disableMetrics
-    [Environment]::SetEnvironmentVariable('VCPKG_INSTALLATION_ROOT', 'C:\vcpkg', 'Machine')
+    Invoke-Cmd git clone --depth 1 https://github.com/microsoft/vcpkg "$($script:ToolRoot)\vcpkg"
+    Invoke-Cmd "$($script:ToolRoot)\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
+    Set-ScopedEnv 'VCPKG_INSTALLATION_ROOT' "$($script:ToolRoot)\vcpkg"
 }
 if (Section 'Ant' 'Apache Ant')       { Ensure-Jdk; Install-Pkg 'Apache.Ant' }
 if (Section 'Sbt' 'sbt')       { Ensure-Jdk; Install-Pkg 'sbt.sbt' }
@@ -419,9 +474,9 @@ if (Section 'Azdevops' 'Azure DevOps CLI') {
 if (Section 'Selenium' 'Selenium server') {
     Ensure-Jdk
     Write-Step 'Устанавливаю Selenium server (C:\selenium)'
-    New-Item -ItemType Directory -Force -Path 'C:\selenium' | Out-Null
-    Save-File (Get-GhAsset 'SeleniumHQ/selenium' '^selenium-server-[0-9.]+\.jar$') 'C:\selenium\selenium-server.jar'
-    [Environment]::SetEnvironmentVariable('SELENIUM_JAR_PATH', 'C:\selenium\selenium-server.jar', 'Machine')
+    New-Item -ItemType Directory -Force -Path "$($script:ToolRoot)\selenium" | Out-Null
+    Save-File (Get-GhAsset 'SeleniumHQ/selenium' '^selenium-server-[0-9.]+\.jar$') "$($script:ToolRoot)\selenium\selenium-server.jar"
+    Set-ScopedEnv 'SELENIUM_JAR_PATH' "$($script:ToolRoot)\selenium\selenium-server.jar"
 }
 if (Section 'Pulumi' 'Pulumi')       { Install-Pkg 'Pulumi.Pulumi' }
 if (Section 'Edge' 'Microsoft Edge')         { Install-Pkg 'Microsoft.Edge' }
@@ -469,7 +524,7 @@ if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher
             Write-Step "$(L 'Python по умолчанию' 'Default Python'): $full (PATH, py.ini, PY_PYTHON)"
             Set-MachinePathFirst @($pdir, (Join-Path -Path $pdir -ChildPath 'Scripts')) '\\Python3\d+(\\Scripts)?\\?$'
             Set-Content -LiteralPath (Join-Path -Path $env:WINDIR -ChildPath 'py.ini') -Value "[defaults]`r`npython=$v" -Encoding ASCII
-            [Environment]::SetEnvironmentVariable('PY_PYTHON', $v, 'Machine')
+            Set-ScopedEnv 'PY_PYTHON' $v
         }
     }
     Install-Pkg 'astral-sh.uv'
@@ -483,16 +538,17 @@ if (Section 'Phpextras' 'PHPUnit') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
     if (Get-Command -Name composer -ErrorAction SilentlyContinue) { Invoke-Cmd composer global require phpunit/phpunit --no-interaction } else { Write-Warn 'composer не найден (-Php) — перезапустите оболочку' }
 }
-if (Section 'Codeql' 'CodeQL bundle' -Present (Test-Path -Path 'C:\codeql')) {
+if (Section 'Codeql' 'CodeQL bundle' -Present (Test-Path -Path "$($script:ToolRoot)\codeql")) {
     Write-Step 'Устанавливаю CodeQL bundle (около 1 ГБ)'
     $cq = Get-GhAsset 'github/codeql-action' '^codeql-bundle-win64\.tar\.gz$'
     $tgz = Join-Path -Path $env:TEMP -ChildPath 'codeql-bundle.tar.gz'; Save-File $cq $tgz
-    Invoke-Cmd tar.exe --extract --gzip --file $tgz --directory 'C:\'; Remove-Item -Path $tgz
-    $mp = [Environment]::GetEnvironmentVariable('Path','Machine'); if ($mp -notlike '*C:\codeql*') { [Environment]::SetEnvironmentVariable('Path', "$mp;C:\codeql", 'Machine') }
+    Invoke-Cmd tar.exe --extract --gzip --file $tgz --directory "$($script:ToolRoot)\"; Remove-Item -Path $tgz
+    Add-ScopedPath -Dirs "$($script:ToolRoot)\codeql"
 }
 if (Section 'Pwshmodules' 'Az, Microsoft.Graph, AWS modules') {
     $pwshExe = Join-Path -Path $env:ProgramFiles -ChildPath 'PowerShell\7\pwsh.exe'
     if (Test-Path -Path $pwshExe) { Invoke-Cmd $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph,AWSPowerShell.NetCore -Repository PSGallery -Scope AllUsers -Force -SkipPublisherCheck'
+    Initialize-PsGallery
     try { Install-Module -Name PSWindowsUpdate,MarkdownPS -Repository PSGallery -Scope AllUsers -Force } catch { Write-Warn 'PSWindowsUpdate/MarkdownPS не установились' }
     } else { Write-Warn 'pwsh.exe не найден (-Pwsh) — модули не установлены' }
 }
@@ -507,17 +563,17 @@ if (Section 'Buildcache' 'sccache, ccache') { Install-Pkg 'Mozilla.sccache'; Ens
 if (Section 'Webtools' 'pnpm, Deno, Bun')   { Install-Pkg 'pnpm.pnpm'; Install-Pkg 'DenoLand.Deno'; Install-Pkg 'Oven-sh.Bun' }
 if (Section 'Zig' 'Zig')        { Install-Pkg 'zig.zig' }
 if (Section 'Erlang' 'Erlang + Elixir')     { Install-Pkg 'Erlang.ErlangOTP'; Ensure-Choco; Invoke-Cmd choco install elixir --yes --no-progress }
-if (Section 'Flutter' 'Flutter (C:\flutter)' -Present (Test-Path -Path 'C:\flutter')) {
+if (Section 'Flutter' 'Flutter (C:\flutter)' -Present (Test-Path -Path "$($script:ToolRoot)\flutter")) {
     Write-Step 'Устанавливаю Flutter (C:\flutter)'
-    Invoke-Cmd git clone --depth 1 --branch stable https://github.com/flutter/flutter.git 'C:\flutter'
-    $mp = [Environment]::GetEnvironmentVariable('Path','Machine'); if ($mp -notlike '*C:\flutter\bin*') { [Environment]::SetEnvironmentVariable('Path', "$mp;C:\flutter\bin", 'Machine') }
-    Invoke-Cmd 'C:\flutter\bin\flutter.bat' precache
+    Invoke-Cmd git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$($script:ToolRoot)\flutter"
+    Add-ScopedPath -Dirs "$($script:ToolRoot)\flutter\bin"
+    Invoke-Cmd "$($script:ToolRoot)\flutter\bin\flutter.bat" precache
 }
 if (Section 'Playwright' 'Playwright + browsers') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
     if (Get-Command -Name npm -ErrorAction SilentlyContinue) {
         Invoke-Cmd npm install --global --no-fund --no-audit playwright
-        [Environment]::SetEnvironmentVariable('PLAYWRIGHT_BROWSERS_PATH', 'C:\ms-playwright', 'Machine'); $env:PLAYWRIGHT_BROWSERS_PATH = 'C:\ms-playwright'
+        Set-ScopedEnv 'PLAYWRIGHT_BROWSERS_PATH' "$($script:ToolRoot)\ms-playwright"; $env:PLAYWRIGHT_BROWSERS_PATH = "$($script:ToolRoot)\ms-playwright"
         Invoke-Cmd playwright install chromium firefox webkit
     } else { Write-Warn 'npm не найден (-Node) — перезапустите оболочку и повторите' }
 }
@@ -527,7 +583,7 @@ if (Section 'Windowssdk' 'Windows SDK 10.0.26100') { Install-Pkg 'Microsoft.Wind
 if (Section 'Vs' 'Visual Studio 2022 Community') {
     Install-Pkg 'Microsoft.VisualStudio.2022.Community' '--wait --quiet --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.NetWeb --add Microsoft.VisualStudio.Workload.Azure --includeRecommended'
 }
-if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; Install-Pkg 'Microsoft.Sqlcmd'; if (Test-License 'mssdk') { foreach ($id in 'Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id '' $true } }; Install-Pkg 'MongoDB.Shell' }
+if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { Initialize-PsGallery; try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; Install-Pkg 'Microsoft.Sqlcmd'; if (Test-License 'mssdk') { foreach ($id in 'Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id '' $true } }; Install-Pkg 'MongoDB.Shell' }
 if (Section 'Cosmosdb' 'Cosmos DB Emulator')   { Install-Pkg 'Microsoft.Azure.CosmosEmulator' }
 if (Section 'Servicefabric' 'Service Fabric Runtime + SDK') {
     Write-Step 'Устанавливаю Service Fabric Runtime и SDK'
@@ -537,9 +593,9 @@ if (Section 'Servicefabric' 'Service Fabric Runtime + SDK') {
     }
 }
 if (Section 'Iedriver' 'IEDriverServer') {
-    $wd = 'C:\SeleniumWebDrivers'; New-Item -ItemType Directory -Force -Path "$wd\IEDriver" | Out-Null
+    $wd = "$($script:ToolRoot)\SeleniumWebDrivers"; New-Item -ItemType Directory -Force -Path "$wd\IEDriver" | Out-Null
     $iu = Get-GhAsset 'SeleniumHQ/selenium' '^IEDriverServer_Win32_[0-9.]+\.zip$'
-    if ($iu) { $z = Join-Path -Path $env:TEMP -ChildPath 'iedriver.zip'; Save-File $iu $z; Expand-Archive -Path $z -DestinationPath "$wd\IEDriver" -Force; [Environment]::SetEnvironmentVariable('IEWEBDRIVER', "$wd\IEDriver", 'Machine') }
+    if ($iu) { $z = Join-Path -Path $env:TEMP -ChildPath 'iedriver.zip'; Save-File $iu $z; Expand-Archive -Path $z -DestinationPath "$wd\IEDriver" -Force; Set-ScopedEnv 'IEWEBDRIVER' "$wd\IEDriver" }
     else { Write-Warn 'IEDriverServer не найден в релизах Selenium' }
 }
 if (Section 'Wsl' 'WSL') {
@@ -560,10 +616,10 @@ if (Section 'Installers' 'NSIS, Inno Setup, WiX (MSI/EXE)') {
     $wixDir = Join-Path -Path $env:ProgramFiles -ChildPath 'WiX-CLI'
     Write-Step 'Устанавливаю WiX Toolset (wix)'
     if (Test-Path -Path (Join-Path -Path $wixDir -ChildPath 'wix.exe')) { Invoke-Cmd $dotnet tool update wix --tool-path $wixDir } else { Invoke-Cmd $dotnet tool install wix --tool-path $wixDir }
-    $machinePath = [Environment]::GetEnvironmentVariable('Path','Machine')
-    if ($machinePath -notlike "*$wixDir*") { [Environment]::SetEnvironmentVariable('Path', "$machinePath;$wixDir", 'Machine') }
+    Add-ScopedPath -Dirs $wixDir
 }
 
+Save-Snapshot; Dismount-ScopeHive
 Write-Summary
 if ($script:WingetFailed.Count -gt 0) {
     Write-Warn ("Не установлено пакетов: {0} из-за ошибок winget:" -f $script:WingetFailed.Count)
