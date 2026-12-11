@@ -493,9 +493,10 @@ step_repo() { # код 1 — назад
 
 # Шаг 1: площадка и действие → SYS, ACTION, PLAT, SCRIPT, DEFUSER. Код 1 — выход.
 # Удаление найденного раннера: список из реестра и поиска маркеров (uninstall.sh list). ACTION=uninst, REM_SEL, REM_ARGS.
+_scan_runners() { mapfile -t rs < <(runners_scan); }   # заполняет rs вызывающей функции
 step_pick_runner() { # код 1 — назад; ACTION остаётся remove — «указать вручную»
   local rs=() r i=0 items=() plat user base args mode
-  mapfile -t rs < <(runners_scan)
+  tui_busy "$(_t "Поиск установленных раннеров" "Looking for installed runners")" _scan_runners
   for r in "${rs[@]}"; do i=$((i+1)); IFS='|' read -r plat user base args mode <<<"$r"; items+=("$i|$plat · $mode · $user|$base|"); done
   (( ${#rs[@]} )) || UI_INFO=("$(_t "Установленные раннеры не найдены (ищутся в ~/runner и ~/git-runner всех пользователей и в реестре)." "No installed runners found (searched in ~/runner and ~/git-runner of all users and in the registry).")")
   ui_menu 1 "$(_t "Какой раннер удалить?" "Which runner to remove?")" "$( (( ${#rs[@]} )) && echo 1 || echo m)" "${items[@]}" \
@@ -514,9 +515,10 @@ step_pick_runner() { # код 1 — назад; ACTION остаётся remove �
   return 0
 }
 # Удалить всё: ACTION=purge, PURGE_PLAN — что будет удалено (uninstall.sh all --dry-run)
+_purge_plan() { PURGE_PLAN=$("$DIR/uninstall.sh" all --dry-run 2>&1 | sed 's/\x1b\[[0-9;]*m//g'); }
 step_purge_all() {
   ACTION=purge
-  PURGE_PLAN=$("$DIR/uninstall.sh" all --dry-run 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+  tui_busy "$(_t "Сбор списка того, что будет удалено" "Collecting what will be removed")" _purge_plan
   PURGE_ARGS=(--yes --local)
   ui_confirm "$(_t "Удалить и пакеты?" "Remove packages too?")" "$(_t "Удалять пакеты, которые поставил runner-setup (только те, которых не было до установки)?" "Remove packages installed by runner-setup (only those that were not there before)?")" y || PURGE_ARGS+=(--keep-packages)
   return 0
@@ -585,7 +587,7 @@ _chk_user_pw() {
   local p=${FV[0]}
   [[ -z $p ]] && return 0
   USER_PASSWORD=$p
-  if check_password "$RUSER"; then USER_PASSWORD=""; return 0; fi
+  if tui_busy "$(_t "Проверка пароля" "Checking the password")" check_password "$RUSER"; then USER_PASSWORD=""; return 0; fi
   USER_PASSWORD=""; PW_TRIES=$(( PW_TRIES + 1 )); FV[0]=""
   (( PW_TRIES >= 3 )) && die "$(_t "Не удалось войти от имени $RUSER" "Could not log in as $RUSER")"
   FORM_ERR="$(_t "Неверный пароль (попытка $PW_TRIES из 3)" "Wrong password (attempt $PW_TRIES of 3)")"; FORM_FOCUS=0
@@ -736,7 +738,9 @@ _repo_reg_show() {
     *) return 0 ;;
   esac
 }
-_chk_repo_reg() {
+# Проверка доступа идёт по сети (gh, API площадки) — пока она идёт, в углу крутится значок (tui_busy)
+_chk_repo_reg() { tui_busy "$(_t "Проверка доступа к репозиторию" "Checking repository access")" _chk_repo_reg_do; }
+_chk_repo_reg_do() {
   local kind eph=0
   [[ $SYS != 2 ]] && eph=${FV[3]:-0}
   RUNNER_API_TOKEN=${FV[0]} RUNNER_TOKEN=${FV[1]}
@@ -760,7 +764,7 @@ step_register_repo() {
   tok_hint="$(_t "Ввод скрыт; в скрипт токен уходит через окружение, в запросы — через stdin curl, не аргументом." "Input is hidden; the token goes to the script via the environment and to requests via curl stdin, never as an argument.")"
   form_reset
   case $SYS in
-    1) ghn=""; gh_logged_in "$RP_SERVER" && ghn=" $(_t "Сейчас вход в gh выполнен — можно оставить пустым." "gh is logged in now — you can leave it empty.")"
+    1) ghn=""; tui_busy "$(_t "Проверка входа в gh" "Checking the gh login")" gh_logged_in "$RP_SERVER" && ghn=" $(_t "Сейчас вход в gh выполнен — можно оставить пустым." "gh is logged in now — you can leave it empty.")"
        UI_INFO=("$(_t "Токен self-hosted раннера будет получен автоматически." "The self-hosted runner token will be fetched automatically.")$ghn")
        form_add secret "$(_t "Личный токен (PAT)" "Personal access token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже." "Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.") $tok_hint"
        form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только если нет личного токена (PAT) и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа)." "Only without a personal access token (PAT) and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).")"
@@ -908,7 +912,7 @@ summary_rows() {
   if [[ $ACTION == install || $ACTION == prepare ]]; then
     SR+=("$(_t Область Scope)|$([[ ${SCOPE_ARGS[1]:-all} == user ]] && echo "$(_t "только пользователь" "user only") ${SCOPE_ARGS[3]} (~/.local)" || _t "все пользователи" "all users")")
     [[ ${SCOPE_ARGS[1]:-all} == user ]] && SR+=("|! $(_t "системные пакеты, Docker, репозитории и службы всё равно ставятся на всю машину" "system packages, Docker, repositories and services are still installed machine-wide")")
-    space_estimate
+    tui_busy "$(_t "Оценка места на диске" "Estimating disk space")" space_estimate
     local bad=''; (( SPACE_BAD )) && bad=$(_t "НЕ ХВАТАЕТ — установка остановится: " "NOT ENOUGH — the install will stop: ")
     SR+=("$(_t "Место" "Disk space")|$bad$SPACE_DESC")
   fi
@@ -1071,7 +1075,7 @@ run_plain() {
     case $REPLY in
       1) ask_name "$(_t "Новое имя — строчная латиница, цифры, тире" "New name — lowercase Latin letters, digits, dashes")"; set_folder "$REPLY" ;;
       2) place_args; recheck_names "${PLACE[@]}"; RT=${RUNNER_TOKEN:-}
-         if auto_remove_token; then RT=""; PLACE+=(--repo "$REPO")
+         if tui_busy "$(_t "Проверка входа в gh" "Checking the gh login")" auto_remove_token; then RT=""; PLACE+=(--repo "$REPO")
          elif [[ $SYS == 1 ]]; then ask_secret "$(_t "Remove-токен GitHub для удаления текущего раннера" "GitHub remove token to delete the current runner")"; RT=$REPLY; fi
          RUNNER_TOKEN=$RT "$DIR/$SCRIPT" remove "${PLACE[@]}" || die "$(_t "Не удалось удалить текущий раннер" "Could not remove the current runner")" ;;
       *) exit 1 ;;
@@ -1132,7 +1136,7 @@ run_tui() {
          pg_add_phase "$(_t "Установка раннера" "Runner install") (${FV[0]})"; ph=$(( ${#PG_PH[@]} - 1 )) ;;
       2) place_args; recheck_names "${PLACE[@]}"
          local saved=${RUNNER_TOKEN:-}
-         if auto_remove_token; then unset RUNNER_TOKEN; PLACE+=(--repo "$REPO")
+         if tui_busy "$(_t "Проверка входа в gh" "Checking the gh login")" auto_remove_token; then unset RUNNER_TOKEN; PLACE+=(--repo "$REPO")
          elif [[ $SYS == 1 ]]; then ask_remove_token "$(_t "Remove-токен для удаления текущего раннера" "Remove token to delete the current runner")" || tui_done 3; export RUNNER_TOKEN=$REPLY; fi
          pg_add_phase "$(_t "Удаление текущего" "Removing current")"; ph=$(( ${#PG_PH[@]} - 1 ))
          rc=0; pg_run "$ph" "$DIR/$SCRIPT" remove "${PLACE[@]}" || rc=$?
