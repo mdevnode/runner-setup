@@ -90,7 +90,7 @@ switch ($Action) {
                 $garch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Invoke-Docker build -t gl-runner-win --build-arg "ARCH=$garch" "$Dir\build"
                 Write-EnvFile "$Dir\.env" @("CI_SERVER_URL=$Url","CI_SERVER_TOKEN=$Token","RUNNER_NAME=$Name")
-                docker rm -f $container *> $null
+                [void](Invoke-NativeText { & docker rm -f $container })
                 Invoke-Docker run -d --name $container --restart unless-stopped --env-file "$Dir\.env" -v "$Dir\data:C:\data" gl-runner-win
                 Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
                 Remove-Item -Path Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
@@ -103,7 +103,7 @@ switch ($Action) {
                 if ($DockerSocket) { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock') }
                 else { Write-Warn 'docker.sock не проброшен (нужен -DockerSocket): executor docker не сможет запускать задания' }
             }
-            docker rm -f $container *> $null
+            [void](Invoke-NativeText { & docker rm -f $container })
             Invoke-Docker @run $glImage
             Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
         }

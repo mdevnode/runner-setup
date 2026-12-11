@@ -115,7 +115,7 @@ switch ($Action) {
             $sock = @()
             if ($DockerSocket -and -not $win) { $sock = @('-v','/var/run/docker.sock:/var/run/docker.sock','--group-add','0') }
             elseif ($DockerSocket) { Write-Warn '-DockerSocket не применяется к Windows-контейнерам' }
-            docker rm -f $container *> $null
+            [void](Invoke-NativeText { & docker rm -f $container })
             if ($api) {
                 # Каждое задание — новый контейнер (docker run --rm) с новой регистрацией; кэша между заданиями нет
                 Write-Step (L "Одноразовый раннер: задача $task запускает новый контейнер на каждое задание" "Ephemeral runner: task $task starts a new container for each job")
@@ -146,7 +146,7 @@ switch ($Action) {
         if ($eu) {
             # Одноразовый: остановить задачу и снять текущую (ожидающую задание) регистрацию через API
             $s = Remove-EphemeralTask $eu
-            $c = Get-Marker $Dir 'CONTAINER'; if ($c -and (Test-DockerReady)) { docker rm -f $c *> $null }
+            $c = Get-Marker $Dir 'CONTAINER'; if ($c -and (Test-DockerReady)) { [void](Invoke-NativeText { & docker rm -f $c }) }
             Stop-ProcessUnder $Dir
             $ok = $false
             if ($s -and $s.RUNNER_API_TOKEN) {

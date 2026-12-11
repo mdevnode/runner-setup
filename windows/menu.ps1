@@ -548,7 +548,7 @@ function Step-PickRunner {
 function Step-PurgeAll {
     $w = $script:W
     $w.Action = 'purge'
-    $w.PurgePlan = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WinDir\Uninstall.ps1" -Action All -DryRun 2>&1 | ForEach-Object -Process { [string]$_ })
+    $w.PurgePlan = @(Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WinDir\Uninstall.ps1" -Action All -DryRun })
     $w.PurgeArgs = @{ Action = 'All'; Yes = $true; Local = $true }
     if (-not (Invoke-Confirm (T 'Удалить и пакеты?' 'Remove packages too?') (T 'Удалять пакеты winget, которые поставил runner-setup (только те, которых не было до установки)?' 'Remove winget packages installed by runner-setup (only those that were not there before)?') $true)) { $w.PurgeArgs.KeepPackages = $true }
 }
@@ -574,10 +574,12 @@ function Get-SpaceDesc {
         $mb = (Get-SizeOf "runner-$($w.Plat)") + (Get-SizeOf 'runner-work'); if ($w.Place.Mode -eq 'Docker') { $mb += Get-SizeOf 'runner-docker' }
         $ea.EstimateExtra = "$($w.DirDesc)|$mb"
     }
-    $out = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& '$($script:WinDirQ)\Prepare-Env.ps1' $(ConvertTo-PsArgs $ea)" 2>&1 | ForEach-Object -Process { ([string]$_).Trim() } | Where-Object -FilterScript { $_ })
-    $bad = $LASTEXITCODE -eq 5
+    # дочерний процесс: stderr — строки, а не исключение (иначе любая ошибка оценки роняла всё меню)
+    $out = @(Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& '$($script:WinDirQ)\Prepare-Env.ps1' $(ConvertTo-PsArgs $ea)" } | ForEach-Object -Process { $_.Trim() } | Where-Object -FilterScript { $_ })
+    $code = $LASTEXITCODE
+    if ($code -notin 0, 5) { return (T 'оценка не получена: ' 'estimate unavailable: ') + $(if ($out) { $out[0] } else { "exit $code" }) }
     $d = (@($out | Select-Object -Skip 1) -replace '\s+', ' ') -join '; '
-    if ($bad) { $d = (T 'НЕ ХВАТАЕТ — установка остановится: ' 'NOT ENOUGH — the install will stop: ') + $d }
+    if ($code -eq 5) { $d = (T 'НЕ ХВАТАЕТ — установка остановится: ' 'NOT ENOUGH — the install will stop: ') + $d }
     return $d
 }
 
@@ -1153,7 +1155,7 @@ function Invoke-Wizard {
         switch ($st) {
             'platform' {
                 $script:W = @{}; $w = $script:W; $script:EnvArgs = @{}; $edit = $false
-                if (-not (Step-Platform)) { return }
+                if (-not (Step-Platform)) { $script:Quit = $true; return }
                 $script:ScopeArgs = @{}
                 switch ($w.Action) { 'wsl' { Invoke-WslSetup; return } 'prepare' { $st = 'tools' } { $_ -in 'uninst', 'purge' } { $st = 'summary' } default { $st = 'place' } }
             }
@@ -1171,7 +1173,7 @@ function Invoke-Wizard {
                 Step-Summary
                 switch ($script:SumChoice) {
                     'run' { $script:Go = $true; return }
-                    'cancel' { Stop-Tui; Write-Host -Object (T 'Отменено.' 'Cancelled.'); return }
+                    'cancel' { Stop-Tui; Write-Host -Object (T 'Отменено.' 'Cancelled.'); $script:Quit = $true; return }
                     'restart' { Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue; $st = 'platform' }
                     'back' { $edit = $true; $st = switch ($w.Action) { 'install' { 'register' } 'remove' { if ($w.Sys -eq '1') { 'remtoken' } else { 'place' } } { $_ -in 'uninst', 'purge' } { 'platform' } default { 'tools' } } }
                     { $_ -in 'place', 'tools', 'register', 'remtoken' } { $edit = $true; $st = $script:SumChoice }
@@ -1237,12 +1239,13 @@ function Invoke-Plan {
 
 # GitHub, путь «по ссылке» с токеном API или входом gh: remove-токен скрипт получит сам
 function Test-AutoRemoveToken { $w = $script:W; return ([bool]$w.Repo -and $w.Sys -eq '1' -and ([bool]$env:RUNNER_API_TOKEN -or (Test-GhLoggedIn $w.Repo.Server))) }
-# TUI: этапы выполняются отдельными процессами, экран показывает шаги, команды и вывод; в конце — итог, который остаётся в консоли.
-# Возвращает код выхода.
+# TUI: этапы выполняются отдельными процессами, экран показывает шаги, команды и вывод; в конце — итоговый экран:
+# Enter — снова главное меню, Esc — выход (итог остаётся в консоли). Возвращает код выхода.
 function Complete-Tui([bool]$Ok, [string]$Message = '') {
-    Show-PgFinish $(if ($Ok) { T 'Готово' 'Done' } else { T 'Завершено с ошибкой' 'Finished with an error' }) $Message
-    Stop-Tui; Write-PgSummary
-    if ($Message) { Write-Warn $Message }
+    Show-PgFinish $(if ($Ok) { T 'Готово' 'Done' } else { T 'Завершено с ошибкой' 'Finished with an error' }) $Message (T 'Enter — главное меню · Esc — выйти (итог останется в консоли) · L — вывод' 'Enter — main menu · Esc — exit (the summary stays in the console) · L — output')
+    $script:BackToMenu = $script:PgFinishKey -eq 'ENTER'
+    Stop-Tui
+    if (-not $script:BackToMenu) { Write-PgSummary; if ($Message) { Write-Warn $Message } }
     if ($Ok) { return 0 } else { return 1 }
 }
 function Invoke-PlanTui {
@@ -1339,18 +1342,43 @@ Write-Step '$(T "Вход проверен" "Login verified")'
     return (Complete-Tui $ok)
 }
 
-$rc = 0
-try {
-    Invoke-Wizard
-    if ($script:Go) {
-        if ($script:LicAutoMenu) { $script:EnvArgs.AcceptLicenses = $true; if ($script:W.Reg) { $script:W.Reg.AcceptLicenses = $true } }
-        if ($script:Tui) { $rc = Invoke-PlanTui } else { Invoke-Plan }
+# После операции или ошибки (в консоли, не в TUI): Enter — главное меню, Esc — выход. Без консоли для ответа — выход.
+function Read-BackToMenu {
+    if ($env:RUNNER_NONINTERACTIVE -eq '1' -or -not [Environment]::UserInteractive) { return $false }
+    try { if ([Console]::IsInputRedirected) { return $false } } catch { return $false }
+    Write-Host -Object ''
+    Write-Host -Object (T 'Enter — вернуться в главное меню · Esc — выход' 'Enter — back to the main menu · Esc — exit') -ForegroundColor Cyan
+    while ($true) {
+        $k = [Console]::ReadKey($true)
+        if ($k.Key -eq 'Enter') { return $true }
+        if ($k.Key -eq 'Escape') { return $false }
     }
-} catch {
-    Stop-PgChild; Stop-Tui
-    throw
-} finally {
-    Stop-Tui
-    Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN, Env:\RS_NEW_PW -ErrorAction SilentlyContinue   # не оставляем секреты в сессии
+}
+
+# Главный цикл: после операции или ошибки — снова главное меню; выход — пункт «Выход», Esc на первом экране или Esc на итоге.
+$rc = 0
+while ($true) {
+    $script:Quit = $false; $script:BackToMenu = $null   # $true/$false — уже решено на итоговом экране TUI; $null — спросить
+    try {
+        Invoke-Wizard
+        if ($script:Go) {
+            if ($script:LicAutoMenu) { $script:EnvArgs.AcceptLicenses = $true; if ($script:W.Reg) { $script:W.Reg.AcceptLicenses = $true } }
+            if ($script:Tui) { $rc = Invoke-PlanTui } else { Invoke-Plan; $rc = 0 }
+        }
+    } catch {
+        Stop-PgChild; Stop-Tui
+        $rc = 1; $script:BackToMenu = $null
+        Write-Host -Object ''
+        Write-Host -Object "$(T 'Ошибка' 'Error'): $($_.Exception.Message)" -ForegroundColor Red
+        if ($_.InvocationInfo -and $_.InvocationInfo.PositionMessage) { Write-Host -Object $_.InvocationInfo.PositionMessage -ForegroundColor DarkGray }
+        if ($_.ScriptStackTrace) { Write-Host -Object $_.ScriptStackTrace -ForegroundColor DarkGray }
+    } finally {
+        Stop-Tui
+        Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN, Env:\RS_NEW_PW -ErrorAction SilentlyContinue   # не оставляем секреты в сессии
+    }
+    if ($script:Quit) { break }
+    $back = if ($null -ne $script:BackToMenu) { $script:BackToMenu } else { Read-BackToMenu }
+    if (-not $back) { break }
+    if ($script:Tui) { Start-Tui }
 }
 exit $rc

@@ -181,8 +181,12 @@ function Get-JdkCacheVersion([string]$JdkDir) {
 $Base = $true
 # ── место на диске: размеры из data\sizes.tsv по включённым шагам, без уже установленного; на диске остаётся 5% ──
 $verLists = @{ pythons = $PyList; node = $NodeList; jdks = $JdkList; go = $GoList; dotnetall = $DotnetList }
-foreach ($k in @('Base') + @((Get-Command -Name $PSCommandPath).Parameters.Keys | Where-Object -FilterScript { (Get-Command -Name $PSCommandPath).Parameters[$_].SwitchParameter -and $_ -notin 'Full', 'Estimate', 'NoSpaceCheck', 'AcceptLicenses' })) {
-    if ($k -ne 'Base' -and -not (Get-Variable -Name $k -ValueOnly)) { continue }
+# только свои флаги-переключатели: [CmdletBinding()] добавляет общие параметры (Verbose, Debug), переменных для них нет
+$selfParams = (Get-Command -Name $PSCommandPath).Parameters
+$commonParams = @([System.Management.Automation.PSCmdlet]::CommonParameters) + @([System.Management.Automation.PSCmdlet]::OptionalCommonParameters)
+$stepFlags = @($selfParams.Keys | Where-Object -FilterScript { $selfParams[$_].SwitchParameter -and $_ -notin $commonParams -and $_ -notin 'Full', 'Estimate', 'NoSpaceCheck', 'AcceptLicenses' })
+foreach ($k in @('Base') + $stepFlags) {
+    if ($k -ne 'Base' -and -not [bool](Get-Variable -Name $k -ValueOnly -ErrorAction SilentlyContinue)) { continue }
     $chk = ''
     foreach ($l in Get-Content -LiteralPath $script:SizesFile -Encoding UTF8) { $p = $l -split "`t"; if ($p.Count -ge 6 -and $p[0] -eq $k.ToLowerInvariant()) { $chk = $p[5] } }
     if ($chk -and $chk -ne '-' -and (Get-Command -Name $chk -ErrorAction SilentlyContinue)) { continue }   # уже установлено
@@ -503,7 +507,7 @@ if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher
         $n = "Python" + ($v -replace '\.', '')
         foreach ($d in (Join-Path -Path $env:ProgramFiles -ChildPath $n), (Join-Path -Path $env:LOCALAPPDATA -ChildPath "Programs\Python\$n")) { if (Test-Path -Path (Join-Path -Path $d -ChildPath 'python.exe')) { return $d } }
         if (Get-Command -Name py -ErrorAction SilentlyContinue) {   # установлен иначе — спрашиваем py launcher
-            $p = try { (& py "-$v" -c 'import sys; print(sys.prefix)' 2>$null | Select-Object -First 1) } catch { '' }
+            $p = try { (Invoke-NativeText { & py "-$v" -c 'import sys; print(sys.prefix)' } -NoStderr | Select-Object -First 1) } catch { '' }
             if ($p -and (Test-Path -Path (Join-Path -Path $p.Trim() -ChildPath 'python.exe'))) { return $p.Trim() }
         }
         return ''

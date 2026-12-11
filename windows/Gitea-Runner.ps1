@@ -118,7 +118,7 @@ switch ($Action) {
                 $aarch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Invoke-Docker build -t gitea-runner-win --build-arg "ACT_VERSION=$ver" --build-arg "ARCH=$aarch" "$Dir\build"
             }
-            docker rm -f $container *> $null
+            [void](Invoke-NativeText { & docker rm -f $container })
             $sock = @()
             if ($win) { if ($DockerSocket) { Write-Warn '-DockerSocket не применяется к Windows-контейнерам' } }
             elseif ($DockerSocket) { $sock = @('-v','/var/run/docker.sock:/var/run/docker.sock') }
@@ -151,7 +151,7 @@ switch ($Action) {
         $eu = Get-Marker $Dir 'EPHEMERAL'
         if ($eu) {
             $null = Remove-EphemeralTask $eu
-            $c = Get-Marker $Dir 'CONTAINER'; if ($c -and (Test-DockerReady)) { docker rm -f $c *> $null }
+            $c = Get-Marker $Dir 'CONTAINER'; if ($c -and (Test-DockerReady)) { [void](Invoke-NativeText { & docker rm -f $c }) }
             Stop-ProcessUnder $Dir
         }
         elseif ((Get-Marker $Dir 'MODE') -eq 'docker') {
