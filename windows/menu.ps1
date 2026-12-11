@@ -798,7 +798,7 @@ function Step-Place {
 
 # Одноразовый раннер: кратко о плюсах и минусах (то же — в README)
 function Get-EphHint { T 'Одно задание на регистрацию, затем раннер регистрируется заново: каждое задание в чистой среде (в Docker — новый контейнер), но без кэша между заданиями (зависимости, Docker-слои, _work) — сборки дольше.' 'One job per registration, then the runner registers again: every job starts clean (a new container in Docker mode), but nothing is cached between jobs (dependencies, Docker layers, _work), so builds take longer.' }
-# Путь «по ссылке»: токен API / вход gh / токен регистрации — проверяются сразу. $false — назад.
+# Путь «по ссылке»: личный токен (PAT) / вход gh / токен self-hosted раннера — проверяются сразу. $false — назад.
 function Step-RegisterRepo {
     $w = $script:W; $rp = $w.Repo; $old = $w.Reg; if (-not $old) { $old = @{} }
     $docker = ($w.Place.Mode -eq 'Docker')
@@ -810,9 +810,9 @@ function Step-RegisterRepo {
     switch ($w.Sys) {
         '1' {
             $ghn = ''; if (Test-GhLoggedIn $rp.Server) { $ghn = ' ' + (T 'Сейчас вход в gh выполнен — можно оставить пустым.' 'gh is logged in now — you can leave it empty.') }
-            $script:UiInfo.Add((T 'Токен регистрации будет получен автоматически.' 'The registration token will be fetched automatically.') + $ghn)
-            Add-FormField secret (T 'Токен API (PAT)' 'API token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или registration-токен ниже.' 'Fine-grained: this repository, Administration — Read and write (classic: repo). Empty — via gh or the registration token below.') + ' ' + $tokHint)
-            Add-FormField secret (T 'Registration-токен' 'Registration token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет токена API и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа).' 'Only without an API token and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).')
+            $script:UiInfo.Add((T 'Токен self-hosted раннера будет получен автоматически.' 'The self-hosted runner token will be fetched automatically.') + $ghn)
+            Add-FormField secret (T 'Личный токен (PAT)' 'Personal access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже.' 'Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.') + ' ' + $tokHint)
+            Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет личного токена (PAT) и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа).' 'Only without a personal access token (PAT) and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).')
             Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно.' 'Optional.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
@@ -829,9 +829,9 @@ function Step-RegisterRepo {
             $script:FormShow = { param($i) if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
         }
         '3' {
-            $script:UiInfo.Add((T 'Токен регистрации будет получен автоматически.' 'The registration token will be fetched automatically.'))
-            Add-FormField secret (T 'Токен доступа (PAT)' 'Access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Права write:repository, вы — администратор репозитория. Пусто — токен регистрации ниже.' 'write:repository scope, you administer the repository. Empty — the registration token below.') + ' ' + $tokHint)
-            Add-FormField secret (T 'Registration-токен' 'Registration token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без токена доступа: Settings → Actions → Runners → Create new runner.' 'Only without an access token: Settings → Actions → Runners → Create new runner.')
+            $script:UiInfo.Add((T 'Токен self-hosted раннера будет получен автоматически.' 'The self-hosted runner token will be fetched automatically.'))
+            Add-FormField secret (T 'Личный токен (PAT)' 'Personal access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже.' 'write:repository scope, you administer the repository. Empty — the self-hosted runner token below.') + ' ' + $tokHint)
+            Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена: Settings → Actions → Runners → Create new runner.' 'Only without a personal access token: Settings → Actions → Runners → Create new runner.')
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } elseif ($docker) { '' } else { 'windows:host' })
             Add-FormField text (T 'Метки' 'Labels') $lab -Hint $(if ($docker) { T 'Пусто — метки образа по умолчанию.' 'Empty — image default labels.' } else { '' })
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
@@ -846,11 +846,11 @@ function Step-RegisterRepo {
         try {
             $kind = Get-ForgeAuthKind $rp.Plat $rp.Server
             if (-not $kind) {
-                $script:FormErr = $(if ($script:RegSys -eq '1') { T 'Нужен токен API, вход в gh (gh auth login) или registration-токен' 'An API token, a gh login (gh auth login) or a registration token is needed' } else { T 'Нужен токен API или токен регистрации' 'An API token or a registration token is needed' })
+                $script:FormErr = $(if ($script:RegSys -eq '1') { T 'Нужен личный токен (PAT), вход в gh (gh auth login) или токен self-hosted раннера' 'A personal access token (PAT), a gh login (gh auth login) or a self-hosted runner token is needed' } else { T 'Нужен личный токен (PAT) или токен self-hosted раннера' 'A personal access token (PAT) or a self-hosted runner token is needed' })
                 $script:FormFocus = 0; return $false
             }
             if ($script:RegSys -eq '1' -and $script:Fields[3].Value -and $kind -eq 'reg') {
-                $script:FormErr = T 'Одноразовому раннеру GitHub нужен токен API или вход gh: registration-токен живёт час, а регистрироваться нужно перед каждым заданием' 'An ephemeral GitHub runner needs an API token or a gh login: a registration token lives one hour, but the runner registers before every job'
+                $script:FormErr = T 'Одноразовому раннеру GitHub нужен личный токен (PAT) или вход gh: токен self-hosted раннера живёт час, а регистрироваться нужно перед каждым заданием' 'An ephemeral GitHub runner needs a personal access token (PAT) or a gh login: a self-hosted runner token lives one hour, but the runner registers before every job'
                 $script:FormFocus = 0; return $false
             }
             if ($kind -ne 'reg') { $e = Test-ForgeAccess $rp.Plat $rp.Server $rp.Path; if ($e) { $script:FormErr = $e; $script:FormFocus = 0; return $false } }
@@ -892,10 +892,10 @@ function Step-Register {
         '1' {
             $script:UiInfo.Add((T 'Токен: Settings → Actions → Runners → New self-hosted runner (действует около часа).' 'Token: Settings → Actions → Runners → New self-hosted runner (valid for about an hour).'))
             Add-FormField text (T 'URL репозитория или организации' 'Repository or organization URL') ([string]$old.Url) -Required -Hint 'https://github.com/OWNER[/REPO]'
-            Add-FormField secret (T 'Registration-токен' 'Registration token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
+            Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
             Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно.' 'Optional.')
-            Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint ((Get-EphHint) + ' ' + (T 'Для перерегистрации нужен вход gh или путь «по ссылке» с токеном API.' 'Re-registration needs a gh login or the by-link path with an API token.'))
+            Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint ((Get-EphHint) + ' ' + (T 'Для перерегистрации нужен вход gh или путь «по ссылке» с личным токеном (PAT).' 'Re-registration needs a gh login or the by-link path with a personal access token (PAT).'))
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
             $script:FormShow = { param($i) ($i -ne 5) -or $script:RegLin }
         }
@@ -913,7 +913,7 @@ function Step-Register {
         '3' {
             $script:UiInfo.Add((T 'Токен: Settings → Actions → Runners → Create new runner.' 'Token: Settings → Actions → Runners → Create new runner.'))
             Add-FormField text 'URL Gitea/Forgejo' ([string]$old.Url) -Required
-            Add-FormField secret (T 'Registration-токен' 'Registration token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
+            Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } elseif ($docker) { '' } else { 'windows:host' })
             Add-FormField text (T 'Метки' 'Labels') $lab -Hint $(if ($docker) { T 'Пусто — метки образа по умолчанию.' 'Empty — image default labels.' } else { '' })
@@ -963,11 +963,11 @@ function Step-RemoveToken {
     return $true
 }
 
-# Откуда возьмётся токен регистрации (для сводки; сами токены не показываются)
+# Откуда возьмётся токен self-hosted раннера (для сводки; сами токены не показываются)
 function Get-TokenDesc {
     $w = $script:W; $eph = [bool]$w.Reg.Ephemeral
     if ($env:RUNNER_API_TOKEN) {
-        $t = T "получим через API (токен API введён, $($env:RUNNER_API_TOKEN.Length) симв., скрыт)" "fetched via the API (API token entered, $($env:RUNNER_API_TOKEN.Length) chars, hidden)"
+        $t = T "получим через API (личный токен введён, $($env:RUNNER_API_TOKEN.Length) симв., скрыт)" "fetched via the API (personal access token entered, $($env:RUNNER_API_TOKEN.Length) chars, hidden)"
         if ($eph) { $t += T '; хранится в %ProgramData%\runner-setup (доступ: администраторы, SYSTEM, учётная запись раннера) для перерегистрации' '; kept in %ProgramData%\runner-setup (access: administrators, SYSTEM, the runner account) for re-registration' }
         return $t
     }
@@ -1237,7 +1237,7 @@ function Invoke-Plan {
     Stage (T 'Готово' 'Done')
 }
 
-# GitHub, путь «по ссылке» с токеном API или входом gh: remove-токен скрипт получит сам
+# GitHub, путь «по ссылке» с личным токеном (PAT) или входом gh: remove-токен скрипт получит сам
 function Test-AutoRemoveToken { $w = $script:W; return ([bool]$w.Repo -and $w.Sys -eq '1' -and ([bool]$env:RUNNER_API_TOKEN -or (Test-GhLoggedIn $w.Repo.Server))) }
 # TUI: этапы выполняются отдельными процессами, экран показывает шаги, команды и вывод; в конце — итоговый экран:
 # Enter — снова главное меню, Esc — выход (итог остаётся в консоли). Возвращает код выхода.

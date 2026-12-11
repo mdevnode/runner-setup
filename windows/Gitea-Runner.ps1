@@ -58,7 +58,7 @@ switch ($Action) {
         if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
         if (-not $Url) { throw 'Нужен -Url или -Repo' }
         $tg = Get-RegTarget 'gitea' $ri $Url
-        $Token = Resolve-RegToken $Token 'gitea' $tg $Name   # токен регистрации Gitea многоразовый: одноразовая задача хранит его
+        $Token = Resolve-RegToken $Token 'gitea' $tg $Name   # токен self-hosted раннера Gitea многоразовый: одноразовая задача хранит его
         $sec = @{ RUNNER_TOKEN = $Token; T_PLAT = 'gitea'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"

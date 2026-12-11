@@ -727,7 +727,7 @@ _reg_show() { # GitLab: образ — только для executor docker; dock
 # Одноразовый раннер: кратко о плюсах и минусах (то же — в README)
 eph_hint() { _t "Одно задание на регистрацию, затем раннер регистрируется заново: каждое задание в чистой среде (в Docker — новый контейнер), но без кэша между заданиями (зависимости, Docker-слои, _work) — сборки дольше. Нужен systemd." \
   "One job per registration, then the runner registers again: every job starts clean (a new container in Docker mode), but nothing is cached between jobs (dependencies, Docker layers, _work), so builds take longer. Needs systemd."; }
-# Путь «по ссылке»: токен API / вход gh / токен регистрации — проверяются сразу
+# Путь «по ссылке»: личный токен (PAT) / вход gh / токен self-hosted раннера — проверяются сразу
 _repo_reg_show() {
   case $SYS:$1 in
     2:3) [[ ${FV[2]} == docker ]] ;;
@@ -742,12 +742,12 @@ _chk_repo_reg() {
   RUNNER_API_TOKEN=${FV[0]} RUNNER_TOKEN=${FV[1]}
   kind=$(forge_auth_kind "$RP_PLAT" "$RP_SERVER")
   if [[ -z $kind ]]; then
-    FORM_ERR=$(case $SYS in 1) _t "Нужен токен API, вход в gh (gh auth login) или registration-токен" "An API token, a gh login (gh auth login) or a registration token is needed" ;;
-                            *) _t "Нужен токен API или токен регистрации" "An API token or a registration token is needed" ;; esac)
+    FORM_ERR=$(case $SYS in 1) _t "Нужен личный токен (PAT), вход в gh (gh auth login) или токен self-hosted раннера" "A personal access token (PAT), a gh login (gh auth login) or a self-hosted runner token is needed" ;;
+                            *) _t "Нужен личный токен (PAT) или токен self-hosted раннера" "A personal access token (PAT) or a self-hosted runner token is needed" ;; esac)
     FORM_FOCUS=0; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1
   fi
   if [[ $SYS == 1 && $eph == 1 && $kind == reg ]]; then
-    FORM_ERR=$(_t "Одноразовому раннеру GitHub нужен токен API или вход gh: registration-токен живёт час, а регистрироваться нужно перед каждым заданием" "An ephemeral GitHub runner needs an API token or a gh login: a registration token lives one hour, but the runner registers before every job")
+    FORM_ERR=$(_t "Одноразовому раннеру GitHub нужен личный токен (PAT) или вход gh: токен self-hosted раннера живёт час, а регистрироваться нужно перед каждым заданием" "An ephemeral GitHub runner needs a personal access token (PAT) or a gh login: a self-hosted runner token lives one hour, but the runner registers before every job")
     FORM_FOCUS=0; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1
   fi
   if [[ $kind != reg ]] && ! forge_check "$RP_PLAT" "$RP_SERVER" "$RP_PATH"; then FORM_ERR=$RP_ERR; FORM_FOCUS=0; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1; fi
@@ -761,9 +761,9 @@ step_register_repo() {
   form_reset
   case $SYS in
     1) ghn=""; gh_logged_in "$RP_SERVER" && ghn=" $(_t "Сейчас вход в gh выполнен — можно оставить пустым." "gh is logged in now — you can leave it empty.")"
-       UI_INFO=("$(_t "Токен регистрации будет получен автоматически." "The registration token will be fetched automatically.")$ghn")
-       form_add secret "$(_t "Токен API (PAT)" "API token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или registration-токен ниже." "Fine-grained: this repository, Administration — Read and write (classic: repo). Empty — via gh or the registration token below.") $tok_hint"
-       form_add secret "$(_t "Registration-токен" "Registration token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только если нет токена API и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа)." "Only without an API token and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).")"
+       UI_INFO=("$(_t "Токен self-hosted раннера будет получен автоматически." "The self-hosted runner token will be fetched automatically.")$ghn")
+       form_add secret "$(_t "Личный токен (PAT)" "Personal access token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже." "Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.") $tok_hint"
+       form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только если нет личного токена (PAT) и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа)." "Only without a personal access token (PAT) and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).")"
        form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно." "Optional.")"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
@@ -773,9 +773,9 @@ step_register_repo() {
        form_add choice "Executor" "${R_EXEC:-shell}" 0 "$(_t "shell — задания на хосте; docker — каждое задание в новом контейнере (одноразового режима у GitLab нет, чистоту даёт docker)." "shell — jobs on the host; docker — each job in a new container (GitLab has no ephemeral mode; docker gives a clean environment).")" "shell/docker"
        form_add text "$(_t "Docker-образ по умолчанию" "Default Docker image")" "${R_IMAGE:-alpine:latest}" 0 ""
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$(_t "Без него executor docker в контейнере не работает." "The docker executor in a container needs it.")" ;;
-    3) UI_INFO=("$(_t "Токен регистрации будет получен автоматически." "The registration token will be fetched automatically.")")
-       form_add secret "$(_t "Токен доступа (PAT)" "Access token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Права write:repository, вы — администратор репозитория. Пусто — токен регистрации ниже." "write:repository scope, you administer the repository. Empty — the registration token below.") $tok_hint"
-       form_add secret "$(_t "Registration-токен" "Registration token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без токена доступа: Settings → Actions → Runners → Create new runner." "Only without an access token: Settings → Actions → Runners → Create new runner.")"
+    3) UI_INFO=("$(_t "Токен self-hosted раннера будет получен автоматически." "The self-hosted runner token will be fetched automatically.")")
+       form_add secret "$(_t "Личный токен (PAT)" "Personal access token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже." "write:repository scope, you administer the repository. Empty — the self-hosted runner token below.") $tok_hint"
+       form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена: Settings → Actions → Runners → Create new runner." "Only without a personal access token: Settings → Actions → Runners → Create new runner.")"
        form_add text "$(_t Метки Labels)" "${R_LABELS:-}" 0 "$(_t "Необязательно, напр." "Optional, e.g.") ubuntu-latest:docker://node:20-bookworm"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
@@ -805,10 +805,10 @@ step_register() {
   case $SYS in
     1) UI_INFO=("$(_t Токен Token): Settings → Actions → Runners → New self-hosted runner ($(_t "действует около часа" "valid for about an hour")).")
        form_add text "$(_t "URL репозитория или организации" "Repository or organization URL")" "${R_URL:-}" 1 "https://github.com/OWNER[/REPO]"
-       form_add secret "$(_t "Registration-токен" "Registration token")" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение, не аргументом." "Input is hidden; the token is passed via the environment, not as an argument.")"
+       form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение, не аргументом." "Input is hidden; the token is passed via the environment, not as an argument.")"
        form_add text "$(_t "Имя раннера" "Runner name")" "${R_NAME:-$(hostname)}" 0 ""
        form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно." "Optional.")"
-       form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint) $(_t "Для перерегистрации нужен вход gh или путь «по ссылке» с токеном API." "Re-registration needs a gh login or the by-link path with an API token.")"
+       form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint) $(_t "Для перерегистрации нужен вход gh или путь «по ссылке» с личным токеном (PAT)." "Re-registration needs a gh login or the by-link path with a personal access token (PAT).")"
        [[ $MODE == docker ]] && form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
     2) UI_INFO=("$(_t Токен Token): Settings → CI/CD → Runners → New project runner (glrt-…).")
        form_add text "URL GitLab" "${R_URL:-https://gitlab.com}" 0 ""
@@ -819,7 +819,7 @@ step_register() {
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$(_t "Без него executor docker в контейнере не работает." "The docker executor in a container needs it.")" ;;
     3) UI_INFO=("$(_t Токен Token): Settings → Actions → Runners → Create new runner.")
        form_add text "URL Gitea/Forgejo" "${R_URL:-}" 1 ""
-       form_add secret "$(_t "Registration-токен" "Registration token")" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение." "Input is hidden; the token is passed via the environment.")"
+       form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение." "Input is hidden; the token is passed via the environment.")"
        form_add text "$(_t "Имя раннера" "Runner name")" "${R_NAME:-$(hostname)}" 0 ""
        form_add text "$(_t Метки Labels)" "${R_LABELS:-}" 0 "$(_t "Необязательно, напр." "Optional, e.g.") ubuntu-latest:docker://node:20-bookworm"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
@@ -870,10 +870,10 @@ user_desc() {
     new)      echo "$(_t "будет создан" "will be created"); $pw; docker: $([[ $NEW_GROUPS == *docker* ]] && echo "$(_t да yes)" || echo "$(_t нет no)"); sudo: $(case $NEW_SUDO in none) _t нет no ;; password) _t "с паролем" "with password" ;; nopasswd) _t "без пароля" "passwordless" ;; esac)" ;;
   esac
 }
-# Откуда возьмётся токен регистрации (для сводки; сами токены не показываются)
+# Откуда возьмётся токен self-hosted раннера (для сводки; сами токены не показываются)
 token_desc() {
   if [[ -n ${RUNNER_API_TOKEN:-} ]]; then
-    _t "получим через API (токен API введён, ${#RUNNER_API_TOKEN} симв., скрыт)" "fetched via the API (API token entered, ${#RUNNER_API_TOKEN} chars, hidden)"
+    _t "получим через API (личный токен введён, ${#RUNNER_API_TOKEN} симв., скрыт)" "fetched via the API (personal access token entered, ${#RUNNER_API_TOKEN} chars, hidden)"
     (( ${R_EPH:-0} )) && _t "; хранится в /etc/runner-setup (0600, root) для перерегистрации" "; kept in /etc/runner-setup (0600, root) for re-registration"
   elif [[ -n ${RUNNER_TOKEN:-} ]]; then _t "введён (${#RUNNER_TOKEN} симв., скрыт)" "entered (${#RUNNER_TOKEN} chars, hidden)"
   elif (( REPO_MODE )) && [[ $SYS == 1 ]]; then
@@ -1032,7 +1032,7 @@ place_args() { PLACE=(); local i; for ((i=0; i<${#ARGS[@]}; i++)); do
 set_folder() { local new=() i; for ((i=0; i<${#ARGS[@]}; i++)); do
   case ${ARGS[i]} in --dir|--folder) i=$((i+1)) ;; --name) if (( REPO_MODE )); then i=$((i+1)); else new+=("${ARGS[i]}"); fi ;; *) new+=("${ARGS[i]}") ;; esac; done
   ARGS=("${new[@]}" --folder "$1"); (( REPO_MODE )) && ARGS+=(--name "$1"); return 0; }
-# GitHub, путь «по ссылке» с токеном API или входом gh: remove-токен скрипт получит сам
+# GitHub, путь «по ссылке» с личным токеном (PAT) или входом gh: remove-токен скрипт получит сам
 auto_remove_token() { (( REPO_MODE )) && [[ $SYS == 1 ]] && { [[ -n ${RUNNER_API_TOKEN:-} ]] || gh_logged_in "$RP_SERVER"; }; }
 stage() { echo; printf '%s━━ %s ━━%s\n' "$B$GR" "$*" "$RS"; }
 WSL_RESTART_MSG() { _t "Включён systemd для WSL. Выполните в Windows: wsl --shutdown, затем снова откройте дистрибутив и запустите меню." "systemd was enabled for WSL. In Windows run: wsl --shutdown, then reopen the distribution and start the menu again."; }

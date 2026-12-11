@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Работа с репозиторием по ссылке и API площадок (GitHub, GitLab, Gitea/Forgejo). Подключается из common.sh,
 # а для одноразовых (ephemeral) раннеров копируется в /usr/local/lib/runner-setup/ и подключается скриптом перед запуском.
-# Секреты не попадают в командную строку: токен API читается из RUNNER_API_TOKEN и уходит в curl через stdin (-K -).
+# Секреты не попадают в командную строку: личный токен (PAT) читается из RUNNER_API_TOKEN и уходит в curl через stdin (-K -).
 #
 #   repo_parse ССЫЛКА|owner/repo [github|gitlab|gitea]  → RP_PLAT RP_SERVER RP_PATH RP_URL RP_NAME (ошибка: код 1 и RP_ERR)
-#   forge_auth_kind ПЛОЩАДКА СЕРВЕР                      → api | gh | reg | ''  (каким способом получим токен регистрации)
-#   forge_check ПЛОЩАДКА СЕРВЕР ПУТЬ                     → код 0, если токен API (или вход gh) даёт права админа на репозиторий
-#   forge_reg_token ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [ВИД]     → печатает токен регистрации (RUNNER_TOKEN, если задан; иначе — через API / gh)
-#   forge_api_token ПЛОЩАДКА СЕРВЕР                      → печатает токен API (RUNNER_API_TOKEN или токен входа gh) — для перерегистрации
-#   forge_delete_runner ПЛОЩАДКА СЕРВЕР ПУТЬ ИМЯ         → снять регистрацию раннера по имени (GitHub, Gitea; нужен токен API)
+#   forge_auth_kind ПЛОЩАДКА СЕРВЕР                      → api | gh | reg | ''  (каким способом получим токен self-hosted раннера)
+#   forge_check ПЛОЩАДКА СЕРВЕР ПУТЬ                     → код 0, если личный токен (PAT) или вход gh даёт права админа на репозиторий
+#   forge_reg_token ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [ВИД]     → печатает токен self-hosted раннера (RUNNER_TOKEN, если задан; иначе — через API / gh)
+#   forge_api_token ПЛОЩАДКА СЕРВЕР                      → печатает личный токен (PAT; RUNNER_API_TOKEN или токен входа gh) — для перерегистрации
+#   forge_delete_runner ПЛОЩАДКА СЕРВЕР ПУТЬ ИМЯ         → снять регистрацию раннера по имени (GitHub, Gitea; нужен личный токен (PAT))
 
 _fl() { [[ ${MENU_LANG:-ru} == en ]] && printf '%s' "$2" || printf '%s' "$1"; }
 
@@ -150,13 +150,13 @@ forge_check() { # ПЛОЩАДКА СЕРВЕР ПУТЬ → 0, если дос�
            gitea)  _api GET "$srv/api/v1/repos/$path" token ;;
            gitlab) _api GET "$srv/api/v4/projects/${path//\//%2F}" Bearer ;;
          esac
-         [[ $FC == 200 ]] || { RP_ERR="$(_fl "Проверка токена API" "API token check"): $(_http_err)"; return 1; }
+         [[ $FC == 200 ]] || { RP_ERR="$(_fl "Проверка личного токена (PAT)" "Personal access token (PAT) check"): $(_http_err)"; return 1; }
          if [[ $p != gitlab ]]; then
            adm=$(printf '%s' "$FB" | _json permissions.admin)
            [[ -z $adm || $adm == true ]] || { RP_ERR=$(_fl "У токена нет прав администратора на $path" "The token has no admin rights on $path"); return 1; }
          fi ;;
     reg) return 0 ;;
-    *)   RP_ERR=$(_fl "Нужен токен API, вход в gh (только GitHub) или токен регистрации" "An API token, a gh login (GitHub only) or a registration token is needed"); return 1 ;;
+    *)   RP_ERR=$(_fl "Нужен личный токен (PAT), вход в gh (только GitHub) или токен self-hosted раннера" "A personal access token (PAT), a gh login (GitHub only) or a self-hosted runner token is needed"); return 1 ;;
   esac
   return 0
 }
@@ -180,13 +180,13 @@ forge_reg_token() { # ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [registrat
                      --data-urlencode "project_id=$id" --data-urlencode "description=$name"
                    t=$(printf '%s' "$FB" | _json token) ;;
          esac ;;
-    *) echo "$(_fl "Нет способа получить токен регистрации" "No way to get a registration token")" >&2; return 1 ;;
+    *) echo "$(_fl "Нет способа получить токен self-hosted раннера" "No way to get a self-hosted runner token")" >&2; return 1 ;;
   esac
-  [[ -n $t && $t != null ]] || { echo "$(_fl "Не удалось получить токен регистрации" "Could not get a registration token") ($p $path): $(_http_err)" >&2; return 1; }
+  [[ -n $t && $t != null ]] || { echo "$(_fl "Не удалось получить токен self-hosted раннера" "Could not get a self-hosted runner token") ($p $path): $(_http_err)" >&2; return 1; }
   printf '%s' "$t"
 }
 
-forge_api_token() { # ПЛОЩАДКА СЕРВЕР → токен API для перерегистрации (пусто — нет)
+forge_api_token() { # ПЛОЩАДКА СЕРВЕР → личный токен (PAT) для перерегистрации (пусто — нет)
   if [[ -n ${RUNNER_API_TOKEN:-} ]]; then printf '%s' "$RUNNER_API_TOKEN"
   elif [[ $1 == github ]] && gh_logged_in "$2"; then _gh auth token --hostname "$(_gh_host "$2")" 2>/dev/null; fi
 }
