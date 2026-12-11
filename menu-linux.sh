@@ -189,6 +189,7 @@ env_args() { ENV_ARGS=(); local k
   if all_selected; then ENV_ARGS=(--full)
   else for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]} -eq 1 ]] && ENV_ARGS+=("--$k"); done; fi
   ver_args
+  ENV_ARGS+=("${SCOPE_ARGS[@]}")
 }
 # Экран версий в режиме «вопрос — ответ»: номер — переключить, dN — сделать версией по умолчанию
 ver_screen() {
@@ -453,12 +454,16 @@ step_tools() {
     tui_info_add "$(_t "Отметьте группы или отдельные инструменты. Базовая группа ставится всегда." "Select groups or single tools. The base group is always installed.")" "$T_DM"
     TUI_FOOT="$(_t "Пробел — отметить · → ← — раскрыть/свернуть (у ▸ стека — версии) · d — версия по умолчанию · a — всё · + − — все группы · Enter — далее · Esc — назад" "Space — toggle · → ← — expand/collapse (▸ stack — versions) · d — default version · a — all · + − — all groups · Enter — next · Esc — back")"
     tools_rows
-    if ! tui_list _tools_row "$TUI_N" _tools_key 1; then TUI_FOOT=""; TUI_INFO=(); return 1; fi
-    TUI_FOOT=""; TUI_INFO=()
+    while :; do
+      if ! tui_list _tools_row "$TUI_N" _tools_key 1; then TUI_FOOT=""; TUI_INFO=(); return 1; fi
+      TUI_FOOT=""; TUI_INFO=()
+      step_scope && break
+    done
     env_args
     return 0
   fi
-  choose_env
+  while :; do choose_env || return 1; step_scope && break; done
+  env_args
 }
 
 # ───────────────────────── шаги мастера ─────────────────────────
@@ -487,6 +492,59 @@ step_repo() { # код 1 — назад
 }
 
 # Шаг 1: площадка и действие → SYS, ACTION, PLAT, SCRIPT, DEFUSER. Код 1 — выход.
+# Удаление найденного раннера: список из реестра и поиска маркеров (uninstall.sh list). ACTION=uninst, REM_SEL, REM_ARGS.
+step_pick_runner() { # код 1 — назад; ACTION остаётся remove — «указать вручную»
+  local rs=() r i=0 items=() plat user base args mode
+  mapfile -t rs < <(runners_scan)
+  for r in "${rs[@]}"; do i=$((i+1)); IFS='|' read -r plat user base args mode <<<"$r"; items+=("$i|$plat · $mode · $user|$base|"); done
+  (( ${#rs[@]} )) || UI_INFO=("$(_t "Установленные раннеры не найдены (ищутся в ~/runner и ~/git-runner всех пользователей и в реестре)." "No installed runners found (searched in ~/runner and ~/git-runner of all users and in the registry).")")
+  ui_menu 1 "$(_t "Какой раннер удалить?" "Which runner to remove?")" "$( (( ${#rs[@]} )) && echo 1 || echo m)" "${items[@]}" \
+    "m|$(_t "Указать вручную (площадка, пользователь, каталог)" "Enter manually (platform, user, directory)")||" || return 1
+  [[ $MENU_KEY == m ]] && return 0
+  REM_SEL=${rs[MENU_KEY-1]}; IFS='|' read -r plat user base args mode <<<"$REM_SEL"
+  ACTION=uninst; REM_ARGS=("$base" --yes); unset RUNNER_TOKEN
+  ui_confirm "$(_t "Удалить каталог?" "Delete the directory?")" "$(_t "Удалить вместе с раннером и его каталог" "Delete the runner directory too"): $base" y || REM_ARGS+=(--keep-dir)
+  if [[ $plat == github ]]; then
+    form_reset
+    UI_INFO=("$(_t "Без токена раннер удаляется только на этой машине; регистрацию тогда удалите в Settings → Actions → Runners." "Without a token the runner is removed on this machine only; then delete the registration in Settings → Actions → Runners.")")
+    form_add secret "$(_t "Remove-токен GitHub (можно пусто)" "GitHub remove token (may be empty)")" "" 0 "$(_t "Ввод скрыт." "Input is hidden.")"
+    ui_form "=1" "$(_t "Токен удаления" "Removal token")" || return 1
+    if [[ -n ${FV[0]} ]]; then export RUNNER_TOKEN=${FV[0]}; else REM_ARGS+=(--local); fi; FV=()
+  fi
+  return 0
+}
+# Удалить всё: ACTION=purge, PURGE_PLAN — что будет удалено (uninstall.sh all --dry-run)
+step_purge_all() {
+  ACTION=purge
+  PURGE_PLAN=$("$DIR/uninstall.sh" all --dry-run 2>&1 | sed 's/\x1b\[[0-9;]*m//g')
+  PURGE_ARGS=(--yes --local)
+  ui_confirm "$(_t "Удалить и пакеты?" "Remove packages too?")" "$(_t "Удалять пакеты, которые поставил runner-setup (только те, которых не было до установки)?" "Remove packages installed by runner-setup (only those that were not there before)?")" y || PURGE_ARGS+=(--keep-packages)
+  return 0
+}
+
+# Область установки инструментов: все пользователи или один (пользователь раннера) → SCOPE_ARGS
+SCOPE_ARGS=()
+step_scope() { # код 1 — назад
+  local u=${RUSER:-${SUDO_USER:-}}
+  [[ -n $u && $u != root ]] || { SCOPE_ARGS=(); return 0; }
+  UI_INFO=("$(_t "Для одного пользователя инструменты ставятся в ~/.local и ~/.config/runner-setup (кэш инструментов — ~/.local/opt/hostedtoolcache); системные пакеты (apt, dnf, Docker) — всегда для всей машины." "For one user, tools go to ~/.local and ~/.config/runner-setup (tool cache ~/.local/opt/hostedtoolcache); system packages (apt, dnf, Docker) are always machine-wide.")")
+  ui_menu "=3" "$(_t "Для кого ставить инструменты?" "Install tools for whom?")" "$([[ ${SCOPE_ARGS[1]:-all} == user ]] && echo 2 || echo 1)" \
+    "1|$(_t "Для всех пользователей" "For all users")|/usr/local, /opt|" \
+    "2|$(_t "Только для пользователя" "Only for user") $u|~$u/.local|" || return 1
+  if [[ $MENU_KEY == 2 ]]; then SCOPE_ARGS=(--scope user --scope-user "$u"); else SCOPE_ARGS=(--scope all); fi
+  return 0
+}
+# Оценка места: prepare-env.sh --estimate по выбранным инструментам (+ раннер) → SPACE_DESC, SPACE_BAD
+space_estimate() {
+  local extra=() out mb
+  if [[ $ACTION == install && -n ${DIRDESC:-} ]]; then
+    mb=$(( $(size_of "runner-$PLAT") + $(size_of runner-work) )); [[ $MODE == docker ]] && mb=$(( mb + $(size_of runner-docker) ))
+    extra=(--estimate-extra "$DIRDESC:$mb")
+  fi
+  SPACE_BAD=0; out=$("$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${extra[@]}" --estimate 2>&1) || SPACE_BAD=1
+  SPACE_DESC=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$out" | sed -n '2,$p' | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')
+}
+
 step_platform() {
   while :; do
     UI_INFO=()
@@ -498,13 +556,17 @@ step_platform() {
       "r|$(_t "По ссылке на репозиторий" "By repository link")|$(_t "GitHub, GitLab, Gitea — по умолчанию" "GitHub, GitLab, Gitea — default")|" \
       "1|GitHub Actions|$(_t "вручную: URL, имя, токен" "manual: URL, name, token")|" "2|GitLab Runner|$(_t вручную manual)|" "3|Gitea / Forgejo|$(_t вручную manual)|" \
       "4|$(_t "Только подготовить окружение (без раннера)" "Only prepare the environment (no runner)")||" \
-      "5|$(_t "Удалить раннер" "Remove a runner")||" "0|$(_t Выход Exit)||" || return 1
+      "5|$(_t "Удалить раннер" "Remove a runner")||" \
+      "6|$(_t "Удалить всё, что поставил runner-setup" "Remove everything runner-setup installed")|$(_t "раннеры, инструменты, переменные" "runners, tools, variables")|" "0|$(_t Выход Exit)||" || return 1
     SYS=$MENU_KEY
     [[ $SYS == 0 ]] && return 1
     ACTION=install
     if [[ $SYS == r ]]; then step_repo || continue; fi
+    if [[ $SYS == 6 ]]; then step_purge_all || continue; return 0; fi
     if [[ $SYS == 5 ]]; then
       ACTION=remove
+      step_pick_runner || continue
+      [[ $ACTION == uninst ]] && return 0
       ui_menu "=1" "$(_t "Какой раннер удалить?" "Which runner to remove?")" "" "1|GitHub||" "2|GitLab||" "3|Gitea||" || continue
       SYS=$MENU_KEY
     fi
@@ -826,6 +888,12 @@ summary_rows() {
   SR=()
   case $ACTION in
     prepare) SR+=("$(_t Действие Action)|$(_t "Подготовка окружения" "Environment preparation")" "$(_t Инструменты Tools)|$(tools_summary)") ;;
+    uninst)  IFS='|' read -r plat user base args mode <<<"$REM_SEL"
+             SR+=("$(_t Действие Action)|$(_t "Удаление раннера" "Remove runner") $plat ($mode)" "$(_t Пользователь User)|$user" "$(_t Каталог Directory)|$base $([[ " ${REM_ARGS[*]} " == *" --keep-dir "* ]] && _t "(оставить)" "(keep)" || _t "(удалить)" "(delete)")")
+             [[ $plat == github ]] && SR+=("$(_t Токен Token)|$([[ " ${REM_ARGS[*]} " == *" --local "* ]] && _t "нет: удаление только на этой машине" "none: remove on this machine only" || _t "введён (скрыт)" "entered (hidden)")") ;;
+    purge)   SR+=("$(_t Действие Action)|$(_t "Удалить всё, что поставил runner-setup" "Remove everything runner-setup installed")")
+             SR+=("$(_t Пакеты Packages)|$([[ " ${PURGE_ARGS[*]} " == *" --keep-packages "* ]] && _t "оставить" "keep" || _t "удалить (только поставленные runner-setup)" "remove (only those runner-setup installed)")")
+             while IFS= read -r l; do [[ -n $l ]] && SR+=("|$l"); done <<<"$PURGE_PLAN" ;;
     remove)  SR+=("$(_t Действие Action)|$(_t "Удаление раннера" "Remove runner") ${lbl[SYS]}" "$(_t Пользователь User)|$RUSER" "$(_t Каталог Directory)|$DIRDESC")
              [[ $SYS == 1 ]] && SR+=("$(_t Токен Token)|$(_t "введён (${#RUNNER_TOKEN} симв., скрыт)" "entered (${#RUNNER_TOKEN} chars, hidden)")") ;;
     install) SR+=("$(_t Площадка Platform)|${lbl[SYS]}" "$(_t Способ Mode)|$([[ $MODE == docker ]] && echo Docker || _t 'нативно (systemd)' 'native (systemd)')"
@@ -835,6 +903,12 @@ summary_rows() {
              [[ -n ${R_LABELS:-} ]] && SR+=("$(_t Метки Labels)|$R_LABELS")
              (( ${R_EPH:-0} )) && SR+=("Ephemeral|$(_t "да: новая регистрация на каждое задание, без кэша между заданиями" "yes: a new registration for every job, no cache between jobs")") ;;
   esac
+  if [[ $ACTION == install || $ACTION == prepare ]]; then
+    SR+=("$(_t Область Scope)|$([[ ${SCOPE_ARGS[1]:-all} == user ]] && echo "$(_t "только пользователь" "user only") ${SCOPE_ARGS[3]} (~/.local)" || _t "все пользователи" "all users")")
+    space_estimate
+    local bad=''; (( SPACE_BAD )) && bad=$(_t "НЕ ХВАТАЕТ — установка остановится: " "NOT ENOUGH — the install will stop: ")
+    SR+=("$(_t "Место" "Disk space")|$bad$SPACE_DESC")
+  fi
   return 0
 }
 # Шаг 5: сводка → SUM_CHOICE: run | place | tools | token | restart | cancel
@@ -848,9 +922,9 @@ step_summary() {
     TUI_STEP=5; TUI_TITLE="$(_t "Проверьте параметры" "Review the settings")"
     TUI_FOOT="$(_t "↑↓ — выбор · Enter — выполнить · Esc — назад к последнему шагу" "↑↓ — move · Enter — select · Esc — back to the last step")"
     if ! tui_menu r "r|▶ $(_t "Запустить" "Run")||" \
-         "2|$(_t "Изменить пользователя и каталог" "Change user and directory")||$([[ $ACTION == prepare ]] && echo off)" \
-         "3|$(_t "Изменить инструменты" "Change tools")||$([[ $ACTION == remove ]] && echo off)" \
-         "4|$(_t "Изменить токен и регистрацию" "Change token and registration")||$([[ $ACTION == prepare || ( $ACTION == remove && $SYS != 1 ) ]] && echo off)" \
+         "2|$(_t "Изменить пользователя и каталог" "Change user and directory")||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
+         "3|$(_t "Изменить инструменты" "Change tools")||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
+         "4|$(_t "Изменить токен и регистрацию" "Change token and registration")||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge || ( $ACTION == remove && $SYS != 1 ) ]] && echo off)" \
          "1|$(_t "Начать заново" "Start over")||" "0|$(_t "Отмена" "Cancel")||"; then TUI_INFO=(); SUM_CHOICE=back; return 0; fi
     TUI_INFO=()
   else
@@ -863,8 +937,8 @@ step_summary() {
   fi
   case $MENU_KEY in
     r) SUM_CHOICE=run ;; 0) SUM_CHOICE=cancel ;; 1) SUM_CHOICE=restart ;;
-    2) [[ $ACTION == prepare ]] && SUM_CHOICE=stay || SUM_CHOICE=place ;;
-    3) [[ $ACTION == remove ]] && SUM_CHOICE=stay || SUM_CHOICE=tools ;;
+    2) [[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && SUM_CHOICE=stay || SUM_CHOICE=place ;;
+    3) [[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && SUM_CHOICE=stay || SUM_CHOICE=tools ;;
     4) case $ACTION in install) SUM_CHOICE=register ;; remove) SUM_CHOICE=remtoken ;; *) SUM_CHOICE=stay ;; esac ;;
     *) SUM_CHOICE=stay ;;
   esac
@@ -878,7 +952,7 @@ run_wizard() {
   while :; do
     case $st in
       platform) step_platform || { tui_stop; exit 0; }; edit=0
-                case $ACTION in prepare) st=tools ;; *) st=place ;; esac ;;
+                case $ACTION in prepare) st=tools ;; uninst|purge) st=summary ;; *) st=place ;; esac ;;
       place)    if step_place; then
                   if (( edit )); then st=summary; elif [[ $ACTION == install ]]; then st=tools; else st=remtoken; fi
                 elif (( edit )); then st=summary; else st=platform; fi ;;
@@ -892,7 +966,7 @@ run_wizard() {
                   run) return 0 ;;
                   cancel) tui_stop; echo "$(_t Отменено Cancelled)."; exit 0 ;;
                   restart) unset RUNNER_TOKEN RUNNER_API_TOKEN RUNNER_USER_PASSWORD; R_URL=; R_NAME=; R_LABELS=; R_EPH=0; REPO=; REPO_MODE=0; st=platform ;;
-                  back) case $ACTION in install) st=register ;; remove) st=remtoken; [[ $SYS == 1 ]] || st=place ;; prepare) st=tools ;; esac; edit=1 ;;
+                  back) case $ACTION in install) st=register ;; remove) st=remtoken; [[ $SYS == 1 ]] || st=place ;; prepare) st=tools ;; uninst|purge) st=platform ;; esac; edit=1 ;;
                   place|tools|register|remtoken) st=$SUM_CHOICE; edit=1 ;;
                 esac ;;
     esac
@@ -914,6 +988,8 @@ WSL_RESTART_MSG() { _t "Включён systemd для WSL. Выполните в
 # Обычный режим: как раньше, вывод скриптов идёт прямо в терминал
 run_plain() {
   if [[ $ACTION == prepare ]]; then stage "$(_t "Подготовка окружения" "Environment preparation")"; exec "$DIR/prepare-env.sh" "${ENV_ARGS[@]}"; fi
+  if [[ $ACTION == uninst ]]; then stage "$(_t "Удаление раннера" "Removing the runner")"; exec "$DIR/uninstall.sh" runner "${REM_ARGS[@]}"; fi
+  if [[ $ACTION == purge ]]; then stage "$(_t "Удаление всего, что поставил runner-setup" "Removing everything runner-setup installed")"; exec "$DIR/uninstall.sh" all "${PURGE_ARGS[@]}"; fi
   if [[ $ACTION == remove ]]; then
     recheck_names "${COMMON_ARGS[@]}"; stage "$(_t "Удаление раннера" "Removing the runner")"
     exec "$DIR/$SCRIPT" remove "${COMMON_ARGS[@]}"
@@ -923,8 +999,9 @@ run_plain() {
     stage "$(_t "Создание пользователя" "Creating user") $RUSER"
     "$DIR/create-user.sh" --user "$RUSER" ${NEW_GROUPS:+--groups "$NEW_GROUPS"} --sudo "$NEW_SUDO" || die "$(_t "Не удалось создать пользователя" "Could not create user") $RUSER"
   fi
-  stage "$(_t "Шаг 1 из 2 · Подготовка окружения" "Step 1 of 2 · Environment preparation")"; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" || true
-  local rc
+  local rc=0
+  stage "$(_t "Шаг 1 из 2 · Подготовка окружения" "Step 1 of 2 · Environment preparation")"; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" || rc=$?
+  (( rc == 5 )) && die "$(_t "Недостаточно места на диске: раннер не устанавливается" "Not enough disk space: the runner is not installed")"
   while :; do
     recheck_names "${ARGS[@]}"
     stage "$(_t "Шаг 2 из 2 · Установка раннера" "Step 2 of 2 · Installing the runner")"
@@ -964,6 +1041,10 @@ run_tui() {
     remove)  recheck_names "${COMMON_ARGS[@]}"
              pg_init "$(_t "Удаление раннера" "Removing the runner")"
              rc=0; pg_run 0 "$DIR/$SCRIPT" remove "${COMMON_ARGS[@]}" || rc=$?; tui_done "$rc" ;;
+    uninst)  pg_init "$(_t "Удаление раннера" "Removing the runner")"
+             rc=0; pg_run 0 "$DIR/uninstall.sh" runner "${REM_ARGS[@]}" || rc=$?; tui_done "$rc" ;;
+    purge)   pg_init "$(_t "Удаление всего, что поставил runner-setup" "Removing everything runner-setup installed")"
+             rc=0; pg_run 0 "$DIR/uninstall.sh" all "${PURGE_ARGS[@]}" || rc=$?; tui_done "$rc" ;;
   esac
   ARGS=("${COMMON_ARGS[@]}" "${REG_ARGS[@]}")
   local phases=()
@@ -974,7 +1055,8 @@ run_tui() {
     pg_run 0 "$DIR/create-user.sh" --user "$RUSER" ${NEW_GROUPS:+--groups "$NEW_GROUPS"} --sudo "$NEW_SUDO" || tui_done 1 "$(_t "Не удалось создать пользователя" "Could not create user") $RUSER"
     ph=1
   fi
-  pg_run "$ph" "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" || true
+  rc=0; pg_run "$ph" "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" || rc=$?
+  (( rc == 5 )) && tui_done 5 "$(_t "Недостаточно места на диске: раннер не устанавливается" "Not enough disk space: the runner is not installed")"
   ph=$(( ph + 1 ))
   while :; do
     recheck_names "${ARGS[@]}"

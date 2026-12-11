@@ -4,7 +4,7 @@
 #   sudo ./gitea-runner.sh install (--repo ССЫЛКА|owner/repo | --url https://gitea.example.com) [--token TOKEN] \
 #        [--mode native|docker] [--user act_runner] [--dir PATH | --folder NAME] \
 #        [--name NAME] [--labels "ubuntu-latest:docker://node:20-bookworm"] [--ephemeral] [--docker-socket]
-#   sudo ./gitea-runner.sh remove [--user ..] [--dir PATH | --folder NAME]
+#   sudo ./gitea-runner.sh remove [--purge] [--local] [--user ..] [--dir PATH | --folder NAME]
 #
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/gitea; Docker-файлы — в подпапке docker.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
@@ -27,6 +27,7 @@ while [[ $# -gt 0 ]]; do case $1 in
   --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
   --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;; --mode) MODE=$2; shift 2 ;;
   --docker-socket) SOCK=1; shift ;;
+  --purge) PURGE=1; shift ;; --local) LOCAL=1; shift ;; --no-space-check) NO_SPACE_CHECK=1; shift ;;
   *) die "Неизвестный аргумент: $1" ;;
 esac; done
 [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
@@ -41,6 +42,7 @@ case $CMD in
   install)
     check_exists
     check_platform "$MODE"
+    runner_space_check gitea
     [[ -n $URL ]] || die "Нужен --url или --repo"
     detect_arch; ensure_cmds curl jq
     [[ $EPHEMERAL -eq 1 ]] && eph_require
@@ -55,7 +57,7 @@ case $CMD in
         VER=$(curl -fsSL https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest | jq -r .tag_name | sed 's/^v//')
         [[ -n $VER && $VER != null ]] || die "Не удалось получить версию"
         run curl -fsSL -o "$BIN" "https://dl.gitea.com/act_runner/${VER}/act_runner-${VER}-linux-${ARCH_GO}"
-        chmod +x "$BIN"
+        chmod +x "$BIN"; manifest_init all; manifest_add path "$BIN"   # общий бинарник: удаляет «uninstall.sh all»
       fi
       grant_docker "$RUNNER_USER"
       sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && exec "$2" generate-config > config.yaml' _ "$RUNNER_DIR" "$BIN"
@@ -131,9 +133,10 @@ t=\$(forge_reg_token gitea \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
       if docker_ready; then docker rm -f "$(marker_get CONTAINER)" || true
       else warn "Docker не установлен или не запущен: контейнер $(marker_get CONTAINER) не остановлен"; fi
     else
-      systemctl disable --now "$UNIT_NAME" 2>/dev/null || true; rm -f "$UNIT"; systemctl daemon-reload
+      systemctl disable --now "$UNIT_NAME" 2>/dev/null || true; rm -f "$UNIT"; systemctl daemon-reload 2>/dev/null || true
     fi
-    log "Раннер остановлен. Удалите его в веб-интерфейсе Gitea; данные: $RUNNER_DIR"
+    log "$(_l "Раннер остановлен. Удалите его в веб-интерфейсе Gitea" "Runner stopped. Delete it in the Gitea web UI")"
+    runner_purge
     ;;
   *) sed -n '2,16p' "$0"; exit 1 ;;
 esac

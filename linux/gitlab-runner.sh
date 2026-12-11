@@ -4,7 +4,7 @@
 #   sudo ./gitlab-runner.sh install (--repo ССЫЛКА|group/project | --url https://gitlab.example.com) [--token glrt-XXXX] \
 #        [--mode native|docker] [--user gitlab-runner] [--dir PATH | --folder NAME] \
 #        [--executor shell|docker] [--image alpine:latest] [--name NAME] [--docker-socket]
-#   sudo ./gitlab-runner.sh remove [--user ..] [--dir PATH | --folder NAME]
+#   sudo ./gitlab-runner.sh remove [--purge] [--local] [--user ..] [--dir PATH | --folder NAME]
 #
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/gitlab; Docker-файлы — в подпапке docker.
 # В нём хранятся config/config.toml и (в нативном режиме) каталог сборок.
@@ -28,6 +28,7 @@ while [[ $# -gt 0 ]]; do case $1 in
   --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
   --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
   --mode) MODE=$2; shift 2 ;; --docker-socket) SOCK=1; shift ;;
+  --purge) PURGE=1; shift ;; --local) LOCAL=1; shift ;; --no-space-check) NO_SPACE_CHECK=1; shift ;;
   *) die "Неизвестный аргумент: $1" ;;
 esac; done
 [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
@@ -42,6 +43,7 @@ case $CMD in
   install)
     check_exists
     check_platform "$MODE"
+    runner_space_check gitlab
     detect_arch; ensure_cmds curl git
     ensure_token gitlab
     setup_runner_user "$RUNNER_USER"
@@ -55,7 +57,7 @@ case $CMD in
         log "Скачиваю gitlab-runner ($ARCH_GO)"
         local_tmp=$(mktemp); run curl -fsSL -o "$local_tmp" "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-${ARCH_GO}"
         sha256_check "$local_tmp" "$(sums_lookup https://gitlab-runner-downloads.s3.amazonaws.com/latest/release.sha256 "binaries/gitlab-runner-linux-${ARCH_GO}")"
-        install -m 0755 "$local_tmp" "$BIN"; rm -f "$local_tmp"
+        install -m 0755 "$local_tmp" "$BIN"; rm -f "$local_tmp"; manifest_init all; manifest_add path "$BIN"
       fi
       [[ $EXECUTOR == docker ]] && grant_docker "$RUNNER_USER"
       CFG=$RUNNER_DIR/config/config.toml
@@ -92,7 +94,8 @@ case $CMD in
       "$BIN" unregister --all-runners --config "$CFG" || true
       "$BIN" uninstall --service "$SERVICE" || true
     fi
-    log "Раннер удалён (каталог $RUNNER_DIR оставлен)"
+    log "$(_l "Раннер удалён" "Runner removed")"
+    runner_purge
     ;;
   *) sed -n '2,12p' "$0"; exit 1 ;;
 esac
