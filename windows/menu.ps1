@@ -195,6 +195,7 @@ function Get-EnvArgs {   # аргументы Prepare-Env.ps1 по отметк�
         $p = $script:VerParam[$k]; $e["$($p)Version"] = (@($script:VerSel[$k]) -join ',')
         if ($k -ne 'Dotnetall' -and $script:VerDef[$k]) { $e["$($p)Default"] = $script:VerDef[$k] }
     }
+    foreach ($k in $script:ScopeArgs.Keys) { $e[$k] = $script:ScopeArgs[$k] }
     return $e
 }
 # Экран версий в режиме «вопрос — ответ»: номер — переключить, dN — версия по умолчанию
@@ -483,7 +484,12 @@ function Select-ToolsTui {
     return $true
 }
 # Шаг «Инструменты»: в TUI — дерево с чекбоксами, иначе прежний экран с номерами групп. $false — назад.
-function Step-Tools { if ($script:Tui) { return (Select-ToolsTui) }; Select-Tools; return $true }
+function Step-Tools {
+    while ($true) {
+        if ($script:Tui) { if (-not (Select-ToolsTui)) { return $false } } else { Select-Tools }
+        if (Step-Scope) { $script:EnvArgs = Get-EnvArgs; return $true }
+    }
+}
 
 # ───────────────────────── шаги мастера ─────────────────────────
 $script:W = @{}    # состояние мастера
@@ -515,6 +521,65 @@ function Step-Repo {
     }
 }
 # Шаг 1: площадка и действие. $false — выход.
+# Удаление найденного раннера (Uninstall.ps1 -Action List): $w.Action = 'uninst', $w.RemSel, $w.RemArgs
+function Step-PickRunner {
+    $w = $script:W
+    $rs = @(Get-InstalledRunners); $items = @(); $i = 0
+    foreach ($r in $rs) { $i++; $items += "$i|$($r.Platform) · $($r.Mode) · $(if ($r.User) { $r.User } else { 'LocalSystem' })|$($r.Dir)|" }
+    if (-not $rs.Count) { $script:UiInfo.Add((T 'Установленные раннеры не найдены (ищутся в ~\runner и ~\git-runner всех профилей и в реестре runner-setup).' 'No installed runners found (searched in ~\runner and ~\git-runner of all profiles and in the runner-setup registry).')) }
+    $items += "m|$(T 'Указать вручную (площадка, учётная запись, каталог)' 'Enter manually (platform, account, directory)')||"
+    if (-not (Invoke-Menu '1' (T 'Какой раннер удалить?' 'Which runner to remove?') $(if ($rs.Count) { '1' } else { 'm' }) $items)) { return $false }
+    if ($script:MenuKey -eq 'm') { return $true }
+    $sel = $rs[[int]$script:MenuKey - 1]
+    $w.Action = 'uninst'; $w.RemSel = $sel; $w.RemArgs = @{ Action = 'Runner'; Target = $sel.Dir; Yes = $true }
+    Remove-Item -Path Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
+    if (-not (Invoke-Confirm (T 'Удалить каталог?' 'Delete the directory?') "$(T 'Удалить вместе с раннером и его каталог' 'Delete the runner directory too'): $($sel.Dir)" $true)) { $w.RemArgs.KeepDir = $true }
+    if ($sel.Platform -eq 'github') {
+        Reset-Form
+        $script:UiInfo.Add((T 'Без токена раннер удаляется только на этой машине; регистрацию тогда удалите в Settings → Actions → Runners.' 'Without a token the runner is removed on this machine only; then delete the registration in Settings → Actions → Runners.'))
+        Add-FormField secret (T 'Remove-токен GitHub (можно пусто)' 'GitHub remove token (may be empty)') '' -Hint (T 'Ввод скрыт.' 'Input is hidden.')
+        if (-not (Invoke-Form '=1' (T 'Токен удаления' 'Removal token'))) { return $false }
+        $t = [string](Get-FieldValue 0)
+        if ($t) { $env:RUNNER_TOKEN = $t } else { $w.RemArgs.Local = $true }
+    }
+    return $true
+}
+# Удалить всё: $w.Action = 'purge', $w.PurgePlan — что будет удалено (Uninstall.ps1 -Action All -DryRun)
+function Step-PurgeAll {
+    $w = $script:W
+    $w.Action = 'purge'
+    $w.PurgePlan = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WinDir\Uninstall.ps1" -Action All -DryRun 2>&1 | ForEach-Object -Process { [string]$_ })
+    $w.PurgeArgs = @{ Action = 'All'; Yes = $true; Local = $true }
+    if (-not (Invoke-Confirm (T 'Удалить и пакеты?' 'Remove packages too?') (T 'Удалять пакеты winget, которые поставил runner-setup (только те, которых не было до установки)?' 'Remove winget packages installed by runner-setup (only those that were not there before)?') $true)) { $w.PurgeArgs.KeepPackages = $true }
+}
+# Область установки инструментов: все пользователи или один (учётная запись раннера) → $script:ScopeArgs
+$script:ScopeArgs = @{}
+function Step-Scope {
+    $w = $script:W
+    $u = if ($w.Place -and $w.Place.ServiceUser) { [string]$w.Place.ServiceUser } else { $env:USERNAME }
+    $script:UiInfo.Add((T "Для одного пользователя инструменты ставятся в его профиль (runner-tools, hostedtoolcache), переменные и PATH — его; пакеты winget и choco — всегда для всей машины." "For one user, tools go to that user's profile (runner-tools, hostedtoolcache) with that user's variables and PATH; winget and choco packages are always machine-wide."))
+    if (-not (Invoke-Menu '=3' (T 'Для кого ставить инструменты?' 'Install tools for whom?') $(if ($script:ScopeArgs.Scope -eq 'User') { '2' } else { '1' }) @(
+            "1|$(T 'Для всех пользователей' 'For all users')|C:\, C:\hostedtoolcache|",
+            "2|$(T 'Только для пользователя' 'Only for user') $u|$(T 'профиль пользователя' 'user profile')|"))) { return $false }
+    $script:ScopeArgs = if ($script:MenuKey -eq '2') { @{ Scope = 'User'; ScopeUser = $u } } else { @{ Scope = 'All' } }
+    return $true
+}
+# Оценка места: Prepare-Env.ps1 -Estimate (+ раннер) → строка для сводки
+function Get-SpaceDesc {
+    $w = $script:W
+    $ea = @{}; foreach ($k in $script:EnvArgs.Keys) { $ea[$k] = $script:EnvArgs[$k] }
+    $ea.Estimate = $true
+    if ($w.Action -eq 'install' -and $w.DirDesc) {
+        $mb = (Get-SizeOf "runner-$($w.Plat)") + (Get-SizeOf 'runner-work'); if ($w.Place.Mode -eq 'Docker') { $mb += Get-SizeOf 'runner-docker' }
+        $ea.EstimateExtra = "$($w.DirDesc)|$mb"
+    }
+    $out = @(& powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& '$($script:WinDirQ)\Prepare-Env.ps1' $(ConvertTo-PsArgs $ea)" 2>&1 | ForEach-Object -Process { ([string]$_).Trim() } | Where-Object -FilterScript { $_ })
+    $bad = $LASTEXITCODE -eq 5
+    $d = (@($out | Select-Object -Skip 1) -replace '\s+', ' ') -join '; '
+    if ($bad) { $d = (T 'НЕ ХВАТАЕТ — установка остановится: ' 'NOT ENOUGH — the install will stop: ') + $d }
+    return $d
+}
+
 function Step-Platform {
     $w = $script:W
     while ($true) {
@@ -525,6 +590,7 @@ function Step-Platform {
             "4|$(T 'Только подготовить окружение (без раннера)' 'Only prepare the environment (no runner)')||",
             "5|$(T 'Удалить раннер' 'Remove a runner')||",
             "6|$(T 'Раннер внутри WSL (Linux в Windows)' 'Runner inside WSL (Linux on Windows)')||",
+            "7|$(T 'Удалить всё, что поставил runner-setup' 'Remove everything runner-setup installed')|$(T 'раннеры, инструменты, переменные' 'runners, tools, variables')|",
             "0|$(T 'Выход' 'Exit')||")
         if (-not $ok -or $script:MenuKey -eq '0') { return $false }
         $c = $script:MenuKey
@@ -532,8 +598,11 @@ function Step-Platform {
         if ($c -eq 'r') { if (-not (Step-Repo)) { continue } }
         if ($c -eq '6') { $w.Action = 'wsl'; return $true }
         if ($c -eq '4') { $w.Action = 'prepare'; return $true }
+        if ($c -eq '7') { Step-PurgeAll; return $true }
         if ($c -eq '5') {
             $w.Action = 'remove'
+            if (-not (Step-PickRunner)) { continue }
+            if ($w.Action -eq 'uninst') { return $true }
             if (-not (Invoke-Menu '=1' (T 'Какой раннер удалить?' 'Which runner to remove?') '' @('1|GitHub||', '2|GitLab||', '3|Gitea||'))) { continue }
             $w.Sys = $script:MenuKey
         }
@@ -913,6 +982,18 @@ function Get-SummaryRows {
     $rows = New-Object -TypeName System.Collections.Generic.List[object]
     switch ($w.Action) {
         'prepare' { $rows.Add(@((T 'Действие' 'Action'), (T 'Подготовка окружения' 'Environment preparation'))); $rows.Add(@((T 'Инструменты' 'Tools'), (Get-ToolsSummary))) }
+        'uninst' {
+            $r = $w.RemSel
+            $rows.Add(@((T 'Действие' 'Action'), "$(T 'Удаление раннера' 'Remove runner') $($r.Platform) ($($r.Mode))"))
+            $rows.Add(@((T 'Пользователь' 'User'), $(if ($r.User) { $r.User } else { 'LocalSystem' })))
+            $rows.Add(@((T 'Каталог' 'Directory'), "$($r.Dir) $(if ($w.RemArgs.KeepDir) { T '(оставить)' '(keep)' } else { T '(удалить)' '(delete)' })"))
+            if ($r.Platform -eq 'github') { $rows.Add(@((T 'Токен' 'Token'), $(if ($w.RemArgs.Local) { T 'нет: удаление только на этой машине' 'none: remove on this machine only' } else { T 'введён (скрыт)' 'entered (hidden)' }))) }
+        }
+        'purge' {
+            $rows.Add(@((T 'Действие' 'Action'), (T 'Удалить всё, что поставил runner-setup' 'Remove everything runner-setup installed')))
+            $rows.Add(@((T 'Пакеты' 'Packages'), $(if ($w.PurgeArgs.KeepPackages) { T 'оставить' 'keep' } else { T 'удалить (только поставленные runner-setup)' 'remove (only those runner-setup installed)' })))
+            foreach ($l in $w.PurgePlan) { $rows.Add(@('', $l)) }
+        }
         'remove' {
             $rows.Add(@((T 'Действие' 'Action'), "$(T 'Удаление раннера' 'Remove runner') $($names[$w.Sys])"))
             $rows.Add(@((T 'Пользователь' 'User'), $(if ($w.Place.ServiceUser) { $w.Place.ServiceUser } else { T 'системная учётная запись' 'system account' })))
@@ -933,6 +1014,10 @@ function Get-SummaryRows {
             if ($w.Reg.Labels) { $rows.Add(@((T 'Метки' 'Labels'), $w.Reg.Labels)) }
         }
     }
+    if ($w.Action -in 'install', 'prepare') {
+        $rows.Add(@((T 'Область' 'Scope'), $(if ($script:ScopeArgs.Scope -eq 'User') { "$(T 'только пользователь' 'user only') $($script:ScopeArgs.ScopeUser)" } else { T 'все пользователи' 'all users' })))
+        $rows.Add(@((T 'Место' 'Disk space'), (Get-SpaceDesc)))
+    }
     return $rows
 }
 # Шаг 5: сводка → $script:SumChoice: run | place | tools | register | remtoken | restart | cancel | back | stay
@@ -946,9 +1031,9 @@ function Step-Summary {
         $script:TuiFoot = T '↑↓ — выбор · Enter — выполнить · Esc — назад к последнему шагу' '↑↓ — move · Enter — select · Esc — back to the last step'
         $ok = Show-TuiMenu 'r' @(
             "r|▶ $(T 'Запустить' 'Run')||",
-            "2|$(T 'Изменить пользователя и каталог' 'Change user and directory')||$(if ($w.Action -eq 'prepare') { 'off' })",
-            "3|$(T 'Изменить инструменты' 'Change tools')||$(if ($w.Action -eq 'remove') { 'off' })",
-            "4|$(T 'Изменить токен и регистрацию' 'Change token and registration')||$(if ($w.Action -eq 'prepare' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
+            "2|$(T 'Изменить пользователя и каталог' 'Change user and directory')||$(if ($w.Action -in 'prepare', 'uninst', 'purge') { 'off' })",
+            "3|$(T 'Изменить инструменты' 'Change tools')||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
+            "4|$(T 'Изменить токен и регистрацию' 'Change token and registration')||$(if ($w.Action -in 'prepare', 'uninst', 'purge' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
             "1|$(T 'Начать заново' 'Start over')||", "0|$(T 'Отмена' 'Cancel')||")
         $script:TuiInfo.Clear()
         if (-not $ok) { $script:SumChoice = 'back'; return }
@@ -963,8 +1048,8 @@ function Step-Summary {
     }
     $script:SumChoice = switch ($c) {
         'r' { 'run' } '0' { 'cancel' } '1' { 'restart' }
-        '2' { if ($w.Action -ne 'prepare') { 'place' } else { 'stay' } }
-        '3' { if ($w.Action -ne 'remove') { 'tools' } else { 'stay' } }
+        '2' { if ($w.Action -notin 'prepare', 'uninst', 'purge') { 'place' } else { 'stay' } }
+        '3' { if ($w.Action -notin 'remove', 'uninst', 'purge') { 'tools' } else { 'stay' } }
         '4' { if ($w.Action -eq 'install') { 'register' } elseif ($w.Action -eq 'remove' -and $w.Sys -eq '1') { 'remtoken' } else { 'stay' } }
         default { 'stay' }
     }
@@ -1028,7 +1113,8 @@ function Invoke-Wizard {
             'platform' {
                 $script:W = @{}; $w = $script:W; $script:EnvArgs = @{}; $edit = $false
                 if (-not (Step-Platform)) { return }
-                switch ($w.Action) { 'wsl' { Invoke-WslSetup; return } 'prepare' { $st = 'tools' } default { $st = 'place' } }
+                $script:ScopeArgs = @{}
+                switch ($w.Action) { 'wsl' { Invoke-WslSetup; return } 'prepare' { $st = 'tools' } { $_ -in 'uninst', 'purge' } { $st = 'summary' } default { $st = 'place' } }
             }
             'place' {
                 if (Step-Place) { $st = $(if ($edit) { 'summary' } elseif ($w.Action -eq 'install') { 'tools' } else { 'remtoken' }) }
@@ -1046,7 +1132,7 @@ function Invoke-Wizard {
                     'run' { $script:Go = $true; return }
                     'cancel' { Stop-Tui; Write-Host -Object (T 'Отменено.' 'Cancelled.'); return }
                     'restart' { Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue; $st = 'platform' }
-                    'back' { $edit = $true; $st = switch ($w.Action) { 'install' { 'register' } 'remove' { if ($w.Sys -eq '1') { 'remtoken' } else { 'place' } } default { 'tools' } } }
+                    'back' { $edit = $true; $st = switch ($w.Action) { 'install' { 'register' } 'remove' { if ($w.Sys -eq '1') { 'remtoken' } else { 'place' } } { $_ -in 'uninst', 'purge' } { 'platform' } default { 'tools' } } }
                     { $_ -in 'place', 'tools', 'register', 'remtoken' } { $edit = $true; $st = $script:SumChoice }
                 }
             }
@@ -1060,6 +1146,8 @@ function Invoke-Plan {
     $w = $script:W
     function Stage([string]$t) { Write-Host -Object ''; Write-Host -Object "━━ $t ━━" -ForegroundColor Green }
     if ($w.Action -eq 'prepare') { Stage (T 'Подготовка окружения' 'Environment preparation'); $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea; return }
+    if ($w.Action -eq 'uninst') { Stage (T 'Удаление раннера' 'Removing the runner'); $ua = $w.RemArgs; & "$WinDir\Uninstall.ps1" @ua; return }
+    if ($w.Action -eq 'purge') { Stage (T 'Удаление всего, что поставил runner-setup' 'Removing everything runner-setup installed'); $ua = $w.PurgeArgs; & "$WinDir\Uninstall.ps1" @ua; return }
     if ($w.Action -eq 'remove') {
         Assert-Placement $w.Place; Stage (T 'Удаление раннера' 'Removing the runner')
         $rm = @{ Action = 'Remove' }; foreach ($k in $w.Place.Keys) { $rm[$k] = $w.Place[$k] }
@@ -1079,6 +1167,7 @@ function Invoke-Plan {
     }
     Stage (T 'Шаг 1 из 2 · Подготовка окружения' 'Step 1 of 2 · Environment preparation')
     $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea
+    if ($LASTEXITCODE -eq 5) { throw (T 'Недостаточно места на диске: раннер не устанавливается' 'Not enough disk space: the runner is not installed') }
     # Раннер с таким именем и площадкой уже существует? Предлагаем другое имя или удаление текущего.
     while ($true) {
         Assert-Placement $p
@@ -1120,13 +1209,19 @@ function Invoke-PlanTui {
     $script:TuiStep = 5
     # Вопрос, который Prepare-Env.ps1 задал бы во время установки, задаём сейчас: дочерний процесс работает без ввода
     $ea = $script:EnvArgs
-    if ($w.Action -ne 'remove' -and $ea.Docker -and -not $ea.Wsl -and -not (Test-WslInstalled)) {
+    if ($w.Action -notin 'remove', 'uninst', 'purge' -and $ea.Docker -and -not $ea.Wsl -and -not (Test-WslInstalled)) {
         if (Invoke-Confirm 'WSL' (T 'WSL не установлен: Docker Desktop (бэкенд WSL 2) без него может не запуститься. Установить WSL вместе с остальным (потребуется перезагрузка)?' 'WSL is not installed: Docker Desktop (WSL 2 backend) may not start without it. Install WSL along with the rest (a reboot is required)?') $true) { $ea.Wsl = $true }
     }
     $runner = "& '$($script:WinDirQ)\$($w.Script)'"
     if ($w.Action -eq 'prepare') {
         Initialize-Pg @((T 'Подготовка окружения' 'Environment preparation'))
         $ok = Start-PgPhase 0 "& '$($script:WinDirQ)\Prepare-Env.ps1' $(ConvertTo-PsArgs $script:EnvArgs)"
+        return (Complete-Tui $ok)
+    }
+    if ($w.Action -in 'uninst', 'purge') {
+        Initialize-Pg @($(if ($w.Action -eq 'uninst') { T 'Удаление раннера' 'Removing the runner' } else { T 'Удаление всего, что поставил runner-setup' 'Removing everything runner-setup installed' }))
+        $ua = if ($w.Action -eq 'uninst') { $w.RemArgs } else { $w.PurgeArgs }
+        $ok = Start-PgPhase 0 "& '$($script:WinDirQ)\Uninstall.ps1' $(ConvertTo-PsArgs $ua)"
         return (Complete-Tui $ok)
     }
     if ($w.Action -eq 'remove') {

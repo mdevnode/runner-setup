@@ -454,7 +454,7 @@ function Invoke-WingetInstall([string]$Id, [string]$Override = '') {
     if ($Override) { $a += @('--override',$Override) }
     $r = Invoke-Logged 'winget' $a
     $code = $r.Code
-    if ($code -eq 0) { Write-CmdResult 'ok' $r; return $true }
+    if ($code -eq 0) { Write-CmdResult 'ok' $r; Add-ManifestEntry 'pkg' $Id; return $true }   # новый пакет — в журнал для удаления
     if ($script:WingetOkCodes -contains $code) { Write-CmdResult 'present' $r; return $true }
     if ($script:WingetRebootCodes -contains $code) { $script:WingetRebootNeeded = $true; Write-CmdResult 'reboot' $r; return $true }
     Write-CmdResult 'fail' $r
@@ -559,8 +559,13 @@ function Write-EnvFile([string]$Path, [string[]]$Lines) {
     [IO.File]::WriteAllLines($Path, $Lines, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
 }
 
-function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [string]$Ephemeral = '') {
-    Set-Content -Path (Join-Path -Path $Dir -ChildPath '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral")
+# Маркер установки (режим, контейнер, задача, площадка, учётная запись) и запись в реестре раннеров
+function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [string]$Ephemeral = '', [string]$User = '') {
+    $plat = ((Split-Path -Path $MyInvocation.ScriptName -Leaf) -replace '-Runner\.ps1$', '').ToLowerInvariant()
+    if (-not $User) { $User = [string](Get-Variable -Name ServiceUser -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
+    Set-Content -Path (Join-Path -Path $Dir -ChildPath '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral", "PLATFORM=$plat", "USER=$User")
+    $base = if ((Split-Path -Path $Dir -Leaf) -eq 'docker') { Split-Path -Path $Dir -Parent } else { $Dir }
+    Add-RunnerRegistry $plat $User $base
 }
 
 # ---------- ссылка на репозиторий и токен регистрации ----------
@@ -772,4 +777,222 @@ function New-RunnerUser([string]$Name, [Security.SecureString]$Password, [bool]$
     }
     try { Grant-LogonAsService "$env:COMPUTERNAME\$Name" }
     catch { Write-Warn "Не удалось выдать право «Вход в качестве службы» ($($_.Exception.Message)): выдайте его вручную (secpol.msc → Локальные политики → Назначение прав пользователя)" }
+}
+
+
+# ---------- состояние runner-setup: реестр раннеров, журнал установленного (manifest), место на диске ----------
+# %ProgramData%\runner-setup\state\runners.tsv — площадка, учётная запись, каталог раннера.
+# manifest-all.tsv (для всех пользователей) или manifest-user-ИМЯ.tsv:
+#   pkg<TAB>id winget · path<TAB>путь · env<TAB>имя<TAB>Machine|SID · pathentry<TAB>каталог<TAB>Machine|SID
+$script:RsState = Join-Path -Path $env:ProgramData -ChildPath 'runner-setup\state'
+$script:SizesFile = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'data\sizes.tsv'
+$script:Manifest = $null
+function Add-RunnerRegistry([string]$Plat, [string]$User, [string]$Dir) {
+    New-Item -ItemType Directory -Force -Path $script:RsState | Out-Null
+    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'; $l = "$Plat`t$User`t$Dir"
+    if (-not ((Test-Path -LiteralPath $f) -and (@(Get-Content -LiteralPath $f) -contains $l))) { Add-Content -LiteralPath $f -Value $l -Encoding UTF8 }
+}
+function Remove-RunnerRegistry([string]$Dir) {
+    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'
+    if (Test-Path -LiteralPath $f) { Set-Content -LiteralPath $f -Encoding UTF8 -Value @(Get-Content -LiteralPath $f | Where-Object -FilterScript { ($_ -split "`t")[2] -ne $Dir }) }
+}
+# Площадка раннера по каталогу: из маркера, у старых маркеров — по имени контейнера и файлам
+function Get-RunnerPlatform([string]$Base) {
+    foreach ($d in @($Base, (Join-Path -Path $Base -ChildPath 'docker'))) {
+        $p = Get-Marker $d 'PLATFORM'; if ($p) { return $p }
+        $c = Get-Marker $d 'CONTAINER'; if ($c -match '^(github|gitlab|gitea)-runner-') { return $Matches[1] }
+    }
+    if ($Base -match '\\git-runner\\[^\\]+\\(github|gitlab|gitea)$') { return $Matches[1] }
+    if (Test-Path -LiteralPath (Join-Path -Path $Base -ChildPath 'config.cmd')) { return 'github' }
+    if (Test-Path -LiteralPath (Join-Path -Path $Base -ChildPath 'config\config.toml')) { return 'gitlab' }
+    if (Test-Path -LiteralPath (Join-Path -Path $Base -ChildPath 'config.yaml')) { return 'gitea' }
+    return 'unknown'
+}
+# Установленные раннеры: реестр + поиск маркеров в ~\runner и ~\git-runner\*\* всех профилей.
+# Объекты: Platform, User, Dir, Folder, CustomDir, Mode (Folder/CustomDir — параметры для -Action Remove).
+function Get-InstalledRunners {
+    $cand = New-Object -TypeName System.Collections.Generic.List[object]
+    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'
+    if (Test-Path -LiteralPath $f) { foreach ($l in Get-Content -LiteralPath $f) { $p = $l -split "`t"; if ($p.Count -ge 3) { $cand.Add(@($p[1], $p[2])) } } }
+    foreach ($h in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -ErrorAction SilentlyContinue)) {
+        $cand.Add(@('', (Join-Path -Path $h.FullName -ChildPath 'runner')))
+        foreach ($d in @(Get-ChildItem -Path (Join-Path -Path $h.FullName -ChildPath 'git-runner\*\*') -Directory -ErrorAction SilentlyContinue)) { $cand.Add(@('', $d.FullName)) }
+    }
+    $seen = @{}
+    foreach ($c in $cand) {
+        $b = $c[1]; if ($seen.ContainsKey($b)) { continue }
+        $m = if (Test-Path -LiteralPath (Join-Path -Path $b -ChildPath '.runner-setup')) { $b } elseif (Test-Path -LiteralPath (Join-Path -Path $b -ChildPath 'docker\.runner-setup')) { Join-Path -Path $b -ChildPath 'docker' } else { $null }
+        if (-not $m) { continue }
+        $seen[$b] = $true
+        $plat = Get-RunnerPlatform $b
+        $user = Get-Marker $m 'USER'; if (-not $user) { $user = $c[0] }
+        $prof = if ($b -match '^(.+?\\Users\\[^\\]+)\\') { $Matches[1] } else { '' }
+        $folder = ''; $custom = ''
+        if ($prof -and $b -eq (Join-Path -Path $prof -ChildPath 'runner')) { }
+        elseif ($prof -and $b -match '\\git-runner\\([^\\]+)\\[^\\]+$' -and $b -eq (Join-Path -Path $prof -ChildPath "git-runner\$($Matches[1])\$plat")) { $folder = $Matches[1] }
+        else { $custom = $b }
+        if (-not $user -and $prof -and $prof -ne $env:USERPROFILE) { $user = Split-Path -Path $prof -Leaf }
+        $mode = Get-Marker $m 'MODE'; if (-not $mode) { $mode = 'native' }
+        [pscustomobject]@{ Platform = $plat; User = $user; Dir = $b; Folder = $folder; CustomDir = $custom; Mode = $mode }
+    }
+}
+# После -Action Remove -Purge: удалить каталог раннера, пустые родительские и запись в реестре
+# Локальное удаление без снятия регистрации: остановить и удалить службы и процессы из каталога раннера
+function Remove-RunnerServicesUnder([string]$Dir) {
+    foreach ($svc in @(Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.PathName -and $_.PathName -like "*$Dir\*" })) {
+        Stop-Service -Name $svc.Name -Force -ErrorAction SilentlyContinue
+        Invoke-Cmd sc.exe delete $svc.Name
+    }
+    Stop-ProcessUnder $Dir
+}
+function Remove-RunnerDir([string]$Dir, [bool]$Purge) {
+    $base = if ((Split-Path -Path $Dir -Leaf) -eq 'docker') { Split-Path -Path $Dir -Parent } else { $Dir }
+    if (-not $Purge) { Write-Step (L "Каталог $base оставлен (удалить вместе с ним: -Purge)" "Directory $base kept (to delete it too: -Purge)"); return }
+    $root = [IO.Path]::GetPathRoot($base)
+    if ($base.TrimEnd('\') -eq $root.TrimEnd('\') -or $base -match '^[A-Za-z]:\\(Users|Windows|Program Files[^\\]*|ProgramData)(\\[^\\]+)?\\?$') { throw (L "Отказ удалять каталог $base" "Refusing to delete $base") }
+    Stop-ProcessUnder $base
+    Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
+    if (Test-Path -LiteralPath $base) { Write-Warn (L "Каталог удалён не полностью (файлы заняты?): $base" "Directory not fully deleted (files in use?): $base") }
+    $parent = Split-Path -Path $base -Parent
+    foreach ($d in @($parent, (Split-Path -Path $parent -Parent))) {
+        if ((Split-Path -Path $d -Leaf) -ne 'git-runner' -and (Split-Path -Path (Split-Path -Path $d -Parent) -Leaf) -ne 'git-runner') { continue }
+        if ((Test-Path -LiteralPath $d) -and -not @(Get-ChildItem -LiteralPath $d -Force).Count) { Remove-Item -LiteralPath $d -Force }
+    }
+    Remove-RunnerRegistry $base
+    Write-Step "$(L 'Каталог удалён' 'Directory deleted'): $base"
+}
+
+function Initialize-Manifest([string]$Tag) {
+    New-Item -ItemType Directory -Force -Path $script:RsState | Out-Null
+    $script:Manifest = Join-Path -Path $script:RsState -ChildPath "manifest-$Tag.tsv"
+    if (-not (Test-Path -LiteralPath $script:Manifest)) { New-Item -ItemType File -Path $script:Manifest | Out-Null }
+}
+function Add-ManifestEntry {
+    if (-not $script:Manifest) { return }
+    $l = ($args | ForEach-Object -Process { [string]$_ }) -join "`t"
+    if (@(Get-Content -LiteralPath $script:Manifest) -notcontains $l) { Add-Content -LiteralPath $script:Manifest -Value $l -Encoding UTF8 }
+}
+# Снимок каталогов до установки и новые пути после — в журнал
+$script:SnapDirs = @(); $script:Snap = @{}
+function Get-SnapList([string[]]$Dirs) {
+    foreach ($d in $Dirs) { if ($d -and (Test-Path -LiteralPath $d)) { Get-ChildItem -LiteralPath $d -Force -ErrorAction SilentlyContinue | ForEach-Object -Process { $_.FullName } } }
+}
+function Start-Snapshot([string[]]$Dirs) {
+    $script:SnapDirs = $Dirs; $script:Snap = @{}
+    foreach ($p in @(Get-SnapList $Dirs)) { $script:Snap[$p] = $true }
+}
+function Save-Snapshot {
+    foreach ($p in @(Get-SnapList $script:SnapDirs)) { if (-not $script:Snap.ContainsKey($p)) { Add-ManifestEntry 'path' $p } }
+}
+
+# ---------- область установки: все пользователи (Machine) или один пользователь (его профиль и переменные) ----------
+# $script:ScopeTarget: 'Machine', 'User' (текущий пользователь) или SID другого пользователя (раздел HKU\SID\Environment).
+$script:ScopeTarget = 'Machine'
+$script:LoadedHive = $null
+function Get-UserSid([string]$User) {
+    $n = if ($User.Contains('\')) { $User } else { "$env:COMPUTERNAME\$User" }
+    try { (New-Object -TypeName Security.Principal.NTAccount -ArgumentList $n).Translate([Security.Principal.SecurityIdentifier]).Value }
+    catch { (New-Object -TypeName Security.Principal.NTAccount -ArgumentList $User).Translate([Security.Principal.SecurityIdentifier]).Value }
+}
+function Get-UserProfileDir([string]$Sid) {
+    (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Sid" -ErrorAction SilentlyContinue).ProfileImagePath
+}
+# Ключ реестра Environment пользователя (если он не вошёл — его NTUSER.DAT подгружается до конца скрипта)
+function Get-ScopeEnvKey {
+    $sid = $script:ScopeTarget
+    if (-not (Test-Path -LiteralPath "Registry::HKEY_USERS\$sid")) {
+        $dat = Join-Path -Path (Get-UserProfileDir $sid) -ChildPath 'NTUSER.DAT'
+        Invoke-Logged 'reg.exe' @('load', "HKU\$sid", $dat) | Out-Null
+        $script:LoadedHive = $sid
+    }
+    "Registry::HKEY_USERS\$sid\Environment"
+}
+function Dismount-ScopeHive {
+    if (-not $script:LoadedHive) { return }
+    [GC]::Collect(); [GC]::WaitForPendingFinalizers()
+    & reg.exe unload "HKU\$($script:LoadedHive)" *> $null
+    $script:LoadedHive = $null
+}
+function Get-ScopedEnv([string]$Name) {
+    switch ($script:ScopeTarget) {
+        'Machine' { return [Environment]::GetEnvironmentVariable($Name, 'Machine') }
+        'User'    { return [Environment]::GetEnvironmentVariable($Name, 'User') }
+        default   { return (Get-ItemProperty -LiteralPath (Get-ScopeEnvKey) -Name $Name -ErrorAction SilentlyContinue).$Name }
+    }
+}
+# Переменная окружения в выбранной области (и в текущем процессе); попадает в журнал для удаления
+function Set-ScopedEnv([string]$Name, [string]$Value, [switch]$NoRecord) {
+    switch ($script:ScopeTarget) {
+        'Machine' { [Environment]::SetEnvironmentVariable($Name, $Value, 'Machine') }
+        'User'    { [Environment]::SetEnvironmentVariable($Name, $Value, 'User') }
+        default   {
+            $k = Get-ScopeEnvKey
+            if (-not (Test-Path -LiteralPath $k)) { New-Item -Path $k -Force | Out-Null }
+            $kind = if ($Value -match '%') { 'ExpandString' } else { 'String' }
+            New-ItemProperty -LiteralPath $k -Name $Name -Value $Value -PropertyType $kind -Force | Out-Null
+        }
+    }
+    if ($Name -ne 'Path') { Set-Item -LiteralPath "Env:\$Name" -Value $Value }
+    if (-not $NoRecord -and $Name -ne 'Path') { Add-ManifestEntry 'env' $Name $script:ScopeTarget }
+}
+# Добавить каталоги в PATH выбранной области: в начало (-First, убрав совпавшие с $DropPattern) или в конец
+function Add-ScopedPath([string[]]$Dirs, [switch]$First, [string]$DropPattern = '') {
+    $cur = @((Get-ScopedEnv 'Path') -split ';' | Where-Object -FilterScript { $_ -and $Dirs -notcontains $_ -and (-not $DropPattern -or $_ -notmatch $DropPattern) })
+    $new = if ($First) { @($Dirs) + $cur } else { $cur + @($Dirs) }
+    Set-ScopedEnv 'Path' ($new -join ';') -NoRecord
+    foreach ($d in $Dirs) { Add-ManifestEntry 'pathentry' $d $script:ScopeTarget }
+    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+    if ($script:ScopeTarget -notin 'Machine', 'User') { $env:Path = (@($Dirs) -join ';') + ';' + $env:Path }
+}
+
+# ---------- место на диске ----------
+$script:SpaceNeed = [ordered]@{}
+$script:ReservePct = if ($env:RS_RESERVE_PCT) { [int]$env:RS_RESERVE_PCT } else { 5 }   # на каждом диске всегда остаётся 5% объёма
+# Размер компонента из data\sizes.tsv (МБ): Get-SizeOf Ключ [ЧислоВерсий]
+function Get-SizeOf([string]$Key, [int]$Versions = 0) {
+    if (-not (Test-Path -LiteralPath $script:SizesFile)) { return 0 }
+    foreach ($l in Get-Content -LiteralPath $script:SizesFile -Encoding UTF8) {
+        if ($l.StartsWith('#')) { continue }
+        $p = $l -split "`t"
+        if ($p.Count -ge 5 -and $p[0] -eq $Key.ToLowerInvariant()) { $b = if ($p[2] -eq '-') { 0 } else { [int]$p[2] }; return $b + $Versions * [int]$p[3] }
+    }
+    return 0
+}
+function Get-SizeWhere([string]$Key) {
+    if (-not (Test-Path -LiteralPath $script:SizesFile)) { return 'sys' }
+    foreach ($l in Get-Content -LiteralPath $script:SizesFile -Encoding UTF8) { $p = $l -split "`t"; if ($p.Count -ge 5 -and $p[0] -eq $Key.ToLowerInvariant()) { return $p[4] } }
+    return 'sys'
+}
+function Add-SpaceNeed([string]$Path, [int]$MB) {
+    if ($MB -le 0) { return }
+    $root = [IO.Path]::GetPathRoot($Path); if (-not $root) { $root = $env:SystemDrive + '\' }
+    $root = $root.ToUpperInvariant()
+    if ($script:SpaceNeed.Contains($root)) { $script:SpaceNeed[$root] += $MB } else { $script:SpaceNeed[$root] = $MB }
+}
+function Format-MB([int]$MB) { if ($MB -ge 1024) { '{0:0.0} {1}' -f ($MB / 1024), (L 'ГБ' 'GB') } else { "$MB $(L 'МБ' 'MB')" } }
+# Таблица «диск — нужно — свободно»; $false — где-то не хватает
+function Show-SpaceReport {
+    $ok = $true
+    Write-Host -Object (L 'Место на диске (оценка)' 'Disk space (estimate)') -ForegroundColor White
+    foreach ($root in $script:SpaceNeed.Keys) {
+        $di = try { New-Object -TypeName IO.DriveInfo -ArgumentList $root } catch { $null }
+        $free = if ($di) { [int]($di.AvailableFreeSpace / 1MB) } else { 0 }
+        $res = if ($di) { [int]($di.TotalSize / 1MB * $script:ReservePct / 100) } else { 0 }   # запас: всегда остаётся 5% диска
+        $need = $script:SpaceNeed[$root] + $res
+        Write-Host -Object ('  {0,-6} {1} {2} (+{3}% {4} {5}) · {6} {7} · ' -f $root, (L 'нужно' 'need'), (Format-MB $script:SpaceNeed[$root]), $script:ReservePct, (L 'запас' 'reserve'), (Format-MB $res), (L 'свободно' 'free'), (Format-MB $free)) -NoNewline
+        if ($need -gt $free) { $ok = $false; Write-Host -Object "$(L 'НЕ ХВАТАЕТ' 'NOT ENOUGH') $(Format-MB ($need - $free))" -ForegroundColor Red }
+        else { Write-Host -Object 'OK' -ForegroundColor Green }
+        Send-Event msg "$(L 'Место' 'Space') $root`: $(L 'нужно' 'need') $(Format-MB $need), $(L 'свободно' 'free') $(Format-MB $free)"
+    }
+    return $ok
+}
+# Перед установкой раннера: место под раннер и _work, в Docker-режиме — под образ. Выход с кодом 5 при нехватке.
+function Assert-RunnerSpace([string]$Plat, [string]$Dir, [bool]$Docker, [bool]$NoCheck) {
+    Add-SpaceNeed $Dir ((Get-SizeOf "runner-$Plat") + (Get-SizeOf 'runner-work'))
+    if ($Docker) { Add-SpaceNeed $env:ProgramData (Get-SizeOf 'runner-docker') }
+    if (Show-SpaceReport) { return }
+    if ($NoCheck) { Write-Warn (L 'Места может не хватить; проверка отключена (-NoSpaceCheck)' 'There may not be enough space; the check is disabled (-NoSpaceCheck)'); return }
+    Write-Host -Object "[x] $(L 'Недостаточно места на диске для раннера. Освободите место или запустите с -NoSpaceCheck' 'Not enough disk space for the runner. Free some space or run with -NoSpaceCheck')" -ForegroundColor Red
+    Send-Event err (L 'Недостаточно места на диске' 'Not enough disk space')
+    exit 5
 }

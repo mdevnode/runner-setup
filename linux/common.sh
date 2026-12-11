@@ -638,30 +638,34 @@ snap_record() {
 declare -A SPACE_NEED=() SPACE_FREE=()
 _mount_of() { # ближайший существующий родитель → «точка_монтирования свободно_МБ»
   local p=$1; while [[ ! -e $p && $p != / ]]; do p=$(dirname "$p"); done
-  df -Pk "$p" 2>/dev/null | awk 'NR==2 {printf "%s %d\n", $6, $4/1024}'
+  df -Pk "$p" 2>/dev/null | awk 'NR==2 {printf "%s %d %d\n", $6, $4/1024, $2/1024}'
 }
+# Запас: на каждом разделе всегда остаётся RS_RESERVE_PCT % его объёма (по умолчанию 5)
+RS_RESERVE_PCT=${RS_RESERVE_PCT:-5}
+declare -A SPACE_TOTAL=()
 space_add() {
   (( ${2:-0} > 0 )) || return 0
-  local m f; read -r m f < <(_mount_of "$1"); [[ -n $m ]] || return 0
-  SPACE_NEED[$m]=$(( ${SPACE_NEED[$m]:-0} + $2 )); SPACE_FREE[$m]=$f
+  local m f t; read -r m f t < <(_mount_of "$1"); [[ -n $m ]] || return 0
+  SPACE_NEED[$m]=$(( ${SPACE_NEED[$m]:-0} + $2 )); SPACE_FREE[$m]=$f; SPACE_TOTAL[$m]=${t:-0}
 }
 # Размер компонента из data/sizes.tsv: size_of КЛЮЧ [число_версий] → МБ (0 — нет данных)
 size_of() {
   [[ -f $RS_SIZES ]] || { echo 0; return; }
   awk -F'\t' -v k="${1,,}" -v n="${2:-0}" '$1 == k { b = ($2 == "-" ? 0 : $2); printf "%d\n", b + n * $4; f = 1; exit } END { if (!f) print 0 }' "$RS_SIZES"
 }
+size_check() { [[ -f $RS_SIZES ]] && awk -F'\t' -v k="${1,,}" '$1 == k { print $6; exit }' "$RS_SIZES"; }
 size_where() { [[ -f $RS_SIZES ]] && awk -F'\t' -v k="${1,,}" '$1 == k { print $5; exit }' "$RS_SIZES"; }
 _mb() { local m=$1; if (( m >= 1024 )); then printf '%d.%d %s' $((m/1024)) $(( (m%1024)*10/1024 )) "$(_l ГБ GB)"; else printf '%d %s' "$m" "$(_l МБ MB)"; fi; }
 SPACE_SHORT=0
 space_report() {
-  local m need free st rc=0
+  local m need free st rc=0 res
   SPACE_SHORT=0
   printf '%s%s%s\n' "$C_H" "$(_l 'Место на диске (оценка)' 'Disk space (estimate)')" "$C_0"
   for m in "${!SPACE_NEED[@]}"; do
-    need=${SPACE_NEED[$m]}; free=${SPACE_FREE[$m]:-0}
+    res=$(( ${SPACE_TOTAL[$m]:-0} * RS_RESERVE_PCT / 100 )); need=$(( SPACE_NEED[$m] + res )); free=${SPACE_FREE[$m]:-0}
     if (( need > free )); then st="${C_R}$(_l 'НЕ ХВАТАЕТ' 'NOT ENOUGH') $(_mb $(( need - free )))${C_0}"; rc=1; SPACE_SHORT=1
     else st="${C_G}OK${C_0}"; fi
-    printf '  %s  %s %s · %s %s · %s\n' "$(_pad "$m" 20)" "$(_l нужно need)" "$(_mb "$need")" "$(_l свободно free)" "$(_mb "$free")" "$st"
+    printf '  %s  %s %s (+%s%% %s %s) · %s %s · %s\n' "$(_pad "$m" 20)" "$(_l нужно need)" "$(_mb "${SPACE_NEED[$m]}")" "$RS_RESERVE_PCT" "$(_l запас reserve)" "$(_mb "$res")" "$(_l свободно free)" "$(_mb "$free")" "$st"
     _ev msg "$(_l 'Место' 'Space') $m: $(_l нужно need) $(_mb "$need"), $(_l свободно free) $(_mb "$free")"
   done
   return $rc

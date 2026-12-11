@@ -3,8 +3,9 @@
 .EXAMPLE
   .\Gitea-Runner.ps1 -Action Install (-Repo ССЫЛКА|owner/repo | -Url https://gitea.example.com) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "windows:host"] [-Ephemeral] [-DockerSocket]
-  .\Gitea-Runner.ps1 -Action Remove [-Dir PATH | -Folder NAME]
+  .\Gitea-Runner.ps1 -Action Remove [-Purge] [-Local] [-Dir PATH | -Folder NAME]
 .NOTES
+  -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitea; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
   -Repo: ссылка или owner/repo; из неё — сервер, имя и папка ~\git-runner\<owner-repo>\gitea (регистрация — на репозиторий).
   Токен: -Token или RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: write:repository, администратор репозитория).
@@ -30,7 +31,10 @@ param(
     [string]$ServiceUser = '',
     [string]$ServicePasswordFile = '',
     [switch]$Ephemeral,
-    [switch]$DockerSocket
+    [switch]$DockerSocket,
+    [switch]$Purge,
+    [switch]$Local,
+    [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
@@ -48,6 +52,7 @@ $etask = "act_runner-eph-$id"
 
 switch ($Action) {
     'Install' {
+        Assert-RunnerSpace 'gitea' $Dir ($Mode -eq 'Docker') ([bool]$NoSpaceCheck)
         if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
         if (-not $Url) { throw 'Нужен -Url или -Repo' }
         $tg = Get-RegTarget 'gitea' $ri $Url
@@ -155,6 +160,8 @@ switch ($Action) {
             Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
             Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
         }
-        Write-Step "Раннер остановлен. Удалите его в веб-интерфейсе Gitea; данные: $Dir"
+        Stop-ProcessUnder $Dir
+        Write-Step (L 'Раннер остановлен. Удалите его в веб-интерфейсе Gitea' 'Runner stopped. Delete it in the Gitea web UI')
+        Remove-RunnerDir $Dir ([bool]$Purge)
     }
 }

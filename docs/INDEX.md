@@ -8,13 +8,16 @@
 |---|---|
 | `menu-linux.sh` | Меню-мастер Linux (TUI или «вопрос — ответ»): площадка или ссылка на репозиторий → пользователь → инструменты → токен → запуск. Здесь же список стеков (`STACK_KEYS`, `STACK_LABEL`), группы (`GROUP_KEYS`), версии стеков (`VER_OPTS`, `VER_SEL`, `VER_DEF`) и сборка аргументов (`env_args`) |
 | `menu-windows.cmd` | Запуск `windows/menu.ps1` от администратора |
-| `linux/common.sh` | Общие функции Linux: вывод шагов `section` / `run` / `summary`, события для TUI (`_ev`); `run` запускает команду в своей группе процессов (`setsid`, stdin — `RUN_INPUT` или `/dev/null`), печатает «идёт N · последняя строка» (`RUN_BEAT`), снимает её по `RUN_TIMEOUT` / `RUN_STALL` и по Ctrl+C (`_run_kill`, `_run_int`), пишет вывод в общий лог и лог шага (`_step_log`), пользователь и каталог раннера, `sha256_check`, `sums_lookup`, `toolcache_env`, `--repo` и автотокен (`apply_repo`, `reg_target`, `ensure_token`), одноразовые службы (`eph_install`, `eph_remove`) |
+| `linux/common.sh` | Общие функции Linux: вывод шагов `section` / `run` / `summary`, события для TUI (`_ev`); `run` запускает команду в своей группе процессов (`setsid`, stdin — `RUN_INPUT` или `/dev/null`), печатает «идёт N · последняя строка» (`RUN_BEAT`), снимает её по `RUN_TIMEOUT` / `RUN_STALL` и по Ctrl+C (`_run_kill`, `_run_int`), пишет вывод в общий лог и лог шага (`_step_log`), пользователь и каталог раннера, `sha256_check`, `sums_lookup`, `toolcache_env`, `--repo` и автотокен (`apply_repo`, `reg_target`, `ensure_token`), одноразовые службы (`eph_install`, `eph_remove`); состояние runner-setup: реестр раннеров (`registry_add`, `runners_scan`, `runner_platform`), журнал установки (`manifest_init`, `manifest_add`, `pkg_watch`, `snap_take`/`snap_record`), место на диске (`size_of`, `space_add`, `space_report` с запасом `RS_RESERVE_PCT`=5%, `runner_space_check`), `runner_purge`; `toolcache_env` берёт и переменные `--scope user` |
+| `linux/uninstall.sh` | Удаление: `list`, `runner НОМЕР\|КАТАЛОГ`, `all` (раннеры, пакеты и пути из журналов, переменные, блоки в `~/.profile`, служебные файлы); `--dry-run`, `--yes`, `--keep-packages/-runners/-logs/-dir`, `--local`, `--scope` |
+| `data/sizes.tsv` | Оценка размеров компонентов (МБ) для Linux и Windows: базовый размер, за версию, куда ставится (`sys`/`own`/`tc`/`runner`), команда «уже установлено». Общая для `prepare-env.sh`, `Prepare-Env.ps1`, скриптов раннеров и меню |
 | `linux/forge.sh` | Разбор ссылки/`owner/repo` (`repo_parse`), API GitHub/GitLab/Gitea и `gh`: проверка доступа (`forge_check`), токен регистрации и remove-токен (`forge_reg_token`), снятие регистрации по имени. Копия ставится в `/usr/local/lib/runner-setup/` для одноразовых служб |
 | `linux/tui.sh` | Полноэкранный интерфейс на bash (списки, дерево чекбоксов, формы, экран хода установки) |
 | `linux/prepare-env.sh` | Установка инструментов по флагам; несколько версий Python, Node.js, JDK, Go, .NET в кэш инструментов (`tc_put`, `install_uv`, `node_fetch`, `go_fetch`); Android-пакеты через `sdkm_install` (лицензии, тайм-аут) |
 | `linux/github-runner.sh`, `gitlab-runner.sh`, `gitea-runner.sh` | Установка и удаление раннера (native/systemd или Docker) |
 | `linux/create-user.sh` | Создание пользователя для раннера с группами и sudo |
-| `windows/Common.ps1` | Общие функции Windows: шаги `Section` / `Invoke-Cmd` / `Write-Summary`, `Send-Event`; `Invoke-Logged` запускает каждую программу отдельным процессом (stdin — заданные строки и конец ввода, строка «идёт N», тайм-аут и снятие дерева `Stop-ProcessTree` по Ctrl+C), запасной путь для не-процессов — `Invoke-LoggedInline`; `Invoke-LoggedTimed` — с ответами на stdin и тайм-аутом; логи шага `Get-StepLog` / `Open-CmdLogs`; winget (`Invoke-WingetInstall`, всегда `--source winget`), `Save-File`, `Assert-Sha256`, Docker, WSL, учётные записи, `-Repo` и автотокен (`Resolve-RepoParams`, `Resolve-RegToken`), одноразовые задачи (`Install-EphemeralTask`, `Remove-EphemeralTask`) |
+| `windows/Common.ps1` | Общие функции Windows: шаги `Section` / `Invoke-Cmd` / `Write-Summary`, `Send-Event`; `Invoke-Logged` запускает каждую программу отдельным процессом (stdin — заданные строки и конец ввода, строка «идёт N», тайм-аут и снятие дерева `Stop-ProcessTree` по Ctrl+C), запасной путь для не-процессов — `Invoke-LoggedInline`; `Invoke-LoggedTimed` — с ответами на stdin и тайм-аутом; логи шага `Get-StepLog` / `Open-CmdLogs`; winget (`Invoke-WingetInstall`, всегда `--source winget`), `Save-File`, `Assert-Sha256`, Docker, WSL, учётные записи, `-Repo` и автотокен (`Resolve-RepoParams`, `Resolve-RegToken`), одноразовые задачи (`Install-EphemeralTask`, `Remove-EphemeralTask`); новые пакеты winget — в журнал; реестр раннеров (`Set-Marker`, `Get-InstalledRunners`, `Remove-RunnerDir`, `Remove-RunnerServicesUnder`), журнал (`Initialize-Manifest`, `Add-ManifestEntry`, `Start-Snapshot`/`Save-Snapshot`), область установки (`$script:ScopeTarget`, `Set-ScopedEnv`, `Add-ScopedPath`, `Get-ScopeEnvKey` с подгрузкой NTUSER.DAT), место (`Get-SizeOf`, `Add-SpaceNeed`, `Show-SpaceReport`, `Assert-RunnerSpace`) |
+| `windows/Uninstall.ps1` | Удаление: `-Action List\|Runner\|All`, `-Target`, `-DryRun`, `-Yes`, `-KeepPackages/-KeepRunners/-KeepLogs/-KeepDir`, `-Local`, `-Scope` |
 | `windows/Forge.ps1` | То же, что `linux/forge.sh`, для PowerShell 5.1 (`ConvertFrom-RepoRef`, `Test-ForgeAccess`, `Get-ForgeRegToken`, `Remove-ForgeRunner`); копия кладётся в `%ProgramData%\runner-setup\ЗАДАЧА\` |
 | `windows/Tui.ps1` | Полноэкранный интерфейс на .NET Console API (`Show-TuiList`, формы, `Start-PgPhase` — этап отдельным процессом с пустым stdin и `-OutputFormat Text`, `Stop-PgChild`, `ConvertTo-PsArgs`) |
 | `windows/menu.ps1` | Меню-мастер Windows: `$script:Stacks`, группы, версии (`$script:VerOpts` / `VerSel` / `VerDef`), дерево инструментов `Select-ToolsTui`, `Get-EnvArgs` |
@@ -22,6 +25,7 @@
 | `windows/GitHub-Runner.ps1`, `GitLab-Runner.ps1`, `Gitea-Runner.ps1` | Установка и удаление раннера (служба, задача планировщика или Docker) |
 | `docker/*` | Dockerfile и entrypoint образов раннеров (Linux: GitHub; Windows: GitHub, GitLab, Gitea). `RUNNER_EPHEMERAL=1` / `GITEA_RUNNER_EPHEMERAL=1` — одно задание на регистрацию |
 | `tests/forge-parse.test.sh` | Проверка разбора ссылок без сети: `bash tests/forge-parse.test.sh` |
+| `tests/state.test.sh` | Без сети и root: таблица размеров, оценка места с запасом, журнал установки, реестр и поиск раннеров: `bash tests/state.test.sh` |
 | `tests/ps-explicit.test.ps1` | Проверка явных вызовов в `.ps1` без запуска: синтаксис, нет псевдонимов (в вызовах и именах функций), у встроенных командлетов только именованные аргументы: `pwsh -NoProfile -File tests/ps-explicit.test.ps1` |
 | `docs/hosted-image-comparison.md` | Сравнение стека с образами GitHub-hosted |
 | `.gitattributes` | LF для `*.sh` |
@@ -31,7 +35,8 @@
 - Меню: `sudo ./menu-linux.sh`, `menu-windows.cmd`. Режим «вопрос — ответ»: `RUNNER_PLAIN=1` или `RUNNER_NONINTERACTIVE=1`. Язык: `MENU_LANG=ru|en`.
 - Шаг «Инструменты» в меню: Linux `step_tools` (TUI-дерево `tools_rows` / `_tools_row` / `_tools_key`, без TUI `choose_env` → `group_screen` → `ver_screen`); Windows `Step-Tools` (`Select-ToolsTui` или `Select-Tools` → `Show-GroupScreen` → `Show-VersionScreen`).
 - Шаги меню по ссылке и токену: Linux `step_platform` → `step_repo`, `step_register` → `step_register_repo` (проверка `_chk_repo_reg`), сводка `summary_rows` / `token_desc`; Windows `Step-Platform` → `Step-Repo`, `Step-Register` → `Step-RegisterRepo`, `Get-SummaryRows` / `Get-TokenDesc`. Переходы — `run_wizard` / `Invoke-Wizard`, выполнение — `run_tui` / `run_plain`, `Invoke-PlanTui` / `Invoke-Plan`.
-- Без меню: `linux/prepare-env.sh`, `linux/*-runner.sh install|remove`, `windows\Prepare-Env.ps1`, `windows\*-Runner.ps1 -Action Install|Remove`.
+- Без меню: `linux/prepare-env.sh`, `linux/*-runner.sh install|remove`, `linux/uninstall.sh`, `windows\Prepare-Env.ps1`, `windows\*-Runner.ps1 -Action Install|Remove`, `windows\Uninstall.ps1`.
+- Удаление в меню: «Удалить раннер» → `step_pick_runner` / `Step-PickRunner` (список найденных, `m` — вручную как раньше), ACTION `uninst`; «Удалить всё» → `step_purge_all` / `Step-PurgeAll` (Linux — пункт 6, Windows — 7), ACTION `purge`. Область — `step_scope` / `Step-Scope` после дерева инструментов (`SCOPE_ARGS` / `$script:ScopeArgs` → `env_args` / `Get-EnvArgs`). Оценка места в сводке — `space_estimate` / `Get-SpaceDesc` (`prepare-env.sh --estimate --estimate-extra ПУТЬ:МБ`, `Prepare-Env.ps1 -Estimate -EstimateExtra 'ПУТЬ|МБ'`).
 
 ## Флаги prepare-env
 
@@ -40,6 +45,7 @@
 - Версии (Windows): `-PythonVersion`, `-NodeVersion`, `-JavaVersion`, `-GoVersion`, `-DotnetVersion` (строка через запятую) и `-PythonDefault`, `-NodeDefault`, `-JavaDefault`, `-GoDefault`.
 - Кэш инструментов: `AGENT_TOOLSDIRECTORY` (Linux `/opt/hostedtoolcache`, Windows `C:\hostedtoolcache\windows`); раскладка `<Инструмент>/<версия>/<arch>` + `<arch>.complete`.
 - Переменные окружения скриптов: `RUNNER_TOKEN`, `RUNNER_USER_PASSWORD`, `MENU_LANG`, `RS_EVENTS` (файл событий для TUI), `RS_LOG` / `RS_LOG_DIR` (общий лог и его папка); Linux `run`: `RUN_INPUT`, `RUN_TIMEOUT`, `RUN_STALL`, `RUN_BEAT`.
+- Область: `--scope all|user`, `--scope-user ИМЯ` (Windows `-Scope All|User`, `-ScopeUser`). Место: `--estimate`, `--no-space-check` (Windows `-Estimate`, `-NoSpaceCheck`). `RS_RESERVE_PCT` — запас места, % объёма диска (5), `RS_STATE` — каталог реестра и журналов (`/var/lib/runner-setup`).
 
 ## Логи
 
@@ -62,8 +68,13 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 | `--ephemeral` | `-Ephemeral` | GitHub, Gitea | Одно задание на регистрацию + перерегистрация службой/задачей (GitLab: ошибка с подсказкой про executor docker) |
 | `--executor`, `--image` | `-Executor`, `-Image` | GitLab | Executor и образ по умолчанию |
 | `--docker-socket` | `-DockerSocket` | все | Проброс `docker.sock` |
+| `remove --purge` | `-Purge` | все | Удалить и каталог раннера (и запись в реестре) |
+| `remove --local` | `-Local` | все | Без remove-токена: остановить и удалить только локально, регистрацию — вручную |
+| `--no-space-check` | `-NoSpaceCheck` | все | Не останавливать установку при нехватке места |
 
-Коды выхода Linux-скриптов для меню: `3` — раннер с таким именем и площадкой уже есть, `4` — в WSL включён systemd, нужен `wsl --shutdown`.
+Коды выхода Linux-скриптов для меню: `3` — раннер с таким именем и площадкой уже есть, `4` — в WSL включён systemd, нужен `wsl --shutdown`. Код `5` — не хватает места (prepare-env и install раннеров на обеих ОС; меню тогда раннер не ставит).
+
+Состояние: реестр раннеров и журналы установки — Linux `/var/lib/runner-setup/{runners.tsv,manifest-all.tsv,manifest-user-ИМЯ.tsv}`, Windows `%ProgramData%\runner-setup\state\`. В маркере `.runner-setup` есть `PLATFORM` и `USER`.
 
 ## Где лежат тексты ru/en
 
@@ -79,6 +90,11 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 - Bash: псевдонимы в неинтерактивных скриптах не раскрываются; проверка — `bash -n` и `shellcheck -S warning` (оставшиеся предупреждения — намеренное разбиение слов в `menu-linux.sh` и ложное срабатывание в `clean_name`).
 
 ## Известные ограничения
+
+- Журнал установки (для «удалить всё») ведётся с этой версии; раньше поставленные инструменты так не удаляются. Пакеты choco и файлы вне отслеживаемых каталогов (`/usr/local`, `/opt`, `/usr/share`, `/etc/profile.d`, apt-источники; Windows — `C:\` верхнего уровня, кэш инструментов, `runner-tools`) в журнал не попадают. Каталоги-корни (`bin`, `share`, `opt` …) удаляются только пустыми.
+- Область «один пользователь»: системные пакеты и службы всё равно ставятся для всей машины; winget всегда для машины. На Windows у пользователя должен быть профиль (хотя бы один вход).
+- Оценка места приблизительная (`data/sizes.tsv`), замерены Node.js, CPython (uv), gh; уже установленное не считается. Запас 5% объёма диска соблюдается всегда.
+- `Uninstall.ps1`, область User и оценка места на Windows проверены разбором и частичным запуском функций в pwsh 7 на Linux, не на Windows.
 
 - Программы установки не читают клавиатуру (stdin — заданные ответы или пусто): программа, которая ждёт ответа, получает конец ввода и завершается с ошибкой; ответы надо передавать явно (`Invoke-LoggedTimed … @('y',…)`, `RUN_INPUT=файл run …`). sdkmanager: тайм-аут 1 ч, без вывода 15 мин — код 124. Незаконченная строка без перевода (вопрос) попадает в лог только после завершения программы.
 
