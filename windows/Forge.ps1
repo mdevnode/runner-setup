@@ -9,7 +9,7 @@
 #   Get-ForgeApiToken ПЛОЩАДКА СЕРВЕР                          → токен API для перерегистрации ($env:RUNNER_API_TOKEN или вход gh)
 #   Remove-ForgeRunner ПЛОЩАДКА СЕРВЕР ПУТЬ ИМЯ                → снять регистрацию по имени (GitHub, Gitea)
 
-function FL([string]$ru, [string]$en) { if ($env:MENU_LANG -eq 'en') { $en } else { $ru } }
+function Get-ForgeText([string]$ru, [string]$en) { if ($env:MENU_LANG -eq 'en') { $en } else { $ru } }
 
 # Имя раннера из пути: строчная латиница, цифры и тире (owner/My.Repo → owner-my-repo)
 function Get-RepoRunnerName([string]$Path) {
@@ -38,7 +38,7 @@ function ConvertFrom-RepoRef([string]$Ref, [string]$Hint = '') {
     $o = @{ Ok = $false; Err = ''; Plat = ''; Server = ''; Path = ''; Url = ''; Name = '' }
     if ($Hint -eq 'auto') { $Hint = '' }
     $Ref = ([string]$Ref).Trim()
-    if (-not $Ref) { $o.Err = FL 'Укажите ссылку на репозиторий или owner/repo' 'Enter a repository link or owner/repo'; return $o }
+    if (-not $Ref) { $o.Err = Get-ForgeText 'Укажите ссылку на репозиторий или owner/repo' 'Enter a repository link or owner/repo'; return $o }
     $scheme = 'https'; $hostName = ''; $path = ''
     if ($Ref -match '^(https?)://([^/@]+@)?([^/]+)(/.*)?$') { $scheme = $Matches[1]; $hostName = $Matches[3]; $path = ([string]$Matches[4]).TrimStart('/') }
     elseif ($Ref -match '^ssh://([^@/]+@)?([^/:]+)(:[0-9]+)?/(.+)$') { $hostName = $Matches[2]; $path = $Matches[4] }
@@ -50,21 +50,21 @@ function ConvertFrom-RepoRef([string]$Ref, [string]$Hint = '') {
     if ($path.EndsWith('.git')) { $path = $path.Substring(0, $path.Length - 4) }
     if ($hostName) {
         $det = Get-RepoPlatByHost $hostName
-        if ($det -and $Hint -and $Hint -ne $det) { $o.Err = FL "Ссылка ведёт на $det, а выбран $Hint" "The link points to $det, but $Hint is selected"; return $o }
+        if ($det -and $Hint -and $Hint -ne $det) { $o.Err = Get-ForgeText "Ссылка ведёт на $det, а выбран $Hint" "The link points to $det, but $Hint is selected"; return $o }
         $o.Plat = $det; if (-not $o.Plat) { $o.Plat = $Hint }
         if (-not $o.Plat) { $o.Plat = Get-RepoPlatByProbe "${scheme}://$hostName" }
-        if (-not $o.Plat) { $o.Err = FL "По ссылке не понять, какой это сервис ($hostName): выберите GitHub, GitLab или Gitea" "Cannot tell the service from the link ($hostName): choose GitHub, GitLab or Gitea"; return $o }
+        if (-not $o.Plat) { $o.Err = Get-ForgeText "По ссылке не понять, какой это сервис ($hostName): выберите GitHub, GitLab или Gitea" "Cannot tell the service from the link ($hostName): choose GitHub, GitLab or Gitea"; return $o }
     } else {
         $o.Plat = $(if ($Hint) { $Hint } else { 'github' })
         $hostName = @{ github = 'github.com'; gitlab = 'gitlab.com'; gitea = 'gitea.com' }[$o.Plat]
     }
-    if ($o.Plat -notin 'github', 'gitlab', 'gitea') { $o.Err = "$(FL 'Неизвестная площадка' 'Unknown service'): $($o.Plat)"; return $o }
+    if ($o.Plat -notin 'github', 'gitlab', 'gitea') { $o.Err = "$(Get-ForgeText 'Неизвестная площадка' 'Unknown service'): $($o.Plat)"; return $o }
     $seg = @($path -split '/' | Where-Object { $_ -ne '' })
-    if ($seg.Count -lt 2) { $o.Err = $(if ($o.Plat -eq 'gitlab') { FL 'Нужен путь вида группа/проект' 'A path of the form group/project is needed' } else { FL 'Нужен путь вида владелец/репозиторий' 'A path of the form owner/repo is needed' }); return $o }
+    if ($seg.Count -lt 2) { $o.Err = $(if ($o.Plat -eq 'gitlab') { Get-ForgeText 'Нужен путь вида группа/проект' 'A path of the form group/project is needed' } else { Get-ForgeText 'Нужен путь вида владелец/репозиторий' 'A path of the form owner/repo is needed' }); return $o }
     if ($o.Plat -ne 'gitlab') { $path = "$($seg[0])/$($seg[1])"; if ($path.EndsWith('.git')) { $path = $path.Substring(0, $path.Length - 4) } } else { $path = $seg -join '/' }
-    if ($path -cnotmatch '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$') { $o.Err = "$(FL 'Недопустимые символы в пути репозитория' 'Invalid characters in the repository path'): $path"; return $o }
+    if ($path -cnotmatch '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$') { $o.Err = "$(Get-ForgeText 'Недопустимые символы в пути репозитория' 'Invalid characters in the repository path'): $path"; return $o }
     $o.Path = $path; $o.Server = "${scheme}://$hostName"; $o.Url = "$($o.Server)/$path"; $o.Name = Get-RepoRunnerName $path
-    if (-not $o.Name) { $o.Err = FL 'Из пути не получилось имя раннера (нужны латинские буквы или цифры)' 'Could not derive a runner name from the path (Latin letters or digits needed)'; return $o }
+    if (-not $o.Name) { $o.Err = Get-ForgeText 'Из пути не получилось имя раннера (нужны латинские буквы или цифры)' 'Could not derive a runner name from the path (Latin letters or digits needed)'; return $o }
     $o.Ok = $true; return $o
 }
 
@@ -94,10 +94,10 @@ function Invoke-ForgeApi([string]$Method, [string]$Url, [string]$Scheme, [hashta
 }
 function Get-ForgeHttpError($R) {
     switch ($R.Code) {
-        0 { FL 'сервер недоступен' 'server unreachable' }
-        401 { FL 'токен не принят (401)' 'token rejected (401)' }
-        403 { FL 'недостаточно прав (403): нужен доступ администратора/maintainer к репозиторию' 'insufficient rights (403): admin/maintainer access to the repository is needed' }
-        404 { FL 'репозиторий не найден или нет доступа (404)' 'repository not found or no access (404)' }
+        0 { Get-ForgeText 'сервер недоступен' 'server unreachable' }
+        401 { Get-ForgeText 'токен не принят (401)' 'token rejected (401)' }
+        403 { Get-ForgeText 'недостаточно прав (403): нужен доступ администратора/maintainer к репозиторию' 'insufficient rights (403): admin/maintainer access to the repository is needed' }
+        404 { Get-ForgeText 'репозиторий не найден или нет доступа (404)' 'repository not found or no access (404)' }
         default { "HTTP $($R.Code) $($R.Text)" }
     }
 }
@@ -120,7 +120,7 @@ function Test-ForgeAccess([string]$Plat, [string]$Server, [string]$Path) {
             if (-not $Path.Contains('/')) { return '' }
             $adm = & gh api --hostname (Get-GhHost $Server) "repos/$Path" --jq .permissions.admin 2>&1
             if ($LASTEXITCODE) { return "gh: $(@($adm)[-1])" }
-            if ("$adm".Trim() -ne 'true') { return (FL "gh: у вашей учётной записи нет прав администратора на $Path" "gh: your account has no admin rights on $Path") }
+            if ("$adm".Trim() -ne 'true') { return (Get-ForgeText "gh: у вашей учётной записи нет прав администратора на $Path" "gh: your account has no admin rights on $Path") }
             return ''
         }
         'api' {
@@ -130,12 +130,12 @@ function Test-ForgeAccess([string]$Plat, [string]$Server, [string]$Path) {
                 'gitea' { Invoke-ForgeApi GET "$Server/api/v1/repos/$Path" token }
                 'gitlab' { Invoke-ForgeApi GET "$Server/api/v4/projects/$([uri]::EscapeDataString($Path))" Bearer }
             }
-            if ($r.Code -ne 200) { return "$(FL 'Проверка токена API' 'API token check'): $(Get-ForgeHttpError $r)" }
-            if ($Plat -ne 'gitlab' -and $r.Body -and $r.Body.permissions -and -not $r.Body.permissions.admin) { return (FL "У токена нет прав администратора на $Path" "The token has no admin rights on $Path") }
+            if ($r.Code -ne 200) { return "$(Get-ForgeText 'Проверка токена API' 'API token check'): $(Get-ForgeHttpError $r)" }
+            if ($Plat -ne 'gitlab' -and $r.Body -and $r.Body.permissions -and -not $r.Body.permissions.admin) { return (Get-ForgeText "У токена нет прав администратора на $Path" "The token has no admin rights on $Path") }
             return ''
         }
         'reg' { return '' }
-        default { return (FL 'Нужен токен API, вход в gh (только GitHub) или токен регистрации' 'An API token, a gh login (GitHub only) or a registration token is needed') }
+        default { return (Get-ForgeText 'Нужен токен API, вход в gh (только GitHub) или токен регистрации' 'An API token, a gh login (GitHub only) or a registration token is needed') }
     }
 }
 
@@ -154,16 +154,16 @@ function Get-ForgeRegToken([string]$Plat, [string]$Server, [string]$Path, [strin
                 'gitlab' {
                     # GitLab 16+: создать раннер проекта и получить его токен glrt-…
                     $pr = Invoke-ForgeApi GET "$Server/api/v4/projects/$([uri]::EscapeDataString($Path))" Bearer
-                    if (-not $pr.Body -or -not $pr.Body.id) { throw "$(FL 'GitLab: проект не найден' 'GitLab: project not found'): $(Get-ForgeHttpError $pr)" }
+                    if (-not $pr.Body -or -not $pr.Body.id) { throw "$(Get-ForgeText 'GitLab: проект не найден' 'GitLab: project not found'): $(Get-ForgeHttpError $pr)" }
                     $r = Invoke-ForgeApi POST "$Server/api/v4/user/runners" Bearer @{ runner_type = 'project_type'; project_id = [string]$pr.Body.id; description = $Name }
                 }
             }
             if ($r.Body) { $t = [string]$r.Body.token }
         }
-        default { throw (FL 'Нет способа получить токен регистрации' 'No way to get a registration token') }
+        default { throw (Get-ForgeText 'Нет способа получить токен регистрации' 'No way to get a registration token') }
     }
     $t = $t.Trim()
-    if (-not $t -or $t -eq 'null') { throw "$(FL 'Не удалось получить токен регистрации' 'Could not get a registration token') ($Plat $Path): $(Get-ForgeHttpError $r)" }
+    if (-not $t -or $t -eq 'null') { throw "$(Get-ForgeText 'Не удалось получить токен регистрации' 'Could not get a registration token') ($Plat $Path): $(Get-ForgeHttpError $r)" }
     return $t
 }
 

@@ -65,11 +65,11 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 - Меню Linux: `_t 'рус' 'eng'` в `menu-linux.sh`; подписи стеков — `STACK_LABEL` (русские) и блок `if [[ $UI_LANG == en ]]` с английскими.
 - Меню Windows: `T 'рус' 'eng'` в `windows/menu.ps1`; подписи стеков — `$script:Stacks` и хэш `$en` ниже.
 - Ход установки: `_l 'рус' 'eng'` (`linux/common.sh`, `linux/prepare-env.sh`) и `L 'рус' 'eng'` (`windows/Common.ps1`, `windows/Prepare-Env.ps1`); язык берётся из `MENU_LANG`. Сообщения об ошибках самих скриптов установки раннера в основном на русском.
-- Ссылки и API: `_fl` (`linux/forge.sh`), `FL` (`windows/Forge.ps1`).
+- Ссылки и API: `_fl` (`linux/forge.sh`), `Get-ForgeText` (`windows/Forge.ps1`; не `FL`: это встроенный псевдоним Format-List, а псевдонимы в PowerShell сильнее функций).
 
 ## Известные ограничения
 
-- PowerShell-скрипты в облачном окружении разработки проверяются только чтением (PowerShell там нет); bash-скрипты — `bash -n` и частичным запуском.
+- PowerShell-скрипты в облачном окружении разработки проверяются разбором в pwsh 7 (ставится из packages.microsoft.com) и проверкой, что имена функций не совпадают со встроенными псевдонимами (псевдоним сильнее функции: так `FL` вызывал Format-List); запуск под Windows там невозможен; bash-скрипты — `bash -n` и частичным запуском.
 - На хосте владельца winget-источник `msstore` не работает (ошибка сертификата): все вызовы winget идут с `--source winget`.
 - Кэш инструментов: раннер, установленный до подготовки окружения, видит его после перезапуска службы. Gitea act_runner и GitLab Runner кэш `setup-*` не используют (у act_runner в host-режиме свой каталог кэша).
 - Python 3.8 и 3.9, Node.js 18 и 20 вышли из поддержки; оставлены для старых проектов (в меню по умолчанию отмечен только Python 3.9).
