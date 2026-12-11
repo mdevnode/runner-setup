@@ -764,7 +764,7 @@ step_register_repo() {
        UI_INFO=("$(_t "Токен self-hosted раннера будет получен автоматически." "The self-hosted runner token will be fetched automatically.")$ghn")
        form_add secret "$(_t "Личный токен (PAT)" "Personal access token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже." "Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.") $tok_hint"
        form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только если нет личного токена (PAT) и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа)." "Only without a personal access token (PAT) and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).")"
-       form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно." "Optional.")"
+       form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно. self-hosted, ОС, архитектура и docker добавятся сами." "Optional. self-hosted, OS, architecture and docker are added automatically.")"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
     2) UI_INFO=("$(_t "С личным токеном раннер проекта будет создан через API, его glrt-токен получим автоматически." "With a personal token the project runner is created via the API and its glrt token is fetched automatically.")")
@@ -776,7 +776,7 @@ step_register_repo() {
     3) UI_INFO=("$(_t "Токен self-hosted раннера будет получен автоматически." "The self-hosted runner token will be fetched automatically.")")
        form_add secret "$(_t "Личный токен (PAT)" "Personal access token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже." "write:repository scope, you administer the repository. Empty — the self-hosted runner token below.") $tok_hint"
        form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена: Settings → Actions → Runners → Create new runner." "Only without a personal access token: Settings → Actions → Runners → Create new runner.")"
-       form_add text "$(_t Метки Labels)" "${R_LABELS:-}" 0 "$(_t "Необязательно, напр." "Optional, e.g.") ubuntu-latest:docker://node:20-bookworm"
+       form_add text "$(_t Метки Labels)" "${R_LABELS:-}" 0 "$(_t "Необязательно; обязательные метки добавятся сами, напр." "Optional; required labels are added automatically, e.g.") ubuntu-latest:docker://node:20-bookworm"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
   esac
@@ -807,7 +807,7 @@ step_register() {
        form_add text "$(_t "URL репозитория или организации" "Repository or organization URL")" "${R_URL:-}" 1 "https://github.com/OWNER[/REPO]"
        form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение, не аргументом." "Input is hidden; the token is passed via the environment, not as an argument.")"
        form_add text "$(_t "Имя раннера" "Runner name")" "${R_NAME:-$(hostname)}" 0 ""
-       form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно." "Optional.")"
+       form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно. self-hosted, ОС, архитектура и docker добавятся сами." "Optional. self-hosted, OS, architecture and docker are added automatically.")"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint) $(_t "Для перерегистрации нужен вход gh или путь «по ссылке» с личным токеном (PAT)." "Re-registration needs a gh login or the by-link path with a personal access token (PAT).")"
        [[ $MODE == docker ]] && form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
     2) UI_INFO=("$(_t Токен Token): Settings → CI/CD → Runners → New project runner (glrt-…).")
@@ -821,7 +821,7 @@ step_register() {
        form_add text "URL Gitea/Forgejo" "${R_URL:-}" 1 ""
        form_add secret "$(_t "Токен self-hosted раннера" "Self-hosted runner token")" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение." "Input is hidden; the token is passed via the environment.")"
        form_add text "$(_t "Имя раннера" "Runner name")" "${R_NAME:-$(hostname)}" 0 ""
-       form_add text "$(_t Метки Labels)" "${R_LABELS:-}" 0 "$(_t "Необязательно, напр." "Optional, e.g.") ubuntu-latest:docker://node:20-bookworm"
+       form_add text "$(_t Метки Labels)" "${R_LABELS:-}" 0 "$(_t "Необязательно; обязательные метки добавятся сами, напр." "Optional; required labels are added automatically, e.g.") ubuntu-latest:docker://node:20-bookworm"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
        [[ $MODE == docker ]] && form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
   esac
@@ -900,7 +900,9 @@ summary_rows() {
                   "$(_t Пользователь User)|$RUSER  ($(user_desc))" "$(_t Каталог Directory)|$DIRDESC" "$(_t Инструменты Tools)|$(tools_summary)"
                   "URL|$R_URL" "$(_t Токен Token)|$(token_desc)" "$(_t "Имя раннера" "Runner name")|$R_NAME")
              (( REPO_MODE )) && SR+=("$(_t Репозиторий Repository)|$RP_PATH ($RP_SERVER)")
-             [[ -n ${R_LABELS:-} ]] && SR+=("$(_t Метки Labels)|$R_LABELS")
+             # итоговые метки: обязательные (self-hosted, ОС, архитектура, docker) + свои; по ним раннер получает задания
+             local _pl=github; [[ $SYS == 2 ]] && _pl=gitlab; [[ $SYS == 3 ]] && _pl=gitea
+             SR+=("$([[ $SYS == 2 ]] && _t "Теги (обязательные)" "Tags (required)" || _t "Метки (обязательные + свои)" "Labels (required + custom)")|$(runner_labels "$_pl" "$MODE" "${R_LABELS:-}")")
              (( ${R_EPH:-0} )) && SR+=("Ephemeral|$(_t "да: новая регистрация на каждое задание, без кэша между заданиями" "yes: a new registration for every job, no cache between jobs")") ;;
   esac
   if [[ $ACTION == install || $ACTION == prepare ]]; then

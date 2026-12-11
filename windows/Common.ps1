@@ -405,10 +405,8 @@ function Get-RunnerLabels([string]$Plat, [string]$Mode, [string]$User, [string]$
     switch ($Plat) {
         'github' { return (Merge-Labels -Required $req -User $User -Scheme '' -IgnoreCase $true) }
         'gitea' {
-            if (-not $User.Trim(',', ' ')) { $User = if ($Mode -eq 'Native') { 'windows:host' } else { $script:ActDefaultLabels } }
-            $sch = 'host'
-            foreach ($l in $User.Split(',')) { if ($l.Contains(':')) { $sch = $l.Substring($l.IndexOf(':') + 1).Trim(); break } }
-            return (Merge-Labels -Required $req -User $User -Scheme $sch)
+            if (-not $User.Trim(',', ' ') -and $Mode -ne 'Native') { $User = $script:ActDefaultLabels }   # пусто — как у act_runner; нативный раннер на Windows — только обязательные
+            return (Merge-Labels -Required $req -User $User -Scheme 'host')   # обязательные метки работают на самом раннере (схема host)
         }
         default { return (Merge-Labels -Required $req -User $User) }
     }

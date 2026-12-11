@@ -273,15 +273,13 @@ merge_labels() {
 ACT_DEFAULT_LABELS="ubuntu-latest:docker://docker.gitea.com/runner-images:ubuntu-latest,ubuntu-24.04:docker://docker.gitea.com/runner-images:ubuntu-24.04,ubuntu-22.04:docker://docker.gitea.com/runner-images:ubuntu-22.04"
 # runner_labels ПЛОЩАДКА РЕЖИМ ПОЛЬЗОВАТЕЛЬСКИЕ [ОС] → итоговые метки (GitHub, act_runner) или теги (GitLab)
 runner_labels() {
-  local plat=$1 mode=$2 usr=$3 os=${4:-Linux} req sch l
+  local plat=$1 mode=$2 usr=$3 os=${4:-Linux} req
   req=$(required_labels "$mode" "$os")
   case $plat in
     github) merge_labels "$req" "$usr" "" ci ;;
-    gitea)  # пусто — метки act_runner по умолчанию; обязательные метки получают схему первой метки со схемой (иначе host)
-            [[ -z ${usr//[[:space:],]/} ]] && { if [[ $os == Windows && $mode == native ]]; then usr="windows:host"; else usr=$ACT_DEFAULT_LABELS; fi; }
-            sch=host; IFS=, read -ra L <<<"$usr"
-            for l in "${L[@]}"; do [[ $l == *:* ]] && { sch=${l#*:}; break; }; done
-            merge_labels "$req" "$usr" "$sch" ;;
+    gitea)  # пусто — как у act_runner: метки по умолчанию (Docker-образы); у нативного раннера на Windows — только обязательные
+            [[ -z ${usr//[[:space:],]/} && ! ( $os == Windows && $mode == native ) ]] && usr=$ACT_DEFAULT_LABELS
+            merge_labels "$req" "$usr" host ;;   # обязательные метки работают на самом раннере (схема host)
     *)      merge_labels "$req" "$usr" ;;
   esac
 }

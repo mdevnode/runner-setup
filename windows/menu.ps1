@@ -813,7 +813,7 @@ function Step-RegisterRepo {
             $script:UiInfo.Add((T 'Токен self-hosted раннера будет получен автоматически.' 'The self-hosted runner token will be fetched automatically.') + $ghn)
             Add-FormField secret (T 'Личный токен (PAT)' 'Personal access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже.' 'Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.') + ' ' + $tokHint)
             Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет личного токена (PAT) и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа).' 'Only without a personal access token (PAT) and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).')
-            Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно.' 'Optional.')
+            Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно. self-hosted, ОС, архитектура и docker добавятся сами.' 'Optional. self-hosted, OS, architecture and docker are added automatically.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
             $script:FormShow = { param($i) ($i -ne 4) -or $script:RegLin }
@@ -832,8 +832,8 @@ function Step-RegisterRepo {
             $script:UiInfo.Add((T 'Токен self-hosted раннера будет получен автоматически.' 'The self-hosted runner token will be fetched automatically.'))
             Add-FormField secret (T 'Личный токен (PAT)' 'Personal access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже.' 'write:repository scope, you administer the repository. Empty — the self-hosted runner token below.') + ' ' + $tokHint)
             Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена: Settings → Actions → Runners → Create new runner.' 'Only without a personal access token: Settings → Actions → Runners → Create new runner.')
-            $lab = $(if ($null -ne $old.Labels) { $old.Labels } elseif ($docker) { '' } else { 'windows:host' })
-            Add-FormField text (T 'Метки' 'Labels') $lab -Hint $(if ($docker) { T 'Пусто — метки образа по умолчанию.' 'Empty — image default labels.' } else { '' })
+            $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
+            Add-FormField text (T 'Метки' 'Labels') $lab -Hint (T 'Обязательные метки добавятся сами. Пусто — остальные метки по умолчанию.' 'Required labels are added automatically. Empty — default extra labels.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
             $script:FormShow = { param($i) ($i -ne 4) -or $script:RegLin }
@@ -894,7 +894,7 @@ function Step-Register {
             Add-FormField text (T 'URL репозитория или организации' 'Repository or organization URL') ([string]$old.Url) -Required -Hint 'https://github.com/OWNER[/REPO]'
             Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
-            Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно.' 'Optional.')
+            Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно. self-hosted, ОС, архитектура и docker добавятся сами.' 'Optional. self-hosted, OS, architecture and docker are added automatically.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint ((Get-EphHint) + ' ' + (T 'Для перерегистрации нужен вход gh или путь «по ссылке» с личным токеном (PAT).' 'Re-registration needs a gh login or the by-link path with a personal access token (PAT).'))
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
             $script:FormShow = { param($i) ($i -ne 5) -or $script:RegLin }
@@ -915,8 +915,8 @@ function Step-Register {
             Add-FormField text 'URL Gitea/Forgejo' ([string]$old.Url) -Required
             Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
-            $lab = $(if ($null -ne $old.Labels) { $old.Labels } elseif ($docker) { '' } else { 'windows:host' })
-            Add-FormField text (T 'Метки' 'Labels') $lab -Hint $(if ($docker) { T 'Пусто — метки образа по умолчанию.' 'Empty — image default labels.' } else { '' })
+            $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
+            Add-FormField text (T 'Метки' 'Labels') $lab -Hint (T 'Обязательные метки добавятся сами. Пусто — остальные метки по умолчанию.' 'Required labels are added automatically. Empty — default extra labels.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
             $script:FormShow = { param($i) ($i -ne 5) -or $script:RegLin }
@@ -1014,7 +1014,11 @@ function Get-SummaryRows {
             if ($w.Repo) { $rows.Add(@((T 'Репозиторий' 'Repository'), "$($w.Repo.Path) ($($w.Repo.Server))")) }
             if ($w.Reg.Ephemeral) { $rows.Add(@('Ephemeral', (T 'да: новая регистрация на каждое задание, без кэша между заданиями' 'yes: a new registration for every job, no cache between jobs'))) }
             if ($w.Reg.Executor) { $rows.Add(@('Executor', $w.Reg.Executor)) }
-            if ($w.Reg.Labels) { $rows.Add(@((T 'Метки' 'Labels'), $w.Reg.Labels)) }
+            # итоговые метки: обязательные (self-hosted, ОС, архитектура, docker) + свои; по ним раннер получает задания
+            $cos = $(if ($w.Plat -eq 'gitlab' -or -not $w.Place.ContainerOs) { 'Linux' } else { [string]$w.Place.ContainerOs })
+            if ($w.Plat -ne 'gitlab' -and $w.Place.Mode -ne 'Docker') { $cos = 'Windows' }
+            $rows.Add(@($(if ($w.Plat -eq 'gitlab') { T 'Теги (обязательные)' 'Tags (required)' } else { T 'Метки (обязательные + свои)' 'Labels (required + custom)' }),
+                (Get-RunnerLabels -Plat $w.Plat -Mode $w.Place.Mode -User ([string]$w.Reg.Labels) -ContainerOs $cos)))
         }
     }
     # лицензии сторонних компаний, которые встретятся при установке (каталог — windows\Licenses.ps1)
