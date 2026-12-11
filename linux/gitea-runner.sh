@@ -46,7 +46,7 @@ case $CMD in
     [[ -n $URL ]] || die "Нужен --url или --repo"
     detect_arch; ensure_cmds curl jq
     [[ $EPHEMERAL -eq 1 ]] && eph_require
-    ensure_token gitea   # токен регистрации Gitea многоразовый: одноразовая служба хранит его (0600, root)
+    ensure_token gitea   # токен self-hosted раннера Gitea многоразовый: одноразовая служба хранит его (0600, root)
     reg_target gitea
     EPH_KV=("RUNNER_TOKEN=$TOKEN" "T_SERVER=$T_SERVER" "T_PATH=$T_PATH" "R_NAME=$NAME")
     setup_runner_user "$RUNNER_USER"

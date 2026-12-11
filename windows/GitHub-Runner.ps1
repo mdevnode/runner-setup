@@ -11,7 +11,7 @@
   Токен: -Token или RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
   Пароль учётной записи: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
   -Ephemeral: одно задание на регистрацию; задача планировщика регистрирует раннер заново перед каждым заданием (нужен
-  токен API или вход gh), в Docker-режиме — каждый раз новый контейнер. Без токена API — одно задание и снятие с регистрации.
+  личный токен (PAT) или вход gh), в Docker-режиме — каждый раз новый контейнер. Без личного токена (PAT) — одно задание и снятие с регистрации.
   Docker-режим запускает Linux-контейнер (Docker Desktop, режим Linux containers).
 #>
 [CmdletBinding()]
@@ -58,7 +58,7 @@ switch ($Action) {
         $api = ''
         if ($Ephemeral) {
             $api = Get-ForgeApiToken 'github' $tg.Server
-            if (-not $api) { Write-Warn (L 'Для перерегистрации после каждого задания нужен токен API (RUNNER_API_TOKEN) или вход gh. Без него раннер выполнит одно задание и снимется с регистрации.' 'Re-registration after each job needs an API token (RUNNER_API_TOKEN) or a gh login. Without it the runner takes one job and unregisters.') }
+            if (-not $api) { Write-Warn (L 'Для перерегистрации после каждого задания нужен личный токен (PAT; RUNNER_API_TOKEN) или вход gh. Без него раннер выполнит одно задание и снимется с регистрации.' 'Re-registration after each job needs a personal access token (PAT; RUNNER_API_TOKEN) or a gh login. Without it the runner takes one job and unregisters.') }
         }
         if (-not $api) { $Token = Resolve-RegToken $Token 'github' $tg $Name }
         $sec = @{ RUNNER_API_TOKEN = $api; T_PLAT = 'github'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
@@ -167,7 +167,7 @@ switch ($Action) {
             $tg = Get-RegTarget 'github' $ri $Url
             if ($tg.Path -and (Get-ForgeAuthKind 'github' $tg.Server)) { $Token = Get-ForgeRegToken 'github' $tg.Server $tg.Path $Name 'remove-token' }
             if (-not $Token) {
-                if (-not $Local) { throw (L 'Нужен -Token (remove-токен) или -Url/-Repo с токеном API / входом gh (или -Local: удалить только на этой машине)' 'Need -Token (remove token) or -Url/-Repo with an API token / gh login (or -Local: remove on this machine only)') }
+                if (-not $Local) { throw (L 'Нужен -Token (remove-токен) или -Url/-Repo с личным токеном (PAT) / входом gh (или -Local: удалить только на этой машине)' 'Need -Token (remove token) or -Url/-Repo with a personal access token (PAT) / gh login (or -Local: remove on this machine only)') }
                 Write-Warn (L 'Remove-токена нет: раннер удаляется только на этой машине, регистрацию удалите в Settings → Actions → Runners' 'No remove token: the runner is removed on this machine only; delete the registration in Settings → Actions → Runners')
             }
         }

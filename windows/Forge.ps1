@@ -1,12 +1,12 @@
 ﻿# Работа с репозиторием по ссылке и API площадок (GitHub, GitLab, Gitea/Forgejo). Подключается из Common.ps1,
 # а для одноразовых (ephemeral) раннеров копируется в %ProgramData%\runner-setup и подключается циклом раннера.
-# Секреты не попадают в командную строку: токен API — из $env:RUNNER_API_TOKEN, запросы — Invoke-WebRequest в этом же процессе.
+# Секреты не попадают в командную строку: личный токен (PAT) — из $env:RUNNER_API_TOKEN, запросы — Invoke-WebRequest в этом же процессе.
 #
 #   ConvertFrom-RepoRef ССЫЛКА|owner/repo [github|gitlab|gitea] → @{ Ok; Err; Plat; Server; Path; Url; Name }
 #   Get-ForgeAuthKind ПЛОЩАДКА СЕРВЕР                         → 'api' | 'gh' | 'reg' | ''
 #   Test-ForgeAccess ПЛОЩАДКА СЕРВЕР ПУТЬ                      → '' (доступ есть) или текст ошибки
-#   Get-ForgeRegToken ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [ВИД]         → токен регистрации ($env:RUNNER_TOKEN, если задан; иначе API / gh)
-#   Get-ForgeApiToken ПЛОЩАДКА СЕРВЕР                          → токен API для перерегистрации ($env:RUNNER_API_TOKEN или вход gh)
+#   Get-ForgeRegToken ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [ВИД]         → токен self-hosted раннера ($env:RUNNER_TOKEN, если задан; иначе API / gh)
+#   Get-ForgeApiToken ПЛОЩАДКА СЕРВЕР                          → личный токен (PAT) для перерегистрации ($env:RUNNER_API_TOKEN или вход gh)
 #   Remove-ForgeRunner ПЛОЩАДКА СЕРВЕР ПУТЬ ИМЯ                → снять регистрацию по имени (GitHub, Gitea)
 
 function Get-ForgeText([string]$ru, [string]$en) { if ($env:MENU_LANG -eq 'en') { $en } else { $ru } }
@@ -140,12 +140,12 @@ function Test-ForgeAccess([string]$Plat, [string]$Server, [string]$Path) {
                 'gitea' { Invoke-ForgeApi GET "$Server/api/v1/repos/$Path" token }
                 'gitlab' { Invoke-ForgeApi GET "$Server/api/v4/projects/$([uri]::EscapeDataString($Path))" Bearer }
             }
-            if ($r.Code -ne 200) { return "$(Get-ForgeText 'Проверка токена API' 'API token check'): $(Get-ForgeHttpError $r)" }
+            if ($r.Code -ne 200) { return "$(Get-ForgeText 'Проверка личного токена (PAT)' 'Personal access token (PAT) check'): $(Get-ForgeHttpError $r)" }
             if ($Plat -ne 'gitlab' -and $r.Body -and $r.Body.permissions -and -not $r.Body.permissions.admin) { return (Get-ForgeText "У токена нет прав администратора на $Path" "The token has no admin rights on $Path") }
             return ''
         }
         'reg' { return '' }
-        default { return (Get-ForgeText 'Нужен токен API, вход в gh (только GitHub) или токен регистрации' 'An API token, a gh login (GitHub only) or a registration token is needed') }
+        default { return (Get-ForgeText 'Нужен личный токен (PAT), вход в gh (только GitHub) или токен self-hosted раннера' 'A personal access token (PAT), a gh login (GitHub only) or a self-hosted runner token is needed') }
     }
 }
 
@@ -170,10 +170,10 @@ function Get-ForgeRegToken([string]$Plat, [string]$Server, [string]$Path, [strin
             }
             if ($r.Body) { $t = [string]$r.Body.token }
         }
-        default { throw (Get-ForgeText 'Нет способа получить токен регистрации' 'No way to get a registration token') }
+        default { throw (Get-ForgeText 'Нет способа получить токен self-hosted раннера' 'No way to get a self-hosted runner token') }
     }
     $t = $t.Trim()
-    if (-not $t -or $t -eq 'null') { throw "$(Get-ForgeText 'Не удалось получить токен регистрации' 'Could not get a registration token') ($Plat $Path): $(Get-ForgeHttpError $r)" }
+    if (-not $t -or $t -eq 'null') { throw "$(Get-ForgeText 'Не удалось получить токен self-hosted раннера' 'Could not get a self-hosted runner token') ($Plat $Path): $(Get-ForgeHttpError $r)" }
     return $t
 }
 

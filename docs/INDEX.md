@@ -12,7 +12,7 @@
 | `linux/licenses.sh` | Лицензии сторонних компаний: каталог `LIC_DB` (id, флаги шагов, производитель, условия ru/en, ссылка, примечание), `lic_needed` (по флагам или аргументам меню), блок перед установкой `lic_banner`, вопрос на шаге `lic_ask` (авто `LIC_AUTO`, окно меню через `RS_ASK`, терминал `[y/N]`, иначе «отклонена»), строка «принята/отклонена» и запись `LICENSE …` в лог, итог `lic_summary`. Подключается из `common.sh`; `section` пропускает шаг без согласия. Там же каталог `ACT_DB` — шаги, где нужен ваш ввод или действие кроме лицензий (`act_needed`, блок `act_banner`, строка `act_note` перед шагом из `section`, лог `INPUT NEEDED`), и текст `scope_machine_text` (что при области «один пользователь» всё равно ставится на машину) |
 | `linux/uninstall.sh` | Удаление: `list`, `runner НОМЕР\|КАТАЛОГ`, `all` (раннеры, пакеты и пути из журналов, переменные, блоки в `~/.profile`, служебные файлы); `--dry-run`, `--yes`, `--keep-packages/-runners/-logs/-dir`, `--local`, `--scope` |
 | `data/sizes.tsv` | Оценка размеров компонентов (МБ) для Linux и Windows: базовый размер, за версию, куда ставится (`sys`/`own`/`tc`/`runner`), команда «уже установлено». Общая для `prepare-env.sh`, `Prepare-Env.ps1`, скриптов раннеров и меню |
-| `linux/forge.sh` | Разбор ссылки/`owner/repo` (`repo_parse`), API GitHub/GitLab/Gitea и `gh`: проверка доступа (`forge_check`), токен регистрации и remove-токен (`forge_reg_token`), снятие регистрации по имени. Копия ставится в `/usr/local/lib/runner-setup/` для одноразовых служб |
+| `linux/forge.sh` | Разбор ссылки/`owner/repo` (`repo_parse`), API GitHub/GitLab/Gitea и `gh`: проверка доступа (`forge_check`), токен self-hosted раннера и remove-токен (`forge_reg_token`), снятие регистрации по имени. Копия ставится в `/usr/local/lib/runner-setup/` для одноразовых служб |
 | `linux/tui.sh` | Полноэкранный интерфейс на bash (списки, дерево чекбоксов, формы, экран хода установки) |
 | `linux/prepare-env.sh` | Установка инструментов по флагам; несколько версий Python, Node.js, JDK, Go, .NET в кэш инструментов (`tc_put`, `install_uv`, `node_fetch`, `go_fetch`); Android-пакеты через `sdkm_install` (лицензии после `lic_ask android`, тайм-аут) |
 | `linux/github-runner.sh`, `gitlab-runner.sh`, `gitea-runner.sh` | Установка и удаление раннера (native/systemd или Docker) |
@@ -65,8 +65,8 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 |---|---|---|---|
 | `--repo ССЫЛКА\|owner/repo` | `-Repo` | все | URL регистрации, имя и папка из ссылки (явные `--url`/`--name`/`--folder`/`--dir` важнее) |
 | `--url URL` | `-Url` | все | GitHub: репозиторий или организация; GitLab/Gitea: сервер |
-| `--token T` (`RUNNER_TOKEN`) | `-Token` (`RUNNER_TOKEN`) | все | Токен регистрации (GitHub `remove` — remove-токен). Без него — через `RUNNER_API_TOKEN` или `gh` |
-| `RUNNER_API_TOKEN` | `$env:RUNNER_API_TOKEN` | все | Токен API: GitHub PAT (Administration: write), GitLab `create_runner`, Gitea `write:repository` |
+| `--token T` (`RUNNER_TOKEN`) | `-Token` (`RUNNER_TOKEN`) | все | Токен self-hosted раннера (GitHub `remove` — remove-токен). Без него — через `RUNNER_API_TOKEN` или `gh` |
+| `RUNNER_API_TOKEN` | `$env:RUNNER_API_TOKEN` | все | Личный токен (PAT): GitHub PAT (Administration: write), GitLab `create_runner`, Gitea `write:repository` |
 | `--mode native\|docker` | `-Mode`, `-ContainerOs` | все | Способ установки |
 | `--user`, `--password-file` | `-ServiceUser`, `-ServicePasswordFile` | все | Учётная запись раннера (пароль — `RUNNER_USER_PASSWORD` / `RUNNER_SERVICE_PASSWORD`) |
 | `--folder NAME` / `--dir PATH` | `-Folder` / `-Dir` | все | `~/git-runner/NAME/<площадка>` / свой путь; по умолчанию `~/runner` |
@@ -91,6 +91,7 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 - Лицензии: поля `|ru|en|` и примечания в `LIC_DB` (`linux/licenses.sh`), `Ru`/`En`/`NoteRu`/`NoteEn` в `$script:LicDb` (`windows/Licenses.ps1`); окна меню — `pg_ask`, `Invoke-PgAsk`.
 - Ввод и область: `ACT_DB` и `scope_machine_text` (`linux/licenses.sh`), `$script:ActDb` (`Ru`/`En`) и `Get-ScopeMachineText` (`windows/Licenses.ps1`).
 - Ссылки и API: `_fl` (`linux/forge.sh`), `Get-ForgeText` (`windows/Forge.ps1`; не `FL`: это встроенный псевдоним Format-List, а псевдонимы в PowerShell сильнее функций).
+- Термины токенов (одинаково в меню, скриптах и README): «токен self-hosted раннера» / “self-hosted runner token” — короткоживущий токен из Settings → Actions → Runners (переменная `RUNNER_TOKEN`, флаг `--token`/`-Token`); «личный токен (PAT)» / “personal access token (PAT)” — токен доступа к API площадки, по которому меню проверяет права и само получает токен раннера (`RUNNER_API_TOKEN`). У GitLab — «Runner-токен (glrt-…)» и «Личный токен (scope create_runner)». Не называйте их «registration-токен» и «токен API»: так их путали.
 
 ## Явные вызовы команд
 
@@ -115,6 +116,6 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 - Кэш инструментов: раннер, установленный до подготовки окружения, видит его после перезапуска службы. Gitea act_runner и GitLab Runner кэш `setup-*` не используют (у act_runner в host-режиме свой каталог кэша).
 - Python 3.8 и 3.9, Node.js 18 и 20 вышли из поддержки; оставлены для старых проектов (в меню по умолчанию отмечен только Python 3.9).
 - Windows: Node.js и Go из списка версий распаковываются в кэш; версия по умолчанию ставится первой в `PATH` машины (новые сессии и перезапущенные службы).
-- act_runner (Gitea) принимает токен регистрации только аргументом `--token` (переменной окружения нет): в нативном режиме он виден в списке процессов на время регистрации.
-- Одноразовый режим: на Linux нужен systemd; на Windows в нативном режиме токен API доступен учётной записи, от которой выполняются задания (используйте fine-grained PAT на один репозиторий); Gitea — act_runner 0.2.12+.
+- act_runner (Gitea) принимает токен self-hosted раннера только аргументом `--token` (переменной окружения нет): в нативном режиме он виден в списке процессов на время регистрации.
+- Одноразовый режим: на Linux нужен systemd; на Windows в нативном режиме личный токен (PAT) доступен учётной записи, от которой выполняются задания (используйте fine-grained PAT на один репозиторий); Gitea — act_runner 0.2.12+.
 - GitLab по личному токену: раннер проекта создаётся через API до установки; если установка затем упадёт, его нужно удалить в GitLab вручную.

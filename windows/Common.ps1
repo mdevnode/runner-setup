@@ -609,7 +609,7 @@ function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [strin
     Add-RunnerRegistry $plat $User $base
 }
 
-# ---------- ссылка на репозиторий и токен регистрации ----------
+# ---------- ссылка на репозиторий и токен self-hosted раннера ----------
 . "$PSScriptRoot\Forge.ps1"
 # -Repo: из ссылки или owner/repo — URL регистрации, имя и папка (если не заданы явно). Возвращает разобранную ссылку или $null.
 function Resolve-RepoParams([string]$Repo, [string]$Plat, [Collections.IDictionary]$Bound, [ref]$Url, [ref]$Name, [ref]$Folder) {
@@ -628,26 +628,26 @@ function Get-RegTarget([string]$Plat, $RepoInfo, [string]$Url) {
     if ($Plat -eq 'github') { return (Split-RegUrl $Url) }
     return @{ Server = $Url.TrimEnd('/'); Path = '' }
 }
-# Токен регистрации: заданный (-Token / RUNNER_TOKEN) или полученный через API (RUNNER_API_TOKEN, вход gh)
+# Токен self-hosted раннера: заданный (-Token / RUNNER_TOKEN) или полученный через API (RUNNER_API_TOKEN, вход gh)
 function Resolve-RegToken([string]$Token, [string]$Plat, $Target, [string]$Name) {
     if ($Token) { return $Token }
     if (-not $Target.Path) { throw (L 'Нужен -Token (или RUNNER_TOKEN), либо -Repo с RUNNER_API_TOKEN' 'Need -Token (or RUNNER_TOKEN), or -Repo with RUNNER_API_TOKEN') }
     switch (Get-ForgeAuthKind $Plat $Target.Server) {
-        'api' { Write-Step "$(L 'Получаю токен регистрации через API' 'Getting a registration token via the API') ($($Target.Path))" }
-        'gh' { Write-Step "$(L 'Получаю токен регистрации через gh' 'Getting a registration token via gh') ($($Target.Path))" }
-        default { throw (L 'Нужен -Token (RUNNER_TOKEN), токен API (RUNNER_API_TOKEN) или вход в gh' 'Need -Token (RUNNER_TOKEN), an API token (RUNNER_API_TOKEN) or a gh login') }
+        'api' { Write-Step "$(L 'Получаю токен self-hosted раннера через API' 'Getting a self-hosted runner token via the API') ($($Target.Path))" }
+        'gh' { Write-Step "$(L 'Получаю токен self-hosted раннера через gh' 'Getting a self-hosted runner token via gh') ($($Target.Path))" }
+        default { throw (L 'Нужен -Token (RUNNER_TOKEN), личный токен (PAT; RUNNER_API_TOKEN) или вход в gh' 'Need -Token (RUNNER_TOKEN), a personal access token (PAT; RUNNER_API_TOKEN) or a gh login') }
     }
     return (Get-ForgeRegToken $Plat $Target.Server $Target.Path $Name)
 }
 
 # ---------- одноразовые (ephemeral) раннеры ----------
-# Задача планировщика с циклом «свежая регистрация → одно задание → снова». Секреты (токен API или регистрации) лежат
+# Задача планировщика с циклом «свежая регистрация → одно задание → снова». Секреты (личный токен (PAT) или токен self-hosted раннера) лежат
 # в %ProgramData%\runner-setup\ЗАДАЧА\secrets.json; доступ — Administrators, SYSTEM и учётная запись задачи.
 # Перед вызовом раннера секреты убираются из окружения, чтобы задания их не унаследовали.
 function ConvertTo-PsLiteral([string]$s) { "'" + ($s -replace "'", "''") + "'" }
 function ConvertTo-PsArray([string[]]$a) { '@(' + ((@($a) | ForEach-Object -Process { ConvertTo-PsLiteral $_ }) -join ', ') + ')' }
 function Get-EphemeralDir([string]$Task) { Join-Path -Path $env:ProgramData -ChildPath "runner-setup\$Task" }
-# Install-EphemeralTask ЗАДАЧА УЧЁТКА ПАРОЛЬ КАТАЛОГ ТЕЛО @{секреты}. В теле доступна функция Get-RegTokenNow (свежий токен регистрации).
+# Install-EphemeralTask ЗАДАЧА УЧЁТКА ПАРОЛЬ КАТАЛОГ ТЕЛО @{секреты}. В теле доступна функция Get-RegTokenNow (свежий токен self-hosted раннера).
 function Install-EphemeralTask([string]$Task, [string]$Account, [string]$Password, [string]$WorkDir, [string]$Body, [hashtable]$Secrets) {
     $d = Get-EphemeralDir $Task
     New-Item -ItemType Directory -Force -Path $d | Out-Null

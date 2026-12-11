@@ -11,7 +11,7 @@
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
 # Токен: RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
 # --ephemeral: одно задание на регистрацию; служба systemd регистрирует раннер заново перед каждым заданием
-#   (нужен токен API или вход gh; в Docker-режиме каждый раз — новый контейнер). --docker-socket пробрасывает docker.sock.
+#   (нужен личный токен (PAT) или вход gh; в Docker-режиме каждый раз — новый контейнер). --docker-socket пробрасывает docker.sock.
 # remove --purge: удалить и каталог раннера; --local: без remove-токена только остановить и удалить службу локально
 #   (регистрацию тогда удалите в Settings → Actions → Runners).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
@@ -56,14 +56,14 @@ case $CMD in
     if [[ $EPHEMERAL -eq 1 ]]; then
       eph_require
       EPH_API=$(forge_api_token github "$T_SERVER")
-      [[ -n $EPH_API ]] || warn "$(_l "Для перерегистрации после каждого задания нужен токен API (RUNNER_API_TOKEN) или вход gh. Без него раннер выполнит одно задание и снимется с регистрации." "Re-registration after each job needs an API token (RUNNER_API_TOKEN) or a gh login. Without it the runner takes one job and unregisters.")"
+      [[ -n $EPH_API ]] || warn "$(_l "Для перерегистрации после каждого задания нужен личный токен (PAT; RUNNER_API_TOKEN) или вход gh. Без него раннер выполнит одно задание и снимется с регистрации." "Re-registration after each job needs a personal access token (PAT; RUNNER_API_TOKEN) or a gh login. Without it the runner takes one job and unregisters.")"
     fi
     detect_arch; ensure_cmds curl tar jq
     [[ -n $EPH_API ]] || ensure_token github
     setup_runner_user "$RUNNER_USER"
     prepare_dir
     log "Каталог раннера: $RUNNER_DIR (пользователь $RUNNER_USER, режим $MODE${EPH_API:+, ephemeral})"
-    # Секреты одноразовой службы: токен API (свежий токен регистрации берётся перед каждым запуском)
+    # Секреты одноразовой службы: личный токен (PAT; свежий токен self-hosted раннера берётся перед каждым запуском)
     EPH_KV=("RUNNER_API_TOKEN=$EPH_API" "T_SERVER=$T_SERVER" "T_PATH=$T_PATH" "R_NAME=$NAME")
     if [[ $MODE == native ]]; then
       grant_docker "$RUNNER_USER"
@@ -151,7 +151,7 @@ t=\$(forge_reg_token github \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
       reg_target github
       if [[ -n $T_PATH && -n $(forge_auth_kind github "$T_SERVER") ]]; then TOKEN=$(forge_reg_token github "$T_SERVER" "$T_PATH" "$NAME" remove-token) || true; fi
       if [[ -z $TOKEN ]]; then
-        (( LOCAL )) || die "$(_l "Нужен --token (remove-токен) или --url/--repo с токеном API / входом gh (или --local: удалить только на этой машине)" "Need --token (remove token) or --url/--repo with an API token / gh login (or --local: remove on this machine only)")"
+        (( LOCAL )) || die "$(_l "Нужен --token (remove-токен) или --url/--repo с личным токеном (PAT) / входом gh (или --local: удалить только на этой машине)" "Need --token (remove token) or --url/--repo with a personal access token (PAT) / gh login (or --local: remove on this machine only)")"
         warn "$(_l "Remove-токена нет: раннер удаляется только на этой машине, регистрацию удалите в Settings → Actions → Runners" "No remove token: the runner is removed on this machine only; delete the registration in Settings → Actions → Runners")"
       fi
     fi
