@@ -22,12 +22,7 @@ function TT([string]$ru, [string]$en) { if ($script:TuiLang -eq 'en') { $en } el
 function Cl([string]$Code, [string]$Text) { "$($script:Mk)$Code$Text$($script:Mk)0" }
 # Видимая длина (без маркеров цвета)
 function Get-VLen([string]$s) { ($s -replace '\x01.', '').Length }
-# Обрезать («…») или дополнить пробелами до ширины
-function Get-Fit([string]$s, [int]$w) {
-    if ($w -lt 1) { return '' }
-    if ($s.Length -gt $w) { $s = $s.Substring(0, $w - 1) + '…' }
-    return $s + (' ' * ($w - $s.Length))
-}
+# Обрезка строк (Get-Fit) и значки ($script:Sym) — общие, в Common.ps1
 # Перенос текста по словам
 function Split-Words([string]$Text, [int]$Width) {
     $out = New-Object -TypeName System.Collections.Generic.List[string]; $line = ''
@@ -158,22 +153,24 @@ function Show-TuiFrame {
 }
 
 # ── индикатор «идёт проверка» ──
-# Invoke-TuiBusy 'Что делается' { команды } — выполнить блок, а пока он идёт, крутить значок с подписью: в TUI — в правом
-# нижнем углу рамки (строка подсказок), без TUI — в начале текущей строки консоли. Значок рисует отдельный поток
+# Invoke-TuiBusy 'Что делается' { команды } — выполнить блок, а пока он идёт, крутить значок с подписью: в TUI — сразу
+# после заголовка экрана, без TUI — в начале текущей строки консоли. Значок рисует отдельный поток
 # (свой runspace, создаётся один раз) через [Console]; клавиатуру он не читает, поэтому ввод и Ctrl+C работают как раньше.
 # Вывод блока возвращается вызывающему; переменные вызывающего блок читает, а присваивать должен через $script:.
 $script:BusyRs = $null; $script:BusyPs = $null; $script:BusyAr = $null; $script:BusySt = $null
 function Start-TuiBusy([string]$Text) {
     Stop-TuiBusy
     try { if ([Console]::IsOutputRedirected) { return } } catch { return }
-    $txt = "$Text…"
+    $txt = $Text + $script:Sym.Ell
     $st = [hashtable]::Synchronized(@{ Run = $true })
     try {
         if ($script:TuiOn) {
             Get-TuiSize
-            $w = [int][Math]::Floor($script:IW / 2); if ($txt.Length + 2 -gt $w) { $txt = $txt.Substring(0, $w - 3) + '…' }
+            $w = [int][Math]::Floor($script:IW / 2); if ($txt.Length + 2 -gt $w) { $txt = (Get-Fit $txt ($w - 2)).TrimEnd() }
             $top = 0; try { $top = [Console]::WindowTop } catch { }
-            $st.Len = $txt.Length + 4; $st.Row = $top + $script:TH - 2; $st.Col = $script:TW - 1 - $st.Len; $st.Fg = $script:Fg0
+            # строка заголовка (4-я: рамка, шаги, разделитель, заголовок); значок — через пробел после текста заголовка
+            $st.Len = $txt.Length + 4; $st.Row = $top + 3; $st.Col = 2 + $script:TuiTitle.Length + 1; $st.Fg = $script:Fg0
+            if ($st.Col + $st.Len -gt $script:TW - 1) { $st.Col = $script:TW - 1 - $st.Len }
         } else {
             $st.Len = $txt.Length + 4; $st.Row = [Console]::CursorTop; $st.Col = 0; $st.Fg = [Console]::ForegroundColor
         }
@@ -181,14 +178,15 @@ function Start-TuiBusy([string]$Text) {
     $st.Text = $txt
     if (-not $script:BusyRs) { $script:BusyRs = [runspacefactory]::CreateRunspace(); $script:BusyRs.Open() }
     $ps = [PowerShell]::Create(); $ps.Runspace = $script:BusyRs
+    $st.Spin = $script:Sym.Spin
     [void]$ps.AddScript({
         param($st)
-        $f = '|/-\'; $i = 0
+        $f = $st.Spin; $i = 0
         while ($st.Run) {
             try {
                 $l = [Console]::CursorLeft; $t = [Console]::CursorTop
                 [Console]::SetCursorPosition($st.Col, $st.Row)
-                [Console]::Write(' '); [Console]::ForegroundColor = 'Cyan'; [Console]::Write([string]$f[$i % 4])
+                [Console]::Write(' '); [Console]::ForegroundColor = 'Cyan'; [Console]::Write([string]$f[$i % $f.Length])
                 [Console]::ForegroundColor = 'DarkGray'; [Console]::Write(' ' + $st.Text + ' '); [Console]::ForegroundColor = $st.Fg
                 [Console]::SetCursorPosition($l, $t)
             } catch { }
@@ -488,7 +486,7 @@ function Show-TuiForm([string]$Title) {
 $script:PgPhases = New-Object -TypeName System.Collections.Generic.List[object]
 $script:PgLogs = New-Object -TypeName System.Collections.Generic.List[string]
 $script:PgOutFiles = New-Object -TypeName System.Collections.Generic.List[string]
-$script:PgProc = $null; $script:PgFull = $false; $script:Spin = '|/-\'; $script:Tick = 0
+$script:PgProc = $null; $script:PgFull = $false; $script:Tick = 0
 function Initialize-Pg([string[]]$Titles) {
     $script:PgPhases.Clear(); $script:PgLogs.Clear(); $script:PgOutFiles.Clear(); $script:PgFull = $false
     foreach ($t in $Titles) { Add-PgPhase $t }
@@ -499,7 +497,7 @@ function Add-PgPhase([string]$Title) { $script:PgPhases.Add([pscustomobject]@{ T
 function Get-PgMark([string]$State) {
     switch ($State) {
         'ok' { Cl 'G' '+' } 'done' { Cl 'G' '+' } 'present' { Cl 'D' '=' } 'warn' { Cl 'Y' '!' } 'fail' { Cl 'R' 'x' } 'skipped' { Cl 'Y' '-' }
-        'run' { Cl 'C' ([string]$script:Spin[$script:Tick % 4]) }
+        'run' { Cl 'C' ([string]$script:Sym.Spin[$script:Tick % $script:Sym.Spin.Length]) }
         default { Cl 'D' 'o' }
     }
 }
@@ -528,7 +526,7 @@ function Read-PgEvents {
             'warn' { $script:PgMsg = "! $a"; $script:PgWarn++ }
             'err' { $script:PgMsg = "x $a"; $script:PgErr = $a }
             'ask' { $script:PgAskQ.Add($a) }   # этап ждёт ответа на вопрос о лицензии (windows\Licenses.ps1, Test-License)
-            'lic' { $script:PgMsg = "§ $c" }
+            'lic' { $script:PgMsg = "$($script:Sym.Lic) $c" }
         }
     }
 }
@@ -555,11 +553,11 @@ function Read-PgOutput {
 function Show-PgScreen {
     $script:Tick++
     $script:Body.Clear()
-    # этапы — одной строкой; если не помещаются, первые сворачиваются в «…»
+    # этапы — одной строкой; если не помещаются, первые сворачиваются в многоточие
     $line = ''; $len = 0
     for ($i = $script:PgPhases.Count - 1; $i -ge 0; $i--) {
         $ph = $script:PgPhases[$i]
-        if ($len -and $len + $ph.Title.Length + 7 -gt $script:IW) { $line = (Cl 'D' '…  >  ') + $line; break }
+        if ($len -and $len + $ph.Title.Length + 7 -gt $script:IW) { $line = (Cl 'D' ($script:Sym.Ell + '  >  ')) + $line; break }
         $part = (Get-PgMark $ph.State) + ' ' + $ph.Title
         if ($len) { $line = $part + (Cl 'D' '  >  ') + $line; $len += $ph.Title.Length + 7 } else { $line = $part; $len = $ph.Title.Length + 2 }
     }
@@ -576,7 +574,7 @@ function Show-PgScreen {
             if ($r.State -eq 'run') { $t = Cl 'W' $t }
             $script:Body.Add((Get-PgMark $r.State) + ' ' + $t + ' ' + (Cl 'D' $d))
         }
-        if ($nrows -eq 0) { $m = $script:PgMsg; if (-not $m) { $m = TT 'ожидание вывода…' 'waiting for output…' }; $script:Body.Add((Cl 'D' (Get-Fit $m $script:IW))) }
+        if ($nrows -eq 0) { $m = $script:PgMsg; if (-not $m) { $m = (TT 'ожидание вывода' 'waiting for output') + $script:Sym.Ell }; $script:Body.Add((Cl 'D' (Get-Fit $m $script:IW))) }
         if ($script:PgCmd) { $script:Body.Add((Cl 'D' (Get-Fit "  `$ $($script:PgCmd)" $script:IW))) } else { $script:Body.Add('') }
     }
     $script:Body.Add((Cl 'D' ('─' * $script:IW)))

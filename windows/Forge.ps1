@@ -165,7 +165,7 @@ function Get-ForgeRegToken([string]$Plat, [string]$Server, [string]$Path, [strin
                     # GitLab 16+: создать раннер проекта и получить его токен glrt-…
                     $pr = Invoke-ForgeApi GET "$Server/api/v4/projects/$([uri]::EscapeDataString($Path))" Bearer
                     if (-not $pr.Body -or -not $pr.Body.id) { throw "$(Get-ForgeText 'GitLab: проект не найден' 'GitLab: project not found'): $(Get-ForgeHttpError $pr)" }
-                    $r = Invoke-ForgeApi POST "$Server/api/v4/user/runners" Bearer @{ runner_type = 'project_type'; project_id = [string]$pr.Body.id; description = $Name; tag_list = $env:RS_GITLAB_TAGS }
+                    $r = Invoke-ForgeApi POST "$Server/api/v4/user/runners" Bearer @{ runner_type = 'project_type'; project_id = [string]$pr.Body.id; description = $Name; tag_list = $env:RS_GITLAB_TAGS; run_untagged = 'true' }   # с тегами — и задания без тегов, как раньше
                 }
             }
             if ($r.Body) { $t = [string]$r.Body.token }

@@ -1,0 +1,22 @@
+# Метки (GitHub, Gitea/Forgejo) и теги (GitLab) раннера: единый источник правил для linux/labels.sh, windows/Labels.ps1
+# и Docker-режима (entrypoint-ы контейнеров получают уже готовый список из переменных окружения и своих правил не имеют).
+# Поля разделены табуляцией; пустые строки и строки с # пропускаются.
+#
+# required  ШАБЛОН                    обязательные метки по порядку: {os} — Linux|Windows (ОС, где выполняются задания:
+#                                     в Docker — ОС контейнера), {arch} — метка архитектуры, {docker} — «docker» только в контейнере
+# arch      МЕТКА  ЗНАЧЕНИЯ           uname -m (Linux) или PROCESSOR_ARCHITECTURE (Windows) через запятую, без учёта регистра
+# forge     ПЛОЩАДКА  СХЕМА  РЕГИСТР  СХЕМА: добавляется к обязательным меткам («имя:host» у act_runner), «-» — без схемы;
+#                                     РЕГИСТР: ci — повторы ищутся без учёта регистра (GitHub), cs — с учётом
+# default   ПЛОЩАДКА  ОС  МЕТКИ       метки, если свои не заданы (добавляются после обязательных); ОС: Linux|Windows|*
+required	self-hosted {os} {arch} {docker}
+arch	X64	x86_64,amd64
+arch	X86	i386,i486,i586,i686,x86
+arch	ARM64	aarch64,arm64
+arch	ARM	armv6l,armv7l,armv8l,arm
+forge	github	-	ci
+forge	gitea	host	cs
+forge	gitlab	-	cs
+# act_runner без --labels (Linux): задания в Docker-образах Gitea. Windows: прежняя метка windows:host, чтобы старые
+# workflow с runs-on: windows продолжали находить раннер (метки act_runner чувствительны к регистру).
+default	gitea	Linux	ubuntu-latest:docker://docker.gitea.com/runner-images:ubuntu-latest,ubuntu-24.04:docker://docker.gitea.com/runner-images:ubuntu-24.04,ubuntu-22.04:docker://docker.gitea.com/runner-images:ubuntu-22.04
+default	gitea	Windows	windows:host

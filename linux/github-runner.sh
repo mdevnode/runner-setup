@@ -59,7 +59,7 @@ case $CMD in
       [[ -n $EPH_API ]] || warn "$(_l "Для перерегистрации после каждого задания нужен личный токен (PAT; RUNNER_API_TOKEN) или вход gh. Без него раннер выполнит одно задание и снимется с регистрации." "Re-registration after each job needs a personal access token (PAT; RUNNER_API_TOKEN) or a gh login. Without it the runner takes one job and unregisters.")"
     fi
     detect_arch; ensure_cmds curl tar jq
-    LABELS=$(runner_labels github "$MODE" "$LABELS"); log_labels "$LABELS"   # обязательные метки + свои
+    LABELS=$(runner_labels github Linux "$MODE" "$LABELS"); log_labels "$LABELS"   # обязательные метки + свои
     [[ -n $EPH_API ]] || ensure_token github
     setup_runner_user "$RUNNER_USER"
     prepare_dir
@@ -141,7 +141,7 @@ t=\$(forge_reg_token github \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
       eph_load_env "$EU"; eph_remove "$EU"
       C=$(marker_get CONTAINER); [[ -n $C ]] && docker rm -f "$C" >/dev/null 2>&1 || true
       if forge_delete_runner github "${T_SERVER:-}" "${T_PATH:-}" "${R_NAME:-$NAME}"; then log "$(_l "Регистрация снята" "Registration removed")"
-      else warn "$(_l "Регистрацию не удалось снять через API: удалите раннер в Settings → Actions → Runners (одноразовые офлайн-раннеры GitHub удаляет сам через сутки)" "Could not remove the registration via the API: delete the runner in Settings → Actions → Runners (GitHub removes offline ephemeral runners itself after a day)")"; fi
+      else warn "$(_l "Регистрацию не удалось снять через API: удалите раннер в Settings -> Actions -> Runners (одноразовые офлайн-раннеры GitHub удаляет сам через сутки)" "Could not remove the registration via the API: delete the runner in Settings -> Actions -> Runners (GitHub removes offline ephemeral runners itself after a day)")"; fi
     else
     if [[ -z $TOKEN ]]; then   # remove-токен: задан или через API / gh
       if [[ -z $URL && -f $RUNNER_DIR/.runner ]]; then   # адрес и имя — из регистрации раннера
@@ -153,7 +153,7 @@ t=\$(forge_reg_token github \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
       if [[ -n $T_PATH && -n $(forge_auth_kind github "$T_SERVER") ]]; then TOKEN=$(forge_reg_token github "$T_SERVER" "$T_PATH" "$NAME" remove-token) || true; fi
       if [[ -z $TOKEN ]]; then
         (( LOCAL )) || die "$(_l "Нужен --token (remove-токен) или --url/--repo с личным токеном (PAT) / входом gh (или --local: удалить только на этой машине)" "Need --token (remove token) or --url/--repo with a personal access token (PAT) / gh login (or --local: remove on this machine only)")"
-        warn "$(_l "Remove-токена нет: раннер удаляется только на этой машине, регистрацию удалите в Settings → Actions → Runners" "No remove token: the runner is removed on this machine only; delete the registration in Settings → Actions → Runners")"
+        warn "$(_l "Remove-токена нет: раннер удаляется только на этой машине, регистрацию удалите в Settings -> Actions -> Runners" "No remove token: the runner is removed on this machine only; delete the registration in Settings -> Actions -> Runners")"
       fi
     fi
     if [[ $(marker_get MODE) == docker ]]; then

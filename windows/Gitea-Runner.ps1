@@ -2,7 +2,7 @@
 .SYNOPSIS  Gitea / Forgejo Actions runner (act_runner) на Windows: нативно (задача планировщика) или в Docker-контейнере.
 .EXAMPLE
   .\Gitea-Runner.ps1 -Action Install (-Repo ССЫЛКА|owner/repo | -Url https://gitea.example.com) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "windows:host"] [-Ephemeral] [-DockerSocket]
+        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "a,b"] [-Ephemeral] [-DockerSocket]
   .\Gitea-Runner.ps1 -Action Remove [-Purge] [-Local] [-Dir PATH | -Folder NAME]
 .NOTES
   -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
@@ -14,7 +14,8 @@
   -Ephemeral: одно задание на регистрацию (act_runner 0.2.12+); задача регистрирует раннер заново перед каждым заданием,
   в Docker-режиме — каждый раз новый контейнер. Кэша между заданиями нет.
   -DockerSocket: в Docker-режиме пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
-  Нативные метки по умолчанию windows:host; в Docker-режиме (Linux-контейнер) метки по умолчанию задаёт образ.
+  Метки: обязательные (self-hosted, ОС, архитектура, docker в контейнере) + -Labels; без -Labels — метки по умолчанию из data\labels.tsv
+  (Windows: windows:host, Linux-контейнер: образы ubuntu-*).
 #>
 [CmdletBinding()]
 param(
@@ -60,7 +61,7 @@ switch ($Action) {
         $tg = Get-RegTarget 'gitea' $ri $Url
         $Token = Resolve-RegToken $Token 'gitea' $tg $Name   # токен self-hosted раннера Gitea многоразовый: одноразовая задача хранит его
         $sec = @{ RUNNER_TOKEN = $Token; T_PLAT = 'gitea'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
-        $Labels = Get-RunnerLabels -Plat 'gitea' -Mode $Mode -User $Labels -ContainerOs $ContainerOs; Write-RunnerLabels $Labels   # обязательные метки + свои
+        $Labels = Get-RunnerLabels -Forge 'gitea' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode -User $Labels; Write-RunnerLabels $Labels   # обязательные метки + свои
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"
         if ($Mode -eq 'Native') {

@@ -137,7 +137,7 @@ _http_err() { # понятное сообщение по коду ответа
   esac
 }
 
-forge_check() { # ПЛОЩАДКА СЕРВЕР ПУТЬ → 0, если доступ есть; иначе RP_ERR
+forge_check() { # ПЛОЩАДКА СЕРВЕР ПУТЬ -> 0, если доступ есть; иначе RP_ERR
   local p=$1 srv=$2 path=$3 adm
   RP_ERR=''
   case $(forge_auth_kind "$p" "$srv") in
@@ -161,7 +161,7 @@ forge_check() { # ПЛОЩАДКА СЕРВЕР ПУТЬ → 0, если дос�
   return 0
 }
 
-forge_reg_token() { # ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [registration-token|remove-token] → токен на stdout; ошибка — код 1 и текст на stderr
+forge_reg_token() { # ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [registration-token|remove-token] -> токен на stdout; ошибка — код 1 и текст на stderr
   local p=$1 srv=$2 path=$3 name=${4:-runner} kind=${5:-registration-token} t id ep
   [[ -n ${RUNNER_TOKEN:-} ]] && { printf '%s' "$RUNNER_TOKEN"; return 0; }
   if [[ $path == */* ]]; then ep="repos/$path"; else ep="orgs/$path"; fi   # без «/» — организация
@@ -178,7 +178,7 @@ forge_reg_token() { # ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [registrat
                    [[ -n $id ]] || { echo "$(_fl "GitLab: проект не найден" "GitLab: project not found"): $(_http_err)" >&2; return 1; }
                    _api POST "$srv/api/v4/user/runners" Bearer --data-urlencode runner_type=project_type \
                      --data-urlencode "project_id=$id" --data-urlencode "description=$name" \
-                     ${RS_GITLAB_TAGS:+--data-urlencode "tag_list=$RS_GITLAB_TAGS"}
+                     ${RS_GITLAB_TAGS:+--data-urlencode "tag_list=$RS_GITLAB_TAGS" --data-urlencode run_untagged=true}   # с тегами — и задания без тегов, как раньше
                    t=$(printf '%s' "$FB" | _json token) ;;
          esac ;;
     *) echo "$(_fl "Нет способа получить токен self-hosted раннера" "No way to get a self-hosted runner token")" >&2; return 1 ;;
@@ -187,7 +187,7 @@ forge_reg_token() { # ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [registrat
   printf '%s' "$t"
 }
 
-forge_api_token() { # ПЛОЩАДКА СЕРВЕР → личный токен (PAT) для перерегистрации (пусто — нет)
+forge_api_token() { # ПЛОЩАДКА СЕРВЕР -> личный токен (PAT) для перерегистрации (пусто — нет)
   if [[ -n ${RUNNER_API_TOKEN:-} ]]; then printf '%s' "$RUNNER_API_TOKEN"
   elif [[ $1 == github ]] && gh_logged_in "$2"; then _gh auth token --hostname "$(_gh_host "$2")" 2>/dev/null; fi
 }

@@ -20,7 +20,7 @@ LIC_AUTO=${LIC_AUTO:-0}
 declare -A LIC_ANS=()      # id → y|n (ответ за этот запуск)
 LIC_ROWS=()                # для итога: «id|y|кем»
 
-lic_field() { # lic_field id N → LF (поля: 1 флаги, 2 производитель, 3 ru, 4 en, 5 ссылка, 6 прим. ru, 7 прим. en)
+lic_field() { # lic_field id N -> LF (поля: 1 флаги, 2 производитель, 3 ru, 4 en, 5 ссылка, 6 прим. ru, 7 прим. en)
   local r f; LF=""
   for r in "${LIC_DB[@]}"; do
     [[ ${r%%|*} == "$1" ]] || continue
@@ -73,10 +73,10 @@ lic_banner() {
   lic_needed
   (( ${#LIC_NEED[@]} )) || return 0
   local id
-  printf '\n%s━━ %s ━━%s\n' "$C_M" "$(_l 'Лицензионные соглашения сторонних компаний' 'Third-party license agreements')" "$C_0"
+  printf '\n%s== %s ==%s\n' "$C_M" "$(_l 'Лицензионные соглашения сторонних компаний' 'Third-party license agreements')" "$C_0"
   for id in "${LIC_NEED[@]}"; do
     lic_vendor "$id"; local v=$LF; lic_terms "$id"; local t=$LF; lic_url "$id"; local u=$LF; lic_note "$id"; local n=$LF
-    printf '  %s§%s %s%s%s — %s\n' "$C_M" "$C_0" "$C_H" "$v" "$C_0" "$t"
+    printf '  %s%s%s %s%s%s — %s\n' "$C_M" "$SYM_LIC" "$C_0" "$C_H" "$v" "$C_0" "$t"
     [[ -n $u ]] && printf '      %s%s%s\n' "$C_D" "$u" "$C_0"
     [[ -n $n ]] && printf '      %s%s%s\n' "$C_D" "$n" "$C_0"
   done
@@ -103,7 +103,7 @@ lic_ask() {
     while [[ ! -s $RS_ASK/$id.ans ]]; do sleep 0.3; done
     a=$(head -c1 "$RS_ASK/$id.ans"); by=user
   elif _lic_can_ask; then
-    printf '\n%s%s§ %s%s\n' "$_IND" "$C_M" "$(_l 'Нужно ваше согласие с условиями' 'Your consent to these terms is needed')" "$C_0"
+    printf '\n%s%s'"$SYM_LIC"' %s%s\n' "$_IND" "$C_M" "$(_l 'Нужно ваше согласие с условиями' 'Your consent to these terms is needed')" "$C_0"
     printf '%s  %s%s%s — %s\n' "$_IND" "$C_H" "$v" "$C_0" "$t"
     [[ -n $u ]] && printf '%s  %s\n' "$_IND" "$u"
     lic_note "$id"; [[ -n $LF ]] && printf '%s  %s%s%s\n' "$_IND" "$C_D" "$LF" "$C_0"
@@ -114,8 +114,8 @@ lic_ask() {
   LIC_ANS[$id]=$a; LIC_ROWS+=("$id|$a|$by")
   local how st
   case $by in auto) how=$(_l 'автоматически (--accept-licenses)' 'automatically (--accept-licenses)') ;; user) how=$(_l 'вами' 'by you') ;; *) how=$(_l 'нет терминала для вопроса' 'no terminal to ask') ;; esac
-  if [[ $a == y ]]; then st=$(_l 'принята' 'accepted'); printf '%s%s§%s %s: %s (%s) — %s%s%s, %s\n' "$_IND" "$C_M" "$C_0" "$(_l 'Лицензия' 'License')" "$t" "$v" "$C_G" "$st" "$C_0" "$how"
-  else st=$(_l 'отклонена' 'declined'); printf '%s%s§%s %s: %s (%s) — %s%s%s, %s\n' "$_IND" "$C_M" "$C_0" "$(_l 'Лицензия' 'License')" "$t" "$v" "$C_Y" "$st" "$C_0" "$how"; fi
+  if [[ $a == y ]]; then st=$(_l 'принята' 'accepted'); printf '%s%s'"$SYM_LIC"'%s %s: %s (%s) — %s%s%s, %s\n' "$_IND" "$C_M" "$C_0" "$(_l 'Лицензия' 'License')" "$t" "$v" "$C_G" "$st" "$C_0" "$how"
+  else st=$(_l 'отклонена' 'declined'); printf '%s%s'"$SYM_LIC"'%s %s: %s (%s) — %s%s%s, %s\n' "$_IND" "$C_M" "$C_0" "$(_l 'Лицензия' 'License')" "$t" "$v" "$C_Y" "$st" "$C_0" "$how"; fi
   _ev lic "$id" "$a" "$v — $t: $st"
   _log_init; printf '%s LICENSE %s: %s — %s%s (%s)\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$([[ $a == y ]] && echo ACCEPTED || echo DECLINED)" "$v" "$t" "${u:+ <$u>}" "$by" >> "$RS_LOG"
   [[ $a == y ]]
@@ -168,7 +168,7 @@ act_banner() {
   act_needed
   (( ${#ACT_NEED[@]} )) || return 0
   local id
-  printf '\n%s━━ %s ━━%s\n' "$C_Y" "$(_l 'Нужен ваш ввод или действие' 'Your input or action is needed')" "$C_0"
+  printf '\n%s== %s ==%s\n' "$C_Y" "$(_l 'Нужен ваш ввод или действие' 'Your input or action is needed')" "$C_0"
   _log_init
   for id in "${ACT_NEED[@]}"; do
     act_text "$id"; printf '  %s!%s %s\n' "$C_Y" "$C_0" "$LF"

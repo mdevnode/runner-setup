@@ -153,7 +153,7 @@ function Add-ToolCache([string]$Tool, [string]$Ver, [string]$Src, [string]$Mode 
     New-Item -ItemType Directory -Force -Path (Split-Path -Path $dst) | Out-Null
     if ($Mode -eq 'link') { New-Item -ItemType Junction -Path $dst -Target $Src | Out-Null } else { Move-Item -LiteralPath $Src -Destination $dst }
     New-Item -ItemType File -Force -Path "$dst.complete" | Out-Null
-    Write-Step "$(L 'в кэше инструментов' 'in the tool cache'): $Tool $Ver → $dst"
+    Write-Step "$(L 'в кэше инструментов' 'in the tool cache'): $Tool $Ver -> $dst"
 }
 # Поставить каталог первым в PATH машины, убрав из PATH прежние каталоги, подходящие под $DropPattern (другие версии того же инструмента)
 function Set-MachinePathFirst([string[]]$Dirs, [string]$DropPattern) { Add-ScopedPath -Dirs $Dirs -First -DropPattern $DropPattern }   # PATH выбранной области (-Scope)
