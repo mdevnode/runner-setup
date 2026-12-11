@@ -45,6 +45,7 @@ case $CMD in
     runner_space_check gitea
     [[ -n $URL ]] || die "Нужен --url или --repo"
     detect_arch; ensure_cmds curl jq
+    LABELS=$(runner_labels gitea "$MODE" "$LABELS"); log_labels "$LABELS"   # обязательные метки + свои (пусто — метки act_runner по умолчанию)
     [[ $EPHEMERAL -eq 1 ]] && eph_require
     ensure_token gitea   # токен self-hosted раннера Gitea многоразовый: одноразовая служба хранит его (0600, root)
     reg_target gitea
@@ -61,8 +62,9 @@ case $CMD in
       fi
       grant_docker "$RUNNER_USER"
       sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && exec "$2" generate-config > config.yaml' _ "$RUNNER_DIR" "$BIN"
+      act_config_clear_labels "$RUNNER_DIR/config.yaml"   # иначе метки из config.yaml заменят --labels при регистрации и запуске
       ARGS=(register --no-interactive --instance "$URL" --name "$NAME")
-      [[ -n $LABELS ]] && ARGS+=(--labels "$LABELS")
+      ARGS+=(--labels "$LABELS")
       if [[ $EPHEMERAL -eq 1 ]]; then
         log "$(_l "Одноразовый раннер: служба $EPH_UNIT регистрирует его перед каждым заданием" "Ephemeral runner: service $EPH_UNIT registers it before each job")"
         PRE="cd $(printf '%q' "$RUNNER_DIR")

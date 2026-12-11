@@ -177,7 +177,8 @@ forge_reg_token() { # ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [registrat
                    _api GET "$srv/api/v4/projects/${path//\//%2F}" Bearer; id=$(printf '%s' "$FB" | _json id)
                    [[ -n $id ]] || { echo "$(_fl "GitLab: проект не найден" "GitLab: project not found"): $(_http_err)" >&2; return 1; }
                    _api POST "$srv/api/v4/user/runners" Bearer --data-urlencode runner_type=project_type \
-                     --data-urlencode "project_id=$id" --data-urlencode "description=$name"
+                     --data-urlencode "project_id=$id" --data-urlencode "description=$name" \
+                     ${RS_GITLAB_TAGS:+--data-urlencode "tag_list=$RS_GITLAB_TAGS"}
                    t=$(printf '%s' "$FB" | _json token) ;;
          esac ;;
     *) echo "$(_fl "Нет способа получить токен self-hosted раннера" "No way to get a self-hosted runner token")" >&2; return 1 ;;

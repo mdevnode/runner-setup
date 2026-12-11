@@ -64,6 +64,7 @@ switch ($Action) {
         $sec = @{ RUNNER_API_TOKEN = $api; T_PLAT = 'github'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode$(if ($api) { ', ephemeral' }))"
+        $Labels = Get-RunnerLabels -Plat 'github' -Mode $Mode -User $Labels -ContainerOs $ContainerOs; Write-RunnerLabels $Labels   # обязательные метки + свои
         $ver = Get-LatestGitHubTag 'actions/runner'
         if ($Mode -eq 'Native') {
             if (-not (Test-Path -Path "$Dir\config.cmd")) {
@@ -73,7 +74,7 @@ switch ($Action) {
             }
             Grant-DirAccess $Dir $ServiceUser
             $base = @('--unattended','--replace','--url',$Url,'--name',$Name)
-            if ($Labels)    { $base += @('--labels',$Labels) }
+            $base += @('--labels',$Labels)
             if ($Group)     { $base += @('--runnergroup',$Group) }
             if ($api) {
                 # Одноразовый: задача планировщика от учётной записи службы (или SYSTEM) — регистрация перед каждым заданием

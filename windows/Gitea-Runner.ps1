@@ -60,10 +60,10 @@ switch ($Action) {
         $tg = Get-RegTarget 'gitea' $ri $Url
         $Token = Resolve-RegToken $Token 'gitea' $tg $Name   # токен self-hosted раннера Gitea многоразовый: одноразовая задача хранит его
         $sec = @{ RUNNER_TOKEN = $Token; T_PLAT = 'gitea'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
+        $Labels = Get-RunnerLabels -Plat 'gitea' -Mode $Mode -User $Labels -ContainerOs $ContainerOs; Write-RunnerLabels $Labels   # обязательные метки + свои
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"
         if ($Mode -eq 'Native') {
-            if (-not $Labels) { $Labels = 'windows:host' }
             if (-not (Test-Path -Path $exe)) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
                 $ver  = (Invoke-RestMethod -Uri 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
@@ -72,7 +72,7 @@ switch ($Action) {
             }
             Grant-DirAccess $Dir $ServiceUser
             Push-Location -Path $Dir
-            try { & $exe generate-config | Out-File -Encoding utf8 -FilePath config.yaml } finally { Pop-Location }
+            try { & $exe generate-config | Out-File -Encoding utf8 -FilePath config.yaml; Clear-ActConfigLabels -Path (Join-Path -Path $Dir -ChildPath 'config.yaml') } finally { Pop-Location }
             $reg = @('register','--no-interactive','--instance',$Url,'--name',$Name,'--labels',$Labels,'--config',"$Dir\config.yaml")
             if ($Ephemeral) {
                 Write-Step (L "Одноразовый раннер: задача $etask регистрирует его перед каждым заданием" "Ephemeral runner: task $etask registers it before each job")

@@ -45,13 +45,19 @@ case $CMD in
     check_platform "$MODE"
     runner_space_check gitlab
     detect_arch; ensure_cmds curl git
-    ensure_token gitlab
+    TAGS=$(runner_labels gitlab "$MODE" ""); log_labels "$TAGS"   # обязательные теги GitLab
+    TOKEN_GIVEN=${TOKEN:+1}
+    RS_GITLAB_TAGS=$TAGS ensure_token gitlab   # раннер, созданный через API, сразу получает теги (tag_list)
     setup_runner_user "$RUNNER_USER"
     prepare_dir; sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/config"
     log "Каталог раннера: $RUNNER_DIR (пользователь $RUNNER_USER, режим $MODE)"
     export CI_SERVER_TOKEN=$TOKEN   # токен — через окружение, чтобы не светился в списке процессов
     REG=(register --non-interactive --url "$URL" --executor "$EXECUTOR" --description "$NAME")
     [[ $EXECUTOR == docker ]] && REG+=(--docker-image "$IMAGE")
+    if [[ $TOKEN != glrt-* ]]; then REG+=(--tag-list "$TAGS")   # старый токен регистрации: теги задаются при регистрации
+    elif [[ -n $TOKEN_GIVEN ]]; then   # токен glrt-… создан в веб-интерфейсе: теги задаются только там
+      warn "$(_l "Токен glrt-… создан в GitLab заранее: GitLab не принимает теги при регистрации. Добавьте их в настройках раннера в GitLab" "The glrt-… token was created in GitLab beforehand: GitLab does not accept tags at registration. Add them in the runner settings in GitLab"): $TAGS"
+    fi
     if [[ $MODE == native ]]; then
       if [[ ! -x $BIN ]]; then
         log "Скачиваю gitlab-runner ($ARCH_GO)"
