@@ -11,7 +11,7 @@
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
 # Токен (glrt-...) можно передать через RUNNER_TOKEN; в регистрацию он уходит через окружение (CI_SERVER_TOKEN), а не аргументом.
 # --repo: ссылка или group/project; из неё — сервер, имя и папка ~/git-runner/<group-project>/gitlab. Без токена раннер
-#   создаётся через API (RUNNER_API_TOKEN: личный токен со scope create_runner, роль Maintainer) и получает свой glrt-токен.
+#   создаётся через API (RUNNER_API_TOKEN: личный токен (PAT) со scope create_runner, роль Maintainer) и получает свой токен self-hosted раннера (glrt-...).
 # Одноразового режима у GitLab Runner нет: чистую среду на каждое задание даёт executor docker (новый контейнер на задание).
 # --docker-socket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (даёт контейнеру права root на хосте; по умолчанию выключено).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
@@ -45,7 +45,7 @@ case $CMD in
     check_platform "$MODE"
     runner_space_check gitlab
     detect_arch; ensure_cmds curl git
-    TAGS=$(runner_labels gitlab "$MODE" ""); log_labels "$TAGS"   # обязательные теги GitLab
+    TAGS=$(runner_labels gitlab Linux "$MODE" ""); log_labels "$TAGS"   # обязательные теги GitLab
     TOKEN_GIVEN=${TOKEN:+1}
     RS_GITLAB_TAGS=$TAGS ensure_token gitlab   # раннер, созданный через API, сразу получает теги (tag_list)
     setup_runner_user "$RUNNER_USER"
@@ -54,9 +54,9 @@ case $CMD in
     export CI_SERVER_TOKEN=$TOKEN   # токен — через окружение, чтобы не светился в списке процессов
     REG=(register --non-interactive --url "$URL" --executor "$EXECUTOR" --description "$NAME")
     [[ $EXECUTOR == docker ]] && REG+=(--docker-image "$IMAGE")
-    if [[ $TOKEN != glrt-* ]]; then REG+=(--tag-list "$TAGS")   # старый токен регистрации: теги задаются при регистрации
-    elif [[ -n $TOKEN_GIVEN ]]; then   # токен glrt-… создан в веб-интерфейсе: теги задаются только там
-      warn "$(_l "Токен glrt-… создан в GitLab заранее: GitLab не принимает теги при регистрации. Добавьте их в настройках раннера в GitLab" "The glrt-… token was created in GitLab beforehand: GitLab does not accept tags at registration. Add them in the runner settings in GitLab"): $TAGS"
+    gitlab_tag_args "$TOKEN" "$TAGS"; REG+=("${TAG_ARGS[@]}")   # старый токен регистрации: теги и задания без тегов
+    if [[ $TOKEN == glrt-* && -n $TOKEN_GIVEN ]]; then   # токен glrt-… создан в веб-интерфейсе: теги задаются только там
+      warn "$(_l "Токен glrt-... создан в GitLab заранее: GitLab не принимает теги при регистрации. Добавьте их в настройках раннера в GitLab" "The glrt-... token was created in GitLab beforehand: GitLab does not accept tags at registration. Add them in the runner settings in GitLab"): $TAGS"
     fi
     if [[ $MODE == native ]]; then
       if [[ ! -x $BIN ]]; then

@@ -85,10 +85,10 @@ function Test-LicCanAsk {
 function Write-LicBanner([string[]]$Ids) {
     if (-not @($Ids).Count) { return }
     Write-Host -Object ''
-    Write-Host -Object "━━ $(L 'Лицензионные соглашения сторонних компаний' 'Third-party license agreements') ━━" -ForegroundColor Magenta
+    Write-Host -Object "== $(L 'Лицензионные соглашения сторонних компаний' 'Third-party license agreements') ==" -ForegroundColor Magenta
     foreach ($id in $Ids) {
         $i = Get-LicInfo $id
-        Write-Host -Object '  § ' -ForegroundColor Magenta -NoNewline; Write-Host -Object $i.Vendor -ForegroundColor White -NoNewline; Write-Host -Object " — $(Get-LicTerms $i)"
+        Write-Host -Object "  $($script:Sym.Lic) " -ForegroundColor Magenta -NoNewline; Write-Host -Object $i.Vendor -ForegroundColor White -NoNewline; Write-Host -Object " — $(Get-LicTerms $i)"
         if ($i.Url) { Write-Host -Object "      $($i.Url)" -ForegroundColor DarkGray }
         $n = Get-LicNote $i; if ($n) { Write-Host -Object "      $n" -ForegroundColor DarkGray }
     }
@@ -113,7 +113,7 @@ function Test-License([string]$Id) {
         $a = ([IO.File]::ReadAllText($ans)).Trim(); $by = 'user'
     } elseif (Test-LicCanAsk) {
         Write-Host -Object ''
-        Write-Host -Object "$ind§ $(L 'Нужно ваше согласие с условиями' 'Your consent to these terms is needed')" -ForegroundColor Magenta
+        Write-Host -Object "$ind$($script:Sym.Lic) $(L 'Нужно ваше согласие с условиями' 'Your consent to these terms is needed')" -ForegroundColor Magenta
         Write-Host -Object "$ind  " -NoNewline; Write-Host -Object $i.Vendor -ForegroundColor White -NoNewline; Write-Host -Object " — $t"
         if ($i.Url) { Write-Host -Object "$ind  $($i.Url)" }
         $n = Get-LicNote $i; if ($n) { Write-Host -Object "$ind  $n" -ForegroundColor DarkGray }
@@ -125,7 +125,7 @@ function Test-License([string]$Id) {
     $script:LicRows.Add([pscustomobject]@{ Id = $Id; Ok = $ok; By = $by })
     $how = switch ($by) { 'auto' { L 'автоматически (-AcceptLicenses)' 'automatically (-AcceptLicenses)' } 'user' { L 'вами' 'by you' } default { L 'нет консоли для вопроса' 'no console to ask' } }
     $st = if ($ok) { L 'принята' 'accepted' } else { L 'отклонена' 'declined' }
-    Write-Host -Object "$ind§ " -ForegroundColor Magenta -NoNewline
+    Write-Host -Object "$ind$($script:Sym.Lic) " -ForegroundColor Magenta -NoNewline
     Write-Host -Object "$(L 'Лицензия' 'License'): $t ($($i.Vendor)) — " -NoNewline
     Write-Host -Object $st -ForegroundColor $(if ($ok) { 'Green' } else { 'Yellow' }) -NoNewline
     Write-Host -Object ", $how"
@@ -188,7 +188,7 @@ function Get-ActNeeded([hashtable]$EnvArgs = $null) {
 function Write-ActBanner([string[]]$Ids) {
     if (-not @($Ids).Count) { return }
     Write-Host -Object ''
-    Write-Host -Object "━━ $(L 'Нужен ваш ввод или действие' 'Your input or action is needed') ━━" -ForegroundColor Yellow
+    Write-Host -Object "== $(L 'Нужен ваш ввод или действие' 'Your input or action is needed') ==" -ForegroundColor Yellow
     foreach ($id in $Ids) {
         $t = Get-ActText ($script:ActDb | Where-Object -FilterScript { $_.Id -eq $id } | Select-Object -First 1)
         Write-Host -Object '  ! ' -ForegroundColor Yellow -NoNewline; Write-Host -Object $t

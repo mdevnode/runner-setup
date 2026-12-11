@@ -45,7 +45,7 @@ case $CMD in
     runner_space_check gitea
     [[ -n $URL ]] || die "Нужен --url или --repo"
     detect_arch; ensure_cmds curl jq
-    LABELS=$(runner_labels gitea "$MODE" "$LABELS"); log_labels "$LABELS"   # обязательные метки + свои (пусто — метки act_runner по умолчанию)
+    LABELS=$(runner_labels gitea Linux "$MODE" "$LABELS"); log_labels "$LABELS"   # обязательные метки + свои (пусто — метки act_runner по умолчанию)
     [[ $EPHEMERAL -eq 1 ]] && eph_require
     ensure_token gitea   # токен self-hosted раннера Gitea многоразовый: одноразовая служба хранит его (0600, root)
     reg_target gitea

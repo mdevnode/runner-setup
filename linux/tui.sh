@@ -14,7 +14,7 @@ TUI_ON=0 TUI_APP="RUNNER SETUP" TUI_TITLE="" TUI_FOOT="" TUI_STEP=0 TUI_LANG=ru
 TUI_STEPS=() TUI_INFO=() BODY=()
 TUI_RESIZED=0 TUI_STTY=""
 TUI_CUR_ROW=0 TUI_CUR_COL=0   # где показать курсор после отрисовки (0 — скрыть)
-SPIN=('|' '/' '-' '\')   # кадры значка ожидания (tui_busy, экран хода установки)
+# Значки (SPIN, SYM_ELL, SYM_LIC) и обрезка строк (str_fit) — общие, в common.sh
 
 # Строка интерфейса на выбранном языке: _tt "по-русски" "English"
 _tt() { if [[ $TUI_LANG == en ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
@@ -63,8 +63,8 @@ tui_stop() {
 
 # ── строки ──
 tui_rep() { local s; printf -v s '%*s' "$2" ''; REP=${s// /$1}; }
-# FIT — текст, обрезанный («…») или дополненный пробелами до ширины $2 (в символах, не байтах)
-tui_fit() { local s=$1 w=$2; (( w < 1 )) && { FIT=""; return 0; }; (( ${#s} > w )) && s="${s:0:w-1}…"; printf -v FIT '%s%*s' "$s" $(( w - ${#s} )) ''; }
+# FIT — текст, обрезанный или дополненный пробелами до ширины $2 (общий str_fit из common.sh)
+tui_fit() { str_fit "$@"; }
 # VLEN — видимая длина строки (без ANSI-последовательностей)
 tui_vlen() { local s=${1//$'\e'\[*([0-9;?])[a-zA-Z]/}; VLEN=${#s}; }
 # WRAP — массив строк: текст $1, разбитый по словам на ширину $2
@@ -279,18 +279,20 @@ tui_msg() {
 
 # ── индикатор «идёт проверка» ──
 # tui_busy "Что делается" КОМАНДА [АРГУМЕНТЫ] — выполнить команду (функцию) в текущей оболочке, а пока она идёт,
-# крутить значок с подписью: в TUI — в правом нижнем углу рамки (строка подсказок), без TUI — строкой «⠋ подпись…».
+# крутить значок с подписью: в TUI — сразу после заголовка экрана, без TUI — строкой «| подпись...».
 # Значок рисует фоновый подпроцесс прямо в /dev/tty (не в stdout: не держит каналы $(…)), ввод с клавиатуры
 # он не трогает; заканчивается вместе с командой, при выходе меню (tui_busy_stop в trap) и если меню снято.
 # Код возврата — код команды.
 TUI_BUSY_PID="" TUI_BUSY_ROW=0 TUI_BUSY_COL=0 TUI_BUSY_LEN=0
 tui_busy_start() {
   tui_busy_stop
-  local txt="$1…" main=$$ w
+  local txt="$1$SYM_ELL" main=$$ w
   [[ -w /dev/tty ]] || return 0
   if (( TUI_ON )); then
-    w=$(( TUI_IW / 2 )); (( ${#txt} + 2 > w )) && txt="${txt:0:w-3}…"
-    TUI_BUSY_LEN=$(( ${#txt} + 4 )); TUI_BUSY_ROW=$(( TUI_H - 1 )); TUI_BUSY_COL=$(( TUI_W - TUI_BUSY_LEN ))
+    w=$(( TUI_IW / 2 )); (( ${#txt} + 2 > w )) && { str_fit "$txt" $(( w - 2 )); txt=$FIT; }
+    # строка заголовка (4-я: рамка, шаги, разделитель, заголовок); значок — через пробел после текста заголовка
+    TUI_BUSY_LEN=$(( ${#txt} + 4 )); TUI_BUSY_ROW=4; TUI_BUSY_COL=$(( 3 + ${#TUI_TITLE} + 1 ))
+    (( TUI_BUSY_COL + TUI_BUSY_LEN > TUI_W - 1 )) && TUI_BUSY_COL=$(( TUI_W - 1 - TUI_BUSY_LEN ))
   elif [[ -t 2 ]]; then TUI_BUSY_ROW=0
   else return 0; fi
   (
@@ -477,7 +479,7 @@ _pg_events() { # прочитать новые события этапа
       warn) PG_MSG="! $a"; PG_WARN=$(( PG_WARN + 1 )) ;;
       err)  PG_MSG="x $a" ;;
       ask)  PG_ASKQ+=("$a") ;;   # скрипт ждёт ответа на вопрос о лицензии (linux/licenses.sh, lic_ask)
-      lic)  PG_MSG="§ $c" ;;
+      lic)  PG_MSG="$SYM_LIC $c" ;;
     esac
   done
   return 0
@@ -488,12 +490,11 @@ _pg_draw() { # $1 — статус внизу
   local i now line nrows stepsh logh start mk t w
   now=$(date +%s); SECONDS_TICK=$(( SECONDS_TICK + 1 ))
   BODY=()
-  # этапы — одной строкой
-  # этапы — одной строкой; если не помещаются, первые сворачиваются в «…»
+  # этапы — одной строкой; если не помещаются, первые сворачиваются в SYM_ELL
   local plain=""
   line=""
   for (( i = ${#PG_PH[@]} - 1; i >= 0; i-- )); do
-    if (( ${#plain} + ${#PG_PH[i]} + 7 > TUI_IW )) && [[ -n $plain ]]; then line="$T_DM…  >  $T_0$line"; break; fi
+    if (( ${#plain} + ${#PG_PH[i]} + 7 > TUI_IW )) && [[ -n $plain ]]; then line="$T_DM$SYM_ELL  >  $T_0$line"; break; fi
     _pg_mark "${PG_PS[i]}"
     if [[ -n $plain ]]; then line="$MK ${PG_PH[i]}$T_DM  >  $T_0$line"; plain="x ${PG_PH[i]}  >  $plain"; else line="$MK ${PG_PH[i]}"; plain="x ${PG_PH[i]}"; fi
   done
@@ -511,7 +512,7 @@ _pg_draw() { # $1 — статус внизу
       if [[ ${PG_RS[i]} == run ]]; then t="$T_B$FIT$T_0"; else t=$FIT; fi
       BODY+=("$mk $t $T_DM$DUR$T_0")
     done
-    if (( nrows == 0 )); then tui_fit "${PG_MSG:-$(_tt "ожидание вывода…" "waiting for output…")}" "$TUI_IW"; BODY+=("$T_DM$FIT$T_0"); fi
+    if (( nrows == 0 )); then tui_fit "${PG_MSG:-$(_tt "ожидание вывода" "waiting for output")$SYM_ELL}" "$TUI_IW"; BODY+=("$T_DM$FIT$T_0"); fi
     if [[ -n $PG_CMD ]]; then tui_fit "  \$ $PG_CMD" "$TUI_IW"; BODY+=("$T_DM$FIT$T_0"); else BODY+=(""); fi
   fi
   tui_rep ─ "$TUI_IW"; BODY+=("$T_DM$REP$T_0")

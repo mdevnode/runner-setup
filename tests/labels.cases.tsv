@@ -1,0 +1,17 @@
+# Общие случаи для tests/labels.test.sh и tests/labels.test.ps1: обе реализации меток (linux/labels.sh, windows/Labels.ps1)
+# должны давать одинаковый результат. Поля через табуляцию: название, площадка, ОС, режим, свои метки («-» — пусто), ожидание.
+# В ожидании {arch} — метка архитектуры машины, где идёт тест; {default} — метки по умолчанию площадки и ОС из data/labels.tsv.
+github native	github	Linux	native	-	self-hosted,Linux,{arch}
+github docker	github	Linux	docker	-	self-hosted,Linux,{arch},docker
+github свои без повторов	github	Linux	native	gpu, linux ,self-hosted,gpu	self-hosted,Linux,{arch},gpu
+github регистр	github	Linux	native	{arch_lc}	self-hosted,Linux,{arch}
+github пустые элементы	github	Linux	native	,, ,	self-hosted,Linux,{arch}
+github Windows-контейнер	github	Windows	docker	-	self-hosted,Windows,{arch},docker
+gitlab теги	gitlab	Linux	docker	x	self-hosted,Linux,{arch},docker,x
+gitlab Windows native	gitlab	Windows	native	-	self-hosted,Windows,{arch}
+gitlab Windows-контейнер	gitlab	Windows	docker	-	self-hosted,Windows,{arch},docker
+gitea Linux пусто	gitea	Linux	native	-	self-hosted:host,Linux:host,{arch}:host,{default}
+gitea свои схемы	gitea	Linux	docker	my:docker://img,Linux:docker://x	self-hosted:host,Linux:docker://x,{arch}:host,docker:host,my:docker://img
+gitea Windows native пусто	gitea	Windows	native	-	self-hosted:host,Windows:host,{arch}:host,windows:host
+gitea Windows-контейнер пусто	gitea	Windows	docker	-	self-hosted:host,Windows:host,{arch}:host,docker:host,windows:host
+gitea Windows свои	gitea	Windows	native	build	self-hosted:host,Windows:host,{arch}:host,build

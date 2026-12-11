@@ -13,6 +13,24 @@ _l() { [[ ${MENU_LANG:-ru} == en ]] && printf '%s' "$2" || printf '%s' "$1"; }
 if [[ -t 1 ]]; then C_B=$'\033[1;34m' C_Y=$'\033[1;33m' C_R=$'\033[1;31m' C_G=$'\033[1;32m' C_D=$'\033[2m' C_H=$'\033[1m' C_0=$'\033[0m'
 else C_B='' C_Y='' C_R='' C_G='' C_D='' C_H='' C_0=''; fi
 _IND=''   # отступ сообщений внутри шага установки
+# ── общее для скриптов и меню: символы интерфейса, обрезка строк, имена токенов ──
+# Только ASCII: в части консолей (cp866, старые шрифты) символы вроде «…», «§», «✓» и кадров braille выводятся как «?».
+# Новые значки добавлять сюда, а не в строки; tests/ascii-ui.test.sh проверяет, что других нет.
+SYM_ELL='...'               # многоточие: обрезанный текст, «идёт…»
+SYM_LIC='!'                 # пометка лицензионного соглашения
+SPIN=('|' '/' '-' '\')      # кадры значка ожидания (tui_busy, экран хода установки)
+# str_fit ТЕКСТ ШИРИНА → FIT: текст, обрезанный (с SYM_ELL) или дополненный пробелами до ширины (в символах, без подпроцесса)
+str_fit() {
+  local s=$1 w=$2
+  (( w < 1 )) && { FIT=""; return 0; }
+  if (( ${#s} > w )); then if (( w > ${#SYM_ELL} )); then s="${s:0:w-${#SYM_ELL}}$SYM_ELL"; else s=${s:0:w}; fi; fi
+  printf -v FIT '%s%*s' "$s" $(( w - ${#s} )) ''
+}
+_pad() { str_fit "$1" "$2"; printf '%s' "$FIT"; }   # то же, выводом: "$(_pad ТЕКСТ ШИРИНА)"
+# Имена токенов — единые во всех текстах (решение владельца, PR #27): RUNNER_API_TOKEN и RUNNER_TOKEN
+tok_pat()    { _l "личный токен (PAT)" "personal access token (PAT)"; }
+tok_runner() { _l "токен self-hosted раннера" "self-hosted runner token"; }
+tok_field()  { if [[ $1 == auto ]]; then printf '%s: %s' "$(_l Автоматически Automatic)" "$(tok_pat)"; else printf '%s: %s' "$(_l Вручную Manual)" "$(tok_runner)"; fi; }   # подпись поля формы
 # лицензионные соглашения сторонних компаний (каталог и вопрос на шаге)
 source "$(dirname "${BASH_SOURCE[0]}")/licenses.sh"
 
@@ -164,7 +182,7 @@ run() {
     if (( beat > 0 && now - last >= beat )); then
       last=$now
       ll=$(tr '\r' '\n' < "$out" | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-100)
-      printf '%s  %s… %s %s · %s: %s%s\n' "$_IND" "$C_D" "$(_l 'идёт' 'running')" "$(_dur $(( now - t0 )))" "$(_l 'последняя строка' 'last line')" "$ll" "$C_0"
+      printf '%s  %s%s %s %s · %s: %s%s\n' "$_IND" "$C_D" "$SYM_ELL" "$(_l 'идёт' 'running')" "$(_dur $(( now - t0 )))" "$(_l 'последняя строка' 'last line')" "$ll" "$C_0"
       _ev msg "$(_l 'идёт' 'running') $(_dur $(( now - t0 ))): $ll"
     fi
     if (( tmo > 0 && now - t0 >= tmo )); then reason="$(_l 'превышено время' 'timed out after') $(_dur "$tmo")"
@@ -199,7 +217,6 @@ run() {
 # Конвейер одной строкой; на экране — сама строка (с замаскированными секретами), а не «bash -c ...»
 run_sh() { RUN_SHOW=$(sed -E 's#(://[^:/ ]+):[^@ ]*@#\1:***@#g; s#((token|password|secret)[=: ]+)[^ ]+#\1***#Ig' <<<"$1") run bash -o pipefail -c "$1"; }
 # Дополнить строку пробелами до ширины в символах (printf %-Ns считает байты, а не буквы)
-_pad() { local s=$1 w=$2; (( ${#s} > w )) && s=${s:0:w-1}…; printf '%s%*s' "$s" $(( w - ${#s} )) ''; }
 # Итоговая таблица по шагам
 summary() {
   _sec_close
@@ -239,58 +256,7 @@ detect_arch() {
   esac
 }
 
-# ---------- обязательные метки раннера ----------
-# Всегда добавляются при регистрации и не убираются вводом пользователя: self-hosted, ОС (Linux/Windows),
-# архитектура (X64/X86/ARM/ARM64) и docker, если раннер работает в Docker-контейнере. Регистр — как у GitHub.
-host_arch_label() { # → X64|X86|ARM64|ARM (пусто — неизвестная архитектура)
-  case "$(uname -m)" in
-    x86_64|amd64) echo X64 ;; i?86|x86) echo X86 ;; aarch64|arm64) echo ARM64 ;; armv*|arm) echo ARM ;; *) echo "" ;;
-  esac
-}
-required_labels() { # РЕЖИМ(native|docker) [ОС=Linux] → «self-hosted,Linux,X64[,docker]»
-  local a; a=$(host_arch_label)
-  printf 'self-hosted,%s%s%s' "${2:-Linux}" "${a:+,$a}" "$([[ $1 == docker ]] && echo ,docker)"
-}
-# merge_labels ОБЯЗАТЕЛЬНЫЕ ПОЛЬЗОВАТЕЛЬСКИЕ [СХЕМА] [ci] → итоговый список через запятую без повторов.
-# Обязательные — первыми, в своём регистре. Метка вида «имя:схема» (act_runner) сравнивается по имени; если пользователь
-# задал обязательное имя со схемой, берётся его схема, иначе — СХЕМА (если задана). ci — имена без учёта регистра (GitHub).
-merge_labels() {
-  local req=$1 usr=$2 sch=${3:-} ci=${4:-} l n k u seen=" " out=() uu=() R U
-  local -A by=()
-  IFS=, read -ra U <<<"$usr"
-  for l in "${U[@]}"; do l=${l#"${l%%[![:space:]]*}"}; l=${l%"${l##*[![:space:]]}"}; [[ -n $l ]] && uu+=("$l"); done
-  for l in "${uu[@]}"; do n=${l%%:*}; k=$n; [[ -n $ci ]] && k=${k,,}; [[ -n ${by[$k]+x} ]] || by[$k]=$l; done
-  IFS=, read -ra R <<<"$req"
-  for n in "${R[@]}"; do
-    k=$n; [[ -n $ci ]] && k=${k,,}; [[ $seen == *" $k "* ]] && continue; seen+="$k "
-    u=${by[$k]:-}
-    if [[ $u == *:* ]]; then out+=("$n:${u#*:}"); elif [[ -n $sch ]]; then out+=("$n:$sch"); else out+=("$n"); fi
-  done
-  for l in "${uu[@]}"; do n=${l%%:*}; k=$n; [[ -n $ci ]] && k=${k,,}; [[ $seen == *" $k "* ]] && continue; seen+="$k "; out+=("$l"); done
-  local IFS=,; printf '%s' "${out[*]}"
-}
-# Метки act_runner по умолчанию (как у «act_runner register» без --labels)
-ACT_DEFAULT_LABELS="ubuntu-latest:docker://docker.gitea.com/runner-images:ubuntu-latest,ubuntu-24.04:docker://docker.gitea.com/runner-images:ubuntu-24.04,ubuntu-22.04:docker://docker.gitea.com/runner-images:ubuntu-22.04"
-# runner_labels ПЛОЩАДКА РЕЖИМ ПОЛЬЗОВАТЕЛЬСКИЕ [ОС] → итоговые метки (GitHub, act_runner) или теги (GitLab)
-runner_labels() {
-  local plat=$1 mode=$2 usr=$3 os=${4:-Linux} req
-  req=$(required_labels "$mode" "$os")
-  case $plat in
-    github) merge_labels "$req" "$usr" "" ci ;;
-    gitea)  # пусто — как у act_runner: метки по умолчанию (Docker-образы); у нативного раннера на Windows — только обязательные
-            [[ -z ${usr//[[:space:],]/} && ! ( $os == Windows && $mode == native ) ]] && usr=$ACT_DEFAULT_LABELS
-            merge_labels "$req" "$usr" host ;;   # обязательные метки работают на самом раннере (схема host)
-    *)      merge_labels "$req" "$usr" ;;
-  esac
-}
-# act_runner: метки из config.yaml перекрывают --labels, поэтому в сгенерированном конфиге список меток очищается
-act_config_clear_labels() { # ФАЙЛ
-  local f=$1 t; t=$(mktemp)
-  awk '/^  labels:/ { print "  labels: []"; skip=1; next } skip && /^    - / { next } { skip=0; print }' "$f" > "$t" && cat "$t" > "$f"; rm -f "$t"
-}
-log_labels() { # МЕТКИ — вывести итог в консоль и журнал
-  log "$(_l "Метки раннера (обязательные: self-hosted, ОС, архитектура, docker в контейнере)" "Runner labels (required: self-hosted, OS, architecture, docker in a container)"): $1"
-}
+source "$(dirname "${BASH_SOURCE[0]}")/labels.sh"   # метки и теги раннера (правила — data/labels.tsv)
 
 APT_UPDATED=0
 pkg_install() {
@@ -708,7 +674,7 @@ snap_record() {
 
 # Место на диске: space_add ПУТЬ МБ — добавить потребность на раздел, где будет ПУТЬ; space_report — таблица и код 1 при нехватке.
 declare -A SPACE_NEED=() SPACE_FREE=()
-_mount_of() { # ближайший существующий родитель → «точка_монтирования свободно_МБ»
+_mount_of() { # ближайший существующий родитель -> «точка_монтирования свободно_МБ»
   local p=$1; while [[ ! -e $p && $p != / ]]; do p=$(dirname "$p"); done
   df -Pk "$p" 2>/dev/null | awk 'NR==2 {printf "%s %d %d\n", $6, $4/1024, $2/1024}'
 }

@@ -44,13 +44,12 @@ if ($script:Tui) { Start-Tui }
 
 # ───────────────────────── оформление ─────────────────────────
 function Get-Width { try { $w = $Host.UI.RawUI.WindowSize.Width } catch { $w = 80 }; if ($w -gt 100) { $w = 100 }; if ($w -lt 60) { $w = 60 }; return $w }
-function Get-Pad([string]$s, [int]$w) { if ($s.Length -gt $w) { $s = $s.Substring(0, $w - 1) + '…' }; return $s + (' ' * ($w - $s.Length)) }
 $script:StepNames = if ($script:Lang -eq 'en') { @('Platform', 'User', 'Tools', 'Token', 'Run') } else { @('Площадка', 'Пользователь', 'Инструменты', 'Токен', 'Запуск') }
 function Show-Header([int]$N, [string]$Title) {
     try { Clear-Host } catch { }
     $inner = (Get-Width) - 2
     Write-Host -Object ('┌' + ('─' * $inner) + '┐') -ForegroundColor Cyan
-    Write-Host -Object '│ ' -NoNewline -ForegroundColor Cyan; Write-Host -Object (Get-Pad "RUNNER SETUP · Windows · $Title" ($inner - 1)) -NoNewline; Write-Host -Object '│' -ForegroundColor Cyan
+    Write-Host -Object '│ ' -NoNewline -ForegroundColor Cyan; Write-Host -Object (Get-Fit "RUNNER SETUP · Windows · $Title" ($inner - 1)) -NoNewline; Write-Host -Object '│' -ForegroundColor Cyan
     Write-Host -Object ('└' + ('─' * $inner) + '┘') -ForegroundColor Cyan
     if ($N -gt 0) {
         Write-Host -Object ' ' -NoNewline
@@ -67,7 +66,7 @@ function Show-Header([int]$N, [string]$Title) {
 }
 function Write-Hint([string]$t) { Write-Host -Object $t -ForegroundColor DarkGray }
 function Write-Rule { Write-Host -Object ('─' * (Get-Width)) -ForegroundColor DarkGray }
-function Write-Row([string]$k, [string]$v) { Write-Host -Object (Get-Pad $k 14) -NoNewline -ForegroundColor DarkGray; Write-Host -Object " $v" }
+function Write-Row([string]$k, [string]$v) { Write-Host -Object (Get-Fit $k 14) -NoNewline -ForegroundColor DarkGray; Write-Host -Object " $v" }
 
 function Read-Value([string]$Prompt, [string]$Default = '', [switch]$Required) {
     while ($true) {
@@ -263,7 +262,7 @@ function Show-GroupScreen([string]$g) {
             $line = ''
             for ($n = $i; $n -lt $i + $step -and $n -lt $keys.Count; $n++) {
                 $m = if ($script:Sel[$keys[$n]]) { 'x' } else { ' ' }
-                $line += ('  {0,2}) [{1}] ' -f ($n + 1), $m) + (Get-Pad (Get-StackLabel $keys[$n]) ($colw - 10))
+                $line += ('  {0,2}) [{1}] ' -f ($n + 1), $m) + (Get-Fit (Get-StackLabel $keys[$n]) ($colw - 10))
             }
             Write-Host -Object $line
         }
@@ -290,7 +289,7 @@ function Select-Tools {
         Write-Host -Object ''
         for ($i = 0; $i -lt $names.Count; $i++) {
             $s = Get-GroupState $names[$i]
-            Write-Host -Object ("  {0,2}) [{1}] {2} ({3}/{4})" -f ($i + 1), (Get-GroupMark $names[$i]), (Get-Pad (Get-GroupLabel $names[$i]) 26), $s.On, $s.Total)
+            Write-Host -Object ("  {0,2}) [{1}] {2} ({3}/{4})" -f ($i + 1), (Get-GroupMark $names[$i]), (Get-Fit (Get-GroupLabel $names[$i]) 26), $s.On, $s.Total)
         }
         Write-Host -Object ''; Write-Rule
         Write-Hint (T 'N — открыть группу · tN — отметить/снять группу целиком · 0 — Full package · Enter — продолжить' 'N — open group · tN — toggle whole group · 0 — Full package · Enter — continue')
@@ -674,7 +673,7 @@ function Read-NewUser {
 function Select-ExistingUser {
     $names = @(Get-LocalUser -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.Enabled } | ForEach-Object -Process { $_.Name })
     if ($script:Tui) {
-        $items = @(for ($i = 0; $i -lt $names.Count; $i++) { "$($i + 1)|$($names[$i])||" }) + @("m|$(T 'Ввести имя вручную (можно DOMAIN\user)…' 'Enter a name manually (DOMAIN\user allowed)…')||")
+        $items = @(for ($i = 0; $i -lt $names.Count; $i++) { "$($i + 1)|$($names[$i])||" }) + @("m|$(T 'Ввести имя вручную (можно DOMAIN\user)' 'Enter a name manually (DOMAIN\user allowed)')$($script:Sym.Ell)||")
         if (-not (Invoke-Menu '2' (T 'Существующие пользователи' 'Existing users') '1' $items)) { return $null }
         if ($script:MenuKey -ne 'm') { return $names[[int]$script:MenuKey - 1] }
         Reset-Form; Add-FormField text (T 'Пользователь' 'User') '' -Required
@@ -825,27 +824,27 @@ function Step-RegisterRepo {
         '1' {
             $ghn = ''; if (Invoke-TuiBusy (T 'Проверка входа в gh' 'Checking the gh login') { Test-GhLoggedIn $rp.Server }) { $ghn = ' ' + (T 'Сейчас вход в gh выполнен — можно оставить пустым.' 'gh is logged in now — you can leave it empty.') }
             $script:UiInfo.Add((T 'Токен можно получить двумя способами — заполните один: автоматически (личный токен (PAT) или вход gh; меню само получит токен self-hosted раннера) или вручную (токен self-hosted раннера из веб-интерфейса).' 'The token can be obtained in two ways — fill in one: automatically (a personal access token (PAT) or a gh login; the menu fetches the self-hosted runner token itself) or manually (the self-hosted runner token from the web interface).') + $ghn)
-            Add-FormField secret (T 'Автоматически: личный токен (PAT)' 'Automatic: personal access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже.' 'Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.') + ' ' + $tokHint)
-            Add-FormField secret (T 'Вручную: токен self-hosted раннера' 'Manual: self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет личного токена (PAT) и входа gh: Settings -> Actions -> Runners -> New self-hosted runner (живёт около часа).' 'Only without a personal access token (PAT) and gh login: Settings -> Actions -> Runners -> New self-hosted runner (lives about an hour).')
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже.' 'Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.') + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет личного токена (PAT) и входа gh: Settings -> Actions -> Runners -> New self-hosted runner (живёт около часа).' 'Only without a personal access token (PAT) and gh login: Settings -> Actions -> Runners -> New self-hosted runner (lives about an hour).')
             Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно. self-hosted, ОС, архитектура и docker добавятся сами.' 'Optional. self-hosted, OS, architecture and docker are added automatically.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
             $script:FormShow = { param($i) ($i -ne 4) -or $script:RegLin }
         }
         '2' {
-            $script:UiInfo.Add((T 'Два способа — заполните один: автоматически (личный токен: раннер проекта создаётся через API, его glrt-токен и теги получаем сами) или вручную (glrt-токен из веб-интерфейса, теги там же).' 'Two ways — fill in one: automatic (a personal token: the project runner is created via the API, its glrt token and tags are set automatically) or manual (the glrt token from the web interface, tags set there).'))
+            $script:UiInfo.Add((T 'Два способа — заполните один: автоматически (личный токен (PAT): раннер проекта создаётся через API, его токен self-hosted раннера (glrt-...) и теги меню получит само) или вручную (токен self-hosted раннера glrt-... из веб-интерфейса, теги задаются там же).' 'Two ways — fill in one: automatic (a personal access token (PAT): the project runner is created via the API, the menu gets its self-hosted runner token (glrt-...) and tags itself) or manual (the self-hosted runner token glrt-... from the web interface, tags are set there).'))
             $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
             $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
-            Add-FormField secret (T 'Автоматически: личный токен (scope create_runner)' 'Automatic: personal token (create_runner scope)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Роль Maintainer в проекте. Пусто — glrt-токен ниже.' 'Maintainer role in the project. Empty — the glrt token below.') + ' ' + $tokHint)
-            Add-FormField secret (T 'Вручную: runner-токен (glrt-...)' 'Manual: runner token (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена: Settings -> CI/CD -> Runners -> New project runner.' 'Only without a personal token: Settings -> CI/CD -> Runners -> New project runner.')
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Scope create_runner, роль Maintainer в проекте. Пусто — токен self-hosted раннера ниже.' 'create_runner scope, Maintainer role in the project. Empty — the self-hosted runner token below.') + ' ' + $tokHint)
+            Add-FormField secret ((Get-TokenField -Kind Manual) + ' (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена (PAT): Settings -> CI/CD -> Runners -> New project runner.' 'Only without a personal access token (PAT): Settings -> CI/CD -> Runners -> New project runner.')
             Add-FormField choice 'Executor' $ex -Options $opts -Hint (T 'shell — задания прямо в системе; docker — каждое задание в новом контейнере (одноразового режима у GitLab нет, чистоту даёт docker).' 'shell — jobs run directly on the system; docker — each job in a new container (GitLab has no ephemeral mode; docker gives a clean environment).')
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint (T 'Без него executor docker в контейнере не работает.' 'The docker executor in a container needs it.')
             $script:FormShow = { param($i) if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
         }
         '3' {
             $script:UiInfo.Add((T 'Токен можно получить двумя способами — заполните один: автоматически (личный токен (PAT) или вход gh; меню само получит токен self-hosted раннера) или вручную (токен self-hosted раннера из веб-интерфейса).' 'The token can be obtained in two ways — fill in one: automatically (a personal access token (PAT) or a gh login; the menu fetches the self-hosted runner token itself) or manually (the self-hosted runner token from the web interface).'))
-            Add-FormField secret (T 'Автоматически: личный токен (PAT)' 'Automatic: personal access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже.' 'write:repository scope, you administer the repository. Empty — the self-hosted runner token below.') + ' ' + $tokHint)
-            Add-FormField secret (T 'Вручную: токен self-hosted раннера' 'Manual: self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена: Settings -> Actions -> Runners -> Create new runner.' 'Only without a personal access token: Settings -> Actions -> Runners -> Create new runner.')
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже.' 'write:repository scope, you administer the repository. Empty — the self-hosted runner token below.') + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена (PAT): Settings -> Actions -> Runners -> Create new runner.' 'Only without a personal access token (PAT): Settings -> Actions -> Runners -> Create new runner.')
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
             Add-FormField text (T 'Метки' 'Labels') $lab -Hint (T 'Обязательные метки добавятся сами. Пусто — остальные метки по умолчанию.' 'Required labels are added automatically. Empty — default extra labels.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
@@ -860,7 +859,7 @@ function Step-RegisterRepo {
         try {
             $kind = Invoke-TuiBusy (T 'Проверка доступа к репозиторию' 'Checking repository access') { Get-ForgeAuthKind $rp.Plat $rp.Server }
             if (-not $kind) {
-                $script:FormErr = $(if ($script:RegSys -eq '1') { T 'Нужен личный токен (PAT), вход в gh (gh auth login) или токен self-hosted раннера' 'A personal access token (PAT), a gh login (gh auth login) or a self-hosted runner token is needed' } else { T 'Нужен личный токен (PAT) или токен self-hosted раннера' 'A personal access token (PAT) or a self-hosted runner token is needed' })
+                $script:FormErr = $(if ($script:RegSys -eq '1') { T "Нужен $(Get-TokenName -Kind Pat), вход в gh (gh auth login) или $(Get-TokenName -Kind Runner)" "A $(Get-TokenName -Kind Pat), a gh login (gh auth login) or a $(Get-TokenName -Kind Runner) is needed" } else { T "Нужен $(Get-TokenName -Kind Pat) или $(Get-TokenName -Kind Runner)" "A $(Get-TokenName -Kind Pat) or a $(Get-TokenName -Kind Runner) is needed" })
                 $script:FormFocus = 0; return $false
             }
             if ($script:RegSys -eq '1' -and $script:Fields[3].Value -and $kind -eq 'reg') {
@@ -906,7 +905,7 @@ function Step-Register {
         '1' {
             $script:UiInfo.Add((T 'Токен: Settings -> Actions -> Runners -> New self-hosted runner (действует около часа).' 'Token: Settings -> Actions -> Runners -> New self-hosted runner (valid for about an hour).'))
             Add-FormField text (T 'URL репозитория или организации' 'Repository or organization URL') ([string]$old.Url) -Required -Hint 'https://github.com/OWNER[/REPO]'
-            Add-FormField secret (T 'Вручную: токен self-hosted раннера' 'Manual: self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
+            Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
             Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно. self-hosted, ОС, архитектура и docker добавятся сами.' 'Optional. self-hosted, OS, architecture and docker are added automatically.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint ((Get-EphHint) + ' ' + (T 'Для перерегистрации нужен вход gh или путь «по ссылке» с личным токеном (PAT).' 'Re-registration needs a gh login or the by-link path with a personal access token (PAT).'))
@@ -914,11 +913,11 @@ function Step-Register {
             $script:FormShow = { param($i) ($i -ne 5) -or $script:RegLin }
         }
         '2' {
-            $script:UiInfo.Add((T 'Токен: Settings -> CI/CD -> Runners -> New project runner (glrt-…).' 'Token: Settings -> CI/CD -> Runners -> New project runner (glrt-…).'))
+            $script:UiInfo.Add((T 'Токен: Settings -> CI/CD -> Runners -> New project runner (glrt-...).' 'Token: Settings -> CI/CD -> Runners -> New project runner (glrt-...).'))
             $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
             $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
             Add-FormField text 'URL GitLab' $(if ($old.Url) { $old.Url } else { 'https://gitlab.com' })
-            Add-FormField secret (T 'Вручную: runner-токен (glrt-...)' 'Manual: runner token (glrt-...)') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
+            Add-FormField secret ((Get-TokenField -Kind Manual) + ' (glrt-...)') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
             Add-FormField choice 'Executor' $ex -Options $opts -Hint (T 'shell — задания прямо в системе; docker — в контейнерах (нужен Docker).' 'shell — jobs run directly on the system; docker — in containers (needs Docker).')
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint (T 'Без него executor docker в контейнере не работает.' 'The docker executor in a container needs it.')
@@ -927,7 +926,7 @@ function Step-Register {
         '3' {
             $script:UiInfo.Add((T 'Токен: Settings -> Actions -> Runners -> Create new runner.' 'Token: Settings -> Actions -> Runners -> Create new runner.'))
             Add-FormField text 'URL Gitea/Forgejo' ([string]$old.Url) -Required
-            Add-FormField secret (T 'Вручную: токен self-hosted раннера' 'Manual: self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
+            Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Required -Hint $tokHint
             Add-FormField text (T 'Имя раннера' 'Runner name') $name
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
             Add-FormField text (T 'Метки' 'Labels') $lab -Hint (T 'Обязательные метки добавятся сами. Пусто — остальные метки по умолчанию.' 'Required labels are added automatically. Empty — default extra labels.')
@@ -948,7 +947,7 @@ function Step-Register {
         '2' {
             $p.Executor = [string](Get-FieldValue 3)
             if ($lin -and $p.Executor -eq 'docker' -and (Get-FieldValue 4)) { $p.DockerSocket = $true }
-            if ($p.Executor -like 'docker*' -and -not (Test-DockerReady)) {
+            if ($p.Executor -like 'docker*' -and -not (Invoke-TuiBusy (T 'Проверка Docker' 'Checking Docker') { Test-DockerReady })) {
                 Show-Note 'Executor docker' @((T 'Docker недоступен (не установлен или не запущен): executor docker потребует Docker Desktop. Используйте shell или сначала установите Docker.' 'Docker is unavailable (not installed or not running): the docker executor needs Docker Desktop. Use shell or install Docker first.'))
             }
         }
@@ -1029,17 +1028,15 @@ function Get-SummaryRows {
             if ($w.Reg.Ephemeral) { $rows.Add(@('Ephemeral', (T 'да: новая регистрация на каждое задание, без кэша между заданиями' 'yes: a new registration for every job, no cache between jobs'))) }
             if ($w.Reg.Executor) { $rows.Add(@('Executor', $w.Reg.Executor)) }
             # итоговые метки: обязательные (self-hosted, ОС, архитектура, docker) + свои; по ним раннер получает задания
-            $cos = $(if ($w.Plat -eq 'gitlab' -or -not $w.Place.ContainerOs) { 'Linux' } else { [string]$w.Place.ContainerOs })
-            if ($w.Plat -ne 'gitlab' -and $w.Place.Mode -ne 'Docker') { $cos = 'Windows' }
-            $rows.Add(@($(if ($w.Plat -eq 'gitlab') { T 'Теги (обязательные)' 'Tags (required)' } else { T 'Метки (обязательные + свои)' 'Labels (required + custom)' }),
-                (Get-RunnerLabels -Plat $w.Plat -Mode $w.Place.Mode -User ([string]$w.Reg.Labels) -ContainerOs $cos)))
+            $os = Get-LabelOs -Mode $w.Place.Mode -ContainerOs ([string]$w.Place.ContainerOs)
+            $rows.Add(@((Get-LabelsTitle -Forge $w.Plat), (Get-RunnerLabels -Forge $w.Plat -Os $os -Mode $w.Place.Mode -User ([string]$w.Reg.Labels))))
         }
     }
     # лицензии сторонних компаний, которые встретятся при установке (каталог — windows\Licenses.ps1)
     $ids = @(Get-MenuLicenses)
     for ($i = 0; $i -lt $ids.Count; $i++) {
         $li = Get-LicInfo $ids[$i]
-        $rows.Add(@($(if ($i -eq 0) { "§ $(T 'Лицензии' 'Licenses')" } else { '' }), "$($li.Vendor) — $(Get-LicTerms $li)"))
+        $rows.Add(@($(if ($i -eq 0) { "$($script:Sym.Lic) $(T 'Лицензии' 'Licenses')" } else { '' }), "$($li.Vendor) — $(Get-LicTerms $li)"))
     }
     if ($ids.Count) { $rows.Add(@('', $(if ($script:LicAutoMenu) { T 'принимаются автоматически (включено ниже)' 'accepted automatically (enabled below)' } else { T 'согласие спросят на каждом таком шаге во время установки' 'consent is asked at each such step during the install' }))) }
     if ($w.Action -in 'install', 'prepare') {
@@ -1066,7 +1063,7 @@ function Get-MenuLicenses {
 # Окно во время установки: этап ждёт согласия с условиями (Start-PgPhase вызывает Invoke-PgAsk ID) -> 'y' | 'n'
 function Invoke-PgAsk([string]$Id) {
     $li = Get-LicInfo $Id
-    $script:TuiTitle = "§ $(T 'Лицензионное соглашение' 'License agreement')"; $script:TuiInfo.Clear()
+    $script:TuiTitle = "$($script:Sym.Lic) $(T 'Лицензионное соглашение' 'License agreement')"; $script:TuiInfo.Clear()
     Add-TuiInfo (T 'Для этого шага нужно ваше согласие с условиями другой компании. Если отклонить, компонент будет пропущен.' "This step needs your consent to another company's terms. If you decline, the component is skipped.") 'D'
     $script:TuiInfo.Add('')
     Add-TuiInfo "$($li.Vendor) — $(Get-LicTerms $li)" 'W'
@@ -1128,8 +1125,10 @@ function Invoke-WslSetup {
         } else { Show-Note 'WSL' @($script:WslInstallHint) }
         return
     }
-    $old = [Console]::OutputEncoding
-    try { [Console]::OutputEncoding = [Text.Encoding]::Unicode; $distros = @(wsl.exe --list --quiet | ForEach-Object -Process { ($_ -replace "`0", '').Trim() } | Where-Object -FilterScript { $_ }) } finally { [Console]::OutputEncoding = $old }
+    $distros = @(Invoke-TuiBusy (T 'Поиск дистрибутивов WSL' 'Looking for WSL distributions') {
+        $old = [Console]::OutputEncoding
+        try { [Console]::OutputEncoding = [Text.Encoding]::Unicode; wsl.exe --list --quiet | ForEach-Object -Process { ($_ -replace "`0", '').Trim() } | Where-Object -FilterScript { $_ } } finally { [Console]::OutputEncoding = $old }
+    })
     $distros = @($distros | Where-Object -FilterScript { $_ -notmatch '^docker-desktop' })
     if (-not $distros.Count) {
         if (Invoke-Confirm (T 'Нет дистрибутивов' 'No distributions') (T 'Нет установленных дистрибутивов WSL. Установить Ubuntu сейчас?' 'No WSL distributions are installed. Install Ubuntu now?') $false) {
@@ -1142,7 +1141,7 @@ function Invoke-WslSetup {
     $items = @(for ($i = 0; $i -lt $distros.Count; $i++) { "$($i + 1)|$($distros[$i])||" })
     if (-not (Invoke-Menu '1' (T 'Дистрибутивы WSL' 'WSL distributions') '1' $items)) { return }
     $d = $distros[[int]$script:MenuKey - 1]
-    $linuxMenu = (& wsl.exe --distribution $d --user root -- wslpath -a ("$PSScriptRoot\..\menu-linux.sh" -replace '\\', '/')).Trim()
+    $linuxMenu = ([string](Invoke-TuiBusy (T 'Подготовка Linux-меню в WSL' 'Preparing the Linux menu in WSL') { & wsl.exe --distribution $d --user root -- wslpath -a ("$PSScriptRoot\..\menu-linux.sh" -replace '\\', '/') })).Trim()
     if (-not $linuxMenu) { Stop-Tui; throw (T 'Не удалось получить путь к menu-linux.sh внутри WSL' 'Could not get the path of menu-linux.sh inside WSL') }
     Stop-Tui   # дальше консоль принадлежит Linux-меню
     Write-Step (T "Запускаю Linux-меню в $d" "Starting the Linux menu in $d")
@@ -1257,10 +1256,10 @@ function Invoke-Plan {
 # GitHub, путь «по ссылке» с личным токеном (PAT) или входом gh: remove-токен скрипт получит сам
 function Test-AutoRemoveToken { $w = $script:W; return ([bool]$w.Repo -and $w.Sys -eq '1' -and ([bool]$env:RUNNER_API_TOKEN -or (Invoke-TuiBusy (T 'Проверка входа в gh' 'Checking the gh login') { Test-GhLoggedIn $w.Repo.Server }))) }
 # TUI: этапы выполняются отдельными процессами, экран показывает шаги, команды и вывод; в конце — итоговый экран:
-# Enter — снова главное меню, Esc — выход (итог остаётся в консоли). Возвращает код выхода.
+# Enter / Esc — снова главное меню (итог остаётся в консоли). Возвращает код выхода.
 function Complete-Tui([bool]$Ok, [string]$Message = '') {
     Show-PgFinish $(if ($Ok) { T 'Готово' 'Done' } else { T 'Завершено с ошибкой' 'Finished with an error' }) $Message (T 'Enter / Esc — главное меню (итог останется в консоли) · L — вывод' 'Enter / Esc — main menu (the summary stays in the console) · L — output')
-    $script:BackToMenu = $true   # Enter и Esc ведут в главное меню; закрывает программу только пункт «Выход»
+    $script:SummaryShown = $true   # итог уже подтверждён на экране: второй раз «вернуться в меню» не спрашиваем
     Stop-Tui
     Write-PgSummary; if ($Message) { Write-Warn $Message }
     if ($Ok) { return 0 } else { return 1 }
@@ -1359,7 +1358,7 @@ Write-Step '$(T "Вход проверен" "Login verified")'
     return (Complete-Tui $ok)
 }
 
-# После операции или ошибки (в консоли, не в TUI): Enter — главное меню, Esc — выход. Без консоли для ответа — выход.
+# После операции или ошибки (в консоли, не в TUI): Enter / Esc — главное меню. Без консоли для ответа — выход ($false).
 function Read-BackToMenu {
     if ($env:RUNNER_NONINTERACTIVE -eq '1' -or -not [Environment]::UserInteractive) { return $false }
     try { if ([Console]::IsInputRedirected) { return $false } } catch { return $false }
@@ -1374,7 +1373,7 @@ function Read-BackToMenu {
 # Главный цикл: после операции или ошибки — снова главное меню; выход — только пункт «Выход» или Esc на первом экране.
 $rc = 0
 while ($true) {
-    $script:Quit = $false; $script:BackToMenu = $null   # $true/$false — уже решено на итоговом экране TUI; $null — спросить
+    $script:Quit = $false; $script:SummaryShown = $false   # SummaryShown: итог подтверждён на экране TUI, не спрашивать снова
     try {
         Invoke-Wizard
         if ($script:Go) {
@@ -1383,7 +1382,7 @@ while ($true) {
         }
     } catch {
         Stop-PgChild; Stop-Tui
-        $rc = 1; $script:BackToMenu = $null
+        $rc = 1; $script:SummaryShown = $false
         Write-Host -Object ''
         Write-Host -Object "$(T 'Ошибка' 'Error'): $($_.Exception.Message)" -ForegroundColor Red
         if ($_.InvocationInfo -and $_.InvocationInfo.PositionMessage) { Write-Host -Object $_.InvocationInfo.PositionMessage -ForegroundColor DarkGray }
@@ -1393,8 +1392,7 @@ while ($true) {
         Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN, Env:\RS_NEW_PW -ErrorAction SilentlyContinue   # не оставляем секреты в сессии
     }
     if ($script:Quit) { break }
-    $back = if ($null -ne $script:BackToMenu) { $script:BackToMenu } else { Read-BackToMenu }
-    if (-not $back) { break }
+    if (-not $script:SummaryShown -and -not (Read-BackToMenu)) { break }
     if ($script:Tui) { Start-Tui }
 }
 exit $rc

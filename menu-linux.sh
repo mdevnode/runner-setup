@@ -46,14 +46,13 @@ choose_language
 COLS=$(tput cols 2>/dev/null || echo 80); ((COLS > 100)) && COLS=100; ((COLS < 60)) && COLS=60
 if [[ -t 1 ]]; then B=$'\e[1m'; D=$'\e[2m'; CY=$'\e[36m'; GR=$'\e[32m'; YE=$'\e[33m'; RS=$'\e[0m'; else B=; D=; CY=; GR=; YE=; RS=; fi
 rep() { local s="" i; for ((i = 0; i < $2; i++)); do s+=$1; done; printf '%s' "$s"; }
-pad() { local s=$1 w=$2; ((${#s} > w)) && s="${s:0:w-1}…"; printf '%s%*s' "$s" $((w - ${#s})) ''; }
 cls() { [[ -t 1 ]] && printf '\e[H\e[2J\e[3J'; return 0; }
 if [[ $UI_LANG == en ]]; then STEPS=("Platform" "User" "Tools" "Token" "Run"); else STEPS=("Площадка" "Пользователь" "Инструменты" "Токен" "Запуск"); fi
 header() { # $1 номер шага (0 — без индикатора), $2 заголовок экрана
   local n=$1 title=$2 i bar="" inner=$((COLS - 2))
   cls
   printf '%s┌%s┐%s\n' "$CY" "$(rep ─ $inner)" "$RS"
-  printf '%s│%s %s%s%s%s│%s\n' "$CY" "$RS" "$B" "$(pad "RUNNER SETUP · Linux · $title" $((inner - 1)))" "$RS" "$CY" "$RS"
+  printf '%s│%s %s%s%s%s│%s\n' "$CY" "$RS" "$B" "$(_pad "RUNNER SETUP · Linux · $title" $((inner - 1)))" "$RS" "$CY" "$RS"
   printf '%s└%s┘%s\n' "$CY" "$(rep ─ $inner)" "$RS"
   if ((n > 0)); then
     for i in "${!STEPS[@]}"; do
@@ -68,7 +67,7 @@ header() { # $1 номер шага (0 — без индикатора), $2 за
 }
 hint() { printf '%s%s%s\n' "$D" "$*" "$RS"; }
 hr() { printf '%s%s%s\n' "$D" "$(rep ─ $((COLS)))" "$RS"; }
-pause() { [[ -t 0 ]] && read -r -s -n1 -p "${D}$(_t 'Нажмите любую клавишу…' 'Press any key…')${RS}" _ && echo; return 0; }
+pause() { [[ -t 0 ]] && read -r -s -n1 -p "${D}$(_t 'Нажмите любую клавишу' 'Press any key')$SYM_ELL${RS}" _ && echo; return 0; }
 
 ask() { # ask "Вопрос" [значение_по_умолчанию] -> REPLY
   local p=$1 d=${2:-}
@@ -261,7 +260,7 @@ group_screen() { # $1 номер группы: раскрытый список
       for ((n = i; n < i + 1 + two && n < ${#keys[@]}; n++)); do
         k=${keys[n]}; [[ ${SEL[$k]} -eq 1 ]] && m="${GR}x${RS}" || m=' '
         lbl=${STACK_LABEL[$k]}; has_vers "$k" && lbl+=" · $(ver_summary "$k")"
-        line+="$(printf '  %2d) [%s] ' $((n + 1)) "$m")$(pad "$lbl" $((colw - 10)))"
+        line+="$(printf '  %2d) [%s] ' $((n + 1)) "$m")$(_pad "$lbl" $((colw - 10)))"
       done
       echo "$line"
     done
@@ -291,7 +290,7 @@ choose_env() { # шаг «Инструменты»
     printf '  %s 0) [%s] Full package%s — %s  %s(%s %d/%d)%s\n\n' "$B" "$mark" "$RS" "$(_t 'все группы целиком' 'all groups')" "$D" "$(_t выбрано selected)" "$(selected_count)" "$total" "$RS"
     for g in "${!GROUP_NAMES[@]}"; do
       group_count "$g"; mark=$(group_mark "$g")
-      printf '  %2d) [%s] %s %s(%d/%d)%s\n' $((g + 1)) "$mark" "$(pad "${GROUP_NAMES[g]}" 26)" "$D" "$GN" "$GT" "$RS"
+      printf '  %2d) [%s] %s %s(%d/%d)%s\n' $((g + 1)) "$mark" "$(_pad "${GROUP_NAMES[g]}" 26)" "$D" "$GN" "$GT" "$RS"
     done
     echo; hr
     hint "$(_t 'N — открыть группу · tN — отметить/снять группу целиком · 0 — Full package · Enter — продолжить' 'N — open group · tN — toggle whole group · 0 — Full package · Enter — continue')"
@@ -655,7 +654,7 @@ pick_existing_user() { # код 1 — назад
   mapfile -t users < <(list_users)
   if (( TUI )); then
     for i in "${!users[@]}"; do items+=("$((i + 1))|${users[i]}||"); done
-    items+=("m|$(_t "Ввести имя вручную…" "Enter a name manually…")||")
+    items+=("m|$(_t "Ввести имя вручную" "Enter a name manually")$SYM_ELL||")
     ui_menu 2 "$(_t "Существующие пользователи" "Existing users")" 1 "${items[@]}" || return 1
     if [[ $MENU_KEY == m ]]; then
       form_reset; form_add text "$(_t Пользователь User)" "${RUSER:-$DEFUSER}" 1 ""
@@ -761,15 +760,15 @@ _repo_reg_show() {
   esac
 }
 # Проверка доступа идёт по сети (gh, API площадки) — пока она идёт, в углу крутится значок (tui_busy)
-_chk_repo_reg() { tui_busy "$(_t "Проверка доступа к репозиторию" "Checking repository access")" _chk_repo_reg_do; }
-_chk_repo_reg_do() {
+_chk_repo_reg() { tui_busy "$(_t "Проверка доступа к репозиторию" "Checking repository access")" _check_repo_access; }
+_check_repo_access() {
   local kind eph=0
   [[ $SYS != 2 ]] && eph=${FV[3]:-0}
   RUNNER_API_TOKEN=${FV[0]} RUNNER_TOKEN=${FV[1]}
   kind=$(forge_auth_kind "$RP_PLAT" "$RP_SERVER")
   if [[ -z $kind ]]; then
-    FORM_ERR=$(case $SYS in 1) _t "Нужен личный токен (PAT), вход в gh (gh auth login) или токен self-hosted раннера" "A personal access token (PAT), a gh login (gh auth login) or a self-hosted runner token is needed" ;;
-                            *) _t "Нужен личный токен (PAT) или токен self-hosted раннера" "A personal access token (PAT) or a self-hosted runner token is needed" ;; esac)
+    FORM_ERR=$(case $SYS in 1) _t "Нужен $(tok_pat), вход в gh (gh auth login) или $(tok_runner)" "A $(tok_pat), a gh login (gh auth login) or a $(tok_runner) is needed" ;;
+                            *) _t "Нужен $(tok_pat) или $(tok_runner)" "A $(tok_pat) or a $(tok_runner) is needed" ;; esac)
     FORM_FOCUS=0; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1
   fi
   if [[ $SYS == 1 && $eph == 1 && $kind == reg ]]; then
@@ -788,20 +787,20 @@ step_register_repo() {
   case $SYS in
     1) ghn=""; tui_busy "$(_t "Проверка входа в gh" "Checking the gh login")" gh_logged_in "$RP_SERVER" && ghn=" $(_t "Сейчас вход в gh выполнен — можно оставить пустым." "gh is logged in now — you can leave it empty.")"
        UI_INFO=("$(_t "Токен можно получить двумя способами — заполните один: автоматически (личный токен (PAT) или вход gh; меню само получит токен self-hosted раннера) или вручную (токен self-hosted раннера из веб-интерфейса)." "The token can be obtained in two ways — fill in one: automatically (a personal access token (PAT) or a gh login; the menu fetches the self-hosted runner token itself) or manually (the self-hosted runner token from the web interface).")$ghn")
-       form_add secret "$(_t "Автоматически: личный токен (PAT)" "Automatic: personal access token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже." "Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.") $tok_hint"
-       form_add secret "$(_t "Вручную: токен self-hosted раннера" "Manual: self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только если нет личного токена (PAT) и входа gh: Settings -> Actions -> Runners -> New self-hosted runner (живёт около часа)." "Only without a personal access token (PAT) and gh login: Settings -> Actions -> Runners -> New self-hosted runner (lives about an hour).")"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$(_t "По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже." "Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.") $tok_hint"
+       form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только если нет личного токена (PAT) и входа gh: Settings -> Actions -> Runners -> New self-hosted runner (живёт около часа)." "Only without a personal access token (PAT) and gh login: Settings -> Actions -> Runners -> New self-hosted runner (lives about an hour).")"
        form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно. self-hosted, ОС, архитектура и docker добавятся сами." "Optional. self-hosted, OS, architecture and docker are added automatically.")"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
-    2) UI_INFO=("$(_t "Два способа — заполните один: автоматически (личный токен: раннер проекта создаётся через API, его glrt-токен и теги получаем сами) или вручную (glrt-токен из веб-интерфейса, теги там же)." "Two ways — fill in one: automatic (a personal token: the project runner is created via the API, its glrt token and tags are set automatically) or manual (the glrt token from the web interface, tags set there).")")
-       form_add secret "$(_t "Автоматически: личный токен (scope create_runner)" "Automatic: personal token (create_runner scope)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Роль Maintainer в проекте. Пусто — glrt-токен ниже." "Maintainer role in the project. Empty — the glrt token below.") $tok_hint"
-       form_add secret "$(_t "Вручную: runner-токен" "Manual: runner token") (glrt-...)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена: Settings -> CI/CD -> Runners -> New project runner." "Only without a personal token: Settings -> CI/CD -> Runners -> New project runner.")"
+    2) UI_INFO=("$(_t "Два способа — заполните один: автоматически (личный токен (PAT): раннер проекта создаётся через API, его токен self-hosted раннера (glrt-...) и теги меню получит само) или вручную (токен self-hosted раннера glrt-... из веб-интерфейса, теги задаются там же)." "Two ways — fill in one: automatic (a personal access token (PAT): the project runner is created via the API, the menu gets its self-hosted runner token (glrt-...) and tags itself) or manual (the self-hosted runner token glrt-... from the web interface, tags are set there).")")
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Scope create_runner, роль Maintainer в проекте. Пусто — токен self-hosted раннера ниже." "create_runner scope, Maintainer role in the project. Empty — the self-hosted runner token below.") $tok_hint"
+       form_add secret "$(tok_field manual) (glrt-...)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена (PAT): Settings -> CI/CD -> Runners -> New project runner." "Only without a personal access token (PAT): Settings -> CI/CD -> Runners -> New project runner.")"
        form_add choice "Executor" "${R_EXEC:-shell}" 0 "$(_t "shell — задания на хосте; docker — каждое задание в новом контейнере (одноразового режима у GitLab нет, чистоту даёт docker)." "shell — jobs on the host; docker — each job in a new container (GitLab has no ephemeral mode; docker gives a clean environment).")" "shell/docker"
        form_add text "$(_t "Docker-образ по умолчанию" "Default Docker image")" "${R_IMAGE:-alpine:latest}" 0 ""
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$(_t "Без него executor docker в контейнере не работает." "The docker executor in a container needs it.")" ;;
     3) UI_INFO=("$(_t "Токен можно получить двумя способами — заполните один: автоматически (личный токен (PAT) или вход gh; меню само получит токен self-hosted раннера) или вручную (токен self-hosted раннера из веб-интерфейса)." "The token can be obtained in two ways — fill in one: automatically (a personal access token (PAT) or a gh login; the menu fetches the self-hosted runner token itself) or manually (the self-hosted runner token from the web interface).")")
-       form_add secret "$(_t "Автоматически: личный токен (PAT)" "Automatic: personal access token (PAT)")" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже." "write:repository scope, you administer the repository. Empty — the self-hosted runner token below.") $tok_hint"
-       form_add secret "$(_t "Вручную: токен self-hosted раннера" "Manual: self-hosted runner token")" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена: Settings -> Actions -> Runners -> Create new runner." "Only without a personal access token: Settings -> Actions -> Runners -> Create new runner.")"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже." "write:repository scope, you administer the repository. Empty — the self-hosted runner token below.") $tok_hint"
+       form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена (PAT): Settings -> Actions -> Runners -> Create new runner." "Only without a personal access token (PAT): Settings -> Actions -> Runners -> Create new runner.")"
        form_add text "$(_t Метки Labels)" "${R_LABELS:-}" 0 "$(_t "Необязательно; обязательные метки добавятся сами, напр." "Optional; required labels are added automatically, e.g.") ubuntu-latest:docker://node:20-bookworm"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
@@ -831,21 +830,21 @@ step_register() {
   case $SYS in
     1) UI_INFO=("$(_t Токен Token): Settings -> Actions -> Runners -> New self-hosted runner ($(_t "действует около часа" "valid for about an hour")).")
        form_add text "$(_t "URL репозитория или организации" "Repository or organization URL")" "${R_URL:-}" 1 "https://github.com/OWNER[/REPO]"
-       form_add secret "$(_t "Вручную: токен self-hosted раннера" "Manual: self-hosted runner token")" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение, не аргументом." "Input is hidden; the token is passed via the environment, not as an argument.")"
+       form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение, не аргументом." "Input is hidden; the token is passed via the environment, not as an argument.")"
        form_add text "$(_t "Имя раннера" "Runner name")" "${R_NAME:-$(hostname)}" 0 ""
        form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно. self-hosted, ОС, архитектура и docker добавятся сами." "Optional. self-hosted, OS, architecture and docker are added automatically.")"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint) $(_t "Для перерегистрации нужен вход gh или путь «по ссылке» с личным токеном (PAT)." "Re-registration needs a gh login or the by-link path with a personal access token (PAT).")"
        [[ $MODE == docker ]] && form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
-    2) UI_INFO=("$(_t Токен Token): Settings -> CI/CD -> Runners -> New project runner (glrt-…).")
+    2) UI_INFO=("$(_t Токен Token): Settings -> CI/CD -> Runners -> New project runner (glrt-...).")
        form_add text "URL GitLab" "${R_URL:-https://gitlab.com}" 0 ""
-       form_add secret "$(_t "Вручную: runner-токен" "Manual: runner token") (glrt-...)" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение, не аргументом." "Input is hidden; the token is passed via the environment, not as an argument.")"
+       form_add secret "$(tok_field manual) (glrt-...)" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение, не аргументом." "Input is hidden; the token is passed via the environment, not as an argument.")"
        form_add text "$(_t "Имя раннера" "Runner name")" "${R_NAME:-$(hostname)}" 0 ""
        form_add choice "Executor" "${R_EXEC:-shell}" 0 "$(_t "shell — задания на хосте; docker — в контейнерах." "shell — jobs on the host; docker — in containers.")" "shell/docker"
        form_add text "$(_t "Docker-образ по умолчанию" "Default Docker image")" "${R_IMAGE:-alpine:latest}" 0 ""
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$(_t "Без него executor docker в контейнере не работает." "The docker executor in a container needs it.")" ;;
     3) UI_INFO=("$(_t Токен Token): Settings -> Actions -> Runners -> Create new runner.")
        form_add text "URL Gitea/Forgejo" "${R_URL:-}" 1 ""
-       form_add secret "$(_t "Вручную: токен self-hosted раннера" "Manual: self-hosted runner token")" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение." "Input is hidden; the token is passed via the environment.")"
+       form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 1 "$(_t "Ввод скрыт; токен передаётся скрипту через окружение." "Input is hidden; the token is passed via the environment.")"
        form_add text "$(_t "Имя раннера" "Runner name")" "${R_NAME:-$(hostname)}" 0 ""
        form_add text "$(_t Метки Labels)" "${R_LABELS:-}" 0 "$(_t "Необязательно; обязательные метки добавятся сами, напр." "Optional; required labels are added automatically, e.g.") ubuntu-latest:docker://node:20-bookworm"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
@@ -927,8 +926,8 @@ summary_rows() {
                   "URL|$R_URL" "$(_t Токен Token)|$(token_desc)" "$(_t "Имя раннера" "Runner name")|$R_NAME")
              (( REPO_MODE )) && SR+=("$(_t Репозиторий Repository)|$RP_PATH ($RP_SERVER)")
              # итоговые метки: обязательные (self-hosted, ОС, архитектура, docker) + свои; по ним раннер получает задания
-             local _pl=github; [[ $SYS == 2 ]] && _pl=gitlab; [[ $SYS == 3 ]] && _pl=gitea
-             SR+=("$([[ $SYS == 2 ]] && _t "Теги (обязательные)" "Tags (required)" || _t "Метки (обязательные + свои)" "Labels (required + custom)")|$(runner_labels "$_pl" "$MODE" "${R_LABELS:-}")")
+             local forge; forge=$(sys_forge)
+             SR+=("$(labels_title "$forge")|$(runner_labels "$forge" Linux "$MODE" "${R_LABELS:-}")")
              (( ${R_EPH:-0} )) && SR+=("Ephemeral|$(_t "да: новая регистрация на каждое задание, без кэша между заданиями" "yes: a new registration for every job, no cache between jobs")") ;;
   esac
   if [[ $ACTION == install || $ACTION == prepare ]]; then
@@ -962,7 +961,7 @@ lic_rows() {
   local id first=1
   for id in "${LIC_NEED[@]}"; do
     lic_vendor "$id"; local v=$LF; lic_terms "$id"
-    if (( first )); then SR+=("§ $(_t Лицензии Licenses)|$v — $LF"); first=0; else SR+=("|$v — $LF"); fi
+    if (( first )); then SR+=("$SYM_LIC $(_t Лицензии Licenses)|$v — $LF"); first=0; else SR+=("|$v — $LF"); fi
   done
   if (( MENU_LIC_AUTO )); then SR+=("|$(_t "принимаются автоматически (включено ниже)" "accepted automatically (enabled below)")")
   else SR+=("|$(_t "согласие спросят на каждом таком шаге во время установки" "consent is asked at each such step during the install")"); fi
@@ -974,7 +973,7 @@ lic_menu_args() { LIC_ARGS=(); (( MENU_LIC_AUTO )) && { LIC_ARGS=(--accept-licen
 pg_ask() {
   local id=$1 v t u n
   lic_vendor "$id"; v=$LF; lic_terms "$id"; t=$LF; lic_url "$id"; u=$LF; lic_note "$id"; n=$LF
-  TUI_TITLE="§ $(_t "Лицензионное соглашение" "License agreement")"; TUI_INFO=()
+  TUI_TITLE="$SYM_LIC $(_t "Лицензионное соглашение" "License agreement")"; TUI_INFO=()
   tui_info_add "$(_t "Для этого шага нужно ваше согласие с условиями другой компании. Если отклонить, компонент будет пропущен." "This step needs your consent to another company's terms. If you decline, the component is skipped.")" "$T_DM"
   TUI_INFO+=("")
   tui_info_add "$v — $t" "$T_B"
@@ -989,7 +988,7 @@ pg_ask() {
   return 0
 }
 # Шаг 5: сводка -> SUM_CHOICE: run | place | tools | token | restart | cancel
-row() { printf '  %s%s%s %s\n' "$D" "$(pad "$1" 14)" "$RS" "$2"; }
+row() { printf '  %s%s%s %s\n' "$D" "$(_pad "$1" 14)" "$RS" "$2"; }
 step_summary() {
   local r
   summary_rows
@@ -1031,7 +1030,7 @@ run_wizard() {
   local st=platform edit=0
   while :; do
     case $st in
-      platform) step_platform || { tui_stop; exit 99; }; edit=0   # 99 — явный «Выход»: главный цикл закрывает программу
+      platform) step_platform || { tui_stop; menu_signal quit; exit 0; }; edit=0   # явный «Выход»: главный цикл закрывает программу
                 case $ACTION in prepare) st=tools ;; uninst|purge) st=summary ;; *) st=place ;; esac ;;
       place)    if step_place; then
                   if (( edit )); then st=summary; elif [[ $ACTION == install ]]; then st=tools; else st=remtoken; fi
@@ -1060,6 +1059,7 @@ set_folder() { local new=() i; for ((i=0; i<${#ARGS[@]}; i++)); do
   case ${ARGS[i]} in --dir|--folder) i=$((i+1)) ;; --name) if (( REPO_MODE )); then i=$((i+1)); else new+=("${ARGS[i]}"); fi ;; *) new+=("${ARGS[i]}") ;; esac; done
   ARGS=("${new[@]}" --folder "$1"); (( REPO_MODE )) && ARGS+=(--name "$1"); return 0; }
 # GitHub, путь «по ссылке» с личным токеном (PAT) или входом gh: remove-токен скрипт получит сам
+sys_forge() { case $SYS in 2) echo gitlab ;; 3) echo gitea ;; *) echo github ;; esac; }   # площадка выбранной системы (1 GitHub, 2 GitLab, 3 Gitea)
 auto_remove_token() { (( REPO_MODE )) && [[ $SYS == 1 ]] && { [[ -n ${RUNNER_API_TOKEN:-} ]] || gh_logged_in "$RP_SERVER"; }; }
 stage() { echo; printf '%s── %s ──%s\n' "$B$GR" "$*" "$RS"; }
 WSL_RESTART_MSG() { _t "Включён systemd для WSL. Выполните в Windows: wsl --shutdown, затем снова откройте дистрибутив и запустите меню." "systemd was enabled for WSL. In Windows run: wsl --shutdown, then reopen the distribution and start the menu again."; }
@@ -1109,6 +1109,7 @@ tui_done() { # $1 код выхода, $2 сообщение
   pg_finish "$(if (( $1 == 0 )); then _t "Готово" "Done"; else _t "Завершено с ошибкой" "Finished with an error"; fi)" "${2:-}"
   tui_stop; pg_print_summary
   [[ -n ${2:-} ]] && warn "$2"
+  menu_signal shown   # Enter на экране итога уже нажат: второй раз «Enter — главное меню» не спрашиваем
   exit "$1"
 }
 run_tui() {
@@ -1172,8 +1173,10 @@ run_tui() {
 # ───────────────────────── главный цикл ─────────────────────────
 # Каждый проход (мастер + операция) выполняется в отдельном подпроцессе: любая ошибка (die), отмена, Esc на сводке
 # и завершение операции только заканчивают проход, и меню открывается снова с чистым состоянием.
-# Закрывают программу только: пункт «Выход» / Esc на первом экране (код 99), Ctrl+C (130) и запуск без консоли
+# Закрывают программу только: пункт «Выход» / Esc на первом экране, Ctrl+C (130) и запуск без консоли
 # (RUNNER_NONINTERACTIVE=1, перенаправленный ввод) — после первой операции с её кодом возврата.
+# Проход сообщает главному циклу о «Выходе» и о показанном итоге через файл MENU_SIG (menu_signal), а не кодом
+# возврата: коды дочерних скриптов пробрасываются как есть и не должны совпадать со служебными.
 menu_pass() {
   trap 'pg_abort; tui_stop' EXIT
   trap 'pg_abort; tui_stop; printf "\n%s\n" "$(_t "Прервано." "Interrupted.")" >&2; exit 130' INT
@@ -1183,6 +1186,8 @@ menu_pass() {
   lic_menu_args
   if (( TUI )); then run_tui; else run_plain; fi
 }
+# menu_signal quit|shown — из прохода (подпроцесса) главному циклу: quit — закрыть программу, shown — итог уже подтверждён
+menu_signal() { [[ -n ${MENU_SIG:-} ]] && printf '%s' "$1" > "$MENU_SIG"; return 0; }
 # После прохода: Enter (или любая клавиша) — главное меню; закрывает программу только пункт «Выход»
 back_to_menu() {
   local k
@@ -1191,11 +1196,14 @@ back_to_menu() {
   return 0
 }
 INTERACTIVE=1; { [[ -t 0 && ${RUNNER_NONINTERACTIVE:-0} != 1 ]]; } || INTERACTIVE=0
+MENU_SIG=$(mktemp); trap 'pg_abort; tui_stop; rm -f "$MENU_SIG"' EXIT
 while :; do
+  : > "$MENU_SIG"
   rc=0; ( menu_pass ) || rc=$?
-  (( rc == 99 )) && exit 0
+  sig=$(<"$MENU_SIG")
+  [[ $sig == quit ]] && exit 0
   (( rc == 130 )) && exit 130
   (( INTERACTIVE )) || exit "$rc"
-  back_to_menu || exit 0
+  [[ $sig == shown ]] || back_to_menu || exit 0
   unset RUNNER_TOKEN RUNNER_API_TOKEN RUNNER_USER_PASSWORD
 done

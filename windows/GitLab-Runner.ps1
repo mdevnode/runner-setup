@@ -10,7 +10,7 @@
   Токен: -Token или RUNNER_TOKEN (при регистрации передаётся через окружение CI_SERVER_TOKEN, а не аргументом); пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
   -DockerSocket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
   -Repo: ссылка или group/project; из неё — сервер, имя и папка ~\git-runner\<group-project>\gitlab. Без -Token раннер проекта
-  создаётся через API (RUNNER_API_TOKEN: личный токен со scope create_runner, роль Maintainer) и получает свой glrt-токен.
+  создаётся через API (RUNNER_API_TOKEN: личный токен (PAT) со scope create_runner, роль Maintainer) и получает свой токен self-hosted раннера (glrt-...).
   Одноразового режима у GitLab Runner нет: чистую среду на каждое задание даёт executor docker.
   Без -ServiceUser служба работает от LocalSystem. В Docker-режиме executor: shell или docker (Linux-контейнеры).
 #>
@@ -55,7 +55,7 @@ switch ($Action) {
     'Install' {
         Assert-RunnerSpace 'gitlab' $Dir ($Mode -eq 'Docker') ([bool]$NoSpaceCheck)
         if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
-        $tags = Get-RunnerLabels -Plat 'gitlab' -Mode $Mode -User '' -ContainerOs $(if ($Mode -eq 'Docker') { 'Linux' } else { 'Windows' }); Write-RunnerLabels $tags   # обязательные теги GitLab
+        $tags = Get-RunnerLabels -Forge 'gitlab' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode; Write-RunnerLabels $tags   # обязательные теги GitLab
         $tokenGiven = [bool]$Token
         $env:RS_GITLAB_TAGS = $tags   # раннер, созданный через API, сразу получает теги (tag_list)
         try { $Token = Resolve-RegToken $Token 'gitlab' (Get-RegTarget 'gitlab' $ri $Url) $Name } finally { Remove-Item -Path Env:\RS_GITLAB_TAGS -ErrorAction SilentlyContinue }
@@ -66,8 +66,8 @@ switch ($Action) {
         $reg = @('register','--non-interactive','--url',$Url,'--executor',$Executor,'--description',$Name)
         if ($Executor -eq 'shell' -and $Mode -eq 'Native') { $reg += @('--shell','powershell') }
         if ($Executor -like 'docker*') { $reg += @('--docker-image',$Image) }
-        if (-not $Token.StartsWith('glrt-')) { $reg += @('--tag-list',$tags) }   # старый токен регистрации: теги задаются при регистрации
-        elseif ($tokenGiven) { Write-Warn "$(L 'Токен glrt-… создан в GitLab заранее: GitLab не принимает теги при регистрации. Добавьте их в настройках раннера в GitLab' 'The glrt-… token was created in GitLab beforehand: GitLab does not accept tags at registration. Add them in the runner settings in GitLab'): $tags" }
+        $reg += Get-GitLabTagArgs -Token $Token -Tags $tags   # старый токен регистрации: теги и задания без тегов
+        if ($Token.StartsWith('glrt-') -and $tokenGiven) { Write-Warn "$(L 'Токен glrt-... создан в GitLab заранее: GitLab не принимает теги при регистрации. Добавьте их в настройках раннера в GitLab' 'The glrt-... token was created in GitLab beforehand: GitLab does not accept tags at registration. Add them in the runner settings in GitLab'): $tags" }
         if ($Mode -eq 'Native') {
             if ($Executor -eq 'docker') { throw 'Для нативного режима используйте executor shell или docker-windows' }
             if ($Executor -eq 'docker-windows') { Assert-WinContainerLicense; Assert-Docker }   # нужен Docker Desktop в режиме Windows-контейнеров; без него — executor shell
@@ -94,7 +94,7 @@ switch ($Action) {
                 Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath '..\docker\gitlab-runner-windows\*') -Destination "$Dir\build" -Force
                 $garch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Invoke-Docker build -t gl-runner-win --build-arg "ARCH=$garch" "$Dir\build"
-                Write-EnvFile "$Dir\.env" @("CI_SERVER_URL=$Url","CI_SERVER_TOKEN=$Token","RUNNER_NAME=$Name")
+                Write-EnvFile "$Dir\.env" @("CI_SERVER_URL=$Url","CI_SERVER_TOKEN=$Token","RUNNER_NAME=$Name","RUNNER_TAGS=$tags")
                 [void](Invoke-NativeText { & docker rm -f $container })
                 Invoke-Docker run -d --name $container --restart unless-stopped --env-file "$Dir\.env" -v "$Dir\data:C:\data" gl-runner-win
                 Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"

@@ -64,7 +64,7 @@ switch ($Action) {
         $sec = @{ RUNNER_API_TOKEN = $api; T_PLAT = 'github'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode$(if ($api) { ', ephemeral' }))"
-        $Labels = Get-RunnerLabels -Plat 'github' -Mode $Mode -User $Labels -ContainerOs $ContainerOs; Write-RunnerLabels $Labels   # обязательные метки + свои
+        $Labels = Get-RunnerLabels -Forge 'github' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode -User $Labels; Write-RunnerLabels $Labels   # обязательные метки + свои
         $ver = Get-LatestGitHubTag 'actions/runner'
         if ($Mode -eq 'Native') {
             if (-not (Test-Path -Path "$Dir\config.cmd")) {
@@ -155,7 +155,7 @@ switch ($Action) {
                 try { $ok = Remove-ForgeRunner 'github' $s.T_SERVER $s.T_PATH $s.R_NAME } finally { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue }
             }
             if ($ok) { Write-Step (L 'Регистрация снята' 'Registration removed') }
-            else { Write-Warn (L 'Регистрацию не удалось снять через API: удалите раннер в Settings → Actions → Runners (одноразовые офлайн-раннеры GitHub удаляет сам через сутки)' 'Could not remove the registration via the API: delete the runner in Settings → Actions → Runners (GitHub removes offline ephemeral runners itself after a day)') }
+            else { Write-Warn (L 'Регистрацию не удалось снять через API: удалите раннер в Settings -> Actions -> Runners (одноразовые офлайн-раннеры GitHub удаляет сам через сутки)' 'Could not remove the registration via the API: delete the runner in Settings -> Actions -> Runners (GitHub removes offline ephemeral runners itself after a day)') }
             Write-Step (L 'Раннер удалён' 'Runner removed')
             Remove-RunnerDir $Dir ([bool]$Purge)
             return
@@ -169,7 +169,7 @@ switch ($Action) {
             if ($tg.Path -and (Get-ForgeAuthKind 'github' $tg.Server)) { $Token = Get-ForgeRegToken 'github' $tg.Server $tg.Path $Name 'remove-token' }
             if (-not $Token) {
                 if (-not $Local) { throw (L 'Нужен -Token (remove-токен) или -Url/-Repo с личным токеном (PAT) / входом gh (или -Local: удалить только на этой машине)' 'Need -Token (remove token) or -Url/-Repo with a personal access token (PAT) / gh login (or -Local: remove on this machine only)') }
-                Write-Warn (L 'Remove-токена нет: раннер удаляется только на этой машине, регистрацию удалите в Settings → Actions → Runners' 'No remove token: the runner is removed on this machine only; delete the registration in Settings → Actions → Runners')
+                Write-Warn (L 'Remove-токена нет: раннер удаляется только на этой машине, регистрацию удалите в Settings -> Actions -> Runners' 'No remove token: the runner is removed on this machine only; delete the registration in Settings -> Actions -> Runners')
             }
         }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
