@@ -3,8 +3,9 @@
 .EXAMPLE
   .\GitHub-Runner.ps1 -Action Install (-Repo OWNER/REPO|ССЫЛКА | -Url https://github.com/OWNER/REPO) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
         [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral] [-DockerSocket] [-ContainerOs Linux|Windows]
-  .\GitHub-Runner.ps1 -Action Remove [-Token REMOVE_TOKEN | -Repo ...] [-Dir PATH | -Folder NAME]
+  .\GitHub-Runner.ps1 -Action Remove [-Purge] [-Local] [-Token REMOVE_TOKEN | -Repo ...] [-Dir PATH | -Folder NAME]
 .NOTES
+  -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\github; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
   -Repo: ссылка или owner/repo; из неё — URL регистрации, имя раннера и папка ~\git-runner\<owner-repo>\github.
   Токен: -Token или RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
@@ -30,7 +31,10 @@ param(
     [string]$ServicePasswordFile = '',
     [switch]$Ephemeral,
     [switch]$DockerSocket,
-    [switch]$AcceptLicenses   # принимать условия лицензий (Docker Desktop, базовые образы Windows-контейнеров) без вопроса
+    [switch]$AcceptLicenses,   # принимать условия лицензий (Docker Desktop, базовые образы Windows-контейнеров) без вопроса
+    [switch]$Purge,
+    [switch]$Local,
+    [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
 $script:LicAuto = [bool]$AcceptLicenses
@@ -47,6 +51,7 @@ $task = "github-runner-eph-$id"
 
 switch ($Action) {
     'Install' {
+        Assert-RunnerSpace 'github' $Dir ($Mode -eq 'Docker') ([bool]$NoSpaceCheck)
         if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
         if (-not $Url) { throw 'Нужен -Url или -Repo' }
         $tg = Get-RegTarget 'github' $ri $Url
@@ -150,26 +155,36 @@ switch ($Action) {
             }
             if ($ok) { Write-Step (L 'Регистрация снята' 'Registration removed') }
             else { Write-Warn (L 'Регистрацию не удалось снять через API: удалите раннер в Settings → Actions → Runners (одноразовые офлайн-раннеры GitHub удаляет сам через сутки)' 'Could not remove the registration via the API: delete the runner in Settings → Actions → Runners (GitHub removes offline ephemeral runners itself after a day)') }
-            Write-Step "Раннер удалён (каталог $Dir оставлен)"
+            Write-Step (L 'Раннер удалён' 'Runner removed')
+            Remove-RunnerDir $Dir ([bool]$Purge)
             return
         }
         if (-not $Token) {   # remove-токен: задан или через API / gh
+            $rf = Join-Path -Path $Dir -ChildPath '.runner'
+            if (-not $Url -and (Test-Path -LiteralPath $rf)) {   # адрес и имя — из регистрации раннера
+                try { $rj = Get-Content -LiteralPath $rf -Raw -Encoding UTF8 | ConvertFrom-Json; $Url = $rj.gitHubUrl; if (-not $PSBoundParameters.ContainsKey('Name') -and $rj.agentName) { $Name = $rj.agentName } } catch { }
+            }
             $tg = Get-RegTarget 'github' $ri $Url
             if ($tg.Path -and (Get-ForgeAuthKind 'github' $tg.Server)) { $Token = Get-ForgeRegToken 'github' $tg.Server $tg.Path $Name 'remove-token' }
-            if (-not $Token) { throw (L 'Нужен -Token (remove-токен) или -Url/-Repo с токеном API / входом gh' 'Need -Token (remove token) or -Url/-Repo with an API token / gh login') }
+            if (-not $Token) {
+                if (-not $Local) { throw (L 'Нужен -Token (remove-токен) или -Url/-Repo с токеном API / входом gh (или -Local: удалить только на этой машине)' 'Need -Token (remove token) or -Url/-Repo with an API token / gh login (or -Local: remove on this machine only)') }
+                Write-Warn (L 'Remove-токена нет: раннер удаляется только на этой машине, регистрацию удалите в Settings → Actions → Runners' 'No remove token: the runner is removed on this machine only; delete the registration in Settings → Actions → Runners')
+            }
         }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
             $c = Get-Marker $Dir 'CONTAINER'
             if (Test-DockerReady) {
                 $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
-                try { docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner $c ./config.sh remove } finally { Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
+                if ($Token) { try { docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner $c ./config.sh remove } finally { Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue } }
                 docker rm -f $c | Out-Null
             } else { Write-Warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе" }
-        } else {
+        } elseif ($Token) {
             Push-Location -Path $Dir
             $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
             try { & .\config.cmd remove } finally { Pop-Location; Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
-        }
-        Write-Step "Раннер удалён (каталог $Dir оставлен)"
+            Remove-RunnerServicesUnder $Dir
+        } else { Remove-RunnerServicesUnder $Dir }
+        Write-Step (L 'Раннер удалён' 'Runner removed')
+        Remove-RunnerDir $Dir ([bool]$Purge)
     }
 }

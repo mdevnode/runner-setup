@@ -238,6 +238,7 @@ detect_arch() {
 
 APT_UPDATED=0
 pkg_install() {
+  pkg_watch "$@"
   if   command -v apt-get >/dev/null; then
     if [[ $APT_UPDATED -eq 0 ]]; then run apt-get update -y && APT_UPDATED=1; fi   # индекс обновляем один раз за запуск
     run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
@@ -359,8 +360,13 @@ ensure_docker() {
   fi
 }
 
-# Маркер установки: режим и имя контейнера, нужны для remove
-write_marker() { printf 'MODE=%s\nCONTAINER=%s\nEPHEMERAL=%s\n' "$1" "${2:-}" "${3:-}" > "$RUNNER_DIR/.runner-setup"; chown "$RUNNER_USER": "$RUNNER_DIR/.runner-setup"; }
+# Маркер установки: режим, имя контейнера и площадка (нужны для remove и списка раннеров); запись в реестре раннеров
+write_marker() {
+  local plat; plat=$(basename "$0" -runner.sh)
+  printf 'MODE=%s\nCONTAINER=%s\nEPHEMERAL=%s\nPLATFORM=%s\nUSER=%s\n' "$1" "${2:-}" "${3:-}" "$plat" "$RUNNER_USER" > "$RUNNER_DIR/.runner-setup"
+  chown "$RUNNER_USER": "$RUNNER_DIR/.runner-setup"
+  registry_add "$plat" "$RUNNER_USER" "$BASE_DIR"
+}
 marker_get()   { sed -n "s/^$1=//p" "$RUNNER_DIR/.runner-setup" 2>/dev/null | head -n1; }
 
 # Безопасно записать env-файл (0600) для docker
@@ -373,8 +379,17 @@ sha256_check() {
 }
 # Кэш инструментов из prepare-env.sh (AGENT_TOOLSDIRECTORY в /etc/environment) — в .env раннера GitHub,
 # чтобы setup-python/node/java/go находили заранее установленные версии. toolcache_env ПУТЬ_К_.env
+# Если инструменты поставлены только для пользователя раннера (prepare-env.sh --scope user), берутся его переменные
+# (~/.config/runner-setup/environment) и ~/.local/bin добавляется в начало .path раннера.
 toolcache_env() {
-  local t k; t=$(sed -n 's/^AGENT_TOOLSDIRECTORY=//p' /etc/environment 2>/dev/null | tail -n1)
+  local t k h uenv; h=$(user_home "${RUNNER_USER:-}"); uenv=${h:+$h/.config/runner-setup/environment}
+  t=$(sed -n 's/^AGENT_TOOLSDIRECTORY=//p' ${uenv:+"$uenv"} /etc/environment 2>/dev/null | head -n1)
+  if [[ -n $uenv && -f $uenv ]]; then
+    while IFS='=' read -r k _; do [[ $k =~ ^[A-Z_][A-Z0-9_]*$ ]] && ! grep -q "^$k=" "$1" 2>/dev/null && grep -m1 "^$k=" "$uenv" >> "$1"; done < "$uenv"
+    local p; p=$(dirname "$1")/.path
+    if [[ -d $h/.local/bin && -f $p ]] && ! grep -q "$h/.local/bin" "$p"; then sed -i "1s|^|$h/.local/bin:|" "$p"; fi
+    log "$(_l 'Переменные инструментов пользователя' 'User tool variables'): $uenv"
+  fi
   [[ -n $t && -d $t ]] || return 0
   for k in AGENT_TOOLSDIRECTORY RUNNER_TOOL_CACHE; do grep -q "^$k=" "$1" 2>/dev/null || echo "$k=$t" >> "$1"; done
   log "$(_l 'Кэш инструментов для задач' 'Tool cache for jobs'): $t"
@@ -538,4 +553,158 @@ setup_runner_user() { # $1 пользователь
     log "Пароль не задан: проверен только вход через sudo -u (для сервисных пользователей этого достаточно)"
   fi
   unset USER_PASSWORD
+}
+
+# ---------- состояние runner-setup: реестр раннеров, журнал установленного (manifest), место на диске ----------
+# /var/lib/runner-setup/runners.tsv — площадка, пользователь, каталог раннера (BASE_DIR) по одному на строку.
+# /var/lib/runner-setup/manifest-all.tsv (для всех пользователей) или manifest-user-ИМЯ.tsv (для одного пользователя):
+#   pkg<TAB>пакет        — пакет, которого не было до установки (удаляется пакетным менеджером)
+#   path<TAB>путь        — файл или каталог, созданный скриптом (не принадлежит пакету)
+#   env<TAB>ключ<TAB>файл — строка КЛЮЧ=… в файле окружения (/etc/environment или файл пользователя)
+#   block<TAB>файл       — блок «# >>> runner-setup >>> … # <<< runner-setup <<<» в ~/.profile, ~/.bashrc
+RS_STATE=${RS_STATE:-/var/lib/runner-setup}
+RS_SIZES=${RS_SIZES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/data/sizes.tsv}
+registry_add() { # площадка пользователь каталог
+  mkdir -p "$RS_STATE"; touch "$RS_STATE/runners.tsv"
+  grep -qxF "$1"$'\t'"$2"$'\t'"$3" "$RS_STATE/runners.tsv" || printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$RS_STATE/runners.tsv"
+}
+registry_del() { # каталог
+  [[ -f $RS_STATE/runners.tsv ]] || return 0
+  awk -F'\t' -v d="$1" '$3 != d' "$RS_STATE/runners.tsv" > "$RS_STATE/runners.tsv.new" && mv "$RS_STATE/runners.tsv.new" "$RS_STATE/runners.tsv"
+}
+# Площадка раннера по каталогу: из маркера, а у старых маркеров — по файлам и имени контейнера
+runner_platform() { # BASE_DIR
+  local b=$1 m p c
+  for m in "$b/.runner-setup" "$b/docker/.runner-setup"; do
+    [[ -f $m ]] || continue
+    p=$(sed -n 's/^PLATFORM=//p' "$m" | head -n1); [[ -n $p ]] && { echo "$p"; return; }
+    c=$(sed -n 's/^CONTAINER=//p' "$m" | head -n1)
+    case $c in github-runner-*) echo github; return ;; gitlab-runner-*) echo gitlab; return ;; gitea-runner-*) echo gitea; return ;; esac
+  done
+  case $b in */git-runner/*/github|*/git-runner/*/gitlab|*/git-runner/*/gitea) echo "${b##*/}"; return ;; esac
+  if [[ -f $b/config.sh || -f $b/run.sh ]]; then echo github
+  elif [[ -f $b/config/config.toml ]]; then echo gitlab
+  elif [[ -f $b/config.yaml || -f $b/.runner ]]; then echo gitea
+  else echo unknown; fi
+}
+# Все установленные раннеры: «площадка|пользователь|каталог|аргументы для remove|режим».
+# Источники: реестр и поиск маркеров в ~/runner и ~/git-runner/*/* всех пользователей (раннеры, поставленные до реестра).
+runners_scan() {
+  local seen=' ' u home b plat user args mode m
+  {
+    [[ -f $RS_STATE/runners.tsv ]] && cut -f2,3 "$RS_STATE/runners.tsv"
+    while IFS=: read -r u _ _ _ _ home _; do
+      [[ -n $home && -d $home ]] || continue
+      for b in "$home/runner" "$home"/git-runner/*/*; do printf '%s\t%s\n' "$u" "$b"; done
+    done < <(getent passwd)
+  } | while IFS=$'\t' read -r user b; do
+    [[ $seen == *" $b "* ]] && continue
+    m=$b/.runner-setup; [[ -f $m ]] || m=$b/docker/.runner-setup; [[ -f $m ]] || continue
+    seen+="$b "
+    plat=$(runner_platform "$b"); mode=$(sed -n 's/^MODE=//p' "$m" | head -n1)
+    u=$(sed -n 's/^USER=//p' "$m" | head -n1); [[ -n $u ]] && user=$u
+    home=$(user_home "$user")
+    if [[ $b == "$home/runner" ]]; then args=""
+    elif [[ $b == "$home/git-runner/"*/"$plat" ]]; then args="--folder ${b#"$home/git-runner/"}"; args=${args%/*}
+    else args="--dir $b"; fi
+    printf '%s|%s|%s|%s|%s\n' "$plat" "$user" "$b" "$args" "${mode:-native}"
+  done
+}
+
+MANIFEST=''
+manifest_init() { mkdir -p "$RS_STATE"; chmod 755 "$RS_STATE"; MANIFEST=$RS_STATE/manifest-$1.tsv; touch "$MANIFEST"; }
+manifest_add() { # тип поле [поле]
+  [[ -n $MANIFEST ]] || return 0
+  local l; l=$(IFS=$'\t'; printf '%s' "$*")
+  grep -qxF "$l" "$MANIFEST" 2>/dev/null || printf '%s\n' "$l" >> "$MANIFEST"
+}
+# Пакет установлен? Владелец пути — пакет?
+pkg_installed() {
+  if   command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'
+  elif command -v rpm >/dev/null 2>&1;        then rpm -q "$1" >/dev/null 2>&1
+  elif command -v pacman >/dev/null 2>&1;     then pacman -Q "$1" >/dev/null 2>&1
+  elif command -v apk >/dev/null 2>&1;        then apk info -e "$1" >/dev/null 2>&1
+  else return 1; fi
+}
+pkg_owned() {
+  if   command -v dpkg >/dev/null 2>&1;   then dpkg -S "$1" >/dev/null 2>&1
+  elif command -v rpm >/dev/null 2>&1;    then rpm -qf "$1" >/dev/null 2>&1
+  elif command -v pacman >/dev/null 2>&1; then pacman -Qo "$1" >/dev/null 2>&1
+  else return 1; fi
+}
+# Пакеты, которых не было до установки: запоминаются здесь, в журнал попадают те, что в конце установлены
+PKG_NEW=()
+pkg_watch() { local p; for p in "$@"; do [[ $p == -* || $p == */* ]] && continue; pkg_installed "$p" || PKG_NEW+=("$p"); done; return 0; }
+# Снимок каталогов до установки и разница после: новые пути (не из пакетов) — в журнал
+SNAP_DIRS=() SNAP_FILE=''
+_snap_list() { local d; for d in "$@"; do if [[ -d $d ]]; then find "$d" -mindepth 1 -maxdepth 1 2>/dev/null || true; fi; done | sort -u; }
+snap_take() { # каталоги...
+  SNAP_DIRS=("$@"); SNAP_FILE=$(mktemp "${TMPDIR:-/tmp}/rs-snap.XXXXXX")
+  _snap_list "$@" > "$SNAP_FILE"
+}
+snap_record() {
+  [[ -n $SNAP_FILE && -n $MANIFEST ]] || return 0
+  local p
+  _snap_list "${SNAP_DIRS[@]}" | comm -13 "$SNAP_FILE" - | while IFS= read -r p; do pkg_owned "$p" || manifest_add path "$p"; done
+  for p in "${PKG_NEW[@]}"; do if pkg_installed "$p"; then manifest_add pkg "$p"; fi; done
+  rm -f "$SNAP_FILE"; SNAP_FILE=''
+}
+
+# Место на диске: space_add ПУТЬ МБ — добавить потребность на раздел, где будет ПУТЬ; space_report — таблица и код 1 при нехватке.
+declare -A SPACE_NEED=() SPACE_FREE=()
+_mount_of() { # ближайший существующий родитель → «точка_монтирования свободно_МБ»
+  local p=$1; while [[ ! -e $p && $p != / ]]; do p=$(dirname "$p"); done
+  df -Pk "$p" 2>/dev/null | awk 'NR==2 {printf "%s %d %d\n", $6, $4/1024, $2/1024}'
+}
+# Запас: на каждом разделе всегда остаётся RS_RESERVE_PCT % его объёма (по умолчанию 5)
+RS_RESERVE_PCT=${RS_RESERVE_PCT:-5}
+declare -A SPACE_TOTAL=()
+space_add() {
+  (( ${2:-0} > 0 )) || return 0
+  local m f t; read -r m f t < <(_mount_of "$1"); [[ -n $m ]] || return 0
+  SPACE_NEED[$m]=$(( ${SPACE_NEED[$m]:-0} + $2 )); SPACE_FREE[$m]=$f; SPACE_TOTAL[$m]=${t:-0}
+}
+# Размер компонента из data/sizes.tsv: size_of КЛЮЧ [число_версий] → МБ (0 — нет данных)
+size_of() {
+  [[ -f $RS_SIZES ]] || { echo 0; return; }
+  awk -F'\t' -v k="${1,,}" -v n="${2:-0}" '$1 == k { b = ($2 == "-" ? 0 : $2); printf "%d\n", b + n * $4; f = 1; exit } END { if (!f) print 0 }' "$RS_SIZES"
+}
+size_check() { [[ -f $RS_SIZES ]] && awk -F'\t' -v k="${1,,}" '$1 == k { print $6; exit }' "$RS_SIZES"; }
+size_where() { [[ -f $RS_SIZES ]] && awk -F'\t' -v k="${1,,}" '$1 == k { print $5; exit }' "$RS_SIZES"; }
+_mb() { local m=$1; if (( m >= 1024 )); then printf '%d.%d %s' $((m/1024)) $(( (m%1024)*10/1024 )) "$(_l ГБ GB)"; else printf '%d %s' "$m" "$(_l МБ MB)"; fi; }
+SPACE_SHORT=0
+space_report() {
+  local m need free st rc=0 res
+  SPACE_SHORT=0
+  printf '%s%s%s\n' "$C_H" "$(_l 'Место на диске (оценка)' 'Disk space (estimate)')" "$C_0"
+  for m in "${!SPACE_NEED[@]}"; do
+    res=$(( ${SPACE_TOTAL[$m]:-0} * RS_RESERVE_PCT / 100 )); need=$(( SPACE_NEED[$m] + res )); free=${SPACE_FREE[$m]:-0}
+    if (( need > free )); then st="${C_R}$(_l 'НЕ ХВАТАЕТ' 'NOT ENOUGH') $(_mb $(( need - free )))${C_0}"; rc=1; SPACE_SHORT=1
+    else st="${C_G}OK${C_0}"; fi
+    printf '  %s  %s %s (+%s%% %s %s) · %s %s · %s\n' "$(_pad "$m" 20)" "$(_l нужно need)" "$(_mb "${SPACE_NEED[$m]}")" "$RS_RESERVE_PCT" "$(_l запас reserve)" "$(_mb "$res")" "$(_l свободно free)" "$(_mb "$free")" "$st"
+    _ev msg "$(_l 'Место' 'Space') $m: $(_l нужно need) $(_mb "$need"), $(_l свободно free) $(_mb "$free")"
+  done
+  return $rc
+}
+
+# После remove с --purge: удалить каталог раннера, пустые родительские каталоги ~/git-runner/ИМЯ и запись в реестре.
+PURGE=0 LOCAL=0
+runner_purge() {
+  if (( ! PURGE )); then log "$(_l "Каталог $BASE_DIR оставлен (удалить вместе с ним: --purge)" "Directory $BASE_DIR kept (to delete it too: --purge)")"; return 0; fi
+  local home; home=$(user_home "$RUNNER_USER")
+  case $BASE_DIR in /|/home|/root|/opt|/usr|/usr/*|/etc|/etc/*|/var|"$home"|"") die "$(_l "Отказ удалять каталог $BASE_DIR" "Refusing to delete $BASE_DIR")" ;; esac
+  rm -rf -- "$BASE_DIR"
+  [[ -n $home ]] && rmdir -- "$(dirname "$BASE_DIR")" "$home/git-runner" 2>/dev/null || true
+  registry_del "$BASE_DIR"
+  log "$(_l "Каталог удалён" "Directory deleted"): $BASE_DIR"
+}
+# Перед установкой раннера: хватит ли места под раннер и рабочий каталог (_work), в Docker-режиме — под образ.
+NO_SPACE_CHECK=0
+runner_space_check() { # площадка
+  space_add "$BASE_DIR" $(( $(size_of "runner-$1") + $(size_of runner-work) ))
+  [[ ${MODE:-native} == docker ]] && space_add "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)" "$(size_of runner-docker)"
+  space_report && return 0
+  (( NO_SPACE_CHECK )) && { warn "$(_l "Места может не хватить; проверка отключена (--no-space-check)" "There may not be enough space; the check is disabled (--no-space-check)")"; return 0; }
+  printf '%s[x]%s %s\n' "$C_R" "$C_0" "$(_l "Недостаточно места на диске для раннера. Освободите место или запустите с --no-space-check" "Not enough disk space for the runner. Free some space or run with --no-space-check")" >&2
+  _ev err "$(_l "Недостаточно места на диске" "Not enough disk space")"; exit 5
 }

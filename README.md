@@ -9,6 +9,7 @@
 | Gitea / Forgejo (act_runner) | `gitea-runner.sh` | `Gitea-Runner.ps1` | systemd / задача планировщика |
 | Меню (в корне репозитория) | `menu-linux.sh` | `menu-windows.cmd` | выбирает и запускает нужный скрипт из `linux/` или `windows/` |
 | Подготовка среды | `prepare-env.sh [--full\|флаги]` | `Prepare-Env.ps1 [-Full\|флаги]` | набор инструментов, см. ниже |
+| Удаление | `uninstall.sh list\|runner\|all` | `Uninstall.ps1 -Action List\|Runner\|All` | всё, что поставил runner-setup, или раннеры по одному |
 
 Каждый скрипт принимает действие `install` / `remove`, сам скачивает последнюю версию раннера под вашу архитектуру (x64/arm64) и регистрирует его. Токен регистрации можно передать аргументом или переменной `RUNNER_TOKEN` (так он не попадёт в историю команд).
 
@@ -351,9 +352,52 @@ $env:RUNNER_TOKEN = 'XXXX'
 .\windows\Gitea-Runner.ps1  -Action Install -Url https://gitea.example.com
 ```
 
-Удаление: `remove` (Linux) / `-Action Remove` (Windows). Для GitHub нужен remove-токен — или `--repo`/`--url` с токеном API либо входом `gh`, тогда он получается сам.
+Удаление: `remove` (Linux) / `-Action Remove` (Windows), с каталогом — `--purge` / `-Purge`; всё сразу — `uninstall.sh` / `Uninstall.ps1` (см. «Удаление»). Для GitHub нужен remove-токен — или `--repo`/`--url` с токеном API либо входом `gh`, тогда он получается сам (адрес берётся и из файла `.runner`).
 
-Проверка разбора ссылок без сети: `bash tests/forge-parse.test.sh`. Проверка явных вызовов в PowerShell-скриптах: `pwsh -NoProfile -File tests/ps-explicit.test.ps1`. Карта файлов, флагов и точек входа — [docs/INDEX.md](docs/INDEX.md).
+Проверка разбора ссылок без сети: `bash tests/forge-parse.test.sh`. Таблица размеров, оценка места, журнал установки и поиск раннеров: `bash tests/state.test.sh`. Проверка явных вызовов в PowerShell-скриптах: `pwsh -NoProfile -File tests/ps-explicit.test.ps1`. Карта файлов, флагов и точек входа — [docs/INDEX.md](docs/INDEX.md).
+
+## Для кого ставить: все пользователи или один
+
+Инструменты ставятся либо **для всех пользователей** (по умолчанию), либо **только для одного** — в меню это вопрос после выбора инструментов (по умолчанию предлагается пользователь раннера).
+
+| | Все пользователи | Один пользователь |
+|---|---|---|
+| Linux | `/usr/local`, `/opt`, `/etc/profile.d`, `/etc/environment`, кэш `/opt/hostedtoolcache` | `~/.local` (bin, opt, share), `~/.config/runner-setup/{profile.d,environment}`, кэш `~/.local/opt/hostedtoolcache`; подключается блоком в `~/.profile` и `~/.bashrc`, раннеру GitHub — через `.env` и `.path` |
+| Windows | `C:\…` (vcpkg, Android, codeql …), `C:\hostedtoolcache\windows`, переменные и PATH машины | `%USERPROFILE%\runner-tools`, `%USERPROFILE%\hostedtoolcache\windows`, переменные и PATH этого пользователя (если он не вошёл, его раздел реестра подгружается на время установки) |
+| Флаги | `--scope all` | Linux `--scope user [--scope-user ИМЯ]`, Windows `-Scope User [-ScopeUser ИМЯ]` |
+
+Системные пакеты (apt/dnf/…, winget, choco) и службы (Docker, базы данных) ставятся для всей машины при любой области: пакетный менеджер у машины один.
+
+## Место на диске
+
+Перед установкой размер выбранных компонентов оценивается по [data/sizes.tsv](data/sizes.tsv) и сравнивается со свободным местом на каждом затронутом диске (системный, кэш инструментов, свои каталоги, `/var/lib/docker`, временный каталог, каталог раннера). Уже установленное в оценку не входит: инструмент найден в системе или версия уже лежит в кэше инструментов. **На каждом диске всегда остаётся 5% его объёма** сверх оценки (`RS_RESERVE_PCT`, по умолчанию 5).
+
+```
+Место на диске (оценка)
+  /                     нужно 6.7 ГБ (+5% запас 12.5 ГБ) · свободно 59.9 ГБ · OK
+```
+
+Если не хватает — установка не начинается (код выхода 5, в меню раннер тогда не ставится). `--estimate` / `-Estimate` — только показать оценку; `--no-space-check` / `-NoSpaceCheck` — предупредить и продолжить. В меню оценка показана в сводке перед запуском.
+
+## Удаление
+
+В меню: **«Удалить раннер»** показывает найденные раннеры (реестр runner-setup и поиск в `~/runner`, `~/git-runner/*/*` всех пользователей), **«Удалить всё, что поставил runner-setup»** — раннеры, инструменты, переменные и служебные файлы. Перед удалением всегда показан список того, что будет удалено, и нужно подтверждение.
+
+```bash
+sudo ./linux/uninstall.sh list                       # раннеры и журналы установки
+sudo ./linux/uninstall.sh runner 2                   # раннер №2 из list (или путь к каталогу); --keep-dir — каталог оставить
+sudo ./linux/uninstall.sh all --dry-run              # что будет удалено
+sudo ./linux/uninstall.sh all                        # всё; --keep-packages, --keep-runners, --keep-logs, --scope user --scope-user ИМЯ
+```
+```powershell
+.\windows\Uninstall.ps1 -Action List
+.\windows\Uninstall.ps1 -Action Runner -Target 2
+.\windows\Uninstall.ps1 -Action All -DryRun
+```
+
+Что удаляется «всё»: раннеры (служба/задача/контейнер, регистрация, каталог), пакеты, которых **не было до установки** (журнал `/var/lib/runner-setup/manifest-*.tsv`, `%ProgramData%\runner-setup\state\manifest-*.tsv`), созданные файлы и каталоги, переменные окружения и записи PATH, блок в `~/.profile`, `/etc/runner-setup`, `/usr/local/lib/runner-setup`, `%ProgramData%\runner-setup`, логи. Журнал ведётся с этой версии: то, что ставилось раньше, удаляется только как раннеры. Регистрацию GitHub без remove-токена (`RUNNER_TOKEN`, `RUNNER_API_TOKEN`, вход `gh`) снять нельзя — тогда раннер удаляется только на машине (`--local` / `-Local`), а регистрацию удалите в Settings → Actions → Runners.
+
+Скрипты раннеров: `remove --purge` / `-Action Remove -Purge` удаляет и каталог раннера, `--local` / `-Local` — без remove-токена.
 
 ## Логи установки
 
