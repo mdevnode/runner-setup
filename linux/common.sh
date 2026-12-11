@@ -11,9 +11,12 @@ _l() { [[ ${MENU_LANG:-ru} == en ]] && printf '%s' "$2" || printf '%s' "$1"; }
 if [[ -t 1 ]]; then C_B=$'\033[1;34m' C_Y=$'\033[1;33m' C_R=$'\033[1;31m' C_G=$'\033[1;32m' C_D=$'\033[2m' C_H=$'\033[1m' C_0=$'\033[0m'
 else C_B='' C_Y='' C_R='' C_G='' C_D='' C_H='' C_0=''; fi
 _IND=''   # отступ сообщений внутри шага установки
+# лицензионные соглашения сторонних компаний (каталог и вопрос на шаге)
+source "$(dirname "${BASH_SOURCE[0]}")/licenses.sh"
 
 # События для экрана хода установки в меню (TUI): если задан RS_EVENTS, в этот файл пишутся строки «тип<TAB>поля».
 # plan N ЛОГ · logfile ЛОГ · step n Заголовок · done n состояние секунды · cmd команда · res код секунды · msg/warn/err текст
+# ask ID (ждём ответ о лицензии в RS_ASK/ID.ans) · lic ID y|n текст
 _ev() { [[ -n ${RS_EVENTS:-} ]] || return 0; local IFS=$'\t' a=("$@"); a=("${a[@]//[$'\t\n']/ }"); printf '%s\n' "${a[*]}" >> "$RS_EVENTS" 2>/dev/null || true; }
 
 log()  { printf '%s%s[+]%s %s\n' "$_IND" "$C_B" "$C_0" "$*"; _ev msg "$*"; }
@@ -53,7 +56,7 @@ mask_cmd() {
 
 # Шаги установки: section ФЛАГ "Заголовок" — печатает «[n/N] Заголовок», если флаг включён.
 # ФЛАГ — имя переменной (NODE=1) или ключ ON[...] (on jdks). N считается по вызовам section в скрипте.
-SEC_N=0 SEC_TOTAL=0 SEC_CUR='' SEC_T0=0 SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0
+SEC_N=0 SEC_TOTAL=0 SEC_CUR='' SEC_T0=0 SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0 SEC_SKIP=0
 SUM_ROWS=()
 flag_on() { local v=${1^^}; [[ ${!v:-0} == 1 ]] && return 0; [[ ${ON[${1,,}]:-0} == 1 ]] 2>/dev/null; }
 plan_init() { # $1 — путь к скрипту с вызовами section
@@ -68,7 +71,8 @@ _sec_close() {
   [[ -n $SEC_CUR ]] || return 0
   local st
   # ошибка, после которой сработал запасной вариант (pkg_install a || pkg_install b), — предупреждение
-  if   (( SEC_FAIL && ! SEC_OK )); then st=fail
+  if   (( SEC_SKIP ));     then st=skipped
+  elif (( SEC_FAIL && ! SEC_OK )); then st=fail
   elif (( SEC_FAIL || SEC_WARN )); then st=warn
   elif (( SEC_OK ));      then st=ok
   elif (( SEC_PRESENT )); then st=present
@@ -80,10 +84,18 @@ _sec_close() {
 section() { # section ФЛАГ "Заголовок"
   flag_on "$1" || return 1
   _sec_close
-  SEC_N=$((SEC_N+1)); SEC_CUR=${2:-$1}; SEC_FLAG=$1; SEC_LOG=''; SEC_T0=$(date +%s); SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0
+  SEC_N=$((SEC_N+1)); SEC_CUR=${2:-$1}; SEC_FLAG=$1; SEC_LOG=''; SEC_T0=$(date +%s); SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0 SEC_SKIP=0
   printf '\n%s[%d/%d]%s %s%s%s\n' "$C_B" "$SEC_N" "$SEC_TOTAL" "$C_0" "$C_H" "$SEC_CUR" "$C_0"
   _ev step "$SEC_N" "$SEC_CUR"
   _IND='  '
+  # условия сторонних компаний, без которых шаг не выполняется (каталог — linux/licenses.sh)
+  local id; lic_for_flag "$1"
+  for id in "${LIC_SEC[@]}"; do
+    lic_ask "$id" && continue
+    printf '  %s[-]%s %s\n' "$C_Y" "$C_0" "$(_l 'пропущено: условия лицензии не приняты' 'skipped: license terms not accepted')"
+    SEC_SKIP=1; return 1
+  done
+  return 0
 }
 # present КОМАНДА|/ПУТЬ ... — уже установлено (хотя бы одно найдено): печатает это и возвращает 0
 present() {
@@ -199,12 +211,14 @@ summary() {
       present) lbl=$(_l 'уже было' 'already present');   c=$C_D; pr=$((pr+1)) ;;
       warn)    lbl=$(_l 'с предупреждениями' 'with warnings'); c=$C_Y; wr=$((wr+1)) ;;
       fail)    lbl=$(_l 'ошибка' 'failed');               c=$C_R; fl=$((fl+1)) ;;
+      skipped) lbl=$(_l 'пропущено' 'skipped');            c=$C_Y ;;
     esac
     printf '  %3s  %s %s%s%s %s\n' "$n" "$(_pad "$t" 44)" "$c" "$(_pad "$lbl" 18)" "$C_0" "$(_dur "$d")"
   done
   printf '  %s: %d · %s: %d · %s: %d · %s: %d · %s: %d\n' \
     "$(_l 'установлено' 'installed')" "$ok" "$(_l 'уже было' 'present')" "$pr" "$(_l 'с предупреждениями' 'warnings')" "$wr" \
-    "$(_l 'ошибки' 'failed')" "$fl" "$(_l 'пропущено' 'skipped')" $(( SEC_TOTAL - ${#SUM_ROWS[@]} ))
+    "$(_l 'ошибки' 'failed')" "$fl" "$(_l 'пропущено' 'skipped')" $(( SEC_TOTAL - ok - pr - wr - fl ))
+  lic_summary
   printf '  %s%s %s%s\n' "$C_D" "$(_l 'Полный лог:' 'Full log:')" "$RS_LOG" "$C_0"
   [[ -d ${RS_LOG%.log} ]] && printf '  %s%s %s%s\n' "$C_D" "$(_l 'Логи по шагам:' 'Per-step logs:')" "${RS_LOG%.log}" "$C_0"
   SUM_ROWS=()
@@ -229,7 +243,9 @@ pkg_install() {
     run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
   elif command -v dnf     >/dev/null; then run dnf install -y "$@"
   elif command -v yum     >/dev/null; then run yum install -y "$@"
-  elif command -v zypper  >/dev/null; then run zypper --non-interactive install --auto-agree-with-licenses "$@"
+  elif command -v zypper  >/dev/null; then
+    # согласие с лицензиями пакетов — только если пользователь его дал (linux/licenses.sh)
+    if lic_ask zypper; then run zypper --non-interactive install --auto-agree-with-licenses "$@"; else run zypper --non-interactive install "$@"; fi
   elif command -v pacman  >/dev/null; then run pacman -Sy --needed --noconfirm "$@"
   elif command -v apk     >/dev/null; then run apk add --no-cache "$@"
   else die "Не найден поддерживаемый пакетный менеджер"; fi

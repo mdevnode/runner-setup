@@ -34,7 +34,7 @@
 | Terraform | `--terraform` / `-Terraform` | последний Terraform |
 | AWS CLI | `--aws` / `-Aws` | AWS CLI v2 |
 | Azure CLI | `--azure` / `-Azure` | Azure CLI (Linux не-apt: в venv `/opt/azure-cli`) |
-| Android SDK | `--android` / `-Android` | cmdline-tools, platform-tools, build-tools 34.0.0, платформа android-34, принятые лицензии; ставит JDK 17, если Java нет. `ANDROID_HOME`: `/opt/android-sdk` (Linux, только x86_64) / `C:\Android\sdk`. Для systemd-раннера добавьте переменные из `/etc/profile.d/android-sdk.sh` в окружение сервиса |
+| Android SDK | `--android` / `-Android` | cmdline-tools, platform-tools, build-tools 34.0.0, платформа android-34; лицензии sdkmanager принимаются только с вашего согласия (см. «Лицензионные соглашения»); ставит JDK 17, если Java нет. `ANDROID_HOME`: `/opt/android-sdk` (Linux, только x86_64) / `C:\Android\sdk`. Для systemd-раннера добавьте переменные из `/etc/profile.d/android-sdk.sh` в окружение сервиса |
 | Chrome | `--chrome` / `-Chrome` | Google Chrome (Linux: x86_64 через deb/rpm, на других архитектурах — Chromium) |
 | Firefox | `--firefox` / `-Firefox` | Firefox (Linux: официальный архив Mozilla в `/opt/firefox`) |
 | GitHub CLI | `--gh` / `-Gh` | `gh` |
@@ -95,7 +95,7 @@
 | Redis, MongoDB, RabbitMQ | `--redis`, `--mongodb`, `--rabbitmq` (только Linux) | службы отключены (MongoDB на Windows — в `-Databases`) |
 | Документация | `--docs` / `-Docs` | pandoc, graphviz, doxygen (+ protobuf, sphinx на Linux) |
 | LaTeX | `--latex` / `-Latex` | texlive (Linux) / MiKTeX (Windows) |
-| Windows SDK, Visual Studio | `-Windowssdk`, `-Vs` (только Windows) | Windows 10/11 SDK; Visual Studio 2022 Community с workload'ами (проверьте условия лицензии) |
+| Windows SDK, Visual Studio | `-Windowssdk`, `-Vs` (только Windows) | Windows 10/11 SDK; Visual Studio 2022 Community с workload'ами (условия лицензии спрашиваются при установке) |
 | SQL-инструменты, Cosmos DB | `-Sqltools`, `-Cosmosdb` (только Windows) | sqlcmd, SqlPackage, OLE DB, модуль SqlServer, mongosh; Cosmos DB Emulator |
 | Service Fabric | `-Servicefabric` (только Windows) | Runtime + SDK |
 | IE Driver | `-Iedriver` (только Windows) | IEDriverServer |
@@ -213,9 +213,30 @@
 
 Несколько раннеров на одной машине ставьте в разные каталоги: от `NAME` зависят имена сервиса или задачи (`gitlab-runner-NAME`, `act_runner-NAME`). В каталоге лежит файл `.runner-setup` с режимом установки: по нему `remove` понимает, что удалять (сервис или контейнер), поэтому при удалении указывайте тот же `--folder` (или `--dir`) и `--user`.
 
+## Лицензионные соглашения сторонних компаний
+
+Некоторые компоненты ставятся только после согласия с условиями другой компании. Скрипты не соглашаются за вас молча: перед установкой печатается отдельный блок «Лицензионные соглашения сторонних компаний» (§, пурпурный цвет), а на каждом таком шаге печатается строка `§ Лицензия: условия (производитель) — принята/отклонена` при любом режиме. Строка с результатом, ссылкой и способом согласия (`auto`, `user`, `noterm`) пишется в общий лог (`LICENSE ACCEPTED` / `LICENSE DECLINED`), а в конце итога есть таблица «Лицензионные соглашения».
+
+| Производитель | Условия | Где встречается |
+|---|---|---|
+| Google | Android SDK License Agreement (все лицензии `sdkmanager --licenses`) | `--android`, `--ndk`, `--androidextra` / `-Android`, `-Ndk`, `-Androidextra` |
+| Google | Google Chrome Terms of Service | `--chrome` / `-Chrome` |
+| Microsoft | Microsoft Edge license terms (и msedgedriver) | `--edge` / `-Edge` |
+| Anaconda Inc. | Anaconda Terms of Service (платно для организаций от 200 человек) | `--miniconda` / `-Miniconda` |
+| GitHub | CodeQL Terms and Conditions (закрытый код — по лицензии Code Security) | `--codeql` / `-Codeql` |
+| MongoDB Inc. | Server Side Public License v1 | `--mongodb` / `-Databases` (только MongoDB Server) |
+| SUSE / openSUSE | лицензии пакетов zypper (`--auto-agree-with-licenses`) | любой запуск на хосте с zypper |
+| Microsoft | соглашения пакетов и источника winget (`--accept-package-agreements`, `--accept-source-agreements`) | любой запуск `Prepare-Env.ps1` |
+| Microsoft | Visual Studio 2022 Build Tools / Community | `-BuildTools`, `-Vs` |
+| Docker Inc. | Docker Subscription Service Agreement (платно для компаний больше 250 человек или 10 млн долларов выручки) | `-Docker`, установка Docker Desktop из меню и скриптов раннеров |
+| Microsoft | Windows SDK, WinAppDriver, Cosmos DB Emulator, Service Fabric, .NET Framework Developer Pack, SqlPackage, OLE DB Driver | `-Windowssdk`, `-Winappdriver`, `-Cosmosdb`, `-Servicefabric`, `-Dotnet`, `-Sqltools` |
+| Microsoft | лицензия базовых образов Windows-контейнеров (servercore) | раннер в Windows-контейнере, executor `docker-windows` |
+
+**Как даётся согласие.** В меню на экране сводки есть отдельная галочка **«Автоматически принимать условия лицензий»** (клавиша `l`, по умолчанию выключена), без меню — флаг `--accept-licenses` (`prepare-env.sh`) / `-AcceptLicenses` (`Prepare-Env.ps1` и скрипты раннеров Windows). Если галочка выключена, установка останавливается на каждом шаге с такими условиями и спрашивает вас: в полноэкранном меню — окном с производителем, названием условий и ссылкой, в обычном терминале — вопросом `[y/N]`. Отклонённые условия означают, что компонент пропускается (в итоге — «пропущено»); для winget и zypper отклонение означает запуск без ключей согласия. Без терминала и без флага условия отклоняются. Chocolatey, rustup, Temurin и остальные открытые инструменты условий не принимают и в список не входят.
+
 ## Быстрый старт: меню
 
-В корне репозитория лежат два меню — `menu-linux.sh` и `menu-windows.cmd` (запускает внутренний `windows/menu.ps1`). Это мастер на весь экран терминала (очистка экрана, заголовок в рамке, полоса шагов, подсказки по клавишам): **Площадка → Пользователь → Инструменты → Токен → Запуск**. Все вопросы, включая выбор пользователя, пароль и токен, задаются **до** установки; на последнем шаге показывается сводка (токен и пароль скрыты), и тяжёлые операции начинаются только после подтверждения. Из сводки можно вернуться к любому шагу (`2` — пользователь и каталог, `3` — инструменты, `4` — токен), начать заново (`1`) или отменить (`0`); в полноэкранном режиме то же выбирается стрелками. Меню также умеет только подготовить окружение и удалить раннер.
+В корне репозитория лежат два меню — `menu-linux.sh` и `menu-windows.cmd` (запускает внутренний `windows/menu.ps1`). Это мастер на весь экран терминала (очистка экрана, заголовок в рамке, полоса шагов, подсказки по клавишам): **Площадка → Пользователь → Инструменты → Токен → Запуск**. Все вопросы, включая выбор пользователя, пароль и токен, задаются **до** установки; на последнем шаге показывается сводка (токен и пароль скрыты), и тяжёлые операции начинаются только после подтверждения. В сводке перечислены лицензии сторонних компаний, которые встретятся при установке, и галочка «Автоматически принимать условия лицензий» (`l`). Из сводки можно вернуться к любому шагу (`2` — пользователь и каталог, `3` — инструменты, `4` — токен), начать заново (`1`) или отменить (`0`); в полноэкранном режиме то же выбирается стрелками. Меню также умеет только подготовить окружение и удалить раннер.
 
 **Язык меню.** Перед первым шагом меню спрашивает язык: русский или English (на выбор влияют только тексты меню; сообщения самих скриптов установки остаются на русском). Вопрос можно пропустить, задав переменную `MENU_LANG=ru` или `MENU_LANG=en` (Linux: `sudo MENU_LANG=en ./menu-linux.sh`; Windows: `set MENU_LANG=en` перед `menu-windows.cmd`). Выбранный язык передаётся и в Linux-меню при запуске через WSL.
 
@@ -224,7 +245,7 @@
 В интерактивном терминале не меньше 60×20 меню работает как полноэкранное приложение: рамка, полоса шагов, списки со стрелками, чекбоксы, формы с полями и скрытым вводом, живой экран хода установки. Ничего дополнительно ставить не нужно, меню работает на «голом» хосте сразу после клонирования:
 
 - **Linux** (`linux/tui.sh`) — чистый bash и ANSI-последовательности (нужны только bash 4+ и `stty`, без dialog/whiptail/ncurses); отдельный экран терминала, после выхода прежнее содержимое терминала возвращается.
-- **Windows** (`windows/Tui.ps1`) — консольный API .NET (`[Console]`) в Windows PowerShell 5.1, без модулей; работает в conhost и Windows Terminal. Каждый этап установки запускается отдельным процессом `powershell.exe` в той же консоли, его вывод перенаправлен в файл. Вопросы, которые скрипты задали бы по ходу (например, «установить WSL для Docker Desktop?»), меню задаёт заранее; помощь с Docker Desktop (установка, запуск, переключение Linux/Windows-контейнеров) и WSL тоже идёт на экране хода.
+- **Windows** (`windows/Tui.ps1`) — консольный API .NET (`[Console]`) в Windows PowerShell 5.1, без модулей; работает в conhost и Windows Terminal. Каждый этап установки запускается отдельным процессом `powershell.exe` в той же консоли, его вывод перенаправлен в файл. Вопросы, которые скрипты задали бы по ходу (например, «установить WSL для Docker Desktop?»), меню задаёт заранее, а вопросы о лицензиях показывает окном прямо во время установки (этап ждёт ответа); помощь с Docker Desktop (установка, запуск, переключение Linux/Windows-контейнеров) и WSL тоже идёт на экране хода.
 
 Почему не один кроссплатформенный бинарник: его пришлось бы собирать, подписывать и скачивать на каждый хост, а антивирусы и политики Windows часто блокируют неподписанные исполняемые файлы. Скрипты же уже лежат в репозитории, читаются и проверяются глазами и не требуют ничего, кроме bash или PowerShell, которые есть на хосте.
 
@@ -304,7 +325,8 @@ menu-windows.cmd             # Windows: двойной клик или cmd, са
 ## Linux (нужен root)
 
 ```bash
-sudo ./linux/prepare-env.sh --full
+sudo ./linux/prepare-env.sh --full                     # на шагах с чужими лицензиями спросит согласие
+sudo ./linux/prepare-env.sh --android --accept-licenses   # без вопросов (CI, автоматизация)
 sudo ./linux/prepare-env.sh --python 3.8,3.10,3.12,3.13 --python-default 3.12 --node 22,24 --java 11,17,21
 sudo RUNNER_API_TOKEN=github_pat_XXXX ./linux/github-runner.sh install --repo owner/repo --ephemeral --mode docker
 sudo ./linux/github-runner.sh install --repo https://github.com/owner/repo      # токен — через gh (gh auth login)
@@ -317,7 +339,8 @@ sudo RUNNER_TOKEN=XXXX ./linux/gitea-runner.sh install --url https://gitea.examp
 ## Windows (PowerShell от администратора)
 
 ```powershell
-.\windows\Prepare-Env.ps1 -Full
+.\windows\Prepare-Env.ps1 -Full                    # на шагах с чужими лицензиями спросит согласие
+.\windows\Prepare-Env.ps1 -Android -AcceptLicenses  # без вопросов
 .\windows\Prepare-Env.ps1 -PythonVersion 3.8,3.10,3.12,3.13 -PythonDefault 3.12 -NodeVersion 22,24 -JavaVersion 11,17,21
 $env:RUNNER_API_TOKEN = 'github_pat_XXXX'
 .\windows\GitHub-Runner.ps1 -Action Install -Repo owner/repo -Ephemeral
@@ -346,7 +369,7 @@ $env:RUNNER_TOKEN = 'XXXX'
 
 **Как найти лог инструмента:** откройте папку `install-ДАТА` от нужного запуска (дата и время в имени) и файл с номером и названием шага из вывода `[n/N]`. Пример на Windows: `notepad "$env:TEMP\runner-setup\install-20261211-164814\29-Android.log"`; на Linux: `less /var/log/runner-setup/install-*/29-android.log`.
 
-**Если шаг долго идёт.** Каждая программа установки запускается отдельным дочерним процессом без доступа к клавиатуре: неожиданный вопрос (например, лицензия) получает конец ввода, а не ждёт вечно. Пока программа работает, раз в минуту (у `sdkmanager` — раз в 30 секунд) печатается `… идёт N мин · последняя строка: …`. `sdkmanager` принимает лицензии сам и снимается, если нет вывода 15 минут или прошло больше часа (код 124, причина — в логе). `Ctrl+C` останавливает текущую программу со всеми её дочерними процессами и выходит.
+**Если шаг долго идёт.** Каждая программа установки запускается отдельным дочерним процессом без доступа к клавиатуре: неожиданный вопрос (например, лицензия) получает конец ввода, а не ждёт вечно. Пока программа работает, раз в минуту (у `sdkmanager` — раз в 30 секунд) печатается `… идёт N мин · последняя строка: …`. `sdkmanager` получает ответы «y» на лицензии только после вашего согласия (или с `--accept-licenses`) и снимается, если нет вывода 15 минут или прошло больше часа (код 124, причина — в логе). `Ctrl+C` останавливает текущую программу со всеми её дочерними процессами и выходит.
 
 ## Примечания
 
