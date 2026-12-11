@@ -14,6 +14,7 @@ TUI_ON=0 TUI_APP="RUNNER SETUP" TUI_TITLE="" TUI_FOOT="" TUI_STEP=0 TUI_LANG=ru
 TUI_STEPS=() TUI_INFO=() BODY=()
 TUI_RESIZED=0 TUI_STTY=""
 TUI_CUR_ROW=0 TUI_CUR_COL=0   # где показать курсор после отрисовки (0 — скрыть)
+SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)   # кадры значка ожидания (tui_busy, экран хода установки)
 
 # Строка интерфейса на выбранном языке: _tt "по-русски" "English"
 _tt() { if [[ $TUI_LANG == en ]]; then printf '%s' "$2"; else printf '%s' "$1"; fi; }
@@ -51,6 +52,7 @@ tui_start() {
   return 0
 }
 tui_stop() {
+  tui_busy_stop
   (( TUI_ON )) || return 0
   TUI_ON=0
   printf '\e[0m\e[?25h\e[?1049l'
@@ -275,6 +277,43 @@ tui_msg() {
   return 0
 }
 
+# ── индикатор «идёт проверка» ──
+# tui_busy "Что делается" КОМАНДА [АРГУМЕНТЫ] — выполнить команду (функцию) в текущей оболочке, а пока она идёт,
+# крутить значок с подписью: в TUI — в правом нижнем углу рамки (строка подсказок), без TUI — строкой «⠋ подпись…».
+# Значок рисует фоновый подпроцесс прямо в /dev/tty (не в stdout: не держит каналы $(…)), ввод с клавиатуры
+# он не трогает; заканчивается вместе с командой, при выходе меню (tui_busy_stop в trap) и если меню снято.
+# Код возврата — код команды.
+TUI_BUSY_PID="" TUI_BUSY_ROW=0 TUI_BUSY_COL=0 TUI_BUSY_LEN=0
+tui_busy_start() {
+  tui_busy_stop
+  local txt="$1…" main=$$ w
+  [[ -w /dev/tty ]] || return 0
+  if (( TUI_ON )); then
+    w=$(( TUI_IW / 2 )); (( ${#txt} + 2 > w )) && txt="${txt:0:w-3}…"
+    TUI_BUSY_LEN=$(( ${#txt} + 4 )); TUI_BUSY_ROW=$(( TUI_H - 1 )); TUI_BUSY_COL=$(( TUI_W - TUI_BUSY_LEN ))
+  elif [[ -t 2 ]]; then TUI_BUSY_ROW=0
+  else return 0; fi
+  (
+    trap 'exit 0' TERM; trap '' INT
+    local i=0 row=$TUI_BUSY_ROW col=$TUI_BUSY_COL
+    while kill -0 "$main" 2>/dev/null; do
+      if (( row )); then printf '\e7\e[%d;%dH %s%s%s %s%s \e8' "$row" "$col" "$T_C$T_B" "${SPIN[i]}" "$T_0" "$T_DM$txt" "$T_0"
+      else printf '\r  %s%s%s %s\e[K' "$T_C" "${SPIN[i]}" "$T_0" "$txt"; fi
+      i=$(( (i + 1) % ${#SPIN[@]} )); sleep 0.12
+    done
+  ) </dev/null >/dev/tty 2>/dev/null &
+  TUI_BUSY_PID=$!
+  return 0
+}
+tui_busy_stop() {
+  [[ -n $TUI_BUSY_PID ]] || return 0
+  kill -TERM "$TUI_BUSY_PID" 2>/dev/null || true; wait "$TUI_BUSY_PID" 2>/dev/null || true; TUI_BUSY_PID=""
+  if (( TUI_BUSY_ROW )); then printf '\e7\e[%d;%dH%*s\e8' "$TUI_BUSY_ROW" "$TUI_BUSY_COL" "$TUI_BUSY_LEN" '' >/dev/tty 2>/dev/null
+  else printf '\r\e[K' >/dev/tty 2>/dev/null; fi
+  return 0
+}
+tui_busy() { local rc=0; tui_busy_start "$1"; shift; "$@" || rc=$?; tui_busy_stop; return "$rc"; }
+
 # ── форма ──
 # Поля задаются массивами одинаковой длины:
 #   FL — подпись, FT — тип (text | secret | name | bool | choice), FV — значение (bool: 1/0; choice: один из вариантов),
@@ -406,7 +445,6 @@ form_add() { FT+=("$1"); FL+=("$2"); FV+=("$3"); FR+=("${4:-0}"); FH+=("${5:-}")
 PG_PH=() PG_PS=() PG_PT=()     # этапы: заголовок, состояние (wait|run|ok|warn|fail), время
 PG_ROWS=() PG_RS=() PG_RT=()   # шаги текущего этапа: заголовок, состояние, время
 PG_OUT="" PG_EV="" PG_LOGS=() PG_FULL=0 PG_CMD="" PG_MSG=""
-SPIN=(⠋ ⠙ ⠹ ⠸ ⠼ ⠴ ⠦ ⠧ ⠇ ⠏)
 pg_init() { # $@ — заголовки этапов
   PG_PH=("$@"); PG_PS=(); PG_PT=(); local i; for i in "${!PG_PH[@]}"; do PG_PS[i]='wait'; PG_PT[i]=0; done
   PG_LOGS=(); PG_FULL=0

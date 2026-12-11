@@ -74,6 +74,7 @@ function Start-Tui {
     Get-TuiSize; $script:LastW = $script:W0; $script:LastH = $script:H0
 }
 function Stop-Tui {
+    Stop-TuiBusy
     if (-not $script:TuiOn) { return }
     $script:TuiOn = $false
     try { [Console]::ForegroundColor = $script:Fg0; [Console]::BackgroundColor = $script:Bg0 } catch { }
@@ -154,6 +155,65 @@ function Show-TuiFrame {
         [Console]::SetCursorPosition($script:CurCol, $top + $script:CurRow)
         try { [Console]::CursorVisible = $true } catch { }
     }
+}
+
+# ── индикатор «идёт проверка» ──
+# Invoke-TuiBusy 'Что делается' { команды } — выполнить блок, а пока он идёт, крутить значок с подписью: в TUI — в правом
+# нижнем углу рамки (строка подсказок), без TUI — в начале текущей строки консоли. Значок рисует отдельный поток
+# (свой runspace, создаётся один раз) через [Console]; клавиатуру он не читает, поэтому ввод и Ctrl+C работают как раньше.
+# Вывод блока возвращается вызывающему; переменные вызывающего блок читает, а присваивать должен через $script:.
+$script:BusyRs = $null; $script:BusyPs = $null; $script:BusyAr = $null; $script:BusySt = $null
+function Start-TuiBusy([string]$Text) {
+    Stop-TuiBusy
+    try { if ([Console]::IsOutputRedirected) { return } } catch { return }
+    $txt = "$Text…"
+    $st = [hashtable]::Synchronized(@{ Run = $true })
+    try {
+        if ($script:TuiOn) {
+            Get-TuiSize
+            $w = [int][Math]::Floor($script:IW / 2); if ($txt.Length + 2 -gt $w) { $txt = $txt.Substring(0, $w - 3) + '…' }
+            $top = 0; try { $top = [Console]::WindowTop } catch { }
+            $st.Len = $txt.Length + 4; $st.Row = $top + $script:TH - 2; $st.Col = $script:TW - 1 - $st.Len; $st.Fg = $script:Fg0
+        } else {
+            $st.Len = $txt.Length + 4; $st.Row = [Console]::CursorTop; $st.Col = 0; $st.Fg = [Console]::ForegroundColor
+        }
+    } catch { return }
+    $st.Text = $txt
+    if (-not $script:BusyRs) { $script:BusyRs = [runspacefactory]::CreateRunspace(); $script:BusyRs.Open() }
+    $ps = [PowerShell]::Create(); $ps.Runspace = $script:BusyRs
+    [void]$ps.AddScript({
+        param($st)
+        $f = '|/-\'; $i = 0
+        while ($st.Run) {
+            try {
+                $l = [Console]::CursorLeft; $t = [Console]::CursorTop
+                [Console]::SetCursorPosition($st.Col, $st.Row)
+                [Console]::Write(' '); [Console]::ForegroundColor = 'Cyan'; [Console]::Write([string]$f[$i % 4])
+                [Console]::ForegroundColor = 'DarkGray'; [Console]::Write(' ' + $st.Text + ' '); [Console]::ForegroundColor = $st.Fg
+                [Console]::SetCursorPosition($l, $t)
+            } catch { }
+            $i++
+            Start-Sleep -Milliseconds 120
+        }
+    }).AddArgument($st)
+    $script:BusyAr = $ps.BeginInvoke(); $script:BusyPs = $ps; $script:BusySt = $st
+}
+function Stop-TuiBusy {
+    if (-not $script:BusyPs) { return }
+    $st = $script:BusySt; $st.Run = $false
+    try { [void]$script:BusyPs.EndInvoke($script:BusyAr) } catch { }
+    try { $script:BusyPs.Dispose() } catch { }
+    $script:BusyPs = $null; $script:BusyAr = $null
+    try {
+        $l = [Console]::CursorLeft; $t = [Console]::CursorTop
+        [Console]::ForegroundColor = $st.Fg
+        [Console]::SetCursorPosition($st.Col, $st.Row); [Console]::Write(' ' * $st.Len)
+        [Console]::SetCursorPosition($l, $t)
+    } catch { }
+}
+function Invoke-TuiBusy([string]$Text, [scriptblock]$Script) {
+    Start-TuiBusy $Text
+    try { & $Script } finally { Stop-TuiBusy }
 }
 
 # ── клавиатура ──

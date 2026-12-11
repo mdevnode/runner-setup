@@ -524,7 +524,7 @@ function Step-Repo {
 # Удаление найденного раннера (Uninstall.ps1 -Action List): $w.Action = 'uninst', $w.RemSel, $w.RemArgs
 function Step-PickRunner {
     $w = $script:W
-    $rs = @(Get-InstalledRunners); $items = @(); $i = 0
+    $rs = @(Invoke-TuiBusy (T 'Поиск установленных раннеров' 'Looking for installed runners') { Get-InstalledRunners }); $items = @(); $i = 0
     foreach ($r in $rs) { $i++; $items += "$i|$($r.Platform) · $($r.Mode) · $(if ($r.User) { $r.User } else { 'LocalSystem' })|$($r.Dir)|" }
     if (-not $rs.Count) { $script:UiInfo.Add((T 'Установленные раннеры не найдены (ищутся в ~\runner и ~\git-runner всех профилей и в реестре runner-setup).' 'No installed runners found (searched in ~\runner and ~\git-runner of all profiles and in the runner-setup registry).')) }
     $items += "m|$(T 'Указать вручную (площадка, учётная запись, каталог)' 'Enter manually (platform, account, directory)')||"
@@ -548,7 +548,7 @@ function Step-PickRunner {
 function Step-PurgeAll {
     $w = $script:W
     $w.Action = 'purge'
-    $w.PurgePlan = @(Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WinDir\Uninstall.ps1" -Action All -DryRun })
+    $w.PurgePlan = @(Invoke-TuiBusy (T 'Сбор списка того, что будет удалено' 'Collecting what will be removed') { Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WinDir\Uninstall.ps1" -Action All -DryRun } })
     $w.PurgeArgs = @{ Action = 'All'; Yes = $true; Local = $true }
     if (-not (Invoke-Confirm (T 'Удалить и пакеты?' 'Remove packages too?') (T 'Удалять пакеты winget, которые поставил runner-setup (только те, которых не было до установки)?' 'Remove winget packages installed by runner-setup (only those that were not there before)?') $true)) { $w.PurgeArgs.KeepPackages = $true }
 }
@@ -623,7 +623,7 @@ function Read-AccountPassword([string]$User) {
     $script:PwUser = $User
     $script:FormCheck = {
         $pw = [string]$script:Fields[0].Value
-        if (Test-WindowsLogon $script:PwUser $pw) { return $true }
+        if (Invoke-TuiBusy (T 'Проверка пароля' 'Checking the password') { Test-WindowsLogon $script:PwUser $pw }) { return $true }
         $script:PwTries++; $script:Fields[0].Value = ''; $script:Fields[0].Pos = 0
         if ($script:PwTries -ge 3) { Stop-Tui; throw (T "Не удалось войти от имени $($script:PwUser)" "Could not log in as $($script:PwUser)") }
         $script:FormErr = T "Не удалось войти от имени $($script:PwUser): неверный пароль или учётная запись недоступна (попытка $($script:PwTries) из 3)" "Could not log in as $($script:PwUser): wrong password or account unavailable (attempt $($script:PwTries) of 3)"
@@ -809,7 +809,7 @@ function Step-RegisterRepo {
     Reset-Form
     switch ($w.Sys) {
         '1' {
-            $ghn = ''; if (Test-GhLoggedIn $rp.Server) { $ghn = ' ' + (T 'Сейчас вход в gh выполнен — можно оставить пустым.' 'gh is logged in now — you can leave it empty.') }
+            $ghn = ''; if (Invoke-TuiBusy (T 'Проверка входа в gh' 'Checking the gh login') { Test-GhLoggedIn $rp.Server }) { $ghn = ' ' + (T 'Сейчас вход в gh выполнен — можно оставить пустым.' 'gh is logged in now — you can leave it empty.') }
             $script:UiInfo.Add((T 'Токен self-hosted раннера будет получен автоматически.' 'The self-hosted runner token will be fetched automatically.') + $ghn)
             Add-FormField secret (T 'Личный токен (PAT)' 'Personal access token (PAT)') ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже.' 'Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.') + ' ' + $tokHint)
             Add-FormField secret (T 'Токен self-hosted раннера' 'Self-hosted runner token') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет личного токена (PAT) и входа gh: Settings → Actions → Runners → New self-hosted runner (живёт около часа).' 'Only without a personal access token (PAT) and gh login: Settings → Actions → Runners → New self-hosted runner (lives about an hour).')
@@ -844,7 +844,7 @@ function Step-RegisterRepo {
         $rp = $script:RegRepo
         $env:RUNNER_API_TOKEN = [string]$script:Fields[0].Value; $env:RUNNER_TOKEN = [string]$script:Fields[1].Value
         try {
-            $kind = Get-ForgeAuthKind $rp.Plat $rp.Server
+            $kind = Invoke-TuiBusy (T 'Проверка доступа к репозиторию' 'Checking repository access') { Get-ForgeAuthKind $rp.Plat $rp.Server }
             if (-not $kind) {
                 $script:FormErr = $(if ($script:RegSys -eq '1') { T 'Нужен личный токен (PAT), вход в gh (gh auth login) или токен self-hosted раннера' 'A personal access token (PAT), a gh login (gh auth login) or a self-hosted runner token is needed' } else { T 'Нужен личный токен (PAT) или токен self-hosted раннера' 'A personal access token (PAT) or a self-hosted runner token is needed' })
                 $script:FormFocus = 0; return $false
@@ -853,7 +853,7 @@ function Step-RegisterRepo {
                 $script:FormErr = T 'Одноразовому раннеру GitHub нужен личный токен (PAT) или вход gh: токен self-hosted раннера живёт час, а регистрироваться нужно перед каждым заданием' 'An ephemeral GitHub runner needs a personal access token (PAT) or a gh login: a self-hosted runner token lives one hour, but the runner registers before every job'
                 $script:FormFocus = 0; return $false
             }
-            if ($kind -ne 'reg') { $e = Test-ForgeAccess $rp.Plat $rp.Server $rp.Path; if ($e) { $script:FormErr = $e; $script:FormFocus = 0; return $false } }
+            if ($kind -ne 'reg') { $e = Invoke-TuiBusy (T 'Проверка доступа к репозиторию' 'Checking repository access') { Test-ForgeAccess $rp.Plat $rp.Server $rp.Path }; if ($e) { $script:FormErr = $e; $script:FormFocus = 0; return $false } }
             return $true
         } finally { Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue }
     }
@@ -1032,7 +1032,7 @@ function Get-SummaryRows {
             $t = Get-ActText ($script:ActDb | Where-Object -FilterScript { $_.Id -eq $act[$i] } | Select-Object -First 1)
             $rows.Add(@($(if ($i -eq 0) { "! $(T 'Нужно от вас' 'Needed from you')" } else { '' }), $t))
         }
-        $rows.Add(@((T 'Место' 'Disk space'), (Get-SpaceDesc)))
+        $rows.Add(@((T 'Место' 'Disk space'), (Invoke-TuiBusy (T 'Оценка места на диске' 'Estimating disk space') { Get-SpaceDesc })))
     }
     return $rows
 }
@@ -1238,7 +1238,7 @@ function Invoke-Plan {
 }
 
 # GitHub, путь «по ссылке» с личным токеном (PAT) или входом gh: remove-токен скрипт получит сам
-function Test-AutoRemoveToken { $w = $script:W; return ([bool]$w.Repo -and $w.Sys -eq '1' -and ([bool]$env:RUNNER_API_TOKEN -or (Test-GhLoggedIn $w.Repo.Server))) }
+function Test-AutoRemoveToken { $w = $script:W; return ([bool]$w.Repo -and $w.Sys -eq '1' -and ([bool]$env:RUNNER_API_TOKEN -or (Invoke-TuiBusy (T 'Проверка входа в gh' 'Checking the gh login') { Test-GhLoggedIn $w.Repo.Server }))) }
 # TUI: этапы выполняются отдельными процессами, экран показывает шаги, команды и вывод; в конце — итоговый экран:
 # Enter — снова главное меню, Esc — выход (итог остаётся в консоли). Возвращает код выхода.
 function Complete-Tui([bool]$Ok, [string]$Message = '') {
