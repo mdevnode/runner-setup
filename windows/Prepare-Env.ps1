@@ -53,7 +53,7 @@
 param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver,[switch]$Pulumi,[switch]$Nvm,[switch]$Pythons,[switch]$Phpextras,[switch]$Codeql,[switch]$Pwshmodules,[switch]$Security,[switch]$K8stools,[switch]$Iactools,[switch]$Golangci,[switch]$Buildcache,[switch]$Webtools,[switch]$Zig,[switch]$Erlang,[switch]$Flutter,[switch]$Playwright,[switch]$Docs,[switch]$Latex,[switch]$Windowssdk,[switch]$Vs,[switch]$Sqltools,[switch]$Cosmosdb,[switch]$Servicefabric,[switch]$Iedriver,[switch]$Wsl,
       [string[]]$PythonVersion,[string]$PythonDefault,[string[]]$NodeVersion,[string]$NodeDefault,[string[]]$JavaVersion,[string]$JavaDefault,
       [string[]]$GoVersion,[string]$GoDefault,[string[]]$DotnetVersion,
-      [ValidateSet('All','User')][string]$Scope = 'All',[string]$ScopeUser = '',[switch]$Estimate,[switch]$NoSpaceCheck,[string[]]$EstimateExtra,[switch]$AcceptLicenses)
+      [ValidateSet('All','User')][string]$Scope = 'All',[string]$ScopeUser = '',[switch]$Estimate,[switch]$NoSpaceCheck,[string[]]$EstimateExtra,[switch]$AcceptLicenses,[switch]$SavePackages,[switch]$Offline,[string]$Store = '')
 . "$PSScriptRoot\Common.ps1"
 $script:LicAuto = [bool]$AcceptLicenses
 Assert-Admin
@@ -108,6 +108,7 @@ if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) {
 
 # $Agree — условия пакета уже приняты (Test-License в коде шага): winget получит ключи согласия
 function Install-Pkg([string]$Id, [string]$Override = '', [bool]$Agree = $false) {
+    if ($Offline) { throw (T env.offline_system_pkgs $Id) }   # без сети пакеты winget не ставим (папка пакетов пока только для архивов)
     Write-Step (T env.installing "$Id")
     [void](Invoke-WingetInstall $Id $Override $Agree)
 }
@@ -115,6 +116,7 @@ function Install-Pkg([string]$Id, [string]$Override = '', [bool]$Agree = $false)
 # приоритета: если способ не сработал, пробуется следующий, об этом пишется в сводку и журнал; в журнал установленного (manifest) идёт способ,
 # которым поставлено на самом деле. Разные item шага ставятся все. Колонки: os key method id args flags item
 function Install-Item([object[]]$Rows) {
+    if ($Offline) { throw (T env.offline_system_pkgs (@($Rows | ForEach-Object -Process { [string]$_[3] }) -join ', ')) }
     $prev = ''; $item = [string]$Rows[0][6]
     foreach ($r in $Rows) {
         $m = [string]$r[2]; $id = [string]$r[3]; $extra = $(if ($r[4] -eq '-') { '' } else { [string]$r[4] })
@@ -208,10 +210,51 @@ function Add-ToolCache([string]$Tool, [string]$Ver, [string]$Src, [string]$Mode 
 # Поставить каталог первым в PATH машины, убрав из PATH прежние каталоги, подходящие под $DropPattern (другие версии того же инструмента)
 function Set-MachinePathFirst([string[]]$Dirs, [string]$DropPattern) { Add-ScopedPath -Dirs $Dirs -First -DropPattern $DropPattern }   # PATH выбранной области (-Scope)
 # Скачать zip и проверить SHA-256; распаковать во временный каталог; вернуть путь к единственному вложенному каталогу
-function Get-VerifiedZip([string]$Url, [string]$Sha, [string]$Name) {
+# ── локальная папка пакетов (-SavePackages, -Offline, -Store; по умолчанию %LOCALAPPDATA%\runner-setup\packages) ──
+# index.tsv: пакет, версия, пакет\файл, sha256, байты, дата, ссылка (как linux/store.sh)
+function Get-StoreRoot { if ($Store) { return $Store }; return (Join-Path -Path $env:LOCALAPPDATA -ChildPath 'runner-setup\packages') }
+function Get-StoreRows([string]$Key) {
+    $ix = Join-Path -Path (Get-StoreRoot) -ChildPath 'index.tsv'
+    if (-not (Test-Path -LiteralPath $ix)) { return }
+    foreach ($l in (Get-Content -LiteralPath $ix -Encoding UTF8)) { $c = $l -split "`t"; if ($c.Count -ge 7 -and $c[0] -eq $Key) { , $c } }
+}
+function Get-StoreSha([string]$Key, [string]$File) {
+    $h = ''; foreach ($c in @(Get-StoreRows $Key)) { if ($c[2] -eq "$Key/$File") { $h = $c[3] } }
+    return $h
+}
+# Последняя версия пакета с данным началом (без сети): 22 → 22.11.0
+function Get-StoreVersion([string]$Key, [string]$Prefix) {
+    $found = @(Get-StoreRows $Key | Where-Object -FilterScript { $_[1].TrimStart('v') -eq $Prefix -or $_[1].TrimStart('v').StartsWith("$Prefix.") } | ForEach-Object -Process { $_[1] })
+    if (-not $found.Count) { return '' }
+    return (@($found | Sort-Object -Property { ConvertTo-VersionKey ($_.TrimStart('v') -replace '[^\d.].*$', '') } -Descending) | Select-Object -First 1)
+}
+# Файл из папки пакетов (хеш сверен) или из сети (хеш сверен); -SavePackages сохраняет копию и пишет index.tsv
+function Get-StoredFile([string]$Key, [string]$Version, [string]$Url, [string]$Sha, [string]$Dest) {
+    $f = ($Url -split '/')[-1]; $root = Get-StoreRoot; $stored = Join-Path -Path (Join-Path -Path $root -ChildPath $Key) -ChildPath $f
+    if (-not $Sha) { $Sha = Get-StoreSha $Key $f }
+    if (Test-Path -LiteralPath $stored) {
+        $got = (Get-FileHash -LiteralPath $stored -Algorithm SHA256).Hash
+        if ($Sha -and $got -eq $Sha.Trim().ToUpperInvariant()) { Copy-Item -LiteralPath $stored -Destination $Dest -Force; Write-Step (T env.store_hit $stored); return }
+        Write-Warn (T env.store_bad_hash $stored)
+    }
+    if ($Offline) {
+        if (-not $Sha) { throw (T env.offline_no_hash $f $root) }
+        throw (T env.offline_missing $f (Join-Path -Path $root -ChildPath $Key))
+    }
+    Save-File $Url $Dest
+    Assert-Sha256 $Dest $Sha
+    if ($SavePackages) {
+        New-Item -ItemType Directory -Path (Split-Path -Path $stored -Parent) -Force | Out-Null
+        Copy-Item -LiteralPath $Dest -Destination $stored -Force
+        $line = (@($Key, $Version, "$Key/$f", (Get-FileHash -LiteralPath $Dest -Algorithm SHA256).Hash, (Get-Item -LiteralPath $Dest).Length, (Get-Date -Format 'yyyy-MM-dd'), $Url)) -join "`t"
+        Add-Content -LiteralPath (Join-Path -Path $root -ChildPath 'index.tsv') -Value $line -Encoding UTF8
+        Write-Step (T env.store_saved $stored)
+    }
+}
+function Get-VerifiedZip([string]$Url, [string]$Sha, [string]$Name, [string]$Key = '', [string]$Version = '') {
     $zip = Join-Path -Path $env:TEMP -ChildPath "$Name.zip"; $x = Join-Path -Path $env:TEMP -ChildPath "$Name-x"
-    Save-File $Url $zip
-    Assert-Sha256 $zip $Sha
+    if ($Key) { Get-StoredFile $Key $Version $Url $Sha $zip }
+    else { Save-File $Url $zip; Assert-Sha256 $zip $Sha }
     Remove-DirOrLink $x; Expand-Archive -LiteralPath $zip -DestinationPath $x -Force; Remove-Item -LiteralPath $zip -Force
     $inner = @(Get-ChildItem -LiteralPath $x -Directory)
     if ($inner.Count -eq 1) { return $inner[0].FullName } else { return $x }
@@ -289,17 +332,18 @@ if (Section 'Node' "Node.js $(if ($NodeList.Count) { Format-VersionTitle $NodeLi
     if (-not $NodeList.Count) { Install-Pkg 'OpenJS.NodeJS.LTS' }
     else {
         $na = $(if ($script:TcArch -eq 'arm64') { 'arm64' } else { 'x64' })
-        $idx = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json'
+        $idx = $(if ($Offline) { @() } else { Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' })
         foreach ($v in $NodeList) {
-            $nv = (@($idx | Where-Object -FilterScript { $_.version.StartsWith("v$v.") }) | Select-Object -First 1).version
+            $nv = $(if ($Offline) { Get-StoreVersion 'node' $v } else { (@($idx | Where-Object -FilterScript { $_.version.StartsWith("v$v.") }) | Select-Object -First 1).version })
             if (-not $nv) { Write-Warn "Node.js $v`: $(T env.version_not_found_nodejs)"; continue }
             $ver = $nv.TrimStart('v')
             if (Test-ToolCache 'node' $ver) { Write-Step "Node.js $nv`: $(T env.already_tool_cache)" }
             else {
                 try {
                     $f = "node-$nv-win-$na.zip"
-                    $sha = ((Invoke-WebRequest -Uri "https://nodejs.org/dist/$nv/SHASUMS256.txt" -UseBasicParsing).Content -split "`n" | Where-Object -FilterScript { $_ -match "\s$([regex]::Escape($f))$" } | Select-Object -First 1) -replace '\s.*$', ''
-                    $dir = Get-VerifiedZip "https://nodejs.org/dist/$nv/$f" $sha "node-$ver"
+                    $sha = ''
+                    if (-not $Offline) { $sha = ((Invoke-WebRequest -Uri "https://nodejs.org/dist/$nv/SHASUMS256.txt" -UseBasicParsing).Content -split "`n" | Where-Object -FilterScript { $_ -match "\s$([regex]::Escape($f))$" } | Select-Object -First 1) -replace '\s.*$', '' }
+                    $dir = Get-VerifiedZip "https://nodejs.org/dist/$nv/$f" $sha "node-$ver" 'node' $nv
                     Add-ToolCache 'node' $ver $dir
                 } catch { Write-Warn "Node.js $nv $(T env.failed_install): $($_.Exception.Message)"; continue }
             }
@@ -314,9 +358,10 @@ if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
     if (-not $GoList.Count) { Install-Pkg 'GoLang.Go' }
     else {
         $ga = $(if ($script:TcArch -eq 'arm64') { 'arm64' } else { 'amd64' })
-        $gj = Invoke-RestMethod -Uri 'https://go.dev/dl/?mode=json&include=all'
+        $gj = $(if ($Offline) { @() } else { Invoke-RestMethod -Uri 'https://go.dev/dl/?mode=json&include=all' })
         foreach ($v in $GoList) {
             $rel = @($gj | Where-Object -FilterScript { $_.stable -and ($_.version -eq "go$v" -or $_.version.StartsWith("go$v.")) }) | Select-Object -First 1
+            if ($Offline) { $sv = Get-StoreVersion 'go' $v; if ($sv) { $rel = [pscustomobject]@{ version = "go$sv"; files = @([pscustomobject]@{ filename = "go$sv.windows-$ga.zip"; sha256 = '' }) } } }
             if (-not $rel) { Write-Warn "Go $v`: $(T env.version_not_found_go)"; continue }
             $ver = $rel.version.Substring(2)
             if (Test-ToolCache 'go' $ver) { Write-Step "Go $ver`: $(T env.already_tool_cache)" }
@@ -324,7 +369,7 @@ if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
                 try {
                     $file = @($rel.files | Where-Object -FilterScript { $_.filename -eq "$($rel.version).windows-$ga.zip" }) | Select-Object -First 1
                     if (-not $file) { throw "$($rel.version).windows-$ga.zip" }
-                    $dir = Get-VerifiedZip "https://go.dev/dl/$($file.filename)" $file.sha256 "go-$ver"
+                    $dir = Get-VerifiedZip "https://go.dev/dl/$($file.filename)" $file.sha256 "go-$ver" 'go' $ver
                     Add-ToolCache 'go' $ver $dir
                 } catch { Write-Warn "Go $ver $(T env.failed_install): $($_.Exception.Message)"; continue }
             }

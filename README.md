@@ -15,7 +15,7 @@
 
 ## Стек, который подготавливается для раннера
 
-**Без интернета (Linux, шаг 1).** `prepare-env.sh --save-packages` сохраняет скачанные архивы (uv, Node.js, Go) в `~/.cache/runner-setup/packages` (или `--store ПАПКА`) с `index.tsv` (хеш, размер, дата); `--offline` ставит только из этой папки с проверкой SHA-256, системные пакеты (apt, dnf) без сети не ставятся.
+**Без интернета (Linux, шаг 1).** `prepare-env.sh --save-packages` сохраняет скачанные архивы (uv, Node.js, Go) в `~/.cache/runner-setup/packages` (или `--store ПАПКА`) с `index.tsv` (хеш, размер, дата); `--offline` ставит только из этой папки с проверкой SHA-256, системные пакеты (apt, dnf) без сети не ставятся. На Windows то же: `Prepare-Env.ps1 -SavePackages -Offline -Store ПАПКА` (Node.js и Go; по умолчанию `%LOCALAPPDATA%\runner-setup\packages`, пакеты winget без сети не ставятся).
 
 Меню показывает стеки чекбоксами (см. ниже); те же наборы выбираются флагами `prepare-env`. Версии — последние доступные на момент установки (Node — текущий LTS, .NET — LTS, JDK — 17). Для Python, Node.js, JDK, Go и .NET можно поставить **несколько версий рядом** (см. [«Несколько версий»](#несколько-версий-python-nodejs-jdk-go-net)).
 
