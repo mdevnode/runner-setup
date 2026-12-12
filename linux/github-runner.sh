@@ -48,7 +48,7 @@ case $CMD in
     if [[ $EPHEMERAL -eq 1 ]]; then
       eph_require
       EPH_API=$(forge_api_token github "$T_SERVER")
-      [[ -n $EPH_API ]] || warn "$(_l "Для перерегистрации после каждого задания нужен личный токен (PAT; RUNNER_API_TOKEN) или вход gh. Без него раннер выполнит одно задание и снимется с регистрации." "Re-registration after each job needs a personal access token (PAT; RUNNER_API_TOKEN) or a gh login. Without it the runner takes one job and unregisters.")"
+      [[ -n $EPH_API ]] || warn "$(_t runner.re_registration_after_each)"
     fi
     detect_arch; ensure_cmds curl tar jq
     LABELS=$(runner_labels github Linux "$MODE" "$LABELS"); log_labels "$LABELS"   # обязательные метки + свои
@@ -60,7 +60,7 @@ case $CMD in
     EPH_KV=("RUNNER_API_TOKEN=$EPH_API" "T_SERVER=$T_SERVER" "T_PATH=$T_PATH" "R_NAME=$NAME")
     if [[ $MODE == native ]]; then
       if (( DOCKER_GROUP )); then grant_docker "$RUNNER_USER" "--docker-group"
-      else log "$(_l "Группа docker не выдана: задания с container:/services: и docker-actions требуют --docker-group" "No docker group: jobs with container:/services: and docker actions need --docker-group")"; fi
+      else log "$(_t runner.no_docker_group_jobs)"; fi
       if [[ ! -x $RUNNER_DIR/config.sh ]]; then
         VER=$(latest_ver); log "Скачиваю runner $VER ($ARCH_GH)"
         run_sh "curl -fsSL 'https://github.com/actions/runner/releases/download/v${VER}/actions-runner-linux-${ARCH_GH}-${VER}.tar.gz' | tar -xz -C '$RUNNER_DIR'"
@@ -103,8 +103,8 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
     [[ -d $RUNNER_DIR ]] || die "Каталог $RUNNER_DIR не найден"
     if eph_teardown; then
       # Одноразовый: снять текущую (ожидающую задание) регистрацию через API
-      if forge_delete_runner github "${T_SERVER:-}" "${T_PATH:-}" "${R_NAME:-$NAME}"; then log "$(_l "Регистрация снята" "Registration removed")"
-      else warn "$(_l "Регистрацию не удалось снять через API: удалите раннер в Settings -> Actions -> Runners (одноразовые офлайн-раннеры GitHub удаляет сам через сутки)" "Could not remove the registration via the API: delete the runner in Settings -> Actions -> Runners (GitHub removes offline ephemeral runners itself after a day)")"; fi
+      if forge_delete_runner github "${T_SERVER:-}" "${T_PATH:-}" "${R_NAME:-$NAME}"; then log "$(_t runner.registration_removed)"
+      else warn "$(_t runner.could_not_remove_registration)"; fi
     else
       if [[ -z $TOKEN ]]; then   # remove-токен: задан или через API / gh
         if [[ -z $URL && -f $RUNNER_DIR/.runner ]]; then   # адрес и имя — из регистрации раннера
@@ -115,8 +115,8 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
         reg_target github
         if [[ -n $T_PATH && -n $(forge_auth_kind github "$T_SERVER") ]]; then TOKEN=$(forge_reg_token github "$T_SERVER" "$T_PATH" "$NAME" remove-token) || true; fi
         if [[ -z $TOKEN ]]; then
-          (( LOCAL )) || die "$(_l "Нужен --token (remove-токен) или --url/--repo с личным токеном (PAT) / входом gh (или --local: удалить только на этой машине)" "Need --token (remove token) or --url/--repo with a personal access token (PAT) / gh login (or --local: remove on this machine only)")"
-          warn "$(_l "Remove-токена нет: раннер удаляется только на этой машине, регистрацию удалите в Settings -> Actions -> Runners" "No remove token: the runner is removed on this machine only; delete the registration in Settings -> Actions -> Runners")"
+          (( LOCAL )) || die "$(_t runner.need_token_remove_token)"
+          warn "$(_t runner.no_remove_token_runner)"
         fi
       fi
       if [[ $(marker_get MODE) == docker ]]; then
@@ -124,11 +124,11 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
         else docker_remove; fi
       else
         cd "$RUNNER_DIR" || die "Нет каталога раннера: $RUNNER_DIR"; ./svc.sh stop || true; ./svc.sh uninstall || true
-        if [[ -n $TOKEN ]]; then ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh remove || { (( LOCAL )) || die "$(_l "config.sh remove завершился с ошибкой" "config.sh remove failed")"; warn "$(_l "Регистрацию снять не удалось" "Could not remove the registration")"; }; fi
+        if [[ -n $TOKEN ]]; then ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh remove || { (( LOCAL )) || die "$(_t runner.config_sh_remove_failed)"; warn "$(_t runner.could_not_remove_registration_2)"; }; fi
         cd /
       fi
     fi
-    log "$(_l "Раннер удалён" "Runner removed")"
+    log "$(_t runner.runner_removed)"
     runner_purge
     ;;
   *) sed -n '2,15p' "$0"; exit 1 ;;

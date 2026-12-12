@@ -84,7 +84,7 @@ function Get-RunnerLabels([string]$Forge, [string]$Os, [string]$Mode, [string]$U
 }
 # Подпись для сводки: «Теги» у GitLab, «Метки» у остальных
 function Get-LabelsTitle([string]$Forge) {
-    if ($Forge -eq 'gitlab') { return (L 'Теги (обязательные)' 'Tags (required)') } else { return (L 'Метки (обязательные + свои)' 'Labels (required + custom)') }
+    if ($Forge -eq 'gitlab') { return (T labels.tags_required) } else { return (T labels.labels_required_custom) }
 }
 # Аргументы gitlab-runner register для тегов: старый токен регистрации принимает теги при регистрации (--tag-list)
 # и с --run-untagged продолжает брать задания без тегов; glrt-токен теги не принимает (пустой список)
@@ -93,7 +93,7 @@ function Get-GitLabTagArgs([string]$Token, [string]$Tags) {
     return @('--tag-list', $Tags, '--run-untagged')
 }
 function Write-RunnerLabels([string]$Labels) {
-    Write-Step ((L 'Метки раннера (обязательные: self-hosted, ОС, архитектура, docker в контейнере)' 'Runner labels (required: self-hosted, OS, architecture, docker in a container)') + ": $Labels")
+    Write-Step ((T labels.runner_labels_required_self) + ": $Labels")
 }
 # act_runner: метки из config.yaml перекрывают --labels, поэтому в сгенерированном конфиге список меток очищается
 function Clear-ActConfigLabels([string]$Path) {

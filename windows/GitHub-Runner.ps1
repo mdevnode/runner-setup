@@ -53,7 +53,7 @@ switch ($Action) {
         $api = ''
         if ($Ephemeral) {
             $api = Get-ForgeApiToken 'github' $tg.Server
-            if (-not $api) { Write-Warn (L 'Для перерегистрации после каждого задания нужен личный токен (PAT; RUNNER_API_TOKEN) или вход gh. Без него раннер выполнит одно задание и снимется с регистрации.' 'Re-registration after each job needs a personal access token (PAT; RUNNER_API_TOKEN) or a gh login. Without it the runner takes one job and unregisters.') }
+            if (-not $api) { Write-Warn (T runner.re_registration_after_each) }
         }
         if (-not $api) { $Token = Resolve-RegToken $Token 'github' $tg $Name }
         $sec = @{ RUNNER_API_TOKEN = $api; T_PLAT = 'github'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
@@ -73,7 +73,7 @@ switch ($Action) {
             if ($Group)     { $base += @('--runnergroup',$Group) }
             if ($api) {
                 # Одноразовый: задача планировщика от учётной записи раннера (-RunAs) — регистрация перед каждым заданием
-                Write-Step (L "Одноразовый раннер: задача $task регистрирует его перед каждым заданием" "Ephemeral runner: task $task registers it before each job")
+                Write-Step (T runner.ephemeral_runner_task_registers "$task")
                 $body = @"
         Remove-Item -Path _work, .runner, .credentials, .credentials_rsaparams -Recurse -Force -ErrorAction SilentlyContinue
         `$env:ACTIONS_RUNNER_INPUT_TOKEN = Get-RegTokenNow
@@ -98,7 +98,7 @@ switch ($Action) {
                     # имя службы config.cmd пишет в .service; служба переходит на NT SERVICE\<служба> или LocalSystem
                     $sf = Join-Path -Path $Dir -ChildPath '.service'
                     $svc = $(if (Test-Path -LiteralPath $sf) { (Get-Content -LiteralPath $sf -TotalCount 1).Trim() } else { @(Get-CimInstance -ClassName Win32_Service | Where-Object -FilterScript { $_.PathName -like "*$Dir\*" })[0].Name })
-                    if (-not $svc) { throw (L 'Служба раннера не найдена' 'Runner service not found') }
+                    if (-not $svc) { throw (T runner.runner_service_not_found) }
                     $acct = $(if ($RunAs -eq 'System') { 'LocalSystem' } else { "NT SERVICE\$svc" })
                     Set-ServiceAccount -Service $svc -Account $acct -Full @($Dir)
                     if ($RunAs -eq 'Virtual') { [void](Invoke-NativeText { & icacls.exe $Dir /remove 'NT AUTHORITY\NETWORK SERVICE' /T /C }) }   # права, выданные config.cmd, больше не нужны
@@ -132,9 +132,9 @@ switch ($Action) {
                 $env:RUNNER_API_TOKEN = $s.RUNNER_API_TOKEN
                 try { $ok = Remove-ForgeRunner 'github' $s.T_SERVER $s.T_PATH $s.R_NAME } finally { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue }
             }
-            if ($ok) { Write-Step (L 'Регистрация снята' 'Registration removed') }
-            else { Write-Warn (L 'Регистрацию не удалось снять через API: удалите раннер в Settings -> Actions -> Runners (одноразовые офлайн-раннеры GitHub удаляет сам через сутки)' 'Could not remove the registration via the API: delete the runner in Settings -> Actions -> Runners (GitHub removes offline ephemeral runners itself after a day)') }
-            Write-Step (L 'Раннер удалён' 'Runner removed')
+            if ($ok) { Write-Step (T runner.registration_removed) }
+            else { Write-Warn (T runner.could_not_remove_registration) }
+            Write-Step (T runner.runner_removed)
             Remove-RunnerDir $Dir ([bool]$Purge)
             return
         }
@@ -146,8 +146,8 @@ switch ($Action) {
             $tg = Get-RegTarget 'github' $ri $Url
             if ($tg.Path -and (Get-ForgeAuthKind 'github' $tg.Server)) { $Token = Get-ForgeRegToken 'github' $tg.Server $tg.Path $Name 'remove-token' }
             if (-not $Token) {
-                if (-not $Local) { throw (L 'Нужен -Token (remove-токен) или -Url/-Repo с личным токеном (PAT) / входом gh (или -Local: удалить только на этой машине)' 'Need -Token (remove token) or -Url/-Repo with a personal access token (PAT) / gh login (or -Local: remove on this machine only)') }
-                Write-Warn (L 'Remove-токена нет: раннер удаляется только на этой машине, регистрацию удалите в Settings -> Actions -> Runners' 'No remove token: the runner is removed on this machine only; delete the registration in Settings -> Actions -> Runners')
+                if (-not $Local) { throw (T runner.need_token_remove_token_2) }
+                Write-Warn (T runner.no_remove_token_runner)
             }
         }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
@@ -162,7 +162,7 @@ switch ($Action) {
             try { & .\config.cmd remove } finally { Pop-Location; Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
             Remove-RunnerServicesUnder $Dir
         } else { Remove-RunnerServicesUnder $Dir }
-        Write-Step (L 'Раннер удалён' 'Runner removed')
+        Write-Step (T runner.runner_removed)
         Remove-RunnerDir $Dir ([bool]$Purge)
     }
 }

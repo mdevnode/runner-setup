@@ -82,14 +82,14 @@ while (( i < ${#ARGV[@]} )); do
   n=${a#--}
   if [[ $n == *-default ]]; then
     b=${VER_ALIAS[${n%-default}]:-}
-    [[ -n $b && $b != dotnetall ]] || die "$(_l 'Неизвестный аргумент' 'Unknown argument'): $a"
-    [[ $val =~ ^[0-9][0-9.]*$ || ( $b == pythons && $val == system ) ]] || die "$a: $(_l 'нужна версия, например' 'needs a version, e.g.') $a ${DEF_PREF[$b]:-3.12}"
+    [[ -n $b && $b != dotnetall ]] || die "$(_t env.unknown_argument): $a"
+    [[ $val =~ ^[0-9][0-9.]*$ || ( $b == pythons && $val == system ) ]] || die "$a: $(_t env.needs_version_e_g) $a ${DEF_PREF[$b]:-3.12}"
     DEFV[$b]=$val; continue
   fi
   if (( hasval )); then
     b=${VER_ALIAS[$n]:-}
-    [[ -n $b ]] || die "$(_l 'Флаг не принимает список версий' 'This flag takes no version list'): $a=$val"
-    [[ $val =~ $VER_RE ]] || die "$a: $(_l 'неверный список версий' 'invalid version list') '$val' ($(_l 'пример' 'example'): 3.9,3.12)"
+    [[ -n $b ]] || die "$(_t env.this_flag_takes_no): $a=$val"
+    [[ $val =~ $VER_RE ]] || die "$a: $(_t env.invalid_version_list) '$val' ($(_t env.example): 3.9,3.12)"
     VERS[$b]=$val
     case $b in node) NODE=1 ;; go) GO=1 ;; *) ON[$b]=1 ;; esac
     continue
@@ -140,7 +140,7 @@ done
 vlist() { local v=${VERS[$1]:-}; printf '%s' "${v//,/ }"; }   # список версий через пробел
 vtitle() { # подпись шага: «3.9 3.10 … (по умолчанию 3.12)»
   local t; t=$(vlist "$1")
-  [[ $1 != dotnetall && -n ${DEFV[$1]:-} ]] && t+=" ($(_l 'по умолчанию' 'default') ${DEFV[$1]})"
+  [[ $1 != dotnetall && -n ${DEFV[$1]:-} ]] && t+=" ($(_t env.default) ${DEFV[$1]})"
   printf '%s' "$t"
 }
 detect_arch
@@ -154,15 +154,15 @@ have() { command -v "$1" >/dev/null 2>&1; }
 case $SCOPE in
   all) PREFIX=/usr/local OPT=/opt SHAREP=/usr/share PROFILED=/etc/profile.d ENVF=/etc/environment SCOPE_TAG=all ;;
   user)
-    [[ -n $SCOPE_USER && $SCOPE_USER != root ]] || die "$(_l "--scope user: укажите пользователя (--scope-user ИМЯ) или запустите через sudo от его имени" "--scope user: name the user (--scope-user NAME) or run it via sudo as that user")"
+    [[ -n $SCOPE_USER && $SCOPE_USER != root ]] || die "$(_t env.scope_user_name_user)"
     if (( ESTIMATE )) && ! id "$SCOPE_USER" >/dev/null 2>&1; then SH=/home/$SCOPE_USER   # пользователь будет создан меню
     else
-    id "$SCOPE_USER" >/dev/null 2>&1 || die "$(_l "Пользователь не найден" "User not found"): $SCOPE_USER"
+    id "$SCOPE_USER" >/dev/null 2>&1 || die "$(_t env.user_not_found): $SCOPE_USER"
     SH=$(user_home "$SCOPE_USER"); fi
-    [[ -n $SH ]] && { [[ -d $SH ]] || (( ESTIMATE )); } || die "$(_l "Нет домашней папки пользователя" "No home directory for user") $SCOPE_USER"
+    [[ -n $SH ]] && { [[ -d $SH ]] || (( ESTIMATE )); } || die "$(_t env.no_home_directory_user) $SCOPE_USER"
     PREFIX=$SH/.local OPT=$SH/.local/opt SHAREP=$SH/.local/share PROFILED=$SH/.config/runner-setup/profile.d
     ENVF=$SH/.config/runner-setup/environment SCOPE_TAG=user-$SCOPE_USER ;;
-  *) die "--scope: all $(_l или or) user" ;;
+  *) die "--scope: all $(_t env.or) user" ;;
 esac
 BIN=$PREFIX/bin
 # Блок в ~/.profile и ~/.bashrc пользователя: PATH, profile.d и переменные из файла окружения
@@ -231,7 +231,7 @@ tc_put() { # tc_put Инструмент версия КАТАЛОГ [copy|move|
   local dst=$TOOLCACHE/$1/$2/$TCA
   tc_init; rm -rf "$dst" "$dst.complete"; mkdir -p "$(dirname "$dst")"
   case ${4:-move} in copy) cp -a "$3" "$dst" ;; link) ln -sfn "$3" "$dst" ;; *) mv "$3" "$dst" ;; esac
-  touch "$dst.complete"; log "$(_l 'в кэше инструментов' 'in the tool cache'): $1 $2 -> $dst"
+  touch "$dst.complete"; log "$(_t env.tool_cache): $1 $2 -> $dst"
 }
 # uv — закреплённая версия с проверкой SHA-256 (хэши сверены с релизом astral-sh/uv)
 UV_VERSION=0.11.32
@@ -239,7 +239,7 @@ declare -A UV_SHA=([x86_64]=aab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49f13
 install_uv() {
   have uv && return 0
   local a; a=$(uname -m)
-  [[ -n ${UV_SHA[$a]:-} ]] || { warn "uv: $(_l 'неподдерживаемая архитектура' 'unsupported architecture') $a"; return 1; }
+  [[ -n ${UV_SHA[$a]:-} ]] || { warn "uv: $(_t env.unsupported_architecture) $a"; return 1; }
   local t="uv-$a-unknown-linux-gnu"
   run curl -fsSL -o "$TMPD/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$t.tar.gz" || return 1
   sha256_check "$TMPD/uv.tar.gz" "${UV_SHA[$a]}"
@@ -271,9 +271,9 @@ BASE=1
 space_plan
 if (( ESTIMATE )); then space_report && exit 0; exit 5; fi
 if ! space_report; then
-  if (( NO_SPACE_CHECK )); then warn "$(_l "Места может не хватить; проверка отключена (--no-space-check)" "There may not be enough space; the check is disabled (--no-space-check)")"
-  else _ev err "$(_l "Недостаточно места на диске" "Not enough disk space")"
-    printf '%s[x]%s %s\n' "$C_R" "$C_0" "$(_l "Недостаточно места на диске. Освободите место, уберите часть инструментов или запустите с --no-space-check" "Not enough disk space. Free some space, deselect some tools or run with --no-space-check")" >&2
+  if (( NO_SPACE_CHECK )); then warn "$(_t env.there_may_not_enough)"
+  else _ev err "$(_t env.not_enough_disk_space)"
+    printf '%s[x]%s %s\n' "$C_R" "$C_0" "$(_t env.not_enough_disk_space_2)" >&2
     exit 5; fi
 fi
 manifest_init "$SCOPE_TAG"
@@ -281,17 +281,17 @@ snap_take "$BIN" "$PREFIX" "$PREFIX/lib" "$PREFIX/include" "$PREFIX/share" "$OPT
   /etc/apt/sources.list.d /etc/apt/keyrings /usr/share/keyrings /etc/yum.repos.d
 trap 'rm -rf "$TMPD"; scope_finish; summary' EXIT
 if [[ $SCOPE == user ]]; then
-  log "$(_l "Область установки: только пользователь" "Install scope: user only") $SCOPE_USER ($PREFIX)"
+  log "$(_t env.install_scope_user_only) $SCOPE_USER ($PREFIX)"
   warn "$(scope_machine_text)"
   _log_init; printf '%s SCOPE user %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$SCOPE_USER" "$(scope_machine_text)" >> "$RS_LOG"
   [[ -d $SH/.config/runner-setup ]] || manifest_add path "$SH/.config/runner-setup"   # весь каталог — наш
   sudo -u "$SCOPE_USER" mkdir -p "$BIN" "$OPT" "$SHAREP" "$PROFILED"; sudo -u "$SCOPE_USER" touch "$ENVF"; scope_user_hook
   export PATH="$BIN:$PATH"
-else log "$(_l "Область установки: все пользователи" "Install scope: all users")"; fi
+else log "$(_t env.install_scope_all_users)"; fi
 lic_banner
 act_banner
 plan_init "$0"
-section BASE "$(_l 'Базовый набор' 'Base set')"
+section BASE "$(_t env.base_set)"
 if have apt-get; then
   pkg_install ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz-utils rsync openssh-client \
     build-essential make cmake ninja-build pkg-config libssl-dev python3 python3-pip python3-venv
@@ -318,14 +318,14 @@ if section NODE "Node.js $([[ -n ${VERS[node]:-} ]] && vtitle node || echo LTS)"
   if [[ -n ${VERS[node]:-} ]]; then
     NODE_INDEX=$(curl -fsSL https://nodejs.org/dist/index.json) || NODE_INDEX='[]'   # один раз: node_resolve вызывается в $(...)
     for v in $(vlist node); do
-      NV=$(node_resolve "$v"); [[ -n $NV ]] || { warn "Node.js $v: $(_l 'версия не найдена на nodejs.org' 'version not found on nodejs.org')"; continue; }
-      tc_has node "${NV#v}" && { log "Node.js $NV: $(_l 'уже в кэше инструментов' 'already in the tool cache')"; continue; }
-      rm -rf "$TMPD/node-x"; node_fetch "$NV" "$TMPD/node-x" && tc_put node "${NV#v}" "$TMPD/node-x" || warn "Node.js $NV $(_l 'не установился' 'failed to install')"
+      NV=$(node_resolve "$v"); [[ -n $NV ]] || { warn "Node.js $v: $(_t env.version_not_found_nodejs)"; continue; }
+      tc_has node "${NV#v}" && { log "Node.js $NV: $(_t env.already_tool_cache)"; continue; }
+      rm -rf "$TMPD/node-x"; node_fetch "$NV" "$TMPD/node-x" && tc_put node "${NV#v}" "$TMPD/node-x" || warn "Node.js $NV $(_t env.failed_install)"
     done
     # версия по умолчанию — в $PREFIX (как раньше), если там другая major-версия или Node нет
     NV=$(node_resolve "${DEFV[node]}")
     if [[ -n $NV ]] && [[ $(node -v 2>/dev/null | cut -d. -f1) != "v${DEFV[node]}" ]]; then
-      log "$(_l 'Node.js по умолчанию' 'Default Node.js'): $NV"
+      log "$(_t env.default_node_js): $NV"
       if tc_has node "${NV#v}"; then cp -a "$TOOLCACHE/node/${NV#v}/$TCA/." $PREFIX/
       else node_fetch "$NV" $PREFIX; fi
       corepack enable 2>/dev/null || true
@@ -341,13 +341,13 @@ if section GO "Go ${VERS[go]:+$(vtitle go)}"; then
   if [[ -n ${VERS[go]:-} ]]; then
     GO_JSON=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all') || GO_JSON='[]'   # один раз: нужен и для SHA-256 в go_fetch
     for v in $(vlist go); do
-      GV=$(go_resolve "$v"); [[ -n $GV ]] || { warn "Go $v: $(_l 'версия не найдена на go.dev' 'version not found on go.dev')"; continue; }
-      tc_has go "${GV#go}" && { log "Go $GV: $(_l 'уже в кэше инструментов' 'already in the tool cache')"; continue; }
-      rm -rf "$TMPD/go-x"; go_fetch "$GV" "$TMPD/go-x" && tc_put go "${GV#go}" "$TMPD/go-x" || warn "Go $GV $(_l 'не установился' 'failed to install')"
+      GV=$(go_resolve "$v"); [[ -n $GV ]] || { warn "Go $v: $(_t env.version_not_found_go)"; continue; }
+      tc_has go "${GV#go}" && { log "Go $GV: $(_t env.already_tool_cache)"; continue; }
+      rm -rf "$TMPD/go-x"; go_fetch "$GV" "$TMPD/go-x" && tc_put go "${GV#go}" "$TMPD/go-x" || warn "Go $GV $(_t env.failed_install)"
     done
     GV=$(go_resolve "${DEFV[go]}")
     if [[ -n $GV && $($PREFIX/go/bin/go env GOVERSION 2>/dev/null) != "$GV" ]]; then
-      log "$(_l 'Go по умолчанию' 'Default Go'): $GV"
+      log "$(_t env.default_go): $GV"
       rm -rf $PREFIX/go
       if tc_has go "${GV#go}"; then cp -a "$TOOLCACHE/go/${GV#go}/$TCA" $PREFIX/go; else go_fetch "$GV" $PREFIX/go; fi
     elif [[ -n $GV ]]; then present $PREFIX/go/bin/go; fi
@@ -437,7 +437,7 @@ fi
 # поэтому новый вопрос не ждёт клавиатуру; тайм-аут и «нет вывода 15 мин» снимают зависший sdkmanager/java.
 sdkm_install() {
   local s=$OPT/android-sdk/cmdline-tools/latest/bin/sdkmanager y=$TMPD/sdkmanager-yes
-  lic_ask android || { warn "$(_l 'Android: условия лицензии не приняты, пакеты не устанавливаются' 'Android: license terms not accepted, packages are not installed')"; return 1; }
+  lic_ask android || { warn "$(_t env.android_license_terms_not)"; return 1; }
   printf 'y\n%.0s' {1..200} > "$y"
   RUN_INPUT=$y RUN_TIMEOUT=600 RUN_STALL=300 RUN_BEAT=30 run "$s" --sdk_root=$OPT/android-sdk --licenses || true
   RUN_INPUT=$y RUN_TIMEOUT=3600 RUN_STALL=900 RUN_BEAT=30 run "$s" --sdk_root=$OPT/android-sdk "$@"
@@ -596,8 +596,8 @@ if section jdks "Temurin JDK $(vtitle jdks)"; then
       if [[ ! -x $d/bin/java ]]; then
         JJ=$(curl -fsSL "https://api.adoptium.net/v3/assets/latest/$v/hotspot?architecture=$JA&image_type=jdk&os=linux&vendor=eclipse") || JJ='[]'
         JU=$(jq -r '.[0].binary.package.link // empty' <<<"$JJ"); JH=$(jq -r '.[0].binary.package.checksum // empty' <<<"$JJ")
-        if [[ -z $JU ]]; then warn "JDK $v: $(_l 'нет сборки Temurin' 'no Temurin build')"; continue; fi
-        run curl -fsSL -o "$TMPD/jdk.tar.gz" "$JU" || { warn "JDK $v $(_l 'не скачался' 'download failed')"; continue; }
+        if [[ -z $JU ]]; then warn "JDK $v: $(_t env.no_temurin_build)"; continue; fi
+        run curl -fsSL -o "$TMPD/jdk.tar.gz" "$JU" || { warn "JDK $v $(_t env.download_failed)"; continue; }
         sha256_check "$TMPD/jdk.tar.gz" "$JH"
         rm -rf "$d"; mkdir -p "$d"; tar -xz -C "$d" --strip-components=1 -f "$TMPD/jdk.tar.gz"; rm -f "$TMPD/jdk.tar.gz"
       fi
@@ -609,7 +609,7 @@ if section jdks "Temurin JDK $(vtitle jdks)"; then
       else JR=""; fi
       [[ -n $JR ]] && { tc_has Java_Temurin-Hotspot_jdk "$JR" || tc_put Java_Temurin-Hotspot_jdk "$JR" "$d" link; }
       if [[ $v == "${DEFV[jdks]}" ]]; then
-        log "$(_l 'JDK по умолчанию' 'Default JDK'): $v ($d)"
+        log "$(_t env.default_jdk): $v ($d)"
         echo "export JAVA_HOME=$d" >> $PROFILED/java-homes.sh
         sed -i '/^JAVA_HOME=/d' $ENVF 2>/dev/null || true; echo "JAVA_HOME=$d" >> $ENVF; manifest_add env JAVA_HOME "$ENVF"
         for b in java javac jar jarsigner javadoc jshell keytool jcmd jps; do [[ -x $d/bin/$b ]] && ln -sf "$d/bin/$b" "$PREFIX/bin/$b"; done
@@ -829,13 +829,13 @@ if section nvm "nvm и n" && ! present $PREFIX/nvm; then
 fi
 
 if section pythons "Python $(vtitle pythons) (uv), PyPy, Poetry"; then
-  install_uv || warn "uv $(_l 'не установлен' 'not installed')"
+  install_uv || warn "uv $(_t env.not_installed)"
   export UV_PYTHON_INSTALL_DIR=$OPT/uv-python UV_TOOL_DIR=$OPT/uv-tools UV_TOOL_BIN_DIR=$PREFIX/bin
   printf 'export UV_PYTHON_INSTALL_DIR=%s\n' "$OPT/uv-python" > $PROFILED/uv.sh
   if have uv; then
     for v in $(vlist pythons); do
-      run uv python install "$v" || { warn "Python $v $(_l 'не установился' 'failed to install')"; continue; }
-      PX=$(uv python find --managed-python "$v" 2>/dev/null) || { warn "Python $v: $(_l 'не найден после установки' 'not found after install')"; continue; }
+      run uv python install "$v" || { warn "Python $v $(_t env.failed_install)"; continue; }
+      PX=$(uv python find --managed-python "$v" 2>/dev/null) || { warn "Python $v: $(_t env.not_found_after_install)"; continue; }
       PX=$(readlink -f "$PX"); PR=$(dirname "$(dirname "$PX")"); PF=$("$PX" -c 'import platform; print(platform.python_version())')
       # копия в кэш инструментов без пометки EXTERNALLY-MANAGED: в задачах pip install работает как на GitHub-hosted
       if ! tc_has Python "$PF"; then
@@ -844,11 +844,11 @@ if section pythons "Python $(vtitle pythons) (uv), PyPy, Poetry"; then
       fi
       ln -sf "$TOOLCACHE/Python/$PF/$TCA/bin/python$v" "$PREFIX/bin/python$v"
       if [[ $v == "${DEFV[pythons]}" ]]; then
-        log "$(_l 'Python по умолчанию' 'Default Python'): $PF ($PREFIX/bin/python, python3, pip, pip3)"
+        log "$(_t env.default_python): $PF ($PREFIX/bin/python, python3, pip, pip3)"
         for b in python python3 pip pip3; do ln -sf "$TOOLCACHE/Python/$PF/$TCA/bin/$b" "$PREFIX/bin/$b"; done
       fi
     done
-    run uv python install pypy3.10 pypy3.11 || warn "PyPy $(_l 'не установился' 'failed to install')"
+    run uv python install pypy3.10 pypy3.11 || warn "PyPy $(_t env.failed_install)"
     have poetry || run uv tool install poetry || warn "poetry не установился"
   fi
 fi

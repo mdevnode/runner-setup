@@ -74,7 +74,7 @@ function Get-VersionList($Given, [string]$Default, [string]$Flag, [string]$Extra
     $l = @(@($Given) | ForEach-Object -Process { "$_" -split '[,\s]+' } | Where-Object -FilterScript { $_ })
     if (-not $l.Count -and $Default) { $l = @($Default -split ',') }
     if ($Extra) { $l += $Extra }
-    foreach ($v in $l) { if ($v -notmatch '^\d+(\.\d+)*$') { throw "-$Flag`: $(L 'неверная версия' 'invalid version') '$v' ($(L 'пример' 'example'): 3.9,3.12)" } }
+    foreach ($v in $l) { if ($v -notmatch '^\d+(\.\d+)*$') { throw "-$Flag`: $(T env.invalid_version) '$v' ($(T env.example): 3.9,3.12)" } }
     return ,@($l | Select-Object -Unique | Sort-Object -Property { ConvertTo-VersionKey $_ })
 }
 function Get-DefaultVersion([string[]]$List, [string]$Given, [string]$Preferred) {
@@ -99,7 +99,7 @@ $PyDef = Get-DefaultVersion $PyList $PythonDefault '3.12'
 $NodeDef = Get-DefaultVersion $NodeList $NodeDefault '24'
 $JdkDef = Get-DefaultVersion $JdkList $JavaDefault '17'
 $GoDef = Get-DefaultVersion $GoList $GoDefault ''
-function Format-VersionTitle([string[]]$List, [string]$Def) { $t = $List -join ' '; if ($Def) { $t += " ($(L 'по умолчанию' 'default') $Def)" }; return $t }
+function Format-VersionTitle([string[]]$List, [string]$Def) { $t = $List -join ' '; if ($Def) { $t += " ($(T env.default) $Def)" }; return $t }
 
 if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) {
     throw 'winget не найден. Установите «App Installer» из Microsoft Store (Windows 10 1809+ / Server 2025).'
@@ -107,7 +107,7 @@ if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) {
 
 # $Agree — условия пакета уже приняты (Test-License в коде шага): winget получит ключи согласия
 function Install-Pkg([string]$Id, [string]$Override = '', [bool]$Agree = $false) {
-    Write-Step (L "Устанавливаю $Id" "Installing $Id")
+    Write-Step (T env.installing "$Id")
     [void](Invoke-WingetInstall $Id $Override $Agree)
 }
 
@@ -123,9 +123,9 @@ if ($Scope -eq 'User') {
     if (-not $prof -and $Estimate) { $prof = Join-Path -Path "$env:SystemDrive\Users" -ChildPath $ScopeUser.Split('\')[-1] }   # пользователь будет создан меню
     if (-not $prof -and $sid) {   # учётная запись раннера ещё ни разу не входила: создать её профиль
         $prof = New-UserProfile $sid $ScopeUser
-        Write-Step "$(L 'Создан профиль пользователя' 'User profile created') ${ScopeUser}: $prof"
+        Write-Step "$(T env.user_profile_created) ${ScopeUser}: $prof"
     }
-    if (-not $prof) { throw "$(L 'Пользователь или его профиль не найден' 'User or user profile not found'): $ScopeUser" }
+    if (-not $prof) { throw "$(T env.user_or_user_profile): $ScopeUser" }
     $script:ScopeTarget = if ($isMe) { 'User' } else { $sid }
     $script:ToolRoot = Join-Path -Path $prof -ChildPath 'runner-tools'
     $env:AGENT_TOOLSDIRECTORY = Join-Path -Path $prof -ChildPath 'hostedtoolcache\windows'
@@ -157,7 +157,7 @@ function Add-ToolCache([string]$Tool, [string]$Ver, [string]$Src, [string]$Mode 
     New-Item -ItemType Directory -Force -Path (Split-Path -Path $dst) | Out-Null
     if ($Mode -eq 'link') { New-Item -ItemType Junction -Path $dst -Target $Src | Out-Null } else { Move-Item -LiteralPath $Src -Destination $dst }
     New-Item -ItemType File -Force -Path "$dst.complete" | Out-Null
-    Write-Step "$(L 'в кэше инструментов' 'in the tool cache'): $Tool $Ver -> $dst"
+    Write-Step "$(T env.tool_cache): $Tool $Ver -> $dst"
 }
 # Поставить каталог первым в PATH машины, убрав из PATH прежние каталоги, подходящие под $DropPattern (другие версии того же инструмента)
 function Set-MachinePathFirst([string[]]$Dirs, [string]$DropPattern) { Add-ScopedPath -Dirs $Dirs -First -DropPattern $DropPattern }   # PATH выбранной области (-Scope)
@@ -210,10 +210,10 @@ foreach ($e in @($EstimateExtra)) { if ($e -match '^(.+)\|(\d+)$') { Add-SpaceNe
 $spaceOk = Show-SpaceReport
 if ($Estimate) { if ($spaceOk) { exit 0 } else { exit 5 } }
 if (-not $spaceOk) {
-    if ($NoSpaceCheck) { Write-Warn (L 'Места может не хватить; проверка отключена (-NoSpaceCheck)' 'There may not be enough space; the check is disabled (-NoSpaceCheck)') }
+    if ($NoSpaceCheck) { Write-Warn (T env.there_may_not_enough_2) }
     else {
-        Write-Host -Object "[x] $(L 'Недостаточно места на диске. Освободите место, уберите часть инструментов или запустите с -NoSpaceCheck' 'Not enough disk space. Free some space, deselect some tools or run with -NoSpaceCheck')" -ForegroundColor Red
-        Send-Event err (L 'Недостаточно места на диске' 'Not enough disk space'); exit 5
+        Write-Host -Object "[x] $(T env.not_enough_disk_space_3)" -ForegroundColor Red
+        Send-Event err (T env.not_enough_disk_space); exit 5
     }
 }
 Initialize-Manifest $scopeTag
@@ -221,13 +221,13 @@ Start-Snapshot @($script:ToolRoot, $script:ToolCache, "$env:SystemDrive\hostedto
 trap { Save-Snapshot; Dismount-ScopeHive; break }
 if ($Scope -eq 'User') {
     if (-not (Test-Path -LiteralPath $script:ToolRoot)) { New-Item -ItemType Directory -Force -Path $script:ToolRoot | Out-Null; Add-ManifestEntry 'path' $script:ToolRoot }
-    Write-Step "$(L 'Область установки: только пользователь' 'Install scope: user only') $ScopeUser ($script:ToolRoot)"
+    Write-Step "$(T env.install_scope_user_only) $ScopeUser ($script:ToolRoot)"
     Write-Warn (Get-ScopeMachineText); Write-LogLine "SCOPE user ${ScopeUser}: $(Get-ScopeMachineText)"
-} else { Write-Step (L 'Область установки: все пользователи' 'Install scope: all users') }
+} else { Write-Step (T env.install_scope_all_users) }
 Write-LicBanner (Get-LicNeeded -Extra @('@winget'))
 Write-ActBanner (Get-ActNeeded)
 Start-Plan $PSCommandPath
-if (Section 'Base' (L 'Базовый набор' 'Base set')) { foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
+if (Section 'Base' (T env.base_set)) { foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
     if (Get-Command -Name git -ErrorAction SilentlyContinue) { Invoke-Cmd git lfs install --system } else { Write-Warn 'git lfs install не выполнен: git появится в PATH после перезапуска оболочки' }
 }
 if (Section 'BuildTools' 'Visual Studio 2022 Build Tools') { Install-Pkg 'Microsoft.VisualStudio.Locator'; Install-Pkg 'Microsoft.VisualStudio.2022.BuildTools' '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended' }
@@ -246,19 +246,19 @@ if (Section 'Node' "Node.js $(if ($NodeList.Count) { Format-VersionTitle $NodeLi
         $idx = Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json'
         foreach ($v in $NodeList) {
             $nv = (@($idx | Where-Object -FilterScript { $_.version.StartsWith("v$v.") }) | Select-Object -First 1).version
-            if (-not $nv) { Write-Warn "Node.js $v`: $(L 'версия не найдена на nodejs.org' 'version not found on nodejs.org')"; continue }
+            if (-not $nv) { Write-Warn "Node.js $v`: $(T env.version_not_found_nodejs)"; continue }
             $ver = $nv.TrimStart('v')
-            if (Test-ToolCache 'node' $ver) { Write-Step "Node.js $nv`: $(L 'уже в кэше инструментов' 'already in the tool cache')" }
+            if (Test-ToolCache 'node' $ver) { Write-Step "Node.js $nv`: $(T env.already_tool_cache)" }
             else {
                 try {
                     $f = "node-$nv-win-$na.zip"
                     $sha = ((Invoke-WebRequest -Uri "https://nodejs.org/dist/$nv/SHASUMS256.txt" -UseBasicParsing).Content -split "`n" | Where-Object -FilterScript { $_ -match "\s$([regex]::Escape($f))$" } | Select-Object -First 1) -replace '\s.*$', ''
                     $dir = Get-VerifiedZip "https://nodejs.org/dist/$nv/$f" $sha "node-$ver"
                     Add-ToolCache 'node' $ver $dir
-                } catch { Write-Warn "Node.js $nv $(L 'не установился' 'failed to install'): $($_.Exception.Message)"; continue }
+                } catch { Write-Warn "Node.js $nv $(T env.failed_install): $($_.Exception.Message)"; continue }
             }
             if ($v -eq $NodeDef) {
-                Write-Step "$(L 'Node.js по умолчанию' 'Default Node.js'): $nv"
+                Write-Step "$(T env.default_node_js): $nv"
                 Set-MachinePathFirst @((Join-Path -Path $script:ToolCache -ChildPath "node\$ver\$($script:TcArch)")) '\\node\\[\d.]+\\(x64|arm64)\\?$'
             }
         }
@@ -271,19 +271,19 @@ if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
         $gj = Invoke-RestMethod -Uri 'https://go.dev/dl/?mode=json&include=all'
         foreach ($v in $GoList) {
             $rel = @($gj | Where-Object -FilterScript { $_.stable -and ($_.version -eq "go$v" -or $_.version.StartsWith("go$v.")) }) | Select-Object -First 1
-            if (-not $rel) { Write-Warn "Go $v`: $(L 'версия не найдена на go.dev' 'version not found on go.dev')"; continue }
+            if (-not $rel) { Write-Warn "Go $v`: $(T env.version_not_found_go)"; continue }
             $ver = $rel.version.Substring(2)
-            if (Test-ToolCache 'go' $ver) { Write-Step "Go $ver`: $(L 'уже в кэше инструментов' 'already in the tool cache')" }
+            if (Test-ToolCache 'go' $ver) { Write-Step "Go $ver`: $(T env.already_tool_cache)" }
             else {
                 try {
                     $file = @($rel.files | Where-Object -FilterScript { $_.filename -eq "$($rel.version).windows-$ga.zip" }) | Select-Object -First 1
                     if (-not $file) { throw "$($rel.version).windows-$ga.zip" }
                     $dir = Get-VerifiedZip "https://go.dev/dl/$($file.filename)" $file.sha256 "go-$ver"
                     Add-ToolCache 'go' $ver $dir
-                } catch { Write-Warn "Go $ver $(L 'не установился' 'failed to install'): $($_.Exception.Message)"; continue }
+                } catch { Write-Warn "Go $ver $(T env.failed_install): $($_.Exception.Message)"; continue }
             }
             if ($v -eq $GoDef) {
-                Write-Step "$(L 'Go по умолчанию' 'Default Go'): $ver"
+                Write-Step "$(T env.default_go): $ver"
                 Set-MachinePathFirst @((Join-Path -Path $script:ToolCache -ChildPath "go\$ver\$($script:TcArch)\bin")) '\\go\\[\d.]+\\(x64|arm64)\\bin\\?$'
             }
         }
@@ -371,7 +371,7 @@ $script:AndroidSdk = "$($script:ToolRoot)\Android\sdk"
 $script:SdkManager = Join-Path -Path $script:AndroidSdk -ChildPath 'cmdline-tools\latest\bin\sdkmanager.bat'
 function Invoke-SdkManager([string[]]$Packages) {
     # ответы «y» на лицензии sdkmanager — только после согласия пользователя
-    if (-not (Test-License 'android')) { Write-Warn (L 'Android: условия лицензии не приняты, пакеты не устанавливаются' 'Android: license terms not accepted, packages are not installed'); $global:LASTEXITCODE = 0; return }
+    if (-not (Test-License 'android')) { Write-Warn (T env.android_license_terms_not); $global:LASTEXITCODE = 0; return }
     $yes = @('y') * 200
     Invoke-LoggedTimed $script:SdkManager @("--sdk_root=$($script:AndroidSdk)", '--licenses') $yes 600 300
     Invoke-LoggedTimed $script:SdkManager (@("--sdk_root=$($script:AndroidSdk)") + $Packages) $yes 3600 900
@@ -428,13 +428,13 @@ if (Section 'Jdks' "Temurin JDK $(Format-VersionTitle $JdkList $JdkDef)") {
         Install-Pkg "EclipseAdoptium.Temurin.$v.JDK"
         $d = @(Get-ChildItem -LiteralPath $jroot -Directory -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.Name -match "^jdk-$([regex]::Escape($v))[.+_-]" } |
                Sort-Object -Property { ConvertTo-VersionKey (($_.Name -replace '^jdk-', '' -replace '[^\d.].*$', '').TrimEnd('.')) } | Select-Object -Last 1)
-        if (-not $d) { Write-Warn "JDK $v`: $(L 'каталог не найден в' 'folder not found in') $jroot"; continue }
+        if (-not $d) { Write-Warn "JDK $v`: $(T env.folder_not_found) $jroot"; continue }
         $jh = $d[0].FullName
         Set-ScopedEnv "JAVA_HOME_$($v)_$($script:TcArch.ToUpperInvariant())" $jh
         $jv = Get-JdkCacheVersion $jh
         if ($jv -and -not (Test-ToolCache 'Java_Temurin-Hotspot_jdk' $jv)) { Add-ToolCache 'Java_Temurin-Hotspot_jdk' $jv $jh 'link' }
         if ($v -eq $JdkDef) {
-            Write-Step "$(L 'JDK по умолчанию' 'Default JDK'): $v ($jh)"
+            Write-Step "$(T env.default_jdk): $v ($jh)"
             Set-ScopedEnv 'JAVA_HOME' $jh
             Set-MachinePathFirst @((Join-Path -Path $jh -ChildPath 'bin')) '\\Eclipse Adoptium\\jdk-[^\\]+\\bin\\?$'
         }
@@ -523,13 +523,13 @@ if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher
             Install-Pkg "Python.Python.$v" "/quiet InstallAllUsers=1 PrependPath=0 Include_launcher=1 InstallLauncherAllUsers=1 Include_test=0 TargetDir=`"$pdir`""
             $pdir = Find-PythonDir $v
         }
-        if (-not $pdir) { Write-Warn "Python $v`: $(L 'не найден после установки' 'not found after install')"; continue }
-        if ($pdir.StartsWith($env:LOCALAPPDATA)) { Write-Warn "Python $v $(L 'установлен только для текущего пользователя' 'is installed for the current user only'): $pdir" }
+        if (-not $pdir) { Write-Warn "Python $v`: $(T env.not_found_after_install)"; continue }
+        if ($pdir.StartsWith($env:LOCALAPPDATA)) { Write-Warn "Python $v $(T env.installed_current_user_only): $pdir" }
         $exe = Join-Path -Path $pdir -ChildPath 'python.exe'
         $full = ([string](& $exe -c 'import platform; print(platform.python_version())' | Select-Object -First 1)).Trim()
         if ($full -and -not (Test-ToolCache 'Python' $full)) { Add-ToolCache 'Python' $full $pdir 'link' }
         if ($v -eq $PyDef) {
-            Write-Step "$(L 'Python по умолчанию' 'Default Python'): $full (PATH, py.ini, PY_PYTHON)"
+            Write-Step "$(T env.default_python): $full (PATH, py.ini, PY_PYTHON)"
             Set-MachinePathFirst @($pdir, (Join-Path -Path $pdir -ChildPath 'Scripts')) '\\Python3\d+(\\Scripts)?\\?$'
             Set-Content -LiteralPath (Join-Path -Path $env:WINDIR -ChildPath 'py.ini') -Value "[defaults]`r`npython=$v" -Encoding ASCII
             Set-ScopedEnv 'PY_PYTHON' $v
@@ -540,7 +540,7 @@ if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher
     if (Get-Command -Name uv -ErrorAction SilentlyContinue) {
         Invoke-Cmd uv python install pypy3.10 pypy3.11
         if (-not (Get-Command -Name poetry -ErrorAction SilentlyContinue)) { Invoke-Cmd uv tool install poetry }
-    } else { Write-Warn (L 'uv не найден — перезапустите оболочку: uv python install pypy3.10 pypy3.11; uv tool install poetry' 'uv not found: restart the shell, then run uv python install pypy3.10 pypy3.11; uv tool install poetry') }
+    } else { Write-Warn (T env.uv_not_found_restart) }
 }
 if (Section 'Phpextras' 'PHPUnit') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')

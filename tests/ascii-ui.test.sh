@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
-# Проверка без сети: в коде меню и скриптов (кроме комментариев) нет значков, которые часть консолей показывает как «?»:
+# Проверка без сети: в коде меню и скриптов (кроме комментариев) и в текстах lang/*.lang нет значков, которые часть консолей показывает как «?»:
 # многоточие, параграф, галочки, точки, стрелки-треугольники, звёзды и кадры braille. Нужные значки — общие:
 # SYM_ELL / SYM_LIC / SPIN в linux/common.sh и $script:Sym в windows/Common.ps1. bash tests/ascii-ui.test.sh
 set -u
 export LC_ALL=C.UTF-8
 cd "$(dirname "$0")/.."
 BAN='…|§|━|→|•|✓|✔|✗|✘|●|○|▸|▶|►|★|☆|[\x{2800}-\x{28FF}]'
-out=$(for f in menu-linux.sh linux/*.sh windows/*.ps1 docker/*/entrypoint.*; do
+out=$(for f in menu-linux.sh linux/*.sh windows/*.ps1 docker/*/entrypoint.* lang/*.lang; do
   awk -v f="$f" '
     FNR == 1 { sub(/^\xef\xbb\xbf/, "") }                              # BOM у .ps1
     /^[[:space:]]*<#/ { blk = 1 } blk { if (/#>/) blk = 0; next }      # блок справки PowerShell

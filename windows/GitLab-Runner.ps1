@@ -62,7 +62,7 @@ switch ($Action) {
         if ($Executor -eq 'shell' -and $Mode -eq 'Native') { $reg += @('--shell','powershell') }
         if ($Executor -like 'docker*') { $reg += @('--docker-image',$Image) }
         $reg += Get-GitLabTagArgs -Token $Token -Tags $tags   # старый токен регистрации: теги и задания без тегов
-        if ($Token.StartsWith('glrt-') -and $tokenGiven) { Write-Warn "$(L 'Токен glrt-... создан в GitLab заранее: GitLab не принимает теги при регистрации. Добавьте их в настройках раннера в GitLab' 'The glrt-... token was created in GitLab beforehand: GitLab does not accept tags at registration. Add them in the runner settings in GitLab'): $tags" }
+        if ($Token.StartsWith('glrt-') -and $tokenGiven) { Write-Warn "$(T runner.glrt_token_was_created): $tags" }
         if ($Mode -eq 'Native') {
             if ($Executor -eq 'docker') { throw 'Для нативного режима используйте executor shell или docker-windows' }
             if ($Executor -eq 'docker-windows') { Assert-WinContainerLicense; Assert-Docker }   # нужен Docker Desktop в режиме Windows-контейнеров; без него — executor shell
@@ -83,7 +83,7 @@ switch ($Action) {
                 [void](Invoke-NativeText { & $exe stop --service $service })
                 if ($Executor -eq 'docker-windows') {
                     try { Add-LocalGroupMember -Group 'docker-users' -Member "NT SERVICE\$service" -ErrorAction Stop } catch { Write-Warn "docker-users: $($_.Exception.Message)" }
-                    Write-Warn (L "NT SERVICE\$service в группе docker-users: доступ к Docker по сути равен правам администратора" "NT SERVICE\$service is in docker-users: Docker access effectively equals admin rights")
+                    Write-Warn (T runner.nt_service_docker_users "$service")
                 }
             } else { $script:RunAsAccount = $(if ($RunAs -eq 'System') { 'NT AUTHORITY\SYSTEM' } else { $ServiceUser }) }
             & $exe start --service $service; if ($LASTEXITCODE) { throw 'start не удался' }
@@ -117,7 +117,7 @@ switch ($Action) {
         } else {
             & $exe stop --service $service; & $exe unregister --all-runners --config $cfg; & $exe uninstall --service $service
         }
-        Write-Step (L 'Раннер удалён' 'Runner removed')
+        Write-Step (T runner.runner_removed)
         Remove-RunnerDir $Dir ([bool]$Purge)
     }
 }

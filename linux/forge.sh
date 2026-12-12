@@ -13,7 +13,8 @@
 #   forge_api_token ПЛОЩАДКА СЕРВЕР                      → печатает личный токен (PAT; RUNNER_API_TOKEN или токен входа gh) — для перерегистрации
 #   forge_delete_runner ПЛОЩАДКА СЕРВЕР ПУТЬ ИМЯ         → снять регистрацию раннера по имени (GitHub, Gitea; нужен личный токен (PAT))
 
-_fl() { [[ ${MENU_LANG:-ru} == en ]] && printf '%s' "$2" || printf '%s' "$1"; }
+# Тексты — lang/*.lang через _t (linux/lang.sh); копия в одноразовой службе подключает lang.sh, лежащий рядом
+[[ $(type -t _t) == function ]] || source "$(dirname "${BASH_SOURCE[0]}")/lang.sh"
 
 # Имя раннера из пути репозитория: строчная латиница, цифры и тире (owner/My.Repo → owner-my-repo)
 repo_name_from_path() {
@@ -52,7 +53,7 @@ repo_parse() { # $1 ссылка, owner/repo или ORG, $2 площадка (е
   [[ $hint == auto ]] && hint=''
   [[ $want == auto ]] && want=''
   ref=${ref#"${ref%%[![:space:]]*}"}; ref=${ref%"${ref##*[![:space:]]}"}
-  [[ -n $ref ]] || { RP_ERR=$(_fl "Укажите ссылку на репозиторий или организацию (owner/repo, ORG)" "Enter a repository or organization link (owner/repo, ORG)"); return 1; }
+  [[ -n $ref ]] || { RP_ERR=$(_t forge.enter_repository_or_organization); return 1; }
   if [[ $ref =~ ^(https?)://([^/@]+@)?([^/]+)(/.*)?$ ]]; then
     scheme=${BASH_REMATCH[1]}; host=${BASH_REMATCH[3]}; path=${BASH_REMATCH[4]#/}
   elif [[ $ref =~ ^ssh://([^@/]+@)?([^/:]+)(:[0-9]+)?/(.+)$ ]]; then
@@ -71,14 +72,14 @@ repo_parse() { # $1 ссылка, owner/repo или ORG, $2 площадка (е
     RP_PLAT=$(repo_detect_plat "$host")
     [[ -z $RP_PLAT ]] && RP_PLAT=$hint
     [[ -z $RP_PLAT ]] && RP_PLAT=$(repo_probe_plat "$scheme://$host")
-    [[ -n $RP_PLAT ]] || { RP_ERR=$(_fl "По ссылке не понять, какой это сервис ($host): выберите GitHub, GitLab или Gitea" "Cannot tell the service from the link ($host): choose GitHub, GitLab or Gitea"); return 1; }
+    [[ -n $RP_PLAT ]] || { RP_ERR=$(_t forge.cannot_tell_service_from "$host"); return 1; }
     [[ -n $hint && $hint != "$RP_PLAT" && $(repo_detect_plat "$host") == "$RP_PLAT" ]] && \
-      { RP_ERR=$(_fl "Ссылка ведёт на $RP_PLAT, а выбран $hint" "The link points to $RP_PLAT, but $hint is selected"); return 1; }
+      { RP_ERR=$(_t forge.link_points_but_selected "$RP_PLAT" "$hint"); return 1; }
   else
     RP_PLAT=${hint:-github}
     case $RP_PLAT in github) host=github.com ;; gitlab) host=gitlab.com ;; gitea) host=gitea.com ;; esac
   fi
-  case $RP_PLAT in github|gitlab|gitea) ;; *) RP_ERR="$(_fl "Неизвестная площадка" "Unknown service"): $RP_PLAT"; return 1 ;; esac
+  case $RP_PLAT in github|gitlab|gitea) ;; *) RP_ERR="$(_t forge.unknown_service): $RP_PLAT"; return 1 ;; esac
   # GitHub и Gitea: владелец/репозиторий — первые два сегмента (дальше — /tree/main и т.п.); GitLab допускает подгруппы.
   # Организация: один сегмент (ORG) или страница организации (GitHub /orgs/ORG, Gitea /org/ORG, GitLab /groups/ГРУППА).
   IFS=/ read -r -a seg <<<"$path"
@@ -92,19 +93,19 @@ repo_parse() { # $1 ссылка, owner/repo или ORG, $2 площадка (е
   if [[ $RP_KIND == org ]]; then
     [[ $RP_PLAT == gitlab ]] || path=${path%%/*}
   elif [[ $RP_PLAT != gitlab ]]; then
-    (( n >= 2 )) || { RP_ERR=$(_fl "Нужен путь вида владелец/репозиторий" "A path of the form owner/repo is needed"); return 1; }
+    (( n >= 2 )) || { RP_ERR=$(_t forge.path_form_owner_repo); return 1; }
     path="${seg[0]}/${seg[1]}"; path=${path%.git}
   else
-    (( n >= 2 )) || { RP_ERR=$(_fl "Нужен путь вида группа/проект" "A path of the form group/project is needed"); return 1; }
+    (( n >= 2 )) || { RP_ERR=$(_t forge.path_form_group_project); return 1; }
   fi
-  [[ $path =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || { RP_ERR="$(_fl "Недопустимые символы в пути" "Invalid characters in the path"): $path"; return 1; }
+  [[ $path =~ ^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$ ]] || { RP_ERR="$(_t forge.invalid_characters_path): $path"; return 1; }
   RP_PATH=$path
   RP_SERVER="$scheme://$host"
   RP_URL="$RP_SERVER/$RP_PATH"
   # GitLab: ссылка на группу с подгруппами неотличима от ссылки на проект, поэтому для группы — однозначная /groups/…
   [[ $RP_KIND == org && $RP_PLAT == gitlab ]] && RP_URL="$RP_SERVER/groups/$RP_PATH"
   RP_NAME=$(repo_name_from_path "$RP_PATH")
-  [[ -n $RP_NAME ]] || { RP_ERR=$(_fl "Из пути не получилось имя раннера (нужны латинские буквы или цифры)" "Could not derive a runner name from the path (Latin letters or digits needed)"); return 1; }
+  [[ -n $RP_NAME ]] || { RP_ERR=$(_t forge.could_not_derive_runner); return 1; }
   return 0
 }
 
@@ -149,10 +150,10 @@ forge_auth_kind() { # ПЛОЩАДКА СЕРВЕР
 
 _http_err() { # понятное сообщение по коду ответа
   case $FC in
-    000) _fl "сервер недоступен" "server unreachable" ;;
-    401) _fl "токен не принят (401)" "token rejected (401)" ;;
-    403) _fl "недостаточно прав (403): нужен доступ администратора/maintainer к репозиторию или владельца/администратора организации" "insufficient rights (403): admin/maintainer access to the repository or owner/admin of the organization is needed" ;;
-    404) _fl "репозиторий или организация не найдены, либо нет доступа (404)" "repository or organization not found, or no access (404)" ;;
+    000) _t forge.server_unreachable ;;
+    401) _t forge.token_rejected_401 ;;
+    403) _t forge.insufficient_rights_403_admin ;;
+    404) _t forge.repository_or_organization_not ;;
     *)   printf '%s %s' "HTTP $FC" "$(printf '%s' "$FB" | _json message)" ;;
   esac
 }
@@ -163,19 +164,19 @@ forge_check() { # ПЛОЩАДКА СЕРВЕР ПУТЬ -> 0, если дост
   if forge_is_org "$path"; then forge_check_org "$@"; return; fi
   case $(forge_auth_kind "$p" "$srv") in
     gh)  adm=$(_gh api --hostname "$(_gh_host "$srv")" "repos/$path" --jq .permissions.admin 2>&1) || { RP_ERR="gh: ${adm##*$'\n'}"; return 1; }
-         [[ $adm == true ]] || { RP_ERR=$(_fl "gh: у вашей учётной записи нет прав администратора на $path" "gh: your account has no admin rights on $path"); return 1; } ;;
+         [[ $adm == true ]] || { RP_ERR=$(_t forge.gh_your_account_has "$path"); return 1; } ;;
     api) case $p in
            github) _api GET "$(_gh_api_base "$srv")/repos/$path" Bearer ;;
            gitea)  _api GET "$srv/api/v1/repos/$path" token ;;
            gitlab) _api GET "$srv/api/v4/projects/$(_gl_enc "$path")" Bearer ;;
          esac
-         [[ $FC == 200 ]] || { RP_ERR="$(_fl "Проверка личного токена (PAT)" "Personal access token (PAT) check"): $(_http_err)"; return 1; }
+         [[ $FC == 200 ]] || { RP_ERR="$(_t forge.personal_access_token_pat): $(_http_err)"; return 1; }
          if [[ $p != gitlab ]]; then
            adm=$(printf '%s' "$FB" | _json permissions.admin)
-           [[ -z $adm || $adm == true ]] || { RP_ERR=$(_fl "У токена нет прав администратора на $path" "The token has no admin rights on $path"); return 1; }
+           [[ -z $adm || $adm == true ]] || { RP_ERR=$(_t forge.token_has_no_admin "$path"); return 1; }
          fi ;;
     reg) return 0 ;;
-    *)   RP_ERR=$(_fl "Нужен личный токен (PAT), вход в gh (только GitHub) или токен self-hosted раннера" "A personal access token (PAT), a gh login (GitHub only) or a self-hosted runner token is needed"); return 1 ;;
+    *)   RP_ERR=$(_t forge.personal_access_token_pat_2); return 1 ;;
   esac
   return 0
 }
@@ -185,9 +186,9 @@ forge_check() { # ПЛОЩАДКА СЕРВЕР ПУТЬ -> 0, если дост
 # Gitea — владелец/администратор организации (write:organization); GitLab — роль Owner в группе (create_runner).
 _org_need() {
   case $1 in
-    github) _fl "нужен владелец организации: classic PAT с admin:org, fine-grained — Self-hosted runners: Read and write (gh: gh auth refresh -s admin:org)" "organization owner needed: classic PAT with admin:org, fine-grained — Self-hosted runners: Read and write (gh: gh auth refresh -s admin:org)" ;;
-    gitea)  _fl "нужен владелец или администратор организации, права токена write:organization" "organization owner or admin needed, token scope write:organization" ;;
-    gitlab) _fl "нужна роль Owner в группе и scope create_runner" "the Owner role in the group and the create_runner scope are needed" ;;
+    github) _t forge.organization_owner_needed_classic ;;
+    gitea)  _t forge.organization_owner_or_admin ;;
+    gitlab) _t forge.owner_role_group_create ;;
   esac
 }
 forge_check_org() { # ПЛОЩАДКА СЕРВЕР ОРГ -> 0, если можно регистрировать раннеры организации; иначе RP_ERR
@@ -200,26 +201,26 @@ forge_check_org() { # ПЛОЩАДКА СЕРВЕР ОРГ -> 0, если мож
            github) _api GET "$(_gh_api_base "$srv")/orgs/$org/actions/runners?per_page=1" Bearer
                    [[ $FC == 200 ]] && return 0
                    case $FC in
-                     404) RP_ERR=$(_fl "Организация $org не найдена или нет доступа (404). У личного аккаунта GitHub раннеров уровня аккаунта нет: укажите репозиторий" "Organization $org not found or no access (404). A personal GitHub account has no account-level runners: enter a repository") ;;
-                     401) RP_ERR="$(_fl "Проверка личного токена (PAT)" "Personal access token (PAT) check"): $(_http_err)" ;;
-                     *)   RP_ERR="$(_fl "Организация" "Organization") $org: $(_org_need github) (HTTP $FC)" ;;
+                     404) RP_ERR=$(_t forge.organization_not_found_or "$org") ;;
+                     401) RP_ERR="$(_t forge.personal_access_token_pat): $(_http_err)" ;;
+                     *)   RP_ERR="$(_t forge.organization) $org: $(_org_need github) (HTTP $FC)" ;;
                    esac; return 1 ;;
            gitea)  _api GET "$srv/api/v1/user" token; who=$(printf '%s' "$FB" | _json login)
-                   [[ $FC == 200 && -n $who ]] || { RP_ERR="$(_fl "Проверка личного токена (PAT)" "Personal access token (PAT) check"): $(_http_err)"; return 1; }
+                   [[ $FC == 200 && -n $who ]] || { RP_ERR="$(_t forge.personal_access_token_pat): $(_http_err)"; return 1; }
                    _api GET "$srv/api/v1/users/$who/orgs/$org/permissions" token
-                   [[ $FC == 200 ]] || { RP_ERR="$(_fl "Организация" "Organization") $org: $(_http_err)"; return 1; }
+                   [[ $FC == 200 ]] || { RP_ERR="$(_t forge.organization) $org: $(_http_err)"; return 1; }
                    [[ $(printf '%s' "$FB" | _json is_owner) == true || $(printf '%s' "$FB" | _json is_admin) == true ]] && return 0
-                   RP_ERR="$(_fl "Организация" "Organization") $org: $(_org_need gitea)"; return 1 ;;
+                   RP_ERR="$(_t forge.organization) $org: $(_org_need gitea)"; return 1 ;;
            gitlab) _api GET "$srv/api/v4/user" Bearer; who=$(printf '%s' "$FB" | _json id)
-                   [[ $FC == 200 && -n $who ]] || { RP_ERR="$(_fl "Проверка личного токена (PAT)" "Personal access token (PAT) check"): $(_http_err)"; return 1; }
+                   [[ $FC == 200 && -n $who ]] || { RP_ERR="$(_t forge.personal_access_token_pat): $(_http_err)"; return 1; }
                    _api GET "$srv/api/v4/groups/$(_gl_enc "$org")/members/all/$who" Bearer
-                   [[ $FC == 200 ]] || { RP_ERR="$(_fl "Группа" "Group") $org: $(_http_err)"; return 1; }
+                   [[ $FC == 200 ]] || { RP_ERR="$(_t forge.group) $org: $(_http_err)"; return 1; }
                    lvl=$(printf '%s' "$FB" | _json access_level)
                    (( ${lvl:-0} >= 50 )) && return 0
-                   RP_ERR="$(_fl "Группа" "Group") $org: $(_org_need gitlab)"; return 1 ;;
+                   RP_ERR="$(_t forge.group) $org: $(_org_need gitlab)"; return 1 ;;
          esac ;;
     reg) return 0 ;;
-    *)   RP_ERR=$(_fl "Нужен личный токен (PAT), вход в gh (только GitHub) или токен self-hosted раннера" "A personal access token (PAT), a gh login (GitHub only) or a self-hosted runner token is needed"); return 1 ;;
+    *)   RP_ERR=$(_t forge.personal_access_token_pat_2); return 1 ;;
   esac
   return 0
 }
@@ -240,16 +241,16 @@ forge_reg_token() { # ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [registrat
                    local rt=project_type ent=projects what
                    forge_is_org "$path" && { rt=group_type; ent=groups; }
                    _api GET "$srv/api/v4/$ent/$(_gl_enc "$path")" Bearer; id=$(printf '%s' "$FB" | _json id)
-                   what=$(if [[ $ent == groups ]]; then _fl "GitLab: группа не найдена" "GitLab: group not found"; else _fl "GitLab: проект не найден" "GitLab: project not found"; fi)
+                   what=$(if [[ $ent == groups ]]; then _t forge.gitlab_group_not_found; else _t forge.gitlab_project_not_found; fi)
                    [[ -n $id ]] || { echo "$what: $(_http_err)" >&2; return 1; }
                    _api POST "$srv/api/v4/user/runners" Bearer --data-urlencode "runner_type=$rt" \
                      --data-urlencode "${ent%s}_id=$id" --data-urlencode "description=$name" \
                      ${RS_GITLAB_TAGS:+--data-urlencode "tag_list=$RS_GITLAB_TAGS" --data-urlencode run_untagged=true}   # с тегами — и задания без тегов, как раньше
                    t=$(printf '%s' "$FB" | _json token) ;;
          esac ;;
-    *) echo "$(_fl "Нет способа получить токен self-hosted раннера" "No way to get a self-hosted runner token")" >&2; return 1 ;;
+    *) echo "$(_t forge.no_way_get_self)" >&2; return 1 ;;
   esac
-  [[ -n $t && $t != null ]] || { echo "$(_fl "Не удалось получить токен self-hosted раннера" "Could not get a self-hosted runner token") ($p $path): $(_http_err)" >&2; return 1; }
+  [[ -n $t && $t != null ]] || { echo "$(_t forge.could_not_get_self) ($p $path): $(_http_err)" >&2; return 1; }
   printf '%s' "$t"
 }
 

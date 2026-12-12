@@ -63,7 +63,7 @@ runner_labels() {
   merge_labels "$(required_labels "$os" "$mode")" "$usr" "$sch" "$cs"
 }
 # labels_title ПЛОЩАДКА → подпись для сводки: «Теги» у GitLab, «Метки» у остальных
-labels_title() { if [[ $1 == gitlab ]]; then _l "Теги (обязательные)" "Tags (required)"; else _l "Метки (обязательные + свои)" "Labels (required + custom)"; fi; }
+labels_title() { if [[ $1 == gitlab ]]; then _t labels.tags_required; else _t labels.labels_required_custom; fi; }
 # gitlab_tag_args ТОКЕН ТЕГИ → в массив TAG_ARGS: аргументы gitlab-runner register. Старый токен регистрации принимает теги
 # при регистрации (--tag-list) и с --run-untagged продолжает брать задания без тегов; glrt-токен теги не принимает.
 gitlab_tag_args() { TAG_ARGS=(); [[ $1 == glrt-* || -z $2 ]] || TAG_ARGS=(--tag-list "$2" --run-untagged); }
@@ -73,5 +73,5 @@ act_config_clear_labels() { # ФАЙЛ
   awk '/^  labels:/ { print "  labels: []"; skip=1; next } skip && /^    - / { next } { skip=0; print }' "$f" > "$t" && cat "$t" > "$f"; rm -f "$t"
 }
 log_labels() { # МЕТКИ — вывести итог в консоль и журнал
-  log "$(_l "Метки раннера (обязательные: self-hosted, ОС, архитектура, docker в контейнере)" "Runner labels (required: self-hosted, OS, architecture, docker in a container)"): $1"
+  log "$(_t labels.runner_labels_required_self): $1"
 }
