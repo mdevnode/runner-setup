@@ -40,6 +40,8 @@ USED=$(
   grep -h -o -E '(^|[^A-Za-z0-9_$.:-])(_t|T) +[a-z][a-z0-9_]*(\.[a-z0-9_]+)+' "${CODE[@]}" | sed -E 's/.*(_t|T) +//'
   # подписи стеков «@КЛЮЧ» (menu-linux.sh, windows/menu.ps1)
   grep -h -o -E "[=\"']@[a-z][a-z0-9_]*(\.[a-z0-9_]+)+" menu-linux.sh windows/menu.ps1 | sed 's/^..//'
+  # подписи пунктов меню «@КЛЮЧ» из каталога (data/catalog/stacks.tsv, 4-й столбец)
+  awk -F'\t' '!/^#/ && $4 ~ /^@/ { print substr($4, 2) }' data/catalog/stacks.tsv
   # каталоги лицензий и действий: lic.linux.ID.terms|note, act.linux.ID, lic.win.ID.terms|note, act.win.ID
   for id in $(sed -n '/^LIC_DB=(/,/^)/s/^"\([^|]*\)|.*/\1/p' linux/licenses.sh); do echo "lic.linux.$id.terms"; echo "lic.linux.$id.note"; done
   for id in $(sed -n '/^ACT_DB=(/,/^)/s/^"\([^|]*\)|.*/\1/p' linux/licenses.sh); do echo "act.linux.$id"; done
