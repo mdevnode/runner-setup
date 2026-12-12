@@ -298,21 +298,7 @@ lic_banner
 act_banner
 plan_init "$0"
 section BASE "$(_t env.base_set)"
-if have apt-get; then
-  pkg_install ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz-utils rsync openssh-client \
-    build-essential make cmake ninja-build pkg-config libssl-dev python3 python3-pip python3-venv
-elif have dnf || have yum; then
-  pkg_install ca-certificates curl wget gnupg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients \
-    gcc gcc-c++ make cmake ninja-build pkgconf-pkg-config openssl-devel python3 python3-pip
-elif have zypper; then
-  pkg_install ca-certificates curl wget gpg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients \
-    gcc gcc-c++ make cmake ninja pkg-config libopenssl-devel python3 python3-pip
-elif have pacman; then
-  pkg_install ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz rsync openssh \
-    base-devel cmake ninja pkgconf openssl python python-pip
-else
-  pkg_install ca-certificates curl wget git jq zip unzip tar gzip make gcc python3
-fi
+pkg_catalog BASE   # пакеты по менеджеру хоста — data/catalog/methods.tsv
 run git lfs install --system || warn "git lfs install не удалось"
 
 if section DOCKER "Docker" && ! present docker; then
@@ -401,17 +387,11 @@ if section CLOUD "kubectl, Helm"; then
   fi
 fi
 if section RUBY "Ruby" && ! present ruby; then
-  if have apt-get; then pkg_install ruby-full
-  elif have dnf || have yum || have zypper; then pkg_install ruby ruby-devel
-  elif have pacman; then pkg_install ruby
-  else warn "Ruby: неизвестный пакетный менеджер"; fi
+  pkg_catalog RUBY || warn "Ruby: неизвестный пакетный менеджер"
 fi
 
 if section PHP "PHP + Composer" && ! present php; then
-  if have apt-get; then pkg_install php-cli php-mbstring php-xml php-curl php-zip
-  elif have dnf || have yum || have zypper; then pkg_install php-cli php-mbstring php-xml php-zip
-  elif have pacman; then pkg_install php
-  else warn "PHP: неизвестный пакетный менеджер"; fi
+  pkg_catalog PHP || warn "PHP: неизвестный пакетный менеджер"
   have composer || pkg_install composer || warn "composer не найден в репозиториях"
 fi
 
@@ -681,15 +661,11 @@ if section julia "Julia" && ! present julia; then
 fi
 
 if section r "R" && ! present R; then
-  if have apt-get; then pkg_install r-base r-base-dev
-  elif have dnf || have yum; then pkg_install R
-  elif have zypper; then pkg_install R-base
-  elif have pacman; then pkg_install r
-  else warn "R: неизвестный пакетный менеджер"; fi
+  pkg_catalog r || warn "R: неизвестный пакетный менеджер"
 fi
 
 if section fortran "Fortran (gfortran)" && ! present gfortran; then
-  if have apt-get; then pkg_install gfortran; elif have dnf || have yum || have zypper; then pkg_install gcc-gfortran; elif have pacman; then pkg_install gcc-fortran; fi
+  pkg_catalog fortran
 fi
 
 if section miniconda "Miniconda ($SHAREP/miniconda, в PATH не добавляется)" && ! present $SHAREP/miniconda; then
@@ -921,11 +897,11 @@ if section zig "Zig" && ! present zig; then
 fi
 
 if section lua "Lua, LuaRocks" && ! present lua; then
-  if have apt-get; then pkg_install lua5.4 luarocks; elif have dnf || have yum || have zypper; then pkg_install lua luarocks; elif have pacman; then pkg_install lua luarocks; fi
+  pkg_catalog lua
 fi
 
 if section erlang "Erlang и Elixir" && ! present erl; then
-  if have apt-get; then pkg_install erlang elixir; elif have dnf || have yum; then pkg_install erlang elixir; elif have pacman; then pkg_install erlang elixir; elif have zypper; then pkg_install erlang elixir; fi
+  pkg_catalog erlang
 fi
 
 if section clojure "Clojure, Leiningen" && ! present clojure; then
@@ -934,7 +910,7 @@ if section clojure "Clojure, Leiningen" && ! present clojure; then
 fi
 
 if section ocaml "OCaml и opam" && ! present ocaml; then
-  if have apt-get; then pkg_install ocaml opam; elif have dnf || have yum || have zypper; then pkg_install ocaml opam; elif have pacman; then pkg_install ocaml opam; fi
+  pkg_catalog ocaml
 fi
 
 if section flutter "Flutter / Dart (stable)" && ! present $OPT/flutter; then

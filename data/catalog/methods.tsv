@@ -1,10 +1,10 @@
 # Способы установки пакетов (шаг 3): какой пакет чем ставится. Единый источник id и аргументов для windows/Prepare-Env.ps1
-# (Linux-способы добавятся следующим шагом). Package install methods: what installs each package.
+# и linux/prepare-env.sh. Package install methods: what installs each package.
 # Поля разделены табуляцией; пустые строки и строки с # пропускаются; «-» — пусто. Порядок строк — порядок установки.
-# os       windows (linux — позже)
-# key      шаг prepare-env: Section 'КЛЮЧ' в Prepare-Env.ps1 (регистр как там)
-# method   winget (дальше: choco, scoop, archive …)
-# id       id пакета winget
+# os       windows | linux
+# key      шаг prepare-env: Section 'КЛЮЧ' в Prepare-Env.ps1 (Install-Catalog) или section КЛЮЧ в prepare-env.sh (pkg_catalog); регистр как там
+# method   Windows: winget (дальше: choco, scoop, archive …); Linux: apt | dnf (dnf и yum) | zypper | pacman | other (менеджер не распознан)
+# id       id пакета winget; для Linux — пакеты через пробел (одним вызовом pkg_install)
 # args     аргументы установщика (--override), «-» — без них
 # flags    agree — условия пакета уже приняты шагом (--accept-package-agreements), «-» — нет
 # os	key	method	id	args	flags
@@ -71,3 +71,36 @@ windows	Docs	winget	DimitriVanHeesch.Doxygen	-	-
 windows	Latex	winget	MiKTeX.MiKTeX	-	-
 windows	Windowssdk	winget	Microsoft.WindowsSDK.10.0.26100	-	-
 windows	Cosmosdb	winget	Microsoft.Azure.CosmosEmulator	-	-
+linux	BASE	apt	ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz-utils rsync openssh-client build-essential make cmake ninja-build pkg-config libssl-dev python3 python3-pip python3-venv	-	-
+linux	BASE	dnf	ca-certificates curl wget gnupg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients gcc gcc-c++ make cmake ninja-build pkgconf-pkg-config openssl-devel python3 python3-pip	-	-
+linux	BASE	zypper	ca-certificates curl wget gpg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients gcc gcc-c++ make cmake ninja pkg-config libopenssl-devel python3 python3-pip	-	-
+linux	BASE	pacman	ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz rsync openssh base-devel cmake ninja pkgconf openssl python python-pip	-	-
+linux	BASE	other	ca-certificates curl wget git jq zip unzip tar gzip make gcc python3	-	-
+linux	RUBY	apt	ruby-full	-	-
+linux	RUBY	dnf	ruby ruby-devel	-	-
+linux	RUBY	zypper	ruby ruby-devel	-	-
+linux	RUBY	pacman	ruby	-	-
+linux	PHP	apt	php-cli php-mbstring php-xml php-curl php-zip	-	-
+linux	PHP	dnf	php-cli php-mbstring php-xml php-zip	-	-
+linux	PHP	zypper	php-cli php-mbstring php-xml php-zip	-	-
+linux	PHP	pacman	php	-	-
+linux	r	apt	r-base r-base-dev	-	-
+linux	r	dnf	R	-	-
+linux	r	zypper	R-base	-	-
+linux	r	pacman	r	-	-
+linux	fortran	apt	gfortran	-	-
+linux	fortran	dnf	gcc-gfortran	-	-
+linux	fortran	zypper	gcc-gfortran	-	-
+linux	fortran	pacman	gcc-fortran	-	-
+linux	lua	apt	lua5.4 luarocks	-	-
+linux	lua	dnf	lua luarocks	-	-
+linux	lua	zypper	lua luarocks	-	-
+linux	lua	pacman	lua luarocks	-	-
+linux	erlang	apt	erlang elixir	-	-
+linux	erlang	dnf	erlang elixir	-	-
+linux	erlang	zypper	erlang elixir	-	-
+linux	erlang	pacman	erlang elixir	-	-
+linux	ocaml	apt	ocaml opam	-	-
+linux	ocaml	dnf	ocaml opam	-	-
+linux	ocaml	zypper	ocaml opam	-	-
+linux	ocaml	pacman	ocaml opam	-	-
