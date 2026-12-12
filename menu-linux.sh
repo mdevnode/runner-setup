@@ -148,15 +148,10 @@ declare -A STACK_LABEL=(
 for _k in "${!STACK_LABEL[@]}"; do [[ ${STACK_LABEL[$_k]} == @* ]] && STACK_LABEL[$_k]=$(_t "${STACK_LABEL[$_k]#@}"); done; unset _k
 
 # ───────────────────────── версии: несколько рядом ─────────────────────────
-# Стеки с выбором версий: VER_OPTS — что можно выбрать, VER_SEL — отмечено, VER_DEF — версия по умолчанию (в PATH).
+# Стеки с выбором версий (data/catalog/versions.tsv): VER_OPTS — что можно выбрать, VER_SEL — отмечено, VER_DEF — версия по умолчанию (в PATH).
 # В prepare-env.sh уходят как --python 3.9,3.12 --python-default 3.12 (VER_FLAG). Пустой VER_SEL — прежнее поведение стека.
-VER_KEYS=(pythons node jdks go dotnetall)
-declare -A VER_FLAG=([pythons]=python [node]=node [jdks]=java [go]=go [dotnetall]=dotnet)
-declare -A VER_OPTS=([pythons]="3.8 3.9 3.10 3.11 3.12 3.13 3.14" [node]="18 20 22 24 26" [jdks]="8 11 17 21 25"
-  [go]="1.23 1.24 1.25 1.26 1.27" [dotnetall]="6.0 8.0 9.0 10.0 11.0")
-declare -A VER_SEL=([pythons]="3.9 3.10 3.11 3.12 3.13 3.14" [node]="22 24 26" [jdks]="8 11 17 21 25" [go]="1.25 1.26" [dotnetall]="8.0 9.0 10.0")
-declare -A VER_DEF=([pythons]=3.12 [node]=24 [jdks]=17 [go]=1.26 [dotnetall]="")
-declare -A VER_NAME=([pythons]=Python [node]=Node.js [jdks]=JDK [go]=Go [dotnetall]=.NET)
+declare -A VER_FLAG=() VER_OPTS=() VER_SEL=() VER_DEF=() VER_NAME=() VER_PREF=() VER_LIST=()
+cat_load_versions   # списки версий, отмеченное и версия по умолчанию — data/catalog/versions.tsv
 has_vers() { [[ -n ${VER_OPTS[$1]:-} ]]; }
 ver_partial() { has_vers "$1" || return 1; local o=(${VER_OPTS[$1]}) v=(${VER_SEL[$1]}); (( ${#v[@]} < ${#o[@]} )); }   # [+]: выбраны не все версии
 ver_on() { [[ " ${VER_SEL[$1]} " == *" $2 "* ]]; }

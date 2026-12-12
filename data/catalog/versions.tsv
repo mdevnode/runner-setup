@@ -1,0 +1,18 @@
+# Стеки с выбором нескольких версий рядом: единый источник для menu-linux.sh, windows/menu.ps1, prepare-env.sh и Prepare-Env.ps1.
+# Multi-version stacks: single source for both menus and both prepare-env scripts.
+# Поля разделены табуляцией; пустые строки и строки с # пропускаются; «-» — пусто. Порядок строк — порядок в меню.
+# key          ключ стека (Windows: с заглавной буквы — Pythons, Node …)
+# flag         флаг prepare-env.sh: --FLAG СПИСОК и --FLAG-default ВЕРСИЯ
+# param        параметр Prepare-Env.ps1: -PARAMVersion СПИСОК и -PARAMDefault ВЕРСИЯ
+# name         название в меню (не переводится)
+# opts_linux / opts_win   что можно выбрать (через пробел; у .NET в Linux «8.0», в Windows «8» — как было до каталога)
+# sel_linux / sel_win     что отмечено в меню по умолчанию
+# menu_default            версия по умолчанию в меню (PATH, py.ini, JAVA_HOME); - у .NET: «по умолчанию» не выбирается
+# pref                    предпочтительная «по умолчанию» версия prepare-env, когда версию явно не задали и она есть в списке
+# list_linux / list_win   набор для --pythons/--jdks/--dotnetall без списка (через запятую); - — набор не задан
+# key	flag	param	name	opts_linux	opts_win	sel_linux	sel_win	menu_default	pref	list_linux	list_win
+pythons	python	Python	Python	3.8 3.9 3.10 3.11 3.12 3.13 3.14	3.8 3.9 3.10 3.11 3.12 3.13 3.14	3.9 3.10 3.11 3.12 3.13 3.14	3.9 3.10 3.11 3.12 3.13 3.14	3.12	3.12	3.9,3.10,3.11,3.12,3.13,3.14	3.9,3.10,3.11,3.12,3.13,3.14
+node	node	Node	Node.js	18 20 22 24 26	18 20 22 24 26	22 24 26	22 24 26	24	24	-	-
+jdks	java	Java	JDK	8 11 17 21 25	8 11 17 21 25	8 11 17 21 25	8 11 17 21 25	17	17	8,11,17,21,25	8,11,17,21,25
+go	go	Go	Go	1.23 1.24 1.25 1.26 1.27	1.23 1.24 1.25 1.26 1.27	1.25 1.26	1.25 1.26	1.26	-	-	-
+dotnetall	dotnet	Dotnet	.NET	6.0 8.0 9.0 10.0 11.0	6 8 9 10 11	8.0 9.0 10.0	8 9 10	-	-	8.0,9.0,10.0	8,9,10
