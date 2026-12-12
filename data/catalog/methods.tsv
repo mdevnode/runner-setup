@@ -12,6 +12,7 @@
 #          Linux: pkgs (пакеты шага ставятся одним вызовом менеджера хоста)
 # Запасные id choco (шаг 4) записаны по общеизвестным именам пакетов Chocolatey и не сверялись с живым репозиторием: неверный id
 # проявится только после ошибки основного способа и попадёт в журнал.
+# Статус (шаг 5b): сверка по-прежнему не сделана — из облачной среды community.chocolatey.org заблокирован; проверить на хосте владельца.
 # os	key	method	id	args	flags	item
 windows	Java	winget	EclipseAdoptium.Temurin.17.JDK	-	-	EclipseAdoptium.Temurin.17.JDK
 windows	Java	winget	Apache.Maven	-	-	Apache.Maven

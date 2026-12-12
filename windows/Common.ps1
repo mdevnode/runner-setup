@@ -45,6 +45,7 @@ function Get-CatalogRows([string]$Name) {   # выдаёт строки по о�
     foreach ($l in [System.IO.File]::ReadAllLines($f)) { if ($l.Trim() -and -not $l.TrimStart().StartsWith('#')) { , @($l -split "`t") } }
 }
 . (Join-Path -Path $PSScriptRoot -ChildPath 'Licenses.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath 'Store.ps1')   # локальная папка пакетов (-SavePackages, -Offline, -Store)
 
 # События для экрана хода установки в меню (TUI): если задан $env:RS_EVENTS, туда дописываются строки «тип<TAB>поля».
 # plan N ЛОГ · logfile ЛОГ · step n Заголовок · done n состояние секунды · cmd команда · res код секунды · msg/warn/err текст

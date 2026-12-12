@@ -1,0 +1,49 @@
+# Проверка без сети и без прав администратора: локальная папка пакетов Windows (windows\Store.ps1): индекс с меткой способа, хеши,
+# разбор манифеста winget, команда тихой установки из файла. Сами winget/choco/scoop здесь не запускаются (нет Windows).
+# Запуск: pwsh -NoProfile -File tests/store.test.ps1
+$ErrorActionPreference = 'Stop'
+$env:MENU_LANG = 'ru'
+if (-not $env:ProgramData) { $env:ProgramData = [System.IO.Path]::GetTempPath() }
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Lang.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Common.ps1')
+$script:Fail = 0
+function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
+    if ($Got -ceq $Want) { Write-Output -InputObject "ok   $Name" } else { Write-Output -InputObject "FAIL ${Name}: '$Got' != '$Want'"; $script:Fail = 1 }
+}
+function Write-Warn([string]$Message) { }
+$T = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('rs-store-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $T | Out-Null
+try {
+    $script:StoreDir = Join-Path -Path $T -ChildPath 'store'
+    Test-Eq -Name 'папка: свой путь' -Got (Get-StoreRoot) -Want $script:StoreDir
+    $script:StoreDir = ''
+    Test-Eq -Name 'папка по умолчанию в профиле' -Got ((Get-StoreRoot) -like '*runner-setup*packages') -Want 'True'
+    $script:StoreDir = Join-Path -Path $T -ChildPath 'store'
+    $d = Join-Path -Path $script:StoreDir -ChildPath 'winget\Demo.App\1.2.3'
+    New-Item -ItemType Directory -Path $d -Force | Out-Null
+    $exe = Join-Path -Path $d -ChildPath 'Demo_1.2.3_x64.exe'; $yaml = Join-Path -Path $d -ChildPath 'Demo.App_1.2.3.yaml'
+    [System.IO.File]::WriteAllText($exe, 'payload')
+    [System.IO.File]::WriteAllLines($yaml, @('PackageIdentifier: Demo.App', 'PackageVersion: 1.2.3', 'Installers:', '- Architecture: x64', '  InstallerType: inno', '  InstallerSwitches:', '    Silent: /VERYSILENT /NORESTART'))
+    Add-StoreIndex -Installer 'winget' -Id 'Demo.App' -Version '1.2.3' -Files @($exe, $yaml)
+    $rows = @(Get-StoreIndexRows)
+    Test-Eq -Name 'index.tsv: 2 строки, 7 столбцов' -Got ("$($rows.Count) $($rows[0].Count)") -Want '2 7'
+    Test-Eq -Name 'index.tsv: способ, id, версия' -Got ($rows[0][0..2] -join '|') -Want 'winget|Demo.App|1.2.3'
+    Test-Eq -Name 'index.tsv: относительный путь' -Got $rows[0][3] -Want 'winget/Demo.App/1.2.3/Demo_1.2.3_x64.exe'
+    Test-Eq -Name 'index.tsv: хеш' -Got $rows[0][4] -Want ((Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash.ToLowerInvariant())
+    Test-Eq -Name 'запись по способу и id' -Got ((Get-StoreEntry -Installer 'winget' -Id 'Demo.App')[2]) -Want '1.2.3'
+    Test-Eq -Name 'другой способ — записи нет' -Got ([string]($null -eq (Get-StoreEntry -Installer 'choco' -Id 'Demo.App'))) -Want 'True'
+    Test-Eq -Name 'файлы из папки с проверкой хеша' -Got (@(Get-StoreFiles -Installer 'winget' -Id 'Demo.App').Count) -Want '2'
+    $y = Read-WingetYaml -Path $yaml
+    Test-Eq -Name 'yaml: тип, ключ, версия' -Got "$($y.Type)|$($y.Silent)|$($y.Version)" -Want 'inno|/VERYSILENT /NORESTART|1.2.3'
+    $c = Get-FileInstallCommand -File $exe -Type 'inno' -Silent $y.Silent
+    Test-Eq -Name 'exe: ключ из манифеста' -Got ($c.Args -join ' ') -Want '/VERYSILENT /NORESTART'
+    Test-Eq -Name 'exe: ключ из --override' -Got ((Get-FileInstallCommand -File $exe -Type 'inno' -Silent $y.Silent -Override '/X').Args -join ' ') -Want '/X'
+    Test-Eq -Name 'exe nullsoft без ключа в манифесте' -Got ((Get-FileInstallCommand -File 'a.exe' -Type 'nullsoft' -Silent '').Args -join ' ') -Want '/S'
+    Test-Eq -Name 'exe неизвестного типа без ключа: отказ' -Got ([string]($null -eq (Get-FileInstallCommand -File 'a.exe' -Type 'exe' -Silent ''))) -Want 'True'
+    $m = Get-FileInstallCommand -File 'C:\x\a.msi' -Type 'msi' -Silent ''
+    Test-Eq -Name 'msi: msiexec /i /qn' -Got "$($m.Exe) $($m.Args -join ' ')" -Want 'msiexec.exe /i C:\x\a.msi /qn /norestart'
+    Test-Eq -Name 'zip: из файла не ставится' -Got ([string]($null -eq (Get-FileInstallCommand -File 'a.zip' -Type 'zip' -Silent ''))) -Want 'True'
+    [System.IO.File]::WriteAllText($exe, 'broken')
+    Test-Eq -Name 'плохой хеш: файлов нет' -Got (@(Get-StoreFiles -Installer 'winget' -Id 'Demo.App').Count) -Want '0'
+} finally { Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue }
+exit $script:Fail

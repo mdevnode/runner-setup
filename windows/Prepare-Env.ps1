@@ -43,6 +43,10 @@
   Область установки: -Scope All (по умолчанию: C:\, C:\hostedtoolcache, переменные машины) | -Scope User [-ScopeUser ИМЯ]
     (профиль пользователя: %USERPROFILE%\runner-tools, %USERPROFILE%\hostedtoolcache\windows, его переменные и PATH;
     без имени — текущий пользователь). Пакеты winget и choco ставятся для всей машины при любой области.
+  Локальная папка пакетов (способ winget, choco или scoop, id и версия записываются у каждого пакета в index.tsv, вместе с SHA-256, размером и датой):
+    -SavePackages  после установки сохранять установщики пакетов шагов каталога в папку (winget download; choco — .nupkg; scoop — кэш)
+    -Offline       без сети: пакеты шагов каталога ставятся только из папки (хеш сверяется); Chocolatey и scoop заранее должны быть установлены
+    -Store ПАПКА   своя папка (по умолчанию %LOCALAPPDATA%\runner-setup\packages пользователя; общая — для всей машины)
   Место на диске: перед установкой оценивается по data\catalog\packages.tsv (без уже установленного) и сравнивается со свободным
     местом дисков; на каждом диске всегда остаётся 5% объёма. При нехватке — остановка (код 5). -Estimate — только
     показать оценку (код 5 — не хватает), -NoSpaceCheck — не останавливаться.
@@ -53,9 +57,10 @@
 param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver,[switch]$Pulumi,[switch]$Nvm,[switch]$Pythons,[switch]$Phpextras,[switch]$Codeql,[switch]$Pwshmodules,[switch]$Security,[switch]$K8stools,[switch]$Iactools,[switch]$Golangci,[switch]$Buildcache,[switch]$Webtools,[switch]$Zig,[switch]$Erlang,[switch]$Flutter,[switch]$Playwright,[switch]$Docs,[switch]$Latex,[switch]$Windowssdk,[switch]$Vs,[switch]$Sqltools,[switch]$Cosmosdb,[switch]$Servicefabric,[switch]$Iedriver,[switch]$Wsl,
       [string[]]$PythonVersion,[string]$PythonDefault,[string[]]$NodeVersion,[string]$NodeDefault,[string[]]$JavaVersion,[string]$JavaDefault,
       [string[]]$GoVersion,[string]$GoDefault,[string[]]$DotnetVersion,
-      [ValidateSet('All','User')][string]$Scope = 'All',[string]$ScopeUser = '',[switch]$Estimate,[switch]$NoSpaceCheck,[string[]]$EstimateExtra,[switch]$AcceptLicenses)
+      [ValidateSet('All','User')][string]$Scope = 'All',[string]$ScopeUser = '',[switch]$Estimate,[switch]$NoSpaceCheck,[string[]]$EstimateExtra,[switch]$AcceptLicenses,[switch]$SavePackages,[switch]$Offline,[string]$Store = '')
 . "$PSScriptRoot\Common.ps1"
 $script:LicAuto = [bool]$AcceptLicenses
+$script:StoreDir = $Store; $script:SavePkgs = [bool]$SavePackages; $script:OfflineMode = [bool]$Offline
 Assert-Admin
 if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$Ruby=$Php=$Terraform=$Aws=$Azure=$Android=$Chrome=$Firefox=$Gh=$Utils=$Llvm=$Mingw=$Gradle=$Podman=$Packer=$Gcloud=$Pwsh=$Webdrivers=$Chocolatey=$Wix3=$Ndk=$Jdks=$Dotnetall=$Kotlin=$Swift=$Bazel=$Haskell=$Julia=$R=$Perl=$Miniconda=$Pipx=$Vcpkg=$Ant=$Sbt=$Databases=$Webservers=$Bicep=$Azcopy=$Sam=$Kind=$Azdevops=$Selenium=$Edge=$Imagemagick=$Androidextra=$Npmtools=$Fastlane=$Winappdriver=$Pulumi=$Nvm=$Pythons=$Phpextras=$Codeql=$Pwshmodules=$Security=$K8stools=$Iactools=$Golangci=$Buildcache=$Webtools=$Zig=$Erlang=$Flutter=$Playwright=$Docs=$Latex=$Windowssdk=$Vs=$Sqltools=$Cosmosdb=$Servicefabric=$Iedriver=$Wsl=$true }
 # зависимости между флагами (до установки)
@@ -121,8 +126,12 @@ function Install-Item([object[]]$Rows) {
         if ($prev) { Write-Warn (T env.method_fallback $item $prev $m); Write-LogLine "method fallback: $item $prev -> $m" }
         $ok = $false
         switch ($m) {
-            'winget' { Write-Step (T env.installing $id); $ok = Invoke-WingetInstall $id $extra ($r[5] -eq 'agree') }
+            'winget' {
+                if ($script:OfflineMode) { $ok = Install-FromStoreWinget -Id $id -Override $extra }
+                else { Write-Step (T env.installing $id); $ok = Invoke-WingetInstall $id $extra ($r[5] -eq 'agree') }
+            }
             'choco' {
+                if ($script:OfflineMode) { $ok = Install-FromStoreChoco -Id $id; break }
                 Ensure-Choco; Write-Step (T env.installing "$id (choco)")
                 $res = Invoke-Logged 'choco' @('install', $id, '--yes', '--no-progress')
                 $ok = @(0, 1641, 3010) -contains $res.Code
@@ -130,6 +139,7 @@ function Install-Item([object[]]$Rows) {
                 if ($res.Code -eq 0) { Add-ManifestEntry 'pkg' $id 'choco' }
             }
             'scoop' {
+                if ($script:OfflineMode) { $ok = Install-FromStoreScoop -Id $id; break }
                 if (Get-Command -Name scoop -ErrorAction SilentlyContinue) {
                     Write-Step (T env.installing "$id (scoop)")
                     $res = Invoke-Logged 'scoop' @('install', $id)
@@ -139,6 +149,7 @@ function Install-Item([object[]]$Rows) {
             }
         }
         if ($ok) {
+            if ($script:SavePkgs -and -not $script:OfflineMode) { [void](Save-PackageToStore -Installer $m -Id $id) }
             if ($prev) {
                 Write-Step (T env.method_used $item $m); Write-LogLine "method used: $item $m"
                 [void]$script:WingetFailed.Remove($item)   # основной способ не сработал, но пакет поставлен запасным
