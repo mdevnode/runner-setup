@@ -780,7 +780,7 @@ step_user() { # код 1 — назад
   while :; do
     unset RUNNER_USER_PASSWORD; USER_KIND=service; NEW_GROUPS=""; NEW_SUDO=none; DOCKER_GROUP=0
     UI_INFO=("$(_t "Доступ к docker-сокету и sudo по сути равны root: раннеру лучше отдельный пользователь без них." "Docker socket access and sudo effectively equal root: a dedicated user without them is better for the runner.")")
-    items=("1|$(_t "Служебный пользователь (рекомендуется)" "Service user (recommended)"): $svc|$(_t "без sudo и без группы docker; создаётся, если его нет" "no sudo and no docker group; created if missing")|")
+    items=("1|$(_t "Служебный пользователь" "Service user"): $svc|$(_t "без sudo и без группы docker; создаётся, если его нет" "no sudo and no docker group; created if missing")|")
     [[ $cur != root ]] && items+=("2|$(_t "Текущий пользователь" "Current user"): $cur|$(_t "не рекомендуется: задания видят его файлы и ключи" "not recommended: jobs see the user's files and keys")|")
     items+=("3|$(_t "Выбрать существующего" "Choose an existing user")||"
       "4|$(_t "Создать нового с нужными правами" "Create a new user with the required rights")||$([[ $ACTION == install ]] || echo off)"

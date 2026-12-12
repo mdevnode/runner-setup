@@ -780,7 +780,7 @@ function Step-User([hashtable]$p) {
         Remove-Item -Path Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue
         $script:UiInfo.Add((T 'Служебная учётная запись не имеет пароля и прав администратора: права на каталог раннера выдаются ей явно. Одноразовые раннеры и Gitea работают как задача планировщика — там это NETWORK SERVICE с собственным SID задачи.' 'The service account has no password and no admin rights: it gets explicit rights on the runner directory. Ephemeral runners and Gitea run as a scheduled task: there it is NETWORK SERVICE with its own task SID.'))
         $ok = Invoke-Menu '=2' (T 'Пользователь (учётная запись службы), от которого работает раннер' 'User (service account) the runner runs as') '1' @(
-            "1|$(T 'Служебная учётная запись (рекомендуется)' 'Service account (recommended)'): $svcName|$(T 'по умолчанию, без пароля и без прав администратора' 'default, no password and no admin rights')|",
+            "1|$(T 'Служебная учётная запись' 'Service account'): $svcName|$(T 'по умолчанию, без пароля и без прав администратора' 'default, no password and no admin rights')|",
             "2|$(T 'Системная учётная запись' 'System account'): NT AUTHORITY\SYSTEM|$(T 'полный доступ к хосту — не рекомендуется' 'full access to the host: not recommended')|",
             "3|$(T 'Текущий пользователь' 'Current user'): $cur|$(T 'не рекомендуется: задания видят его файлы и ключи' 'not recommended: jobs see the user''s files and keys')|",
             "4|$(T 'Выбрать существующего локального пользователя' 'Choose an existing local user')||",
