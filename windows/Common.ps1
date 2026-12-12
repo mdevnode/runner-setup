@@ -504,11 +504,13 @@ function Initialize-PsGallery {
 # (ошибка сертификата 0x8A15005E из-за прокси/антивируса с TLS-инспекцией), установка падает целиком.
 $script:WingetFailed = New-Object -TypeName System.Collections.Generic.List[string]
 $script:WingetRebootNeeded = $false
-# Коды, которые считаем успехом: 0x8A15002B нет применимого обновления, 0x8A150061 и 0x8A15010D уже установлено
-$script:WingetOkCodes = @(0, -1978335189, -1978335135, -1978334963)
-# 0x8A150109: установлено, для завершения нужна перезагрузка
-$script:WingetRebootCodes = @(-1978334967)
-$script:WingetCertCode = -1978335138  # 0x8A15005E: сертификат сервера не совпал с ожидаемым
+# Коды возврата winget — data\catalog\winget-codes.tsv: ok (успех, в т.ч. «нет обновления» и «уже установлено»), reboot (нужна перезагрузка),
+# cert (ошибка сертификата источника). Hex из таблицы приводится к Int32, как приходит код процесса.
+function ConvertTo-ExitCode([string]$Hex) { [int][BitConverter]::ToInt32([BitConverter]::GetBytes([Convert]::ToUInt32($Hex.Substring(2), 16)), 0) }
+function Get-WingetCodes([string]$Kind) { @(Get-CatalogRows -Name 'winget-codes.tsv' | Where-Object -FilterScript { $_[0] -eq $Kind } | ForEach-Object -Process { ConvertTo-ExitCode $_[1] }) }
+$script:WingetOkCodes = Get-WingetCodes 'ok'
+$script:WingetRebootCodes = Get-WingetCodes 'reboot'
+$script:WingetCertCode = (Get-WingetCodes 'cert')[0]
 $script:WingetExtraArgs = $null
 
 function Get-WingetCommonArgs {

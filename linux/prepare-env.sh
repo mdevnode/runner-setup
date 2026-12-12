@@ -255,8 +255,8 @@ install_uv() {
   tar -xzf "$TMPD/uv.tar.gz" -C "$TMPD"; install -m 0755 "$TMPD/$t/uv" "$TMPD/$t/uvx" $PREFIX/bin/; rm -rf "${TMPD:?}/$t" "${TMPD:?}/uv.tar.gz"
 }
 NODE_INDEX='[]'
-node_resolve() { # 22 -> v22.x.y (последний выпуск major-версии); NODE_INDEX загружается заранее; --offline: из index.tsv папки пакетов
-  if (( OFFLINE )); then local sv; sv=$(store_resolve node "$1"); [[ -n $sv ]] && echo "v$sv"; return 0; fi
+node_resolve() { # 22 -> v22.x.y (последний выпуск major-версии); NODE_INDEX загружается заранее
+  if (( OFFLINE )); then local v; v=$(store_version node "$1"); [[ -n $v ]] && echo "v$v"; return 0; fi   # без сети — из index.tsv
   jq -r --arg m "v$1." '[.[]|select(.version|startswith($m))][0].version // empty' <<<"$NODE_INDEX"
 }
 node_fetch() { # node_fetch vX.Y.Z КАТАЛОГ — скачать, проверить SHA-256, распаковать
@@ -267,8 +267,8 @@ node_fetch() { # node_fetch vX.Y.Z КАТАЛОГ — скачать, прове
   mkdir -p "$2"; tar -xJ -C "$2" --strip-components=1 -f "$TMPD/$f"; rm -f "$TMPD/$f"
 }
 GO_JSON='[]'
-go_resolve() { # 1.26 -> go1.26.x (последний патч; «1.26.3» — точная версия); GO_JSON загружается заранее; --offline: из index.tsv папки пакетов
-  if (( OFFLINE )); then local sv; sv=$(store_resolve go "$1"); [[ -n $sv ]] && echo "go$sv"; return 0; fi
+go_resolve() { # 1.26 -> go1.26.x (последний патч; «1.26.3» — точная версия); GO_JSON загружается заранее
+  if (( OFFLINE )); then local v; v=$(store_version go "$1"); [[ -n $v ]] && echo "go$v"; return 0; fi
   jq -r --arg v "go$1" '[.[]|select(.stable and (.version==$v or (.version|startswith($v+"."))))][0].version // empty' <<<"$GO_JSON"
 }
 go_fetch() { # go_fetch go1.X.Y КАТАЛОГ (содержимое архивного каталога go/)
