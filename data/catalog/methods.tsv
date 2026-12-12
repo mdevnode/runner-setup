@@ -1,0 +1,73 @@
+# Способы установки пакетов (шаг 3): какой пакет чем ставится. Единый источник id и аргументов для windows/Prepare-Env.ps1
+# (Linux-способы добавятся следующим шагом). Package install methods: what installs each package.
+# Поля разделены табуляцией; пустые строки и строки с # пропускаются; «-» — пусто. Порядок строк — порядок установки.
+# os       windows (linux — позже)
+# key      шаг prepare-env: Section 'КЛЮЧ' в Prepare-Env.ps1 (регистр как там)
+# method   winget (дальше: choco, scoop, archive …)
+# id       id пакета winget
+# args     аргументы установщика (--override), «-» — без них
+# flags    agree — условия пакета уже приняты шагом (--accept-package-agreements), «-» — нет
+# os	key	method	id	args	flags
+windows	Java	winget	EclipseAdoptium.Temurin.17.JDK	-	-
+windows	Java	winget	Apache.Maven	-	-
+windows	Cloud	winget	Kubernetes.kubectl	-	-
+windows	Cloud	winget	Helm.Helm	-	-
+windows	Gh	winget	GitHub.cli	-	-
+windows	Utils	winget	MikeFarah.yq	-	-
+windows	Utils	winget	koalaman.shellcheck	-	-
+windows	Utils	winget	Meta.Zstandard	-	-
+windows	Utils	winget	aria2.aria2	-	-
+windows	Utils	winget	ShiningLight.OpenSSL.Light	-	-
+windows	Utils	winget	SWIG.SWIG	-	-
+windows	Utils	winget	Microsoft.NuGet	-	-
+windows	Llvm	winget	LLVM.LLVM	-	-
+windows	Podman	winget	RedHat.Podman	-	-
+windows	Packer	winget	Hashicorp.Packer	-	-
+windows	Gcloud	winget	Google.CloudSDK	-	-
+windows	Ruby	winget	RubyInstallerTeam.RubyWithDevKit.3.3	-	-
+windows	Php	winget	PHP.PHP.8.3	-	-
+windows	Php	winget	Composer.Composer	-	-
+windows	Terraform	winget	Hashicorp.Terraform	-	-
+windows	Aws	winget	Amazon.AWSCLI	-	-
+windows	Azure	winget	Microsoft.AzureCLI	-	-
+windows	Chrome	winget	Google.Chrome	-	-
+windows	Firefox	winget	Mozilla.Firefox	-	-
+windows	Swift	winget	Swift.Toolchain	-	-
+windows	Bazel	winget	Bazel.Bazelisk	-	-
+windows	Julia	winget	Julialang.Julia	-	-
+windows	R	winget	RProject.R	-	-
+windows	Perl	winget	StrawberryPerl.StrawberryPerl	-	-
+windows	Miniconda	winget	Anaconda.Miniconda3	-	-
+windows	Bicep	winget	Microsoft.Bicep	-	-
+windows	Azcopy	winget	Microsoft.Azure.AZCopy.10	-	-
+windows	Sam	winget	Amazon.SAM-CLI	-	-
+windows	Sam	winget	Amazon.SessionManagerPlugin	-	-
+windows	Kind	winget	Kubernetes.kind	-	-
+windows	Kind	winget	Kubernetes.minikube	-	-
+windows	Kind	winget	Kubernetes.kustomize	-	-
+windows	Pulumi	winget	Pulumi.Pulumi	-	-
+windows	Edge	winget	Microsoft.Edge	-	-
+windows	Imagemagick	winget	ImageMagick.ImageMagick	-	-
+windows	Winappdriver	winget	Microsoft.WinAppDriver	-	-
+windows	Nvm	winget	CoreyButler.NVMforWindows	-	-
+windows	Security	winget	AquaSecurity.Trivy	-	-
+windows	Security	winget	Anchore.Grype	-	-
+windows	Security	winget	Anchore.Syft	-	-
+windows	Security	winget	Sigstore.Cosign	-	-
+windows	Security	winget	Hadolint.Hadolint	-	-
+windows	Security	winget	Gitleaks.Gitleaks	-	-
+windows	K8stools	winget	Derailed.k9s	-	-
+windows	K8stools	winget	Argoproj.ArgoCD	-	-
+windows	K8stools	winget	FluxCD.Flux	-	-
+windows	K8stools	winget	GoogleContainerTools.Skaffold	-	-
+windows	Golangci	winget	GolangCI.golangci-lint	-	-
+windows	Webtools	winget	pnpm.pnpm	-	-
+windows	Webtools	winget	DenoLand.Deno	-	-
+windows	Webtools	winget	Oven-sh.Bun	-	-
+windows	Zig	winget	zig.zig	-	-
+windows	Docs	winget	JohnMacFarlane.Pandoc	-	-
+windows	Docs	winget	Graphviz.Graphviz	-	-
+windows	Docs	winget	DimitriVanHeesch.Doxygen	-	-
+windows	Latex	winget	MiKTeX.MiKTeX	-	-
+windows	Windowssdk	winget	Microsoft.WindowsSDK.10.0.26100	-	-
+windows	Cosmosdb	winget	Microsoft.Azure.CosmosEmulator	-	-
