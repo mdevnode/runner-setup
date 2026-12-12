@@ -33,6 +33,7 @@ tok_runner() { _t common.self_hosted_runner_token; }
 tok_field()  { if [[ $1 == auto ]]; then printf '%s: %s' "$(_t common.automatic)" "$(tok_pat)"; else printf '%s: %s' "$(_t common.manual)" "$(tok_runner)"; fi; }   # подпись поля формы
 # лицензионные соглашения сторонних компаний (каталог и вопрос на шаге)
 source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"   # каталог пакетов: data/catalog/*.tsv (размеры, версии стеков, лицензии)
+source "$(dirname "${BASH_SOURCE[0]}")/store.sh"     # локальная папка пакетов, офлайн-режим (--keep-packages, --offline, --store)
 source "$(dirname "${BASH_SOURCE[0]}")/licenses.sh"
 
 # События для экрана хода установки в меню (TUI): если задан RS_EVENTS, в этот файл пишутся строки «тип<TAB>поля».
@@ -263,6 +264,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/labels.sh"   # метки и теги р�
 
 APT_UPDATED=0
 pkg_install() {
+  (( ${OFFLINE:-0} )) && die "$(_t env.offline_system_pkgs "$*")"   # без сети системные пакеты не ставим (папка пакетов пока только для архивов)
   pkg_watch "$@"
   if   command -v apt-get >/dev/null; then
     if [[ $APT_UPDATED -eq 0 ]]; then run apt-get update -y && APT_UPDATED=1; fi   # индекс обновляем один раз за запуск
