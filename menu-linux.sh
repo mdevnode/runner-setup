@@ -156,6 +156,7 @@ declare -A VER_SEL=([pythons]="3.9 3.10 3.11 3.12 3.13 3.14" [node]="22 24 26" [
 declare -A VER_DEF=([pythons]=3.12 [node]=24 [jdks]=17 [go]=1.26 [dotnetall]="")
 declare -A VER_NAME=([pythons]=Python [node]=Node.js [jdks]=JDK [go]=Go [dotnetall]=.NET)
 has_vers() { [[ -n ${VER_OPTS[$1]:-} ]]; }
+ver_partial() { has_vers "$1" || return 1; local o=(${VER_OPTS[$1]}) v=(${VER_SEL[$1]}); (( ${#v[@]} < ${#o[@]} )); }   # [+]: выбраны не все версии
 ver_on() { [[ " ${VER_SEL[$1]} " == *" $2 "* ]]; }
 ver_toggle() { # ключ версия: отметить/снять (порядок — как в VER_OPTS)
   local k=$1 v=$2 o out=""
@@ -405,7 +406,7 @@ _tools_row() {
           R_TEXT="Full package — $(_t "все группы целиком" "all groups")"; R_NOTE="$(_t выбрано selected) $(selected_count)/${#STACK_KEYS[@]}" ;;
     g:*)  g=${r#g:}; group_count "$g"; R_MARK="[$(group_mark "$g")]"
           if (( ${EXP[$g]:-0} )); then R_TEXT="v ${GROUP_NAMES[g]}"; else R_TEXT="> ${GROUP_NAMES[g]}"; fi; R_NOTE="$GN/$GT" ;;
-    k:*)  k=${r##*:}; if [[ ${SEL[$k]:-0} -eq 1 ]]; then R_MARK="    [x]"; else R_MARK="    [ ]"; fi; R_TEXT=${STACK_LABEL[$k]}
+    k:*)  k=${r##*:}; if [[ ${SEL[$k]:-0} -ne 1 ]]; then R_MARK="    [ ]"; elif ver_partial "$k"; then R_MARK="    [+]"; else R_MARK="    [x]"; fi; R_TEXT=${STACK_LABEL[$k]}
           if has_vers "$k"; then if (( ${EXPK[$k]:-0} )); then R_TEXT="v $R_TEXT"; else R_TEXT="> $R_TEXT"; fi; R_NOTE=$(ver_summary "$k"); fi ;;
     v:*)  k=${r#v:*:}; v=${k#*:}; k=${k%%:*}
           if ver_on "$k" "$v"; then R_MARK="        [x]"; else R_MARK="        [ ]"; fi; R_TEXT="${VER_NAME[$k]} $v"
@@ -466,28 +467,45 @@ step_tools() {
 }
 
 # ───────────────────────── шаги мастера ─────────────────────────
-# Путь «по ссылке»: ссылка или owner/repo -> площадка, сервер, имя раннера, папка. Выход: REPO, REPO_MODE=1, SYS, RP_*.
-_chk_repo() { repo_parse "${FV[0]}" "${FV[1]}" && return 0; FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; }
+# Путь «по ссылке»: ссылка на репозиторий или организацию (owner/repo, ORG) -> площадка, сервер, имя раннера, папка.
+# Выход: REPO (однозначная ссылка RP_URL — её получает скрипт раннера), REPO_MODE=1, SYS, RP_* (RP_KIND repo|org).
+_chk_repo() { repo_parse "${FV[0]}" "${FV[1]}" "$( (( ${FV[2]:-0} )) && echo org)" && return 0; FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; }
 step_repo() { # код 1 — назад
   while :; do
     form_reset
-    form_add text "$(_t "Ссылка на репозиторий или owner/repo" "Repository link or owner/repo")" "${REPO:-}" 1 \
-      "https://github.com/owner/repo · https://gitlab.com/group/project · https://gitea.example.com/owner/repo · owner/repo"
-    form_add choice "$(_t "Сервис" "Service")" "${REPO_HINT:-auto}" 0 "$(_t "auto — по ссылке; короткая форма owner/repo — GitHub. Для своего сервера с «безликим» адресом выберите явно." "auto — from the link; the short form owner/repo means GitHub. For a self-hosted server with a neutral host name choose explicitly.")" "auto/github/gitlab/gitea"
+    form_add text "$(_t "Ссылка на репозиторий или организацию" "Repository or organization link")" "${REPO_IN:-}" 1 \
+      "https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG"
+    form_add choice "$(_t "Сервис" "Service")" "${REPO_HINT:-auto}" 0 "$(_t "auto — по ссылке; короткая форма owner/repo или ORG — GitHub. Для своего сервера с «безликим» адресом выберите явно." "auto — from the link; the short forms owner/repo and ORG mean GitHub. For a self-hosted server with a neutral host name choose explicitly.")" "auto/github/gitlab/gitea"
+    form_add bool "$(_t "Организация" "Organization")" "${REPO_ORG:-0}" 0 "$(_t "Раннер организации (группы GitLab): его видят все её репозитории; нужен владелец организации. Без галочки ссылка на организацию (ORG, /orgs/ORG, /groups/ГРУППА) тоже распознаётся; для группы GitLab с подгруппами отметьте." "An organization (GitLab group) runner: all its repositories see it; the organization owner is needed. Unchecked, an organization link (ORG, /orgs/ORG, /groups/GROUP) is still recognized; for a GitLab group with subgroups, check it.")"
     FORM_CHECK=_chk_repo
-    ui_form 1 "$(_t "Репозиторий" "Repository")" || return 1
-    REPO=${FV[0]}; REPO_HINT=${FV[1]}; FV=()
-    repo_parse "$REPO" "$REPO_HINT" || continue
-    local tgt="$(_t "репозиторий" "repository") $RP_PATH"; [[ $RP_PLAT == gitlab ]] && tgt="$(_t "проект" "project") $RP_PATH"
-    UI_INFO=("$(_t "Сервис" "Service"): $(case $RP_PLAT in github) echo GitHub ;; gitlab) echo GitLab ;; gitea) echo Gitea / Forgejo ;; esac)"
-             "$(_t "Сервер" "Server"): $RP_SERVER" "$(_t "Регистрация" "Registration"): $tgt"
-             "$(_t "Имя раннера" "Runner name"): $RP_NAME" "$(_t "Каталог" "Directory"): ~/git-runner/$RP_NAME/$RP_PLAT")
-    ui_menu "=1" "$(_t "Что получилось из ссылки" "What the link gives")" 1 "1|$(_t "Продолжить" "Continue")||" "2|$(_t "Изменить ссылку" "Change the link")||" || continue
-    [[ $MENU_KEY == 1 ]] || continue
+    ui_form 1 "$(_t "Репозиторий или организация" "Repository or organization")" || return 1
+    REPO_IN=${FV[0]}; REPO_HINT=${FV[1]}; REPO_ORG=${FV[2]:-0}; FV=()
+    repo_parse "$REPO_IN" "$REPO_HINT" "$( (( REPO_ORG )) && echo org)" || continue
+    REPO=$RP_URL
     REPO_MODE=1; R_NAME=$RP_NAME; R_URL=$RP_URL; R_FOLDER=$RP_NAME
     case $RP_PLAT in github) SYS=1 ;; gitlab) SYS=2 ;; gitea) SYS=3 ;; esac
     return 0
   done
+}
+# «Что получилось из ссылки» — после выбора способа установки (решение владельца): каталог уже с подпапкой режима
+# (Docker — docker). Код 1 — «Изменить ссылку».
+docker_sub() { [[ ${MODE:-native} == docker ]] && printf '/docker'; return 0; }
+repo_confirm() {
+  UI_INFO=("$(_t "Сервис" "Service"): $(case $RP_PLAT in github) echo GitHub ;; gitlab) echo GitLab ;; gitea) echo Gitea / Forgejo ;; esac)"
+           "$(_t "Сервер" "Server"): $RP_SERVER" "$(_t "Регистрация" "Registration"): $(repo_target_desc)"
+           "$(_t "Способ" "Mode"): $([[ $MODE == docker ]] && _t "Docker-контейнер (Linux)" "Docker container (Linux)" || _t "нативно (systemd)" "native (systemd)")"
+           "$(_t "Имя раннера" "Runner name"): $RP_NAME" "$(_t "Каталог" "Directory"): ~/git-runner/$RP_NAME/$RP_PLAT$(docker_sub)")
+  ui_menu "=2" "$(_t "Что получилось из ссылки" "What the link gives")" 1 "1|$(_t "Продолжить" "Continue")||" "2|$(_t "Изменить ссылку" "Change the link")||" || return 1
+  [[ $MENU_KEY == 1 ]]
+}
+# «репозиторий o/r», «проект g/p», «организация ORG», «группа G» — для экранов и сводки
+repo_target_desc() {
+  case $RP_KIND:$RP_PLAT in
+    org:gitlab) printf '%s %s' "$(_t "группа" "group")" "$RP_PATH" ;;
+    org:*)      printf '%s %s' "$(_t "организация" "organization")" "$RP_PATH" ;;
+    *:gitlab)   printf '%s %s' "$(_t "проект" "project")" "$RP_PATH" ;;
+    *)          printf '%s %s' "$(_t "репозиторий" "repository")" "$RP_PATH" ;;
+  esac
 }
 
 # Шаг 1: площадка и действие -> SYS, ACTION, PLAT, SCRIPT, DEFUSER. Код 1 — выход.
@@ -513,13 +531,74 @@ step_pick_runner() { # код 1 — назад; ACTION остаётся remove �
   fi
   return 0
 }
-# Удалить всё: ACTION=purge, PURGE_PLAN — что будет удалено (uninstall.sh all --dry-run)
-_purge_plan() { PURGE_PLAN=$("$DIR/uninstall.sh" all --dry-run 2>&1 | sed 's/\x1b\[[0-9;]*m//g'); }
+# Удаление окружения раннера: найти, что поставил runner-setup (uninstall.sh items: раннеры, инструменты по шагам,
+# служебные файлы, логи), отметить пункты (по умолчанию — всё), затем план (uninstall.sh all --only … --dry-run).
+# Выход: ACTION=purge, PURGE_ARGS, PURGE_PLAN. Код 1 — назад.
+PITEMS=(); PSEL=()
+_purge_items() { mapfile -t PITEMS < <("$DIR/uninstall.sh" items 2>/dev/null | sed 's/\x1b\[[0-9;]*m//g' | awk 'NF'); }
+_purge_plan() { PURGE_PLAN=$("$DIR/uninstall.sh" all --dry-run "${PURGE_ARGS[@]}" 2>&1 | sed 's/\x1b\[[0-9;]*m//g'); }
+_purge_all_on() { local i; for i in "${!PITEMS[@]}"; do (( PSEL[i] )) || return 1; done; return 0; }
+_purge_row() { # строка 0 — «всё», дальше пункты
+  local k l d
+  if (( $1 == 0 )); then R_MARK=$(_purge_all_on && echo '[x]' || echo '[ ]'); R_TEXT=$(_t "Всё найденное" "Everything found"); R_NOTE="${#PITEMS[@]}"; return 0; fi
+  IFS=$'\t' read -r k l d <<<"${PITEMS[$1-1]}"
+  if (( PSEL[$1-1] )); then R_MARK="    [x]"; else R_MARK="    [ ]"; fi
+  R_TEXT=$l; R_NOTE=$d; return 0
+}
+_purge_key() {
+  local i v
+  case $KEY in
+    ENTER) return 1 ;; ESC) return 2 ;;
+    SPACE) if (( CUR == 0 )); then v=1; _purge_all_on && v=0; for i in "${!PITEMS[@]}"; do PSEL[i]=$v; done
+           else PSEL[CUR-1]=$(( 1 - PSEL[CUR-1] )); fi ;;
+    CHAR) case $KCH in a|A|ф|Ф) v=1; _purge_all_on && v=0; for i in "${!PITEMS[@]}"; do PSEL[i]=$v; done ;; esac ;;
+  esac
+  return 0
+}
+_purge_pick() { # отметить пункты: TUI — список с чекбоксами, иначе номера через пробел. Код 1 — назад.
+  local i k l d n
+  if (( TUI )); then
+    TUI_STEP=1; TUI_TITLE="$(_t "Удаление окружения раннера" "Remove the runner environment")"; TUI_INFO=()
+    tui_info_add "$(_t "Найдено, что поставил runner-setup. Отметьте, что удалить. Пакет или путь, нужный и неотмеченному шагу, останется." "What runner-setup installed. Mark what to remove. A package or path that an unmarked step also needs is kept.")" "$T_DM"
+    TUI_FOOT="$(_t "Пробел — отметить · a — всё · Enter — далее · Esc — назад" "Space — toggle · a — all · Enter — next · Esc — back")"
+    if ! tui_list _purge_row $(( ${#PITEMS[@]} + 1 )) _purge_key 0; then TUI_FOOT=""; TUI_INFO=(); return 1; fi
+    TUI_FOOT=""; TUI_INFO=(); return 0
+  fi
+  _plain_head 1 "$(_t "Удаление окружения раннера" "Remove the runner environment")"
+  for i in "${!PITEMS[@]}"; do IFS=$'\t' read -r k l d <<<"${PITEMS[i]}"; echo "  $((i + 1))) $l ${D}($d)${RS}"; done
+  echo; hr
+  while :; do
+    ask "$(_t "Номера через пробел (Enter — всё, 0 — назад)" "Numbers separated by spaces (Enter — all, 0 — back)")" ""
+    [[ $REPLY == 0 ]] && return 1
+    if [[ -z $REPLY ]]; then for i in "${!PITEMS[@]}"; do PSEL[i]=1; done; return 0; fi
+    for i in "${!PITEMS[@]}"; do PSEL[i]=0; done
+    for n in $REPLY; do
+      [[ $n =~ ^[0-9]+$ ]] && (( n >= 1 && n <= ${#PITEMS[@]} )) || { warn "$(_t "Неизвестный номер" "Unknown number"): $n"; continue 2; }
+      PSEL[n-1]=1
+    done
+    return 0
+  done
+}
 step_purge_all() {
+  local i k
   ACTION=purge
-  tui_busy "$(_t "Сбор списка того, что будет удалено" "Collecting what will be removed")" _purge_plan
-  PURGE_ARGS=(--yes --local)
+  tui_busy "$(_t "Поиск того, что поставил runner-setup" "Looking for what runner-setup installed")" _purge_items
+  if (( ! ${#PITEMS[@]} )); then
+    UI_INFO=("$(_t "runner-setup ничего не записал на этой машине (или установка была до появления журналов)." "runner-setup has recorded nothing on this machine (or the install predates install logs).")")
+    ui_menu 1 "$(_t "Удаление окружения раннера" "Remove the runner environment")" 0 "0|$(_t Назад Back)||" || true
+    return 1
+  fi
+  PSEL=(); for i in "${!PITEMS[@]}"; do PSEL[i]=1; done
+  while :; do
+    _purge_pick || return 1
+    PONLY=(); for i in "${!PITEMS[@]}"; do (( PSEL[i] )) && PONLY+=(--only "${PITEMS[i]%%$'\t'*}"); done
+    (( ${#PONLY[@]} )) && break
+    warn "$(_t "Ничего не отмечено" "Nothing is marked")"
+  done
+  _purge_all_on && PONLY=()   # всё отмечено — как прежнее «удалить всё»
+  PURGE_ARGS=(--yes --local "${PONLY[@]}")
   ui_confirm "$(_t "Удалить и пакеты?" "Remove packages too?")" "$(_t "Удалять пакеты, которые поставил runner-setup (только те, которых не было до установки)?" "Remove packages installed by runner-setup (only those that were not there before)?")" y || PURGE_ARGS+=(--keep-packages)
+  tui_busy "$(_t "Сбор списка того, что будет удалено" "Collecting what will be removed")" _purge_plan
   return 0
 }
 
@@ -574,13 +653,16 @@ step_platform() {
       UI_INFO+=("$(_t "WSL обнаружен" "WSL detected") (${WSL_DISTRO_NAME:-?}). systemd: $(has_systemd && echo "$(_t включён enabled)" || echo "$(_t "выключен — для нативного режима будет предложено включить" "disabled — you will be offered to enable it for native mode")")")
     fi
     REPO_MODE=0
-    ui_menu 1 "$(_t "Куда подключаем раннер?" "Where should the runner connect?")" r \
-      "r|$(_t "По ссылке на репозиторий" "By repository link")|$(_t "GitHub, GitLab, Gitea — по умолчанию" "GitHub, GitLab, Gitea — default")|" \
-      "1|GitHub Actions|$(_t "вручную: URL, имя, токен" "manual: URL, name, token")|" "2|GitLab Runner|$(_t вручную manual)|" "3|Gitea / Forgejo|$(_t вручную manual)|" \
-      "4|$(_t "Только подготовить окружение (без раннера)" "Only prepare the environment (no runner)")||" \
-      "5|$(_t "Удалить раннер" "Remove a runner")||" \
-      "6|$(_t "Удалить всё, что поставил runner-setup" "Remove everything runner-setup installed")|$(_t "раннеры, инструменты, переменные" "runners, tools, variables")|" "7|$(_t "Открыть папку логов" "Open the log folder")|${RS_LOG_DIR}|" "0|$(_t Выход Exit)||" || return 1
-    SYS=$MENU_KEY
+    # Главное меню (решение владельца): пункты GitHub/GitLab/Gitea «вручную» убраны — площадку, сервер и токен
+    # (в т.ч. токен self-hosted раннера, введённый вручную) задаёт путь «r». Номера на экране -> внутренние SYS:
+    # 1 -> 4 (окружение), 2 -> 5 (удаление раннеров), 3 -> 6 (удаление окружения), 4 -> 7 (логи).
+    ui_menu 1 "$(_t "Что делаем?" "What are we doing?")" r \
+      "r|$(_t "Начать подготовку раннера" "Start runner setup")|$(_t "GitHub, GitLab, Gitea: ссылка на репозиторий или организацию" "GitHub, GitLab, Gitea: repository or organization link")|" \
+      "1|$(_t "Подготовка окружения для раннера" "Prepare the environment for a runner")|$(_t "инструменты без регистрации раннера" "tools without registering a runner")|" \
+      "2|$(_t "Удаление раннеров" "Remove runners")||" \
+      "3|$(_t "Удаление окружения раннера" "Remove the runner environment")|$(_t "найти установленное и выбрать, что удалить" "find what is installed and pick what to remove")|" \
+      "4|$(_t "Открыть папку логов" "Open the log folder")|${RS_LOG_DIR}|" "0|$(_t Выход Exit)||" || return 1
+    case $MENU_KEY in 1) SYS=4 ;; 2) SYS=5 ;; 3) SYS=6 ;; 4) SYS=7 ;; *) SYS=$MENU_KEY ;; esac
     [[ $SYS == 0 ]] && return 1
     if [[ $SYS == 7 ]]; then step_logs; continue; fi
     ACTION=install
@@ -711,22 +793,29 @@ step_place() {
            "1|$(_t "Нативно (systemd-сервис)" "Native (systemd service)")||" \
            "2|$(_t "В Docker-контейнере" "In a Docker container")||" || return 1
          if [[ $MENU_KEY == 2 ]]; then MODE=docker; else MODE=native; fi
+         if (( REPO_MODE )) && ! repo_confirm; then step_repo || return 1; continue; fi   # «Изменить ссылку» — снова форма ссылки
          s=1 ;;
       1) if step_user; then s=2; elif [[ $ACTION == install ]]; then s=0; else return 1; fi ;;
       2) home=$(getent passwd "$RUSER" | cut -d: -f6 || true); home=${home:-/home/$RUSER}; [[ $RUSER == root && -z $(getent passwd root) ]] && home=/root
-         UI_INFO=("$(_t "В Docker-режиме файлы лежат в подпапке docker." "In Docker mode the files are in the docker subfolder.")")
+         # по ссылке каталог по умолчанию — от ссылки, отдельного экрана нет (он уже показан в «Что получилось из ссылки»);
+         # выбрать другой — «2 — пользователь и каталог» в сводке (тогда DIR_KIND уже задан и экран показывается)
+         if (( REPO_MODE )) && [[ $ACTION == install && -z ${DIR_KIND:-} ]]; then
+           DIR_KIND=2; R_FOLDER=$RP_NAME; DIR_VAL=$R_FOLDER; DIRDESC="$home/git-runner/$R_FOLDER/$PLAT$(docker_sub)"
+           COMMON_ARGS=(--mode "$MODE" --user "$RUSER" --folder "$DIR_VAL"); return 0
+         fi
+         UI_INFO=("$(_t "В Docker-режиме файлы лежат в подпапке docker (она показана в путях)." "In Docker mode the files are in the docker subfolder (shown in the paths).")")
          ui_menu "=2" "$(_t "Каталог раннера" "Runner directory")" "$( (( REPO_MODE )) && echo r || echo 1)" \
-           "r|$home/git-runner/$RP_NAME/$PLAT|$(_t "по ссылке" "from the link")|$( (( REPO_MODE )) || echo off)" \
-           "1|$home/runner|$( (( REPO_MODE )) || _t "по умолчанию" "default")|" \
-           "2|$home/git-runner/<$(_t имя name)>/$PLAT||" \
+           "r|$home/git-runner/$RP_NAME/$PLAT$(docker_sub)|$(_t "по ссылке" "from the link")|$( (( REPO_MODE )) || echo off)" \
+           "1|$home/runner$(docker_sub)|$( (( REPO_MODE )) || _t "по умолчанию" "default")|" \
+           "2|$home/git-runner/<$(_t имя name)>/$PLAT$(docker_sub)||" \
            "3|$(_t "Свой путь" "Custom path")||" || { s=1; continue; }
-         DIR_KIND=$MENU_KEY; DIRDESC="$home/runner"; DIR_VAL=""
+         DIR_KIND=$MENU_KEY; DIRDESC="$home/runner$(docker_sub)"; DIR_VAL=""
          case $DIR_KIND in
-           r) DIR_KIND=2; R_FOLDER=$RP_NAME; DIR_VAL=$R_FOLDER; DIRDESC="$home/git-runner/$R_FOLDER/$PLAT" ;;
+           r) DIR_KIND=2; R_FOLDER=$RP_NAME; DIR_VAL=$R_FOLDER; DIRDESC="$home/git-runner/$R_FOLDER/$PLAT$(docker_sub)" ;;
            2) form_reset
               form_add name "$(_t "Имя раннера (папка)" "Runner name (folder)")" "${R_FOLDER:-}" 1 "$(_t "Только строчная латиница, цифры и тире: остальные символы не вводятся, заглавные становятся строчными." "Lowercase Latin letters, digits and dashes only: other characters are not typed, capitals become lowercase.")"
               ui_form "=2" "$(_t "Имя раннера" "Runner name")" || continue
-              R_FOLDER=${FV[0]}; DIR_VAL=$R_FOLDER; DIRDESC="$home/git-runner/$R_FOLDER/$PLAT" ;;
+              R_FOLDER=${FV[0]}; DIR_VAL=$R_FOLDER; DIRDESC="$home/git-runner/$R_FOLDER/$PLAT$(docker_sub)" ;;
            3) form_reset; form_add text "$(_t "Полный путь" "Full path")" "${R_DIR:-}" 1 ""
               ui_form "=2" "$(_t "Каталог раннера" "Runner directory")" || continue
               R_DIR=${FV[0]}; DIR_VAL=$R_DIR; DIRDESC=$R_DIR ;;
@@ -756,11 +845,12 @@ _repo_reg_show() {
     2:3) [[ ${FV[2]} == docker ]] ;;
     2:4) [[ ${FV[2]} == docker && $MODE == docker ]] ;;
     1:4|3:4) [[ $MODE == docker ]] ;;
+    1:5) [[ $RP_KIND == org ]] ;;   # группа раннеров — только у раннера организации GitHub
     *) return 0 ;;
   esac
 }
 # Проверка доступа идёт по сети (gh, API площадки) — пока она идёт, в углу крутится значок (tui_busy)
-_chk_repo_reg() { tui_busy "$(_t "Проверка доступа к репозиторию" "Checking repository access")" _check_repo_access; }
+_chk_repo_reg() { tui_busy "$(if [[ $RP_KIND == org ]]; then _t "Проверка доступа к организации" "Checking organization access"; else _t "Проверка доступа к репозиторию" "Checking repository access"; fi)" _check_repo_access; }
 _check_repo_access() {
   local kind eph=0
   [[ $SYS != 2 ]] && eph=${FV[3]:-0}
@@ -780,41 +870,54 @@ _check_repo_access() {
   return 0
 }
 step_register_repo() {
-  local tok_hint sock_hint ghn
+  local tok_hint sock_hint ghn pat_gh pat_gl pat_gt
   sock_hint="$(_t "Нужно для docker-задач в workflow." "Needed for docker jobs in workflows.")"
   tok_hint="$(_t "Ввод скрыт; в скрипт токен уходит через окружение, в запросы — через stdin curl, не аргументом." "Input is hidden; the token goes to the script via the environment and to requests via curl stdin, never as an argument.")"
+  # Права личного токена (PAT): для репозитория — администратор репозитория, для организации — её владелец (см. forge.sh _org_need)
+  if [[ $RP_KIND == org ]]; then
+    pat_gh=$(_t "Classic: admin:org; fine-grained: эта организация, Self-hosted runners — Read and write. Вы — владелец организации. Пусто — через gh (gh auth refresh -s admin:org) или токен self-hosted раннера ниже." "Classic: admin:org; fine-grained: this organization, Self-hosted runners — Read and write. You own the organization. Empty — via gh (gh auth refresh -s admin:org) or the self-hosted runner token below.")
+    pat_gl=$(_t "Scope create_runner, роль Owner в группе. Пусто — токен self-hosted раннера ниже." "create_runner scope, Owner role in the group. Empty — the self-hosted runner token below.")
+    pat_gt=$(_t "Права write:organization, вы — владелец или администратор организации. Пусто — токен self-hosted раннера ниже." "write:organization scope, you own or administer the organization. Empty — the self-hosted runner token below.")
+  else
+    pat_gh=$(_t "По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже." "Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.")
+    pat_gl=$(_t "Scope create_runner, роль Maintainer в проекте. Пусто — токен self-hosted раннера ниже." "create_runner scope, Maintainer role in the project. Empty — the self-hosted runner token below.")
+    pat_gt=$(_t "Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже." "write:repository scope, you administer the repository. Empty — the self-hosted runner token below.")
+  fi
   form_reset
   case $SYS in
     1) ghn=""; tui_busy "$(_t "Проверка входа в gh" "Checking the gh login")" gh_logged_in "$RP_SERVER" && ghn=" $(_t "Сейчас вход в gh выполнен — можно оставить пустым." "gh is logged in now — you can leave it empty.")"
        UI_INFO=("$(_t "Токен можно получить двумя способами — заполните один: автоматически (личный токен (PAT) или вход gh; меню само получит токен self-hosted раннера) или вручную (токен self-hosted раннера из веб-интерфейса)." "The token can be obtained in two ways — fill in one: automatically (a personal access token (PAT) or a gh login; the menu fetches the self-hosted runner token itself) or manually (the self-hosted runner token from the web interface).")$ghn")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$(_t "По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже." "Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.") $tok_hint"
-       form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только если нет личного токена (PAT) и входа gh: Settings -> Actions -> Runners -> New self-hosted runner (живёт около часа)." "Only without a personal access token (PAT) and gh login: Settings -> Actions -> Runners -> New self-hosted runner (lives about an hour).")"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gh $tok_hint"
+       form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только если нет личного токена (PAT) и входа gh: Settings -> Actions -> Runners -> New self-hosted runner (в репозитории или организации; живёт около часа)." "Only without a personal access token (PAT) and gh login: Settings -> Actions -> Runners -> New self-hosted runner (repository or organization; lives about an hour).")"
        form_add text "$(_t "Метки через запятую" "Labels, comma-separated")" "${R_LABELS:-}" 0 "$(_t "Необязательно. self-hosted, ОС, архитектура и docker добавятся сами." "Optional. self-hosted, OS, architecture and docker are added automatically.")"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
-       form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
+       form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint"
+       form_add text "$(_t "Группа раннеров" "Runner group")" "${R_GROUP:-}" 0 "$(_t "Необязательно, только для организации: группа из Settings -> Actions -> Runner groups (пусто — Default). Группа Default по умолчанию не пускает публичные репозитории." "Optional, organization only: a group from Settings -> Actions -> Runner groups (empty — Default). The Default group does not allow public repositories by default.")" ;;
     2) UI_INFO=("$(_t "Два способа — заполните один: автоматически (личный токен (PAT): раннер проекта создаётся через API, его токен self-hosted раннера (glrt-...) и теги меню получит само) или вручную (токен self-hosted раннера glrt-... из веб-интерфейса, теги задаются там же)." "Two ways — fill in one: automatic (a personal access token (PAT): the project runner is created via the API, the menu gets its self-hosted runner token (glrt-...) and tags itself) or manual (the self-hosted runner token glrt-... from the web interface, tags are set there).")")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Scope create_runner, роль Maintainer в проекте. Пусто — токен self-hosted раннера ниже." "create_runner scope, Maintainer role in the project. Empty — the self-hosted runner token below.") $tok_hint"
-       form_add secret "$(tok_field manual) (glrt-...)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена (PAT): Settings -> CI/CD -> Runners -> New project runner." "Only without a personal access token (PAT): Settings -> CI/CD -> Runners -> New project runner.")"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gl $tok_hint"
+       form_add secret "$(tok_field manual) (glrt-...)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена (PAT): Settings -> CI/CD -> Runners -> New project runner (у группы: Build -> Runners -> New group runner)." "Only without a personal access token (PAT): Settings -> CI/CD -> Runners -> New project runner (for a group: Build -> Runners -> New group runner).")"
        form_add choice "Executor" "${R_EXEC:-shell}" 0 "$(_t "shell — задания на хосте; docker — каждое задание в новом контейнере (одноразового режима у GitLab нет, чистоту даёт docker)." "shell — jobs on the host; docker — each job in a new container (GitLab has no ephemeral mode; docker gives a clean environment).")" "shell/docker"
        form_add text "$(_t "Docker-образ по умолчанию" "Default Docker image")" "${R_IMAGE:-alpine:latest}" 0 ""
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$(_t "Без него executor docker в контейнере не работает." "The docker executor in a container needs it.")" ;;
     3) UI_INFO=("$(_t "Токен можно получить двумя способами — заполните один: автоматически (личный токен (PAT) или вход gh; меню само получит токен self-hosted раннера) или вручную (токен self-hosted раннера из веб-интерфейса)." "The token can be obtained in two ways — fill in one: automatically (a personal access token (PAT) or a gh login; the menu fetches the self-hosted runner token itself) or manually (the self-hosted runner token from the web interface).")")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$(_t "Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже." "write:repository scope, you administer the repository. Empty — the self-hosted runner token below.") $tok_hint"
-       form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена (PAT): Settings -> Actions -> Runners -> Create new runner." "Only without a personal access token (PAT): Settings -> Actions -> Runners -> Create new runner.")"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gt $tok_hint"
+       form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t "Только без личного токена (PAT): Settings -> Actions -> Runners -> Create new runner (в репозитории или организации)." "Only without a personal access token (PAT): Settings -> Actions -> Runners -> Create new runner (repository or organization).")"
        form_add text "$(_t Метки Labels)" "${R_LABELS:-}" 0 "$(_t "Необязательно; обязательные метки добавятся сами, напр." "Optional; required labels are added automatically, e.g.") ubuntu-latest:docker://node:20-bookworm"
        form_add bool "$(_t "Одноразовый (ephemeral)" "Ephemeral (one-off)")" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t "Пробросить docker.sock" "Pass docker.sock")" "${R_SOCK:-0}" 0 "$sock_hint" ;;
   esac
   FORM_SHOW=_repo_reg_show FORM_CHECK=_chk_repo_reg
-  ui_form 4 "$(_t "Доступ к репозиторию" "Repository access") · $RP_PATH" || return 1
+  ui_form 4 "$(if [[ $RP_KIND == org ]]; then _t "Доступ к организации" "Organization access"; else _t "Доступ к репозиторию" "Repository access"; fi) · $RP_PATH" || return 1
   unset RUNNER_API_TOKEN RUNNER_TOKEN
   [[ -n ${FV[0]} ]] && export RUNNER_API_TOKEN=${FV[0]}
   [[ -n ${FV[1]} ]] && export RUNNER_TOKEN=${FV[1]}
-  R_URL=$RP_URL; R_NAME=$RP_NAME; R_LABELS=""; R_EPH=0; R_SOCK=0
+  R_URL=$RP_URL; R_NAME=$RP_NAME; R_LABELS=""; R_EPH=0; R_SOCK=0; R_GROUP=
   REG_ARGS=(--repo "$REPO" --name "$R_NAME")
   case $SYS in
     1|3) R_LABELS=${FV[2]}; R_EPH=${FV[3]}; R_SOCK=${FV[4]:-0}
          [[ -n $R_LABELS ]] && REG_ARGS+=(--labels "$R_LABELS")
+         R_GROUP=''; [[ $SYS == 1 && $RP_KIND == org ]] && R_GROUP=${FV[5]:-}
+         [[ -n $R_GROUP ]] && REG_ARGS+=(--group "$R_GROUP")
          (( R_EPH )) && REG_ARGS+=(--ephemeral) ;;
     2)   R_EXEC=${FV[2]}; R_IMAGE=${FV[3]}; R_SOCK=${FV[4]}
          REG_ARGS+=(--executor "$R_EXEC"); [[ $R_EXEC == docker ]] && REG_ARGS+=(--image "$R_IMAGE") ;;
@@ -852,7 +955,7 @@ step_register() {
   esac
   FORM_SHOW=_reg_show
   ui_form 4 "$(_t "Регистрация раннера и токен" "Runner registration and token")" || return 1
-  REG_ARGS=(); R_LABELS=""; R_EPH=0; R_SOCK=0; unset RUNNER_API_TOKEN
+  REG_ARGS=(); R_LABELS=""; R_EPH=0; R_SOCK=0; R_GROUP=; unset RUNNER_API_TOKEN
   R_URL=${FV[0]}; export RUNNER_TOKEN=${FV[1]}; R_NAME=${FV[2]}
   REG_ARGS+=(--url "$R_URL" --name "$R_NAME")
   case $SYS in
@@ -897,7 +1000,9 @@ user_desc() {
 }
 # Откуда возьмётся токен self-hosted раннера (для сводки; сами токены не показываются)
 token_desc() {
-  if [[ -n ${RUNNER_API_TOKEN:-} ]]; then
+  if [[ $ACTION == install ]]; then
+    _t "после подготовки окружения: форма токена, меток и регистрации откроется сразу после неё" "after the environment is prepared: the token, labels and registration form opens right after it"; return 0
+  elif [[ -n ${RUNNER_API_TOKEN:-} ]]; then
     _t "автоматически, через API (личный токен введён, ${#RUNNER_API_TOKEN} симв., скрыт)" "automatic, via the API (personal access token entered, ${#RUNNER_API_TOKEN} chars, hidden)"
     (( ${R_EPH:-0} )) && _t "; хранится в /etc/runner-setup (0600, root) для перерегистрации" "; kept in /etc/runner-setup (0600, root) for re-registration"
   elif [[ -n ${RUNNER_TOKEN:-} ]]; then _t "вручную: токен введён (${#RUNNER_TOKEN} симв., скрыт)" "manual: token entered (${#RUNNER_TOKEN} chars, hidden)"
@@ -916,7 +1021,7 @@ summary_rows() {
     uninst)  IFS='|' read -r plat user base args mode <<<"$REM_SEL"
              SR+=("$(_t Действие Action)|$(_t "Удаление раннера" "Remove runner") $plat ($mode)" "$(_t Пользователь User)|$user" "$(_t Каталог Directory)|$base $([[ " ${REM_ARGS[*]} " == *" --keep-dir "* ]] && _t "(оставить)" "(keep)" || _t "(удалить)" "(delete)")")
              [[ $plat == github ]] && SR+=("$(_t Токен Token)|$([[ " ${REM_ARGS[*]} " == *" --local "* ]] && _t "нет: удаление только на этой машине" "none: remove on this machine only" || _t "введён (скрыт)" "entered (hidden)")") ;;
-    purge)   SR+=("$(_t Действие Action)|$(_t "Удалить всё, что поставил runner-setup" "Remove everything runner-setup installed")")
+    purge)   SR+=("$(_t Действие Action)|$(_t "Удаление окружения раннера" "Remove the runner environment")")
              SR+=("$(_t Пакеты Packages)|$([[ " ${PURGE_ARGS[*]} " == *" --keep-packages "* ]] && _t "оставить" "keep" || _t "удалить (только поставленные runner-setup)" "remove (only those runner-setup installed)")")
              while IFS= read -r l; do [[ -n $l ]] && SR+=("|$l"); done <<<"$PURGE_PLAN" ;;
     remove)  SR+=("$(_t Действие Action)|$(_t "Удаление раннера" "Remove runner") ${lbl[SYS]}" "$(_t Пользователь User)|$RUSER" "$(_t Каталог Directory)|$DIRDESC")
@@ -924,10 +1029,11 @@ summary_rows() {
     install) SR+=("$(_t Площадка Platform)|${lbl[SYS]}" "$(_t Способ Mode)|$([[ $MODE == docker ]] && echo Docker || _t 'нативно (systemd)' 'native (systemd)')"
                   "$(_t Пользователь User)|$RUSER  ($(user_desc))" "$(_t Каталог Directory)|$DIRDESC" "$(_t Инструменты Tools)|$(tools_summary)"
                   "URL|$R_URL" "$(_t Токен Token)|$(token_desc)" "$(_t "Имя раннера" "Runner name")|$R_NAME")
-             (( REPO_MODE )) && SR+=("$(_t Репозиторий Repository)|$RP_PATH ($RP_SERVER)")
+             (( REPO_MODE )) && SR+=("$(_t Регистрация Registration)|$(repo_target_desc) ($RP_SERVER)")
+             [[ -n ${R_GROUP:-} ]] && SR+=("$(_t "Группа раннеров" "Runner group")|$R_GROUP")
              # итоговые метки: обязательные (self-hosted, ОС, архитектура, docker) + свои; по ним раннер получает задания
              local forge; forge=$(sys_forge)
-             SR+=("$(labels_title "$forge")|$(runner_labels "$forge" Linux "$MODE" "${R_LABELS:-}")")
+             SR+=("$(labels_title "$forge")|$(runner_labels "$forge" Linux "$MODE" "") $(_t "+ свои — после окружения" "+ your own — after the environment")")
              (( ${R_EPH:-0} )) && SR+=("Ephemeral|$(_t "да: новая регистрация на каждое задание, без кэша между заданиями" "yes: a new registration for every job, no cache between jobs")") ;;
   esac
   if [[ $ACTION == install || $ACTION == prepare ]]; then
@@ -1000,7 +1106,7 @@ step_summary() {
     if ! tui_menu r "r|> $(_t "Запустить" "Run")||" \
          "2|$(_t "Изменить пользователя и каталог" "Change user and directory")||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
          "3|$(_t "Изменить инструменты" "Change tools")||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
-         "4|$(_t "Изменить токен и регистрацию" "Change token and registration")||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge || ( $ACTION == remove && $SYS != 1 ) ]] && echo off)" \
+         "4|$(_t "Изменить токен и регистрацию" "Change token and registration")||$([[ $ACTION == prepare || $ACTION == install || $ACTION == uninst || $ACTION == purge || ( $ACTION == remove && $SYS != 1 ) ]] && echo off)" \
          "l|$( (( MENU_LIC_AUTO )) && echo '[x]' || echo '[ ]') $(_t "Автоматически принимать условия лицензий" "Automatically accept license terms")||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
          "1|$(_t "Начать заново" "Start over")||" "0|$(_t "Отмена" "Cancel")||"; then TUI_INFO=(); SUM_CHOICE=back; return 0; fi
     TUI_INFO=()
@@ -1008,7 +1114,7 @@ step_summary() {
     header 5 "$(_t "Проверьте параметры" "Review the settings")"
     for r in "${SR[@]}"; do row "${r%%|*}" "${r#*|}"; done
     echo; hr
-    hint "$(_t "Enter — запустить · 2 — пользователь/каталог · 3 — инструменты · 4 — токен/регистрация · 1 — начать заново · 0 — отмена" "Enter — run · 2 — user/directory · 3 — tools · 4 — token/registration · 1 — start over · 0 — cancel")"
+    hint "$(_t "Enter — запустить · 2 — пользователь/каталог · 3 — инструменты · 4 — токен (удаление) · 1 — начать заново · 0 — отмена" "Enter — run · 2 — user/directory · 3 — tools · 4 — token (removal) · 1 — start over · 0 — cancel")"
     [[ $ACTION != remove ]] && hint "$(_t "l — автоматически принимать условия лицензий" "l — automatically accept license terms"): $( (( MENU_LIC_AUTO )) && _t вкл on || _t выкл off)"
     ask "$(_t Выбор Choice)" "$(_t запустить run)"
     case $REPLY in запустить|run|y|Y|д|Д|"") MENU_KEY=r ;; *) MENU_KEY=$REPLY ;; esac
@@ -1018,7 +1124,7 @@ step_summary() {
     l|L|д|Д) [[ $ACTION != remove && $ACTION != uninst && $ACTION != purge ]] && MENU_LIC_AUTO=$(( 1 - MENU_LIC_AUTO )); SUM_CHOICE=stay ;;
     2) [[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && SUM_CHOICE=stay || SUM_CHOICE=place ;;
     3) [[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && SUM_CHOICE=stay || SUM_CHOICE=tools ;;
-    4) case $ACTION in install) SUM_CHOICE=register ;; remove) SUM_CHOICE=remtoken ;; *) SUM_CHOICE=stay ;; esac ;;
+    4) case $ACTION in remove) SUM_CHOICE=remtoken ;; *) SUM_CHOICE=stay ;; esac ;;
     *) SUM_CHOICE=stay ;;
   esac
   return 0
@@ -1036,15 +1142,16 @@ run_wizard() {
                   if (( edit )); then st=summary; elif [[ $ACTION == install ]]; then st=tools; else st=remtoken; fi
                 elif (( edit )); then st=summary; else st=platform; fi ;;
       tools)    if step_tools; then
-                  if (( edit )) || [[ $ACTION == prepare ]]; then st=summary; else st=register; fi
+                  # установка: токен, метки и регистрация — после подготовки окружения (reg_after_env), не в мастере
+                  if (( edit )) || [[ $ACTION == prepare || $ACTION == install ]]; then st=summary; else st=register; fi
                 elif (( edit )); then st=summary; elif [[ $ACTION == prepare ]]; then st=platform; else st=place; fi ;;
       register) if step_register || (( edit )); then st=summary; else st=tools; fi ;;
       remtoken) if step_remove_token || (( edit )); then st=summary; else st=place; fi ;;
       summary)  step_summary
                 case $SUM_CHOICE in
                   run) return 0 ;;
-                  cancel|restart) unset RUNNER_TOKEN RUNNER_API_TOKEN RUNNER_USER_PASSWORD; R_URL=; R_NAME=; R_LABELS=; R_EPH=0; REPO=; REPO_MODE=0; st=platform ;;
-                  back) case $ACTION in install) st=register ;; remove) st=remtoken; [[ $SYS == 1 ]] || st=place ;; prepare) st=tools ;; uninst|purge) st=platform ;; esac; edit=1 ;;
+                  cancel|restart) unset RUNNER_TOKEN RUNNER_API_TOKEN RUNNER_USER_PASSWORD; R_URL=; R_NAME=; R_LABELS=; R_EPH=0; R_GROUP=; REPO=; REPO_IN=; REPO_ORG=0; RP_KIND=; REPO_MODE=0; st=platform ;;
+                  back) case $ACTION in install) st=tools ;; remove) st=remtoken; [[ $SYS == 1 ]] || st=place ;; prepare) st=tools ;; uninst|purge) st=platform ;; esac; edit=1 ;;
                   place|tools|register|remtoken) st=$SUM_CHOICE; edit=1 ;;
                 esac ;;
     esac
@@ -1057,7 +1164,7 @@ place_args() { PLACE=(); local i; for ((i=0; i<${#ARGS[@]}; i++)); do
 # Другое имя: новая папка; в пути «по ссылке» — и новое имя раннера (иначе регистрация заменит раннер с прежним именем)
 set_folder() { local new=() i; for ((i=0; i<${#ARGS[@]}; i++)); do
   case ${ARGS[i]} in --dir|--folder) i=$((i+1)) ;; --name) if (( REPO_MODE )); then i=$((i+1)); else new+=("${ARGS[i]}"); fi ;; *) new+=("${ARGS[i]}") ;; esac; done
-  ARGS=("${new[@]}" --folder "$1"); (( REPO_MODE )) && ARGS+=(--name "$1"); return 0; }
+  ARGS=("${new[@]}" --folder "$1"); (( REPO_MODE )) && ARGS+=(--name "$1"); RENAMED=$1; return 0; }
 # GitHub, путь «по ссылке» с личным токеном (PAT) или входом gh: remove-токен скрипт получит сам
 sys_forge() { case $SYS in 2) echo gitlab ;; 3) echo gitea ;; *) echo github ;; esac; }   # площадка выбранной системы (1 GitHub, 2 GitLab, 3 Gitea)
 auto_remove_token() { (( REPO_MODE )) && [[ $SYS == 1 ]] && { [[ -n ${RUNNER_API_TOKEN:-} ]] || gh_logged_in "$RP_SERVER"; }; }
@@ -1065,40 +1172,124 @@ stage() { echo; printf '%s── %s ──%s\n' "$B$GR" "$*" "$RS"; }
 WSL_RESTART_MSG() { _t "Включён systemd для WSL. Выполните в Windows: wsl --shutdown, затем снова откройте дистрибутив и запустите меню." "systemd was enabled for WSL. In Windows run: wsl --shutdown, then reopen the distribution and start the menu again."; }
 
 # Обычный режим: как раньше, вывод скриптов идёт прямо в терминал
+# ── Порядок установки: проверки -> окружение -> сразу настройка раннера ──
+# Всё, что требует ответа человека, спрашивается ДО подготовки окружения (она может идти час и больше): раннер с таким
+# именем уже есть? — другое имя или удаление текущего (удаление идёт отдельным этапом перед окружением). После окружения
+# раннер регистрируется сразу, без возврата в меню; если окружение не поставилось (код != 0) — раннер не ставится.
+# Каталог раннера по ARGS — так же, как resolve_runner_dir в linux/common.sh
+args_base_dir() {
+  local i u=$RUSER d='' f='' home
+  for ((i=0; i<${#ARGS[@]}; i++)); do case ${ARGS[i]} in --user) u=${ARGS[i+1]} ;; --dir) d=${ARGS[i+1]} ;; --folder) f=${ARGS[i+1]} ;; esac; done
+  home=$(getent passwd "$u" | cut -d: -f6); [[ -n $home ]] || home=/home/$u
+  if [[ -n $d ]]; then printf '%s' "${d/#\~/$home}"; elif [[ -n $f ]]; then printf '%s' "$home/git-runner/${f,,}/$PLAT"; else printf '%s' "$home/runner"; fi
+}
+runner_present() { local b; b=$(args_base_dir); [[ -f $b/.runner-setup || -f $b/docker/.runner-setup ]]; }
+# Ответ на «такой раннер уже есть» -> CONFLICT=rename (ARGS уже с новым именем) | remove | exit
+conflict_ask() {
+  CONFLICT=exit
+  if (( TUI )); then
+    UI_INFO=("$(_t "Раннер с таким именем и площадкой уже установлен: $(args_base_dir). Скрипт его не перезаписывает." "A runner with this name and platform is already installed: $(args_base_dir). The script does not overwrite it.")")
+    ui_menu 5 "$(_t "Такой раннер уже существует" "This runner already exists")" 1 \
+      "1|$(_t "Выбрать другое имя" "Choose another name")||" \
+      "2|$(_t "Удалить текущий раннер и установить заново" "Remove the current runner and reinstall")||" \
+      "0|$(_t Выход Exit)||" || MENU_KEY=0
+    case $MENU_KEY in
+      1) form_reset
+         form_add name "$(_t "Новое имя раннера" "New runner name")" "" 1 "$(_t "Только строчная латиница, цифры и тире." "Lowercase Latin letters, digits and dashes only.")"
+         ui_form 5 "$(_t "Другое имя" "Another name")" || return 0
+         set_folder "${FV[0]}"; CONFLICT=rename ;;
+      2) CONFLICT=remove ;;
+    esac
+    return 0
+  fi
+  echo; warn "$(_t "Такой раннер (имя + площадка) уже существует: $(args_base_dir). Что делаем?" "A runner with this name and platform already exists: $(args_base_dir). What now?")"
+  echo "  1) $(_t "Выбрать другое имя" "Choose another name")"
+  echo "  2) $(_t "Удалить текущий раннер и установить заново" "Remove the current runner and reinstall")"
+  echo "  0) $(_t Выход Exit)"
+  ask_required "$(_t Выбор Choice)"
+  case $REPLY in
+    1) ask_name "$(_t "Новое имя — строчная латиница, цифры, тире" "New name — lowercase Latin letters, digits, dashes")"; set_folder "$REPLY"; CONFLICT=rename ;;
+    2) CONFLICT=remove ;;
+  esac
+  return 0
+}
+# Remove-токен для удаления текущего раннера: GitHub по ссылке с PAT/gh — скрипт получит сам. Выход: RM_TOKEN, PLACE.
+remove_prepare() {
+  place_args; recheck_names "${PLACE[@]}"; RM_TOKEN=${RUNNER_TOKEN:-}
+  if tui_busy "$(_t "Проверка входа в gh" "Checking the gh login")" auto_remove_token; then RM_TOKEN=""; PLACE+=(--repo "$REPO")
+  elif [[ $SYS == 1 ]]; then
+    if (( TUI )); then ask_remove_token "$(_t "Remove-токен для удаления текущего раннера" "Remove token to delete the current runner")" || return 1
+    else ask_secret "$(_t "Remove-токен GitHub для удаления текущего раннера" "GitHub remove token to delete the current runner")"; fi
+    RM_TOKEN=$REPLY
+  fi
+  return 0
+}
+# До подготовки окружения: решить конфликт имён. Выход: PRE_REMOVE=1 — удалить текущий раннер перед окружением.
+precheck_runner() {
+  PRE_REMOVE=0
+  while :; do
+    recheck_names "${ARGS[@]}"
+    runner_present || return 0
+    conflict_ask
+    case $CONFLICT in
+      rename) continue ;;
+      remove) remove_prepare || return 1; PRE_REMOVE=1; return 0 ;;
+      *) return 1 ;;
+    esac
+  done
+}
+# Решение владельца: в мастере задаётся только ссылка (имя, площадка, каталог); токены, метки/теги и запуск раннера —
+# только после проверки и установки окружения. Форма регистрации (step_register) открывается сразу после окружения,
+# доступ проверяется тут же, затем раннер ставится без возврата в меню. Токен self-hosted раннера (живёт около часа)
+# поэтому не успевает истечь. Esc в форме — вопрос «прервать настройку раннера?» (окружение остаётся).
+reg_after_env() {
+  while :; do
+    step_register && break
+    ui_confirm "$(_t "Прервать настройку раннера?" "Stop the runner setup?")" "$(_t "Окружение уже установлено и останется. Раннер не будет зарегистрирован." "The environment is already installed and stays. The runner will not be registered.")" n && return 1
+  done
+  ARGS=("${COMMON_ARGS[@]}" "${REG_ARGS[@]}")
+  [[ -n ${RENAMED:-} ]] && set_folder "$RENAMED"   # новое имя из проверки до окружения важнее имени из ссылки
+  return 0
+}
+reg_cancel_msg() { _t "Настройка раннера прервана: окружение установлено, раннер не регистрировался." "Runner setup stopped: the environment is installed, the runner was not registered."; }
+env_failed_msg() { _t "Подготовка окружения завершилась ошибкой (код $1) — раннер не настраивался. Подробности — в логе." "Environment preparation failed (code $1) — the runner was not set up. See the log for details."; }
+
 run_plain() {
   if [[ $ACTION == prepare ]]; then stage "$(_t "Подготовка окружения" "Environment preparation")"; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${LIC_ARGS[@]}"; exit $?; fi
   if [[ $ACTION == uninst ]]; then stage "$(_t "Удаление раннера" "Removing the runner")"; "$DIR/uninstall.sh" runner "${REM_ARGS[@]}"; exit $?; fi
-  if [[ $ACTION == purge ]]; then stage "$(_t "Удаление всего, что поставил runner-setup" "Removing everything runner-setup installed")"; "$DIR/uninstall.sh" all "${PURGE_ARGS[@]}"; exit $?; fi
+  if [[ $ACTION == purge ]]; then stage "$(_t "Удаление окружения раннера" "Removing the runner environment")"; "$DIR/uninstall.sh" all "${PURGE_ARGS[@]}"; exit $?; fi
   if [[ $ACTION == remove ]]; then
     recheck_names "${COMMON_ARGS[@]}"; stage "$(_t "Удаление раннера" "Removing the runner")"
     "$DIR/$SCRIPT" remove "${COMMON_ARGS[@]}"; exit $?
   fi
-  ARGS=("${COMMON_ARGS[@]}" "${REG_ARGS[@]}")
+  ARGS=("${COMMON_ARGS[@]}"); RENAMED=''
+  precheck_runner || exit 0   # «Выход» — назад в главное меню
   if [[ $USER_KIND == new ]]; then
     stage "$(_t "Создание пользователя" "Creating user") $RUSER"
     "$DIR/create-user.sh" --user "$RUSER" ${NEW_GROUPS:+--groups "$NEW_GROUPS"} --sudo "$NEW_SUDO" || die "$(_t "Не удалось создать пользователя" "Could not create user") $RUSER"
   fi
+  if (( PRE_REMOVE )); then
+    stage "$(_t "Удаление текущего раннера" "Removing the current runner")"
+    RUNNER_TOKEN=$RM_TOKEN "$DIR/$SCRIPT" remove "${PLACE[@]}" || die "$(_t "Не удалось удалить текущий раннер" "Could not remove the current runner")"
+  fi
   local rc=0
   stage "$(_t "Шаг 1 из 2 · Подготовка окружения" "Step 1 of 2 · Environment preparation")"; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${LIC_ARGS[@]}" || rc=$?
   (( rc == 5 )) && die "$(_t "Недостаточно места на диске: раннер не устанавливается" "Not enough disk space: the runner is not installed")"
+  (( rc == 0 )) || die "$(env_failed_msg "$rc")"
+  reg_after_env || { warn "$(reg_cancel_msg)"; exit 0; }
   while :; do
     recheck_names "${ARGS[@]}"
-    stage "$(_t "Шаг 2 из 2 · Установка раннера" "Step 2 of 2 · Installing the runner")"
+    stage "$(_t "Шаг 2 из 2 · Настройка раннера" "Step 2 of 2 · Setting up the runner")"
     rc=0; "$DIR/$SCRIPT" install "${ARGS[@]}" || rc=$?
     [[ $rc -eq 0 ]] && { stage "$(_t Готово Done)"; exit 0; }
     if [[ $rc -eq 4 ]]; then echo; warn "$(WSL_RESTART_MSG)"; exit 4; fi
     [[ $rc -eq 3 ]] || exit "$rc"
-    echo; warn "$(_t "Такой раннер (имя + площадка) уже существует. Что делаем?" "A runner with this name and platform already exists. What now?")"
-    echo "  1) $(_t "Выбрать другое имя" "Choose another name")"
-    echo "  2) $(_t "Удалить текущий раннер и установить заново" "Remove the current runner and reinstall")"
-    echo "  0) $(_t Выход Exit)"
-    ask_required "$(_t Выбор Choice)"
-    case $REPLY in
-      1) ask_name "$(_t "Новое имя — строчная латиница, цифры, тире" "New name — lowercase Latin letters, digits, dashes")"; set_folder "$REPLY" ;;
-      2) place_args; recheck_names "${PLACE[@]}"; RT=${RUNNER_TOKEN:-}
-         if tui_busy "$(_t "Проверка входа в gh" "Checking the gh login")" auto_remove_token; then RT=""; PLACE+=(--repo "$REPO")
-         elif [[ $SYS == 1 ]]; then ask_secret "$(_t "Remove-токен GitHub для удаления текущего раннера" "GitHub remove token to delete the current runner")"; RT=$REPLY; fi
-         RUNNER_TOKEN=$RT "$DIR/$SCRIPT" remove "${PLACE[@]}" || die "$(_t "Не удалось удалить текущий раннер" "Could not remove the current runner")" ;;
+    # запасной путь: раннер появился уже после проверки до окружения
+    conflict_ask
+    case $CONFLICT in
+      rename) ;;
+      remove) remove_prepare || exit 0
+              RUNNER_TOKEN=$RM_TOKEN "$DIR/$SCRIPT" remove "${PLACE[@]}" || die "$(_t "Не удалось удалить текущий раннер" "Could not remove the current runner")" ;;
       *) exit 0 ;;   # «Выход» в этом вопросе — назад в главное меню
     esac
   done
@@ -1123,20 +1314,29 @@ run_tui() {
              rc=0; pg_run 0 "$DIR/$SCRIPT" remove "${COMMON_ARGS[@]}" || rc=$?; tui_done "$rc" ;;
     uninst)  pg_init "$(_t "Удаление раннера" "Removing the runner")"
              rc=0; pg_run 0 "$DIR/uninstall.sh" runner "${REM_ARGS[@]}" || rc=$?; tui_done "$rc" ;;
-    purge)   pg_init "$(_t "Удаление всего, что поставил runner-setup" "Removing everything runner-setup installed")"
+    purge)   pg_init "$(_t "Удаление окружения раннера" "Removing the runner environment")"
              rc=0; pg_run 0 "$DIR/uninstall.sh" all "${PURGE_ARGS[@]}" || rc=$?; tui_done "$rc" ;;
   esac
-  ARGS=("${COMMON_ARGS[@]}" "${REG_ARGS[@]}")
+  ARGS=("${COMMON_ARGS[@]}"); RENAMED=''
+  precheck_runner || { menu_signal shown; exit 0; }   # «Выход» — назад в главное меню
   local phases=()
   [[ $USER_KIND == new ]] && phases+=("$(_t "Пользователь" "User") $RUSER")
-  phases+=("$(_t "Подготовка окружения" "Environment preparation")" "$(_t "Установка раннера" "Runner install")")
+  (( PRE_REMOVE )) && phases+=("$(_t "Удаление текущего" "Removing current")")
+  phases+=("$(_t "Подготовка окружения" "Environment preparation")" "$(_t "Настройка раннера" "Runner setup")")
   pg_init "${phases[@]}"; ph=0
   if [[ $USER_KIND == new ]]; then
     pg_run 0 "$DIR/create-user.sh" --user "$RUSER" ${NEW_GROUPS:+--groups "$NEW_GROUPS"} --sudo "$NEW_SUDO" || tui_done 1 "$(_t "Не удалось создать пользователя" "Could not create user") $RUSER"
     ph=1
   fi
+  if (( PRE_REMOVE )); then
+    rc=0; RUNNER_TOKEN=$RM_TOKEN pg_run "$ph" "$DIR/$SCRIPT" remove "${PLACE[@]}" || rc=$?
+    (( rc == 0 )) || tui_done "$rc" "$(_t "Не удалось удалить текущий раннер" "Could not remove the current runner")"
+    ph=$(( ph + 1 ))
+  fi
   rc=0; pg_run "$ph" "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${LIC_ARGS[@]}" || rc=$?
   (( rc == 5 )) && tui_done 5 "$(_t "Недостаточно места на диске: раннер не устанавливается" "Not enough disk space: the runner is not installed")"
+  (( rc == 0 )) || tui_done "$rc" "$(env_failed_msg "$rc")"
+  reg_after_env || tui_done 0 "$(reg_cancel_msg)"
   ph=$(( ph + 1 ))
   while :; do
     recheck_names "${ARGS[@]}"
@@ -1144,27 +1344,16 @@ run_tui() {
     (( rc == 0 )) && tui_done 0
     (( rc == 4 )) && tui_done 4 "$(WSL_RESTART_MSG)"
     (( rc == 3 )) || tui_done "$rc"
+    # запасной путь: раннер появился уже после проверки до окружения
     PG_PS[ph]=warn
-    UI_INFO=("$(_t "Раннер с таким именем и площадкой уже установлен. Скрипт его не перезаписывает." "A runner with this name and platform is already installed. The script does not overwrite it.")")
-    ui_menu 5 "$(_t "Такой раннер уже существует" "This runner already exists")" 1 \
-      "1|$(_t "Выбрать другое имя" "Choose another name")||" \
-      "2|$(_t "Удалить текущий раннер и установить заново" "Remove the current runner and reinstall")||" \
-      "0|$(_t Выход Exit)||" || MENU_KEY=0
-    case $MENU_KEY in
-      1) form_reset
-         form_add name "$(_t "Новое имя раннера" "New runner name")" "" 1 "$(_t "Только строчная латиница, цифры и тире." "Lowercase Latin letters, digits and dashes only.")"
-         ui_form 5 "$(_t "Другое имя" "Another name")" || tui_done 3
-         set_folder "${FV[0]}"
-         pg_add_phase "$(_t "Установка раннера" "Runner install") (${FV[0]})"; ph=$(( ${#PG_PH[@]} - 1 )) ;;
-      2) place_args; recheck_names "${PLACE[@]}"
-         local saved=${RUNNER_TOKEN:-}
-         if tui_busy "$(_t "Проверка входа в gh" "Checking the gh login")" auto_remove_token; then unset RUNNER_TOKEN; PLACE+=(--repo "$REPO")
-         elif [[ $SYS == 1 ]]; then ask_remove_token "$(_t "Remove-токен для удаления текущего раннера" "Remove token to delete the current runner")" || tui_done 3; export RUNNER_TOKEN=$REPLY; fi
-         pg_add_phase "$(_t "Удаление текущего" "Removing current")"; ph=$(( ${#PG_PH[@]} - 1 ))
-         rc=0; pg_run "$ph" "$DIR/$SCRIPT" remove "${PLACE[@]}" || rc=$?
-         export RUNNER_TOKEN=$saved
-         (( rc == 0 )) || tui_done "$rc" "$(_t "Не удалось удалить текущий раннер" "Could not remove the current runner")"
-         pg_add_phase "$(_t "Установка раннера" "Runner install")"; ph=$(( ${#PG_PH[@]} - 1 )) ;;
+    conflict_ask
+    case $CONFLICT in
+      rename) pg_add_phase "$(_t "Настройка раннера" "Runner setup") ($(args_base_dir))"; ph=$(( ${#PG_PH[@]} - 1 )) ;;
+      remove) remove_prepare || tui_done 3
+              pg_add_phase "$(_t "Удаление текущего" "Removing current")"; ph=$(( ${#PG_PH[@]} - 1 ))
+              rc=0; RUNNER_TOKEN=$RM_TOKEN pg_run "$ph" "$DIR/$SCRIPT" remove "${PLACE[@]}" || rc=$?
+              (( rc == 0 )) || tui_done "$rc" "$(_t "Не удалось удалить текущий раннер" "Could not remove the current runner")"
+              pg_add_phase "$(_t "Настройка раннера" "Runner setup")"; ph=$(( ${#PG_PH[@]} - 1 )) ;;
       *) tui_done 3 ;;
     esac
   done
@@ -1180,7 +1369,7 @@ run_tui() {
 menu_pass() {
   trap 'pg_abort; tui_stop' EXIT
   trap 'pg_abort; tui_stop; printf "\n%s\n" "$(_t "Прервано." "Interrupted.")" >&2; exit 130' INT
-  R_URL=; R_NAME=; R_LABELS=; MODE=native; REPO=; REPO_MODE=0; RP_NAME=; RP_PATH=; RP_SERVER=; ENV_ARGS=(); LIC_ARGS=()
+  R_URL=; R_NAME=; R_LABELS=; MODE=native; REPO=; REPO_IN=; REPO_ORG=0; RP_KIND=; REPO_MODE=0; RP_NAME=; RP_PATH=; RP_SERVER=; ENV_ARGS=(); LIC_ARGS=()
   (( TUI )) && tui_start
   run_wizard
   lic_menu_args

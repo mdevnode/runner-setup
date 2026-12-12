@@ -89,6 +89,7 @@ plan_init() { # $1 — путь к скрипту с вызовами section
 }
 _sec_close() {
   [[ -n $SEC_CUR ]] || return 0
+  snap_record   # что поставил шаг — в журнал с его группой
   local st
   # ошибка, после которой сработал запасной вариант (pkg_install a || pkg_install b), — предупреждение
   if   (( SEC_SKIP ));     then st=skipped
@@ -105,6 +106,7 @@ section() { # section ФЛАГ "Заголовок"
   flag_on "$1" || return 1
   _sec_close
   SEC_N=$((SEC_N+1)); SEC_CUR=${2:-$1}; SEC_FLAG=$1; SEC_LOG=''; SEC_T0=$(date +%s); SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0 SEC_SKIP=0
+  manifest_add group "$1" "$SEC_CUR"   # подпись группы для «Удаления окружения раннера»
   printf '\n%s[%d/%d]%s %s%s%s\n' "$C_B" "$SEC_N" "$SEC_TOTAL" "$C_0" "$C_H" "$SEC_CUR" "$C_0"
   _ev step "$SEC_N" "$SEC_CUR"
   _IND='  '
@@ -635,9 +637,12 @@ runners_scan() {
 
 MANIFEST=''
 manifest_init() { mkdir -p "$RS_STATE"; chmod 755 "$RS_STATE"; MANIFEST=$RS_STATE/manifest-$1.tsv; touch "$MANIFEST"; }
+# Строка журнала: тип, поле, [поле], группа. Группа — шаг prepare-env (SEC_FLAG) или MF_GROUP; по ней «Удаление окружения
+# раннера» показывает, что поставлено, и удаляет выбранное. Строка «group ФЛАГ Заголовок» — подпись группы.
+# Старые журналы (до групп): 2–3 поля без группы. Читать — mf_split (пустые поля сохраняются).
 manifest_add() { # тип поле [поле]
   [[ -n $MANIFEST ]] || return 0
-  local l; l=$(IFS=$'\t'; printf '%s' "$*")
+  local l; l=$(printf '%s\t%s\t%s\t%s' "$1" "$2" "${3:-}" "${MF_GROUP:-${SEC_FLAG:-}}")
   grep -qxF "$l" "$MANIFEST" 2>/dev/null || printf '%s\n' "$l" >> "$MANIFEST"
 }
 # Пакет установлен? Владелец пути — пакет?
@@ -656,6 +661,7 @@ pkg_owned() {
 }
 # Пакеты, которых не было до установки: запоминаются здесь, в журнал попадают те, что в конце установлены
 PKG_NEW=()
+mf_split() { local l=${1//$'\t'/$'\x1f'}; IFS=$'\x1f' read -r MF_T MF_A MF_B MF_G <<<"$l"; return 0; }   # строка журнала -> MF_T MF_A MF_B MF_G
 pkg_watch() { local p; for p in "$@"; do [[ $p == -* || $p == */* ]] && continue; pkg_installed "$p" || PKG_NEW+=("$p"); done; return 0; }
 # Снимок каталогов до установки и разница после: новые пути (не из пакетов) — в журнал
 SNAP_DIRS=() SNAP_FILE=''
@@ -664,13 +670,16 @@ snap_take() { # каталоги...
   SNAP_DIRS=("$@"); SNAP_FILE=$(mktemp "${TMPDIR:-/tmp}/rs-snap.XXXXXX")
   _snap_list "$@" > "$SNAP_FILE"
 }
+# Новые пути и пакеты — в журнал с группой текущего шага; вызывается при закрытии каждого шага (_sec_close) и в конце
 snap_record() {
-  [[ -n $SNAP_FILE && -n $MANIFEST ]] || return 0
-  local p
-  _snap_list "${SNAP_DIRS[@]}" | comm -13 "$SNAP_FILE" - | while IFS= read -r p; do pkg_owned "$p" || manifest_add path "$p"; done
+  [[ -n $SNAP_FILE && -f $SNAP_FILE && -n $MANIFEST ]] || return 0
+  local p now; now=$(mktemp "${TMPDIR:-/tmp}/rs-snap.XXXXXX")
+  _snap_list "${SNAP_DIRS[@]}" > "$now"
+  comm -13 "$SNAP_FILE" "$now" | while IFS= read -r p; do pkg_owned "$p" || manifest_add path "$p"; done
   for p in "${PKG_NEW[@]}"; do if pkg_installed "$p"; then manifest_add pkg "$p"; fi; done
-  rm -f "$SNAP_FILE"; SNAP_FILE=''
+  PKG_NEW=(); mv -f "$now" "$SNAP_FILE"
 }
+snap_done() { snap_record; rm -f "${SNAP_FILE:-}"; SNAP_FILE=''; }
 
 # Место на диске: space_add ПУТЬ МБ — добавить потребность на раздел, где будет ПУТЬ; space_report — таблица и код 1 при нехватке.
 declare -A SPACE_NEED=() SPACE_FREE=()

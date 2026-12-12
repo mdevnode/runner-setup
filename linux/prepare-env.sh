@@ -179,7 +179,7 @@ scope_user_hook() {
   done
 }
 scope_finish() { # в конце (и при ошибке): журнал новых путей, владелец файлов пользователя
-  snap_record
+  snap_done
   if [[ $SCOPE == user ]]; then
     chown -R "$SCOPE_USER": "$SH/.local" "$SH/.config/runner-setup" 2>/dev/null || true
   fi

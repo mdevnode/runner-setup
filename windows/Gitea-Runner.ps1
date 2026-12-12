@@ -47,7 +47,7 @@ if ($ri -and -not $PSBoundParameters.ContainsKey('Folder') -and -not $Dir) { $PS
 if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
 if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitea' $Dir $Folder $ServiceUser }
 $id = Get-RunnerId $Dir $Folder
-$Dir = Resolve-RunnerDir 'gitea' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove')
+$Dir = Resolve-RunnerDir 'gitea' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove') $ContainerOs
 $exe = 'C:\act_runner\act_runner.exe'
 $task = "act_runner-$id"
 $container = "gitea-runner-$(Get-SafeName $Name)"

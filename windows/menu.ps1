@@ -171,6 +171,10 @@ $script:VerDef = @{ Pythons = '3.12'; Node = '24'; Jdks = '17'; Go = '1.26'; Dot
 $script:VerName = @{ Pythons = 'Python'; Node = 'Node.js'; Jdks = 'JDK'; Go = 'Go'; Dotnetall = '.NET' }
 $script:VerParam = @{ Pythons = 'Python'; Node = 'Node'; Jdks = 'Java'; Go = 'Go'; Dotnetall = 'Dotnet' }
 function Test-HasVers([string]$k) { $script:VerOpts.Contains($k) }
+function Test-VerPartial([string]$k) {   # [+]: выбраны не все версии
+    if (-not $script:VerOpts.Contains($k)) { return $false }
+    @($script:VerSel[$k]).Count -lt @($script:VerOpts[$k] -split ' ').Count
+}
 function Test-VerOn([string]$k, [string]$v) { @($script:VerSel[$k]) -contains $v }
 function Switch-Version([string]$k, [string]$v) {   # отметить/снять версию (порядок — как в VerOpts)
     $on = -not (Test-VerOn $k $v)
@@ -439,7 +443,7 @@ function Select-ToolsTui {
             return $h
         }
         $k = $r.Split('|')[1]
-        $h = @{ Mark = $(if ($script:Sel[$k]) { '    [x]' } else { '    [ ]' }); Text = $script:Stacks[$k] }
+        $h = @{ Mark = $(if (-not $script:Sel[$k]) { '    [ ]' } elseif (Test-VerPartial $k) { '    [+]' } else { '    [x]' }); Text = $script:Stacks[$k] }
         if (Test-HasVers $k) { $h.Text = $(if ($script:ExpK[$k]) { 'v ' } else { '> ' }) + $h.Text; $h.Note = Get-VerSummary $k }
         return $h
     }
@@ -497,27 +501,40 @@ function Step-Repo {
     $w = $script:W
     while ($true) {
         Reset-Form
-        Add-FormField text (T 'Ссылка на репозиторий или owner/repo' 'Repository link or owner/repo') ([string]$w.RepoRef) -Required -Hint 'https://github.com/owner/repo · https://gitlab.com/group/project · https://gitea.example.com/owner/repo · owner/repo'
-        Add-FormField choice (T 'Сервис' 'Service') $(if ($w.RepoHint) { $w.RepoHint } else { 'auto' }) -Options 'auto/github/gitlab/gitea' -Hint (T 'auto — по ссылке; короткая форма owner/repo — GitHub. Для своего сервера с «безликим» адресом выберите явно.' 'auto — from the link; the short form owner/repo means GitHub. For a self-hosted server with a neutral host name choose explicitly.')
+        Add-FormField text (T 'Ссылка на репозиторий или организацию' 'Repository or organization link') ([string]$w.RepoRef) -Required -Hint 'https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG'
+        Add-FormField choice (T 'Сервис' 'Service') $(if ($w.RepoHint) { $w.RepoHint } else { 'auto' }) -Options 'auto/github/gitlab/gitea' -Hint (T 'auto — по ссылке; короткая форма owner/repo или ORG — GitHub. Для своего сервера с «безликим» адресом выберите явно.' 'auto — from the link; the short forms owner/repo and ORG mean GitHub. For a self-hosted server with a neutral host name choose explicitly.')
+        Add-FormField bool (T 'Организация' 'Organization') ([bool]$w.RepoOrg) -Hint (T 'Раннер организации (группы GitLab): его видят все её репозитории; нужен владелец организации. Без галочки ссылка на организацию (ORG, /orgs/ORG, /groups/ГРУППА) тоже распознаётся; для группы GitLab с подгруппами отметьте.' 'An organization (GitLab group) runner: all its repositories see it; the organization owner is needed. Unchecked, an organization link (ORG, /orgs/ORG, /groups/GROUP) is still recognized; for a GitLab group with subgroups, check it.')
         $script:FormCheck = {
-            $r = ConvertFrom-RepoRef ([string]$script:Fields[0].Value) ([string]$script:Fields[1].Value)
+            $r = ConvertFrom-RepoRef ([string]$script:Fields[0].Value) ([string]$script:Fields[1].Value) $(if ($script:Fields[2].Value) { 'org' } else { '' })
             if ($r.Ok) { return $true }
             $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false
         }
-        if (-not (Invoke-Form '1' (T 'Репозиторий' 'Repository'))) { return $false }
-        $w.RepoRef = [string](Get-FieldValue 0); $w.RepoHint = [string](Get-FieldValue 1)
-        $r = ConvertFrom-RepoRef $w.RepoRef $w.RepoHint
+        if (-not (Invoke-Form '1' (T 'Репозиторий или организация' 'Repository or organization'))) { return $false }
+        $w.RepoRef = [string](Get-FieldValue 0); $w.RepoHint = [string](Get-FieldValue 1); $w.RepoOrg = [bool](Get-FieldValue 2)
+        $r = ConvertFrom-RepoRef $w.RepoRef $w.RepoHint $(if ($w.RepoOrg) { 'org' } else { '' })
         if (-not $r.Ok) { continue }
-        $svc = @{ github = 'GitHub'; gitlab = 'GitLab'; gitea = 'Gitea / Forgejo' }[$r.Plat]
-        $tgt = $(if ($r.Plat -eq 'gitlab') { T 'проект' 'project' } else { T 'репозиторий' 'repository' })
-        foreach ($l in @("$(T 'Сервис' 'Service'): $svc", "$(T 'Сервер' 'Server'): $($r.Server)", "$(T 'Регистрация' 'Registration'): $tgt $($r.Path)",
-                "$(T 'Имя раннера' 'Runner name'): $($r.Name)", "$(T 'Каталог' 'Directory'): ~\git-runner\$($r.Name)\$($r.Plat)")) { $script:UiInfo.Add($l) }
-        if (-not (Invoke-Menu '=1' (T 'Что получилось из ссылки' 'What the link gives') '1' @("1|$(T 'Продолжить' 'Continue')||", "2|$(T 'Изменить ссылку' 'Change the link')||"))) { continue }
-        if ($script:MenuKey -ne '1') { continue }
         $w.Repo = $r
         $w.Sys = @{ github = '1'; gitlab = '2'; gitea = '3' }[$r.Plat]
         return $true
     }
+}
+# Подпапка Docker-режима (решение владельца): Windows-контейнер — docker-win, Linux-контейнер — docker; нативно — нет
+function Get-DockerSubText($Place) { if ($Place.Mode -ne 'Docker') { return '' }; if ($Place.ContainerOs -eq 'Windows') { return '\docker-win' }; return '\docker' }
+# «Что получилось из ссылки» — после выбора способа установки: каталог уже с подпапкой режима. $false — «Изменить ссылку».
+function Show-RepoConfirm($Place) {
+    $r = $script:W.Repo
+    $svc = @{ github = 'GitHub'; gitlab = 'GitLab'; gitea = 'Gitea / Forgejo' }[$r.Plat]
+    $mode = $(if ($Place.Mode -ne 'Docker') { T 'нативно (служба / задача планировщика)' 'native (service / scheduled task)' } elseif ($Place.ContainerOs -eq 'Windows') { T 'Docker: Windows-контейнер' 'Docker: Windows container' } else { T 'Docker: Linux-контейнер' 'Docker: Linux container' })
+    foreach ($l in @("$(T 'Сервис' 'Service'): $svc", "$(T 'Сервер' 'Server'): $($r.Server)", "$(T 'Регистрация' 'Registration'): $(Get-RepoTargetDesc $r)", "$(T 'Способ' 'Mode'): $mode",
+            "$(T 'Имя раннера' 'Runner name'): $($r.Name)", "$(T 'Каталог' 'Directory'): ~\git-runner\$($r.Name)\$($r.Plat)$(Get-DockerSubText $Place)")) { $script:UiInfo.Add($l) }
+    if (-not (Invoke-Menu '=2' (T 'Что получилось из ссылки' 'What the link gives') '1' @("1|$(T 'Продолжить' 'Continue')||", "2|$(T 'Изменить ссылку' 'Change the link')||"))) { return $false }
+    return ($script:MenuKey -eq '1')
+}
+# «репозиторий o/r», «проект g/p», «организация ORG», «группа G» — для экранов и сводки
+function Get-RepoTargetDesc($R) {
+    if ($R.Kind -eq 'org') { if ($R.Plat -eq 'gitlab') { return "$(T 'группа' 'group') $($R.Path)" } else { return "$(T 'организация' 'organization') $($R.Path)" } }
+    if ($R.Plat -eq 'gitlab') { return "$(T 'проект' 'project') $($R.Path)" }
+    return "$(T 'репозиторий' 'repository') $($R.Path)"
 }
 # Шаг 1: площадка и действие. $false — выход.
 # Удаление найденного раннера (Uninstall.ps1 -Action List): $w.Action = 'uninst', $w.RemSel, $w.RemArgs
@@ -543,13 +560,74 @@ function Step-PickRunner {
     }
     return $true
 }
-# Удалить всё: $w.Action = 'purge', $w.PurgePlan — что будет удалено (Uninstall.ps1 -Action All -DryRun)
+# Удаление окружения раннера: найти, что поставил runner-setup (Uninstall.ps1 -Action Items: раннеры, инструменты по шагам,
+# служебные файлы, логи), отметить пункты (по умолчанию — всё), затем план (-Action All -Only … -DryRun).
+# Выход: $w.Action = 'purge', $w.PurgeArgs, $w.PurgePlan. $false — назад.
 function Step-PurgeAll {
     $w = $script:W
     $w.Action = 'purge'
-    $w.PurgePlan = @(Invoke-TuiBusy (T 'Сбор списка того, что будет удалено' 'Collecting what will be removed') { Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WinDir\Uninstall.ps1" -Action All -DryRun } })
+    $lines = @(Invoke-TuiBusy (T 'Поиск того, что поставил runner-setup' 'Looking for what runner-setup installed') { Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WinDir\Uninstall.ps1" -Action Items } -NoStderr })
+    $script:PItems = @($lines | Where-Object -FilterScript { $_ -match "^(runner:|tool:|own|logs)[^`t]*`t" } | ForEach-Object -Process { $f = $_ -split "`t"; [pscustomobject]@{ Key = $f[0]; Label = $f[1]; Note = $(if ($f.Count -gt 2) { $f[2] } else { '' }); On = $true } })
+    if (-not $script:PItems.Count) {
+        $script:UiInfo.Add((T 'runner-setup ничего не записал на этой машине (или установка была до появления журналов).' 'runner-setup has recorded nothing on this machine (or the install predates install logs).'))
+        [void](Invoke-Menu '1' (T 'Удаление окружения раннера' 'Remove the runner environment') '0' @("0|$(T 'Назад' 'Back')||"))
+        return $false
+    }
+    while ($true) {
+        if (-not (Select-PurgeItems)) { return $false }
+        $on = @($script:PItems | Where-Object -FilterScript { $_.On })
+        if ($on.Count) { break }
+        Write-Warn (T 'Ничего не отмечено' 'Nothing is marked')
+    }
     $w.PurgeArgs = @{ Action = 'All'; Yes = $true; Local = $true }
+    if ($on.Count -lt $script:PItems.Count) { $w.PurgeArgs.Only = (@($on | ForEach-Object -Process { $_.Key }) -join ',') }   # всё отмечено — как прежнее «удалить всё»
     if (-not (Invoke-Confirm (T 'Удалить и пакеты?' 'Remove packages too?') (T 'Удалять пакеты winget, которые поставил runner-setup (только те, которых не было до установки)?' 'Remove winget packages installed by runner-setup (only those that were not there before)?') $true)) { $w.PurgeArgs.KeepPackages = $true }
+    $pa = @('-Action', 'All', '-DryRun', '-Local')   # план: те же пункты, без удаления
+    if ($w.PurgeArgs.Only) { $pa += @('-Only', $w.PurgeArgs.Only) }
+    if ($w.PurgeArgs.KeepPackages) { $pa += '-KeepPackages' }
+    $w.PurgePlan = @(Invoke-TuiBusy (T 'Сбор списка того, что будет удалено' 'Collecting what will be removed') { Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WinDir\Uninstall.ps1" @pa } })
+    return $true
+}
+# Отметить пункты: TUI — список с чекбоксами (строка 0 — «всё»), иначе номера через пробел. $false — назад.
+function Select-PurgeItems {
+    $title = T 'Удаление окружения раннера' 'Remove the runner environment'
+    if ($script:Tui) {
+        $script:TuiStep = 1; $script:TuiTitle = $title
+        $script:TuiInfo.Clear(); Add-TuiInfo (T 'Найдено, что поставил runner-setup. Отметьте, что удалить. Пакет или путь, нужный и неотмеченному шагу, останется.' 'What runner-setup installed. Mark what to remove. A package or path that an unmarked step also needs is kept.') 'D'
+        $script:TuiFoot = T 'Пробел — отметить · a — всё · Enter — далее · Esc — назад' 'Space — toggle · a — all · Enter — next · Esc — back'
+        $row = { param($i)
+            $all = -not @($script:PItems | Where-Object -FilterScript { -not $_.On }).Count
+            if ($i -eq 0) { return @{ Mark = $(if ($all) { '[x]' } else { '[ ]' }); Text = (T 'Всё найденное' 'Everything found'); Note = "$($script:PItems.Count)" } }
+            $it = $script:PItems[$i - 1]
+            return @{ Mark = $(if ($it.On) { '    [x]' } else { '    [ ]' }); Text = $it.Label; Note = $it.Note }
+        }
+        $keys = {
+            $all = -not @($script:PItems | Where-Object -FilterScript { -not $_.On }).Count
+            switch ($script:Key) {
+                'ENTER' { return 1 }
+                'ESC' { return 2 }
+                'SPACE' { if ($script:Cur -eq 0) { foreach ($it in $script:PItems) { $it.On = -not $all } } else { $it = $script:PItems[$script:Cur - 1]; $it.On = -not $it.On } }
+                'CHAR' { if ($script:KCh -in 'a', 'A', 'ф', 'Ф') { foreach ($it in $script:PItems) { $it.On = -not $all } } }
+            }
+            return 0
+        }
+        $ok = Show-TuiList $row ($script:PItems.Count + 1) $keys 0
+        $script:TuiFoot = ''; $script:TuiInfo.Clear()
+        return $ok
+    }
+    Write-Host -Object ''; Write-Host -Object $title -ForegroundColor White
+    for ($i = 0; $i -lt $script:PItems.Count; $i++) { Write-Host -Object ('  {0}) {1} ({2})' -f ($i + 1), $script:PItems[$i].Label, $script:PItems[$i].Note) }
+    while ($true) {
+        $a = Read-Host -Prompt "> $(T 'Номера через пробел (Enter — всё, 0 — назад)' 'Numbers separated by spaces (Enter — all, 0 — back)')"
+        if ($a -eq '0') { return $false }
+        if (-not $a) { foreach ($it in $script:PItems) { $it.On = $true }; return $true }
+        $nums = @($a -split '[ ,]+' | Where-Object -FilterScript { $_ })
+        $bad = @($nums | Where-Object -FilterScript { $_ -notmatch '^\d+$' -or [int]$_ -lt 1 -or [int]$_ -gt $script:PItems.Count })
+        if ($bad.Count) { Write-Warn "$(T 'Неизвестный номер' 'Unknown number'): $($bad -join ' ')"; continue }
+        foreach ($it in $script:PItems) { $it.On = $false }
+        foreach ($n in $nums) { $script:PItems[[int]$n - 1].On = $true }
+        return $true
+    }
 }
 # Область установки инструментов: все пользователи или один (учётная запись раннера) -> $script:ScopeArgs
 $script:ScopeArgs = @{}
@@ -598,23 +676,25 @@ function Step-Platform {
     $w = $script:W
     while ($true) {
         $w.Repo = $null
-        $ok = Invoke-Menu '1' (T 'Куда подключаем раннер?' 'Where should the runner connect?') 'r' @(
-            "r|$(T 'По ссылке на репозиторий' 'By repository link')|$(T 'GitHub, GitLab, Gitea — по умолчанию' 'GitHub, GitLab, Gitea — default')|",
-            "1|GitHub Actions|$(T 'вручную: URL, имя, токен' 'manual: URL, name, token')|", "2|GitLab Runner|$(T 'вручную' 'manual')|", "3|Gitea / Forgejo|$(T 'вручную' 'manual')|",
-            "4|$(T 'Только подготовить окружение (без раннера)' 'Only prepare the environment (no runner)')||",
-            "5|$(T 'Удалить раннер' 'Remove a runner')||",
-            "6|$(T 'Раннер внутри WSL (Linux в Windows)' 'Runner inside WSL (Linux on Windows)')||",
-            "7|$(T 'Удалить всё, что поставил runner-setup' 'Remove everything runner-setup installed')|$(T 'раннеры, инструменты, переменные' 'runners, tools, variables')|",
-            "8|$(T 'Открыть папку логов' 'Open the log folder')|$(Join-Path -Path $env:TEMP -ChildPath 'runner-setup')|",
+        # Главное меню (решение владельца): пункты GitHub/GitLab/Gitea «вручную» убраны — площадку, сервер и токен
+        # (в т.ч. токен self-hosted раннера, введённый вручную) задаёт путь «r». Номера на экране -> внутренние:
+        # 1 -> 4 (окружение), 2 -> 6 (WSL), 3 -> 5 (удаление раннеров), 4 -> 7 (удаление окружения), 5 -> 8 (логи).
+        $ok = Invoke-Menu '1' (T 'Что делаем?' 'What are we doing?') 'r' @(
+            "r|$(T 'Начать подготовку раннера' 'Start runner setup')|$(T 'GitHub, GitLab, Gitea: ссылка на репозиторий или организацию' 'GitHub, GitLab, Gitea: repository or organization link')|",
+            "1|$(T 'Подготовка окружения для раннера' 'Prepare the environment for a runner')|$(T 'инструменты без регистрации раннера' 'tools without registering a runner')|",
+            "2|$(T 'Раннер внутри WSL (Linux в Windows)' 'Runner inside WSL (Linux on Windows)')||",
+            "3|$(T 'Удаление раннеров' 'Remove runners')||",
+            "4|$(T 'Удаление окружения раннера' 'Remove the runner environment')|$(T 'найти установленное и выбрать, что удалить' 'find what is installed and pick what to remove')|",
+            "5|$(T 'Открыть папку логов' 'Open the log folder')|$(Join-Path -Path $env:TEMP -ChildPath 'runner-setup')|",
             "0|$(T 'Выход' 'Exit')||")
         if (-not $ok -or $script:MenuKey -eq '0') { return $false }
-        $c = $script:MenuKey
+        $c = @{ '1' = '4'; '2' = '6'; '3' = '5'; '4' = '7'; '5' = '8' }[$script:MenuKey]; if (-not $c) { $c = $script:MenuKey }
         if ($c -eq '8') { Open-LogFolder; continue }
         $w.Sys = $c; $w.Action = 'install'
         if ($c -eq 'r') { if (-not (Step-Repo)) { continue } }
         if ($c -eq '6') { $w.Action = 'wsl'; return $true }
         if ($c -eq '4') { $w.Action = 'prepare'; return $true }
-        if ($c -eq '7') { Step-PurgeAll; return $true }
+        if ($c -eq '7') { if (-not (Step-PurgeAll)) { continue }; return $true }
         if ($c -eq '5') {
             $w.Action = 'remove'
             if (-not (Step-PickRunner)) { continue }
@@ -697,7 +777,7 @@ function Step-User([hashtable]$p) {
         $w.UserKind = 'system'; $p.Remove('ServiceUser')
         Remove-Item -Path Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue
         $ok = Invoke-Menu '=2' (T 'Пользователь (учётная запись службы), от которого работает раннер' 'User (service account) the runner runs as') '1' @(
-            "1|$(T 'Системная учётная запись' 'System account')|$(T 'по умолчанию, пароль не нужен' 'default, no password needed')|",
+            "1|$(T 'Системная учётная запись' 'System account'): NT AUTHORITY\SYSTEM|$(T 'по умолчанию, пароль не нужен' 'default, no password needed')|",
             "2|$(T 'Текущий пользователь' 'Current user'): $cur||",
             "3|$(T 'Выбрать существующего локального пользователя' 'Choose an existing local user')||",
             "4|$(T 'Создать нового с нужными правами' 'Create a new user with the required rights')||$(if ($w.Action -ne 'install') { 'off' })")
@@ -768,6 +848,10 @@ function Step-Place {
                         "3|$(T 'В Docker-контейнере: windows-runner' 'In a Docker container: windows-runner')|$(T 'Windows-контейнер' 'Windows container')|"))) { return $false }
                 $r = @{}
                 if ($script:MenuKey -in '2', '3') { $r.Mode = 'Docker'; $r.ContainerOs = $(if ($script:MenuKey -eq '3') { 'Windows' } else { 'Linux' }); Confirm-DockerReady $r } else { $r.Mode = 'Native' }
+                if ($w.Repo -and $w.Action -eq 'install' -and -not (Show-RepoConfirm $r)) {   # «Изменить ссылку» — снова форма ссылки
+                    if (-not (Step-Repo)) { return $false }
+                    continue
+                }
                 $s = 1
             }
             1 {
@@ -781,22 +865,28 @@ function Step-Place {
             }
             2 {
                 $profile_ = if ($r.ServiceUser) { Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
-                $script:UiInfo.Add((T 'В Docker-режиме файлы лежат в подпапке docker.' 'In Docker mode the files are in the docker subfolder.'))
-                $rp = $w.Repo
+                $rp = $w.Repo; $sub = Get-DockerSubText $r
+                # по ссылке каталог по умолчанию — от ссылки, отдельного экрана нет (он показан в «Что получилось из ссылки»);
+                # другой — «2 — пользователь и каталог» в сводке (тогда $w.DirChosen уже задан и экран показывается)
+                if ($rp -and $w.Action -eq 'install' -and -not $w.DirChosen) {
+                    $w.DirChosen = $true; $r.Remove('Dir'); $r.Folder = $rp.Name; $w.DirDesc = "$profile_\git-runner\$($rp.Name)\$($w.Plat)$sub"
+                    $w.Place = $r; return $true
+                }
+                $script:UiInfo.Add((T 'В Docker-режиме файлы лежат в подпапке: docker (Linux-контейнер) или docker-win (Windows-контейнер); она показана в путях.' 'In Docker mode the files are in a subfolder: docker (Linux container) or docker-win (Windows container); it is shown in the paths.'))
                 if (-not (Invoke-Menu '=2' (T 'Каталог раннера' 'Runner directory') $(if ($rp) { 'r' } else { '1' }) @(
-                        "r|$profile_\git-runner\$(if ($rp) { $rp.Name })\$($w.Plat)|$(T 'по ссылке' 'from the link')|$(if (-not $rp) { 'off' })",
-                        "1|$profile_\runner|$(if (-not $rp) { T 'по умолчанию' 'default' })|",
-                        "2|$profile_\git-runner\<$(T 'имя' 'name')>\$($w.Plat)||",
+                        "r|$profile_\git-runner\$(if ($rp) { $rp.Name })\$($w.Plat)$sub|$(T 'по ссылке' 'from the link')|$(if (-not $rp) { 'off' })",
+                        "1|$profile_\runner$sub|$(if (-not $rp) { T 'по умолчанию' 'default' })|",
+                        "2|$profile_\git-runner\<$(T 'имя' 'name')>\$($w.Plat)$sub||",
                         "3|$(T 'Свой путь' 'Custom path')||"))) {
                     if ($r.Mode -eq 'Docker') { $s = 0 } else { $s = 1 }; continue
                 }
-                $r.Remove('Folder'); $r.Remove('Dir'); $w.DirDesc = "$profile_\runner"
-                if ($script:MenuKey -eq 'r') { $r.Folder = $rp.Name; $w.DirDesc = "$profile_\git-runner\$($rp.Name)\$($w.Plat)" }
+                $r.Remove('Folder'); $r.Remove('Dir'); $w.DirDesc = "$profile_\runner$sub"
+                if ($script:MenuKey -eq 'r') { $r.Folder = $rp.Name; $w.DirDesc = "$profile_\git-runner\$($rp.Name)\$($w.Plat)$sub" }
                 elseif ($script:MenuKey -eq '2') {
                     Reset-Form
                     Add-FormField name (T 'Имя раннера (папка)' 'Runner name (folder)') '' -Required -Hint (T 'Только строчная латиница, цифры и тире: остальные символы не вводятся, заглавные становятся строчными.' 'Lowercase Latin letters, digits and dashes only: other characters are not typed, capitals become lowercase.')
                     if (-not (Invoke-Form '=2' (T 'Имя раннера' 'Runner name'))) { continue }
-                    $r.Folder = [string](Get-FieldValue 0); $w.DirDesc = "$profile_\git-runner\$($r.Folder)\$($w.Plat)"
+                    $r.Folder = [string](Get-FieldValue 0); $w.DirDesc = "$profile_\git-runner\$($r.Folder)\$($w.Plat)$sub"
                 } elseif ($script:MenuKey -eq '3') {
                     Reset-Form; Add-FormField text (T 'Полный путь' 'Full path') '' -Required
                     if (-not (Invoke-Form '=2' (T 'Каталог раннера' 'Runner directory'))) { continue }
@@ -819,32 +909,44 @@ function Step-RegisterRepo {
     $script:RegLin = $lin
     $tokHint = T 'Ввод скрыт; в скрипт токен уходит через окружение, в запросы — внутри процесса, не аргументом.' 'Input is hidden; the token goes to the script via the environment and to requests inside the process, never as an argument.'
     $sockHint = T 'Нужно для docker-задач в workflow.' 'Needed for docker jobs in workflows.'
+    $org = ($rp.Kind -eq 'org'); $script:RegOrg = $org
+    # Права личного токена (PAT): для репозитория — администратор репозитория, для организации — её владелец (см. Get-OrgNeedText)
+    if ($org) {
+        $patGh = T 'Classic: admin:org; fine-grained: эта организация, Self-hosted runners — Read and write. Вы — владелец организации. Пусто — через gh (gh auth refresh -s admin:org) или токен self-hosted раннера ниже.' 'Classic: admin:org; fine-grained: this organization, Self-hosted runners — Read and write. You own the organization. Empty — via gh (gh auth refresh -s admin:org) or the self-hosted runner token below.'
+        $patGl = T 'Scope create_runner, роль Owner в группе. Пусто — токен self-hosted раннера ниже.' 'create_runner scope, Owner role in the group. Empty — the self-hosted runner token below.'
+        $patGt = T 'Права write:organization, вы — владелец или администратор организации. Пусто — токен self-hosted раннера ниже.' 'write:organization scope, you own or administer the organization. Empty — the self-hosted runner token below.'
+    } else {
+        $patGh = T 'По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже.' 'Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.'
+        $patGl = T 'Scope create_runner, роль Maintainer в проекте. Пусто — токен self-hosted раннера ниже.' 'create_runner scope, Maintainer role in the project. Empty — the self-hosted runner token below.'
+        $patGt = T 'Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже.' 'write:repository scope, you administer the repository. Empty — the self-hosted runner token below.'
+    }
     Reset-Form
     switch ($w.Sys) {
         '1' {
             $ghn = ''; if (Invoke-TuiBusy (T 'Проверка входа в gh' 'Checking the gh login') { Test-GhLoggedIn $rp.Server }) { $ghn = ' ' + (T 'Сейчас вход в gh выполнен — можно оставить пустым.' 'gh is logged in now — you can leave it empty.') }
             $script:UiInfo.Add((T 'Токен можно получить двумя способами — заполните один: автоматически (личный токен (PAT) или вход gh; меню само получит токен self-hosted раннера) или вручную (токен self-hosted раннера из веб-интерфейса).' 'The token can be obtained in two ways — fill in one: automatically (a personal access token (PAT) or a gh login; the menu fetches the self-hosted runner token itself) or manually (the self-hosted runner token from the web interface).') + $ghn)
-            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'По нему меню само проверит права и получит токен self-hosted раннера. Fine-grained: этот репозиторий, Administration — Read and write (classic: repo). Пусто — через gh или токен self-hosted раннера ниже.' 'Fine-grained: this repository, Administration — Read and write (classic: repo). The menu uses it to check access and fetch the self-hosted runner token itself. Empty — via gh or the self-hosted runner token below.') + ' ' + $tokHint)
-            Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет личного токена (PAT) и входа gh: Settings -> Actions -> Runners -> New self-hosted runner (живёт около часа).' 'Only without a personal access token (PAT) and gh login: Settings -> Actions -> Runners -> New self-hosted runner (lives about an hour).')
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGh + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T 'Только если нет личного токена (PAT) и входа gh: Settings -> Actions -> Runners -> New self-hosted runner (в репозитории или организации; живёт около часа).' 'Only without a personal access token (PAT) and gh login: Settings -> Actions -> Runners -> New self-hosted runner (repository or organization; lives about an hour).')
             Add-FormField text (T 'Метки через запятую' 'Labels, comma-separated') ([string]$old.Labels) -Hint (T 'Необязательно. self-hosted, ОС, архитектура и docker добавятся сами.' 'Optional. self-hosted, OS, architecture and docker are added automatically.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint $sockHint
-            $script:FormShow = { param($i) ($i -ne 4) -or $script:RegLin }
+            Add-FormField text (T 'Группа раннеров' 'Runner group') ([string]$old.Group) -Hint (T 'Необязательно, только для организации: группа из Settings -> Actions -> Runner groups (пусто — Default). Группа Default по умолчанию не пускает публичные репозитории.' 'Optional, organization only: a group from Settings -> Actions -> Runner groups (empty — Default). The Default group does not allow public repositories by default.')
+            $script:FormShow = { param($i) if ($i -eq 4) { return $script:RegLin }; if ($i -eq 5) { return $script:RegOrg }; return $true }
         }
         '2' {
             $script:UiInfo.Add((T 'Два способа — заполните один: автоматически (личный токен (PAT): раннер проекта создаётся через API, его токен self-hosted раннера (glrt-...) и теги меню получит само) или вручную (токен self-hosted раннера glrt-... из веб-интерфейса, теги задаются там же).' 'Two ways — fill in one: automatic (a personal access token (PAT): the project runner is created via the API, the menu gets its self-hosted runner token (glrt-...) and tags itself) or manual (the self-hosted runner token glrt-... from the web interface, tags are set there).'))
             $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
             $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
-            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Scope create_runner, роль Maintainer в проекте. Пусто — токен self-hosted раннера ниже.' 'create_runner scope, Maintainer role in the project. Empty — the self-hosted runner token below.') + ' ' + $tokHint)
-            Add-FormField secret ((Get-TokenField -Kind Manual) + ' (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена (PAT): Settings -> CI/CD -> Runners -> New project runner.' 'Only without a personal access token (PAT): Settings -> CI/CD -> Runners -> New project runner.')
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGl + ' ' + $tokHint)
+            Add-FormField secret ((Get-TokenField -Kind Manual) + ' (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена (PAT): Settings -> CI/CD -> Runners -> New project runner (у группы: Build -> Runners -> New group runner).' 'Only without a personal access token (PAT): Settings -> CI/CD -> Runners -> New project runner (for a group: Build -> Runners -> New group runner).')
             Add-FormField choice 'Executor' $ex -Options $opts -Hint (T 'shell — задания прямо в системе; docker — каждое задание в новом контейнере (одноразового режима у GitLab нет, чистоту даёт docker).' 'shell — jobs run directly on the system; docker — each job in a new container (GitLab has no ephemeral mode; docker gives a clean environment).')
             Add-FormField bool (T 'Пробросить docker.sock' 'Pass docker.sock') ([bool]$old.DockerSocket) -Hint (T 'Без него executor docker в контейнере не работает.' 'The docker executor in a container needs it.')
             $script:FormShow = { param($i) if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
         }
         '3' {
             $script:UiInfo.Add((T 'Токен можно получить двумя способами — заполните один: автоматически (личный токен (PAT) или вход gh; меню само получит токен self-hosted раннера) или вручную (токен self-hosted раннера из веб-интерфейса).' 'The token can be obtained in two ways — fill in one: automatically (a personal access token (PAT) or a gh login; the menu fetches the self-hosted runner token itself) or manually (the self-hosted runner token from the web interface).'))
-            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ((T 'Права write:repository, вы — администратор репозитория. Пусто — токен self-hosted раннера ниже.' 'write:repository scope, you administer the repository. Empty — the self-hosted runner token below.') + ' ' + $tokHint)
-            Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена (PAT): Settings -> Actions -> Runners -> Create new runner.' 'Only without a personal access token (PAT): Settings -> Actions -> Runners -> Create new runner.')
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGt + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T 'Только без личного токена (PAT): Settings -> Actions -> Runners -> Create new runner (в репозитории или организации).' 'Only without a personal access token (PAT): Settings -> Actions -> Runners -> Create new runner (repository or organization).')
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
             Add-FormField text (T 'Метки' 'Labels') $lab -Hint (T 'Обязательные метки добавятся сами. Пусто — остальные метки по умолчанию.' 'Required labels are added automatically. Empty — default extra labels.')
             Add-FormField bool (T 'Одноразовый (ephemeral)' 'Ephemeral (one-off)') ([bool]$old.Ephemeral) -Hint (Get-EphHint)
@@ -856,8 +958,10 @@ function Step-RegisterRepo {
     $script:FormCheck = {
         $rp = $script:RegRepo
         $env:RUNNER_API_TOKEN = [string]$script:Fields[0].Value; $env:RUNNER_TOKEN = [string]$script:Fields[1].Value
+        $busy = $(if ($rp.Kind -eq 'org') { T 'Проверка доступа к организации' 'Checking organization access' } else { T 'Проверка доступа к репозиторию' 'Checking repository access' })
+        $script:ForgeKind = $rp.Kind
         try {
-            $kind = Invoke-TuiBusy (T 'Проверка доступа к репозиторию' 'Checking repository access') { Get-ForgeAuthKind $rp.Plat $rp.Server }
+            $kind = Invoke-TuiBusy $busy { Get-ForgeAuthKind $rp.Plat $rp.Server }
             if (-not $kind) {
                 $script:FormErr = $(if ($script:RegSys -eq '1') { T "Нужен $(Get-TokenName -Kind Pat), вход в gh (gh auth login) или $(Get-TokenName -Kind Runner)" "A $(Get-TokenName -Kind Pat), a gh login (gh auth login) or a $(Get-TokenName -Kind Runner) is needed" } else { T "Нужен $(Get-TokenName -Kind Pat) или $(Get-TokenName -Kind Runner)" "A $(Get-TokenName -Kind Pat) or a $(Get-TokenName -Kind Runner) is needed" })
                 $script:FormFocus = 0; return $false
@@ -866,15 +970,15 @@ function Step-RegisterRepo {
                 $script:FormErr = T 'Одноразовому раннеру GitHub нужен личный токен (PAT) или вход gh: токен self-hosted раннера живёт час, а регистрироваться нужно перед каждым заданием' 'An ephemeral GitHub runner needs a personal access token (PAT) or a gh login: a self-hosted runner token lives one hour, but the runner registers before every job'
                 $script:FormFocus = 0; return $false
             }
-            if ($kind -ne 'reg') { $e = Invoke-TuiBusy (T 'Проверка доступа к репозиторию' 'Checking repository access') { Test-ForgeAccess $rp.Plat $rp.Server $rp.Path }; if ($e) { $script:FormErr = $e; $script:FormFocus = 0; return $false } }
+            if ($kind -ne 'reg') { $e = Invoke-TuiBusy $busy { Test-ForgeAccess $rp.Plat $rp.Server $rp.Path }; if ($e) { $script:FormErr = $e; $script:FormFocus = 0; return $false } }
             return $true
         } finally { Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue }
     }
-    if (-not (Invoke-Form '4' "$(T 'Доступ к репозиторию' 'Repository access') · $($rp.Path)")) { return $false }
+    if (-not (Invoke-Form '4' "$(if ($org) { T 'Доступ к организации' 'Organization access' } else { T 'Доступ к репозиторию' 'Repository access' }) · $($rp.Path)")) { return $false }
     Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
     if (Get-FieldValue 0) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 0) }
     if (Get-FieldValue 1) { $env:RUNNER_TOKEN = [string](Get-FieldValue 1) }
-    $p = @{ Repo = $w.RepoRef; Name = $rp.Name }   # URL, папку и площадку выводит сам скрипт из -Repo
+    $p = @{ Repo = $rp.Url; Name = $rp.Name }   # URL, папку и площадку выводит сам скрипт из -Repo
     switch ($w.Sys) {
         '2' {
             $p.Executor = [string](Get-FieldValue 2)
@@ -884,6 +988,7 @@ function Step-RegisterRepo {
             if (Get-FieldValue 2) { $p.Labels = [string](Get-FieldValue 2) }
             if (Get-FieldValue 3) { $p.Ephemeral = $true }
             if ($lin -and (Get-FieldValue 4)) { $p.DockerSocket = $true }
+            if ($w.Sys -eq '1' -and $org -and (Get-FieldValue 5)) { $p.Group = [string](Get-FieldValue 5) }
         }
     }
     $w.Reg = $p; $w.RegUrl = $rp.Url
@@ -1006,7 +1111,7 @@ function Get-SummaryRows {
             if ($r.Platform -eq 'github') { $rows.Add(@((T 'Токен' 'Token'), $(if ($w.RemArgs.Local) { T 'нет: удаление только на этой машине' 'none: remove on this machine only' } else { T 'введён (скрыт)' 'entered (hidden)' }))) }
         }
         'purge' {
-            $rows.Add(@((T 'Действие' 'Action'), (T 'Удалить всё, что поставил runner-setup' 'Remove everything runner-setup installed')))
+            $rows.Add(@((T 'Действие' 'Action'), (T 'Удаление окружения раннера' 'Remove the runner environment')))
             $rows.Add(@((T 'Пакеты' 'Packages'), $(if ($w.PurgeArgs.KeepPackages) { T 'оставить' 'keep' } else { T 'удалить (только поставленные runner-setup)' 'remove (only those runner-setup installed)' })))
             foreach ($l in $w.PurgePlan) { $rows.Add(@('', $l)) }
         }
@@ -1023,13 +1128,12 @@ function Get-SummaryRows {
             $rows.Add(@((T 'Способ' 'Mode'), $(if ($w.Place.Mode -eq 'Docker') { "Docker ($(if ($w.Place.ContainerOs -eq 'Windows') { 'windows-runner' } else { 'linux-runner' }))" } else { T 'нативно (служба)' 'native (service)' })))
             $rows.Add(@((T 'Пользователь' 'User'), "$(if ($w.Place.ServiceUser) { $w.Place.ServiceUser } else { 'LocalSystem' })  ($kind)"))
             $rows.Add(@((T 'Каталог' 'Directory'), $w.DirDesc)); $rows.Add(@((T 'Инструменты' 'Tools'), (Get-ToolsSummary)))
-            $rows.Add(@('URL', $(if ($w.Repo) { $w.RegUrl } else { $w.Reg.Url }))); $rows.Add(@((T 'Токен' 'Token'), (Get-TokenDesc))); $rows.Add(@((T 'Имя раннера' 'Runner name'), $w.Reg.Name))
-            if ($w.Repo) { $rows.Add(@((T 'Репозиторий' 'Repository'), "$($w.Repo.Path) ($($w.Repo.Server))")) }
-            if ($w.Reg.Ephemeral) { $rows.Add(@('Ephemeral', (T 'да: новая регистрация на каждое задание, без кэша между заданиями' 'yes: a new registration for every job, no cache between jobs'))) }
-            if ($w.Reg.Executor) { $rows.Add(@('Executor', $w.Reg.Executor)) }
+            $rows.Add(@('URL', $w.Repo.Url)); $rows.Add(@((T 'Токен' 'Token'), (T 'после подготовки окружения: форма токена, меток и регистрации откроется сразу после неё' 'after the environment is prepared: the token, labels and registration form opens right after it')))
+            $rows.Add(@((T 'Имя раннера' 'Runner name'), $w.Repo.Name))
+            $rows.Add(@((T 'Регистрация' 'Registration'), "$(Get-RepoTargetDesc $w.Repo) ($($w.Repo.Server))"))
             # итоговые метки: обязательные (self-hosted, ОС, архитектура, docker) + свои; по ним раннер получает задания
             $os = Get-LabelOs -Mode $w.Place.Mode -ContainerOs ([string]$w.Place.ContainerOs)
-            $rows.Add(@((Get-LabelsTitle -Forge $w.Plat), (Get-RunnerLabels -Forge $w.Plat -Os $os -Mode $w.Place.Mode -User ([string]$w.Reg.Labels))))
+            $rows.Add(@((Get-LabelsTitle -Forge $w.Plat), "$(Get-RunnerLabels -Forge $w.Plat -Os $os -Mode $w.Place.Mode -User '') $(T '+ свои — после окружения' '+ your own — after the environment')"))
         }
     }
     # лицензии сторонних компаний, которые встретятся при установке (каталог — windows\Licenses.ps1)
@@ -1088,7 +1192,7 @@ function Step-Summary {
             "r|> $(T 'Запустить' 'Run')||",
             "2|$(T 'Изменить пользователя и каталог' 'Change user and directory')||$(if ($w.Action -in 'prepare', 'uninst', 'purge') { 'off' })",
             "3|$(T 'Изменить инструменты' 'Change tools')||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
-            "4|$(T 'Изменить токен и регистрацию' 'Change token and registration')||$(if ($w.Action -in 'prepare', 'uninst', 'purge' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
+            "4|$(T 'Изменить токен и регистрацию' 'Change token and registration')||$(if ($w.Action -in 'prepare', 'install', 'uninst', 'purge' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
             "l|$(if ($script:LicAutoMenu) { '[x]' } else { '[ ]' }) $(T 'Автоматически принимать условия лицензий' 'Automatically accept license terms')||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
             "1|$(T 'Начать заново' 'Start over')||", "0|$(T 'Отмена' 'Cancel')||")
         $script:TuiInfo.Clear()
@@ -1108,7 +1212,7 @@ function Step-Summary {
         { $_ -in 'l', 'L', 'д', 'Д' } { if ($w.Action -notin 'remove', 'uninst', 'purge') { $script:LicAutoMenu = -not $script:LicAutoMenu }; 'stay' }
         '2' { if ($w.Action -notin 'prepare', 'uninst', 'purge') { 'place' } else { 'stay' } }
         '3' { if ($w.Action -notin 'remove', 'uninst', 'purge') { 'tools' } else { 'stay' } }
-        '4' { if ($w.Action -eq 'install') { 'register' } elseif ($w.Action -eq 'remove' -and $w.Sys -eq '1') { 'remtoken' } else { 'stay' } }
+        '4' { if ($w.Action -eq 'remove' -and $w.Sys -eq '1') { 'remtoken' } else { 'stay' } }
         default { 'stay' }
     }
 }
@@ -1171,7 +1275,7 @@ function Invoke-Wizard {
     while ($true) {
         switch ($st) {
             'platform' {
-                $script:W = @{}; $w = $script:W; $script:EnvArgs = @{}; $edit = $false
+                $script:W = @{}; $w = $script:W; $script:EnvArgs = @{}; $edit = $false; $script:Renamed = 
                 if (-not (Step-Platform)) { $script:Quit = $true; return }
                 $script:ScopeArgs = @{}
                 switch ($w.Action) { 'wsl' { Invoke-WslSetup; return } 'prepare' { $st = 'tools' } { $_ -in 'uninst', 'purge' } { $st = 'summary' } default { $st = 'place' } }
@@ -1181,7 +1285,8 @@ function Invoke-Wizard {
                 else { $st = $(if ($edit) { 'summary' } else { 'platform' }) }
             }
             'tools' {
-                if (Step-Tools) { $st = $(if ($edit -or $w.Action -eq 'prepare') { 'summary' } else { 'register' }) }
+                # установка: токен, метки и регистрация — после окружения (Complete-RegAfterEnv), не в мастере
+                if (Step-Tools) { $st = $(if ($edit -or $w.Action -in 'prepare', 'install') { 'summary' } else { 'register' }) }
                 else { $st = $(if ($edit) { 'summary' } elseif ($w.Action -eq 'prepare') { 'platform' } else { 'place' }) }
             }
             'register' { if ((Step-Register) -or $edit) { $st = 'summary' } else { $st = 'tools' } }
@@ -1191,7 +1296,7 @@ function Invoke-Wizard {
                 switch ($script:SumChoice) {
                     'run' { $script:Go = $true; return }
                     { $_ -in 'cancel', 'restart' } { Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue; $st = 'platform' }
-                    'back' { $edit = $true; $st = switch ($w.Action) { 'install' { 'register' } 'remove' { if ($w.Sys -eq '1') { 'remtoken' } else { 'place' } } { $_ -in 'uninst', 'purge' } { 'platform' } default { 'tools' } } }
+                    'back' { $edit = $true; $st = switch ($w.Action) { 'install' { 'tools' } 'remove' { if ($w.Sys -eq '1') { 'remtoken' } else { 'place' } } { $_ -in 'uninst', 'purge' } { 'platform' } default { 'tools' } } }
                     { $_ -in 'place', 'tools', 'register', 'remtoken' } { $edit = $true; $st = $script:SumChoice }
                 }
             }
@@ -1200,22 +1305,79 @@ function Invoke-Wizard {
 }
 
 # ───────────────────────── выполнение ─────────────────────────
+# Порядок установки (решение владельца): в мастере — только ссылка (имя, площадка, каталог) и инструменты. Всё, что
+# требует ответа, кроме токена, спрашивается ДО окружения (раннер с таким именем уже есть? — другое имя или удаление,
+# удаление идёт этапом перед окружением). После окружения сразу открывается форма токена, меток и регистрации
+# (Step-Register, доступ проверяется тут же), затем раннер ставится без возврата в меню. Окружение с ошибкой — раннер не ставится.
+function New-InstallParams {
+    $w = $script:W
+    $p = @{ Action = 'Install' }
+    foreach ($k in $w.Place.Keys) { $p[$k] = $w.Place[$k] }
+    if ($w.Repo) { $p.Repo = $w.Repo.Url; $p.Name = $w.Repo.Name }
+    return $p
+}
+# Раннер с таким именем и площадкой уже есть? Возвращает $null («Выход») или @{ Remove = параметры удаления или $null;
+# Token = remove-токен ('' — скрипт получит сам, $null — не менять) }. Другое имя меняет $P (Folder, Name).
+function Resolve-RunnerConflict([hashtable]$P) {
+    $w = $script:W
+    while ($true) {
+        Assert-Placement $P
+        $existing = Find-ExistingRunner $w.Plat $P.Dir $P.Folder $P.ServiceUser
+        if (-not $existing) { return @{ Remove = $null; Token = $null } }
+        $script:UiInfo.Add((T "Раннер с таким именем и площадкой уже установлен: $existing. Скрипт его не перезаписывает." "A runner with this name and platform is already installed: $existing. The script does not overwrite it."))
+        if (-not (Invoke-Menu '5' (T 'Такой раннер уже существует' 'This runner already exists') '1' @(
+                "1|$(T 'Выбрать другое имя' 'Choose another name')||", "2|$(T 'Удалить текущий раннер и установить заново' 'Remove the current runner and reinstall')||", "0|$(T 'Выход' 'Exit')||"))) { return $null }
+        switch ($script:MenuKey) {
+            '1' {
+                Reset-Form
+                Add-FormField name (T 'Новое имя раннера' 'New runner name') '' -Required -Hint (T 'Только строчная латиница, цифры и тире.' 'Lowercase Latin letters, digits and dashes only.')
+                if (-not (Invoke-Form '5' (T 'Другое имя' 'Another name'))) { return $null }
+                $P.Remove('Dir'); $P.Folder = [string](Get-FieldValue 0); if ($w.Repo) { $P.Name = $P.Folder }   # иначе регистрация заменит раннер с прежним именем
+                $script:Renamed = $P.Folder
+            }
+            '2' {
+                $rm = @{ Action = 'Remove' }
+                foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($P.ContainsKey($k)) { $rm[$k] = $P[$k] } }
+                $tok = $null
+                if (Test-AutoRemoveToken) { $tok = ''; $rm.Repo = $w.Repo.Url }
+                elseif ($w.Sys -eq '1') {
+                    $tok = Read-RemoveToken (T 'Remove-токен для удаления текущего раннера' 'Remove token to delete the current runner')
+                    if (-not $tok) { return $null }
+                }
+                return @{ Remove = $rm; Token = $tok }
+            }
+            default { return $null }
+        }
+    }
+}
+# Сразу после окружения: форма токена, меток и регистрации; её параметры — в $P. $false — настройка раннера прервана.
+function Complete-RegAfterEnv([hashtable]$P) {
+    $w = $script:W
+    while (-not (Step-Register)) {
+        if (Invoke-Confirm (T 'Прервать настройку раннера?' 'Stop the runner setup?') (T 'Окружение уже установлено и останется. Раннер не будет зарегистрирован.' 'The environment is already installed and stays. The runner will not be registered.') $false) { return $false }
+    }
+    foreach ($k in $w.Reg.Keys) { if (-not ($script:Renamed -and $k -eq 'Name')) { $P[$k] = $w.Reg[$k] } }
+    if ($script:LicAutoMenu) { $P.AcceptLicenses = $true }
+    return $true
+}
+function Get-EnvFailedText([int]$Code) { T "Подготовка окружения завершилась ошибкой (код $Code) — раннер не настраивался. Подробности — в логе." "Environment preparation failed (code $Code) — the runner was not set up. See the log for details." }
+function Get-RegCancelText { T 'Настройка раннера прервана: окружение установлено, раннер не регистрировался.' 'Runner setup stopped: the environment is installed, the runner was not registered.' }
 # Обычный режим: как раньше, вывод скриптов идёт прямо в консоль
 function Invoke-Plan {
     $w = $script:W
     function Stage([string]$t) { Write-Host -Object ''; Write-Host -Object "── $t ──" -ForegroundColor Green }
     if ($w.Action -eq 'prepare') { Stage (T 'Подготовка окружения' 'Environment preparation'); $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea; return }
     if ($w.Action -eq 'uninst') { Stage (T 'Удаление раннера' 'Removing the runner'); $ua = $w.RemArgs; & "$WinDir\Uninstall.ps1" @ua; return }
-    if ($w.Action -eq 'purge') { Stage (T 'Удаление всего, что поставил runner-setup' 'Removing everything runner-setup installed'); $ua = $w.PurgeArgs; & "$WinDir\Uninstall.ps1" @ua; return }
+    if ($w.Action -eq 'purge') { Stage (T 'Удаление окружения раннера' 'Removing the runner environment'); $ua = $w.PurgeArgs; & "$WinDir\Uninstall.ps1" @ua; return }
     if ($w.Action -eq 'remove') {
         Assert-Placement $w.Place; Stage (T 'Удаление раннера' 'Removing the runner')
         $rm = @{ Action = 'Remove' }; foreach ($k in $w.Place.Keys) { $rm[$k] = $w.Place[$k] }
         & "$WinDir\$($w.Script)" @rm; return
     }
-    # install
-    $p = @{ Action = 'Install' }
-    foreach ($k in $w.Place.Keys) { $p[$k] = $w.Place[$k] }
-    foreach ($k in $w.Reg.Keys) { $p[$k] = $w.Reg[$k] }
+    # install: в мастере — только ссылка, место и инструменты; токен, метки и регистрация — сразу после окружения
+    $p = New-InstallParams
+    $pre = Resolve-RunnerConflict $p
+    if (-not $pre) { return }   # «Выход» — назад в главное меню
     if ($w.UserKind -eq 'new') {
         Stage (T "Создание пользователя $($w.NewName)" "Creating user $($w.NewName)")
         $sec = ConvertTo-SecureString -String $w.NewPassword -AsPlainText -Force
@@ -1224,31 +1386,18 @@ function Invoke-Plan {
         Write-Step (T "Вход от имени $($p.ServiceUser) проверен" "Login as $($p.ServiceUser) verified")
         $env:RUNNER_SERVICE_PASSWORD = $w.NewPassword
     }
+    if ($pre.Remove) {
+        Stage (T 'Удаление текущего раннера' 'Removing the current runner')
+        $saved = $env:RUNNER_TOKEN; $rm = $pre.Remove
+        if ($null -ne $pre.Token) { if ($pre.Token) { $env:RUNNER_TOKEN = $pre.Token } else { Remove-Item -Path Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue } }
+        try { & "$WinDir\$($w.Script)" @rm } finally { $env:RUNNER_TOKEN = $saved }
+    }
     Stage (T 'Шаг 1 из 2 · Подготовка окружения' 'Step 1 of 2 · Environment preparation')
     $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea
     if ($LASTEXITCODE -eq 5) { throw (T 'Недостаточно места на диске: раннер не устанавливается' 'Not enough disk space: the runner is not installed') }
-    # Раннер с таким именем и площадкой уже существует? Предлагаем другое имя или удаление текущего.
-    while ($true) {
-        Assert-Placement $p
-        $existing = Find-ExistingRunner $w.Plat $p.Dir $p.Folder $p.ServiceUser
-        if (-not $existing) { break }
-        Write-Warn (T "Раннер с таким именем и площадкой уже существует: $existing" "A runner with this name and platform already exists: $existing")
-        Write-Host -Object (T '  1) Выбрать другое имя' '  1) Choose another name'); Write-Host -Object (T '  2) Удалить текущий раннер и установить заново' '  2) Remove the current runner and reinstall'); Write-Host -Object (T '  0) Выход' '  0) Exit')
-        switch (Read-Value (T 'Выбор' 'Choice') -Required) {
-            '1' { $p.Remove('Dir'); $p.Folder = Read-RunnerName (T 'Новое имя — строчная латиница, цифры, тире' 'New name — lowercase Latin letters, digits, dashes'); if ($w.Repo) { $p.Name = $p.Folder } }
-            '2' {
-                Assert-Placement $p
-                $rm = @{ Action = 'Remove' }
-                foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
-                $saved = $env:RUNNER_TOKEN
-                if (Test-AutoRemoveToken) { Remove-Item -Path Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue; $rm.Repo = $w.RepoRef }
-                elseif ($w.Sys -eq '1') { $env:RUNNER_TOKEN = Read-Secret (T 'Remove-токен GitHub для удаления текущего раннера' 'GitHub remove token to delete the current runner') }
-                try { & "$WinDir\$($w.Script)" @rm } finally { $env:RUNNER_TOKEN = $saved }
-            }
-            default { return }
-        }
-    }
-    Stage (T 'Шаг 2 из 2 · Установка раннера' 'Step 2 of 2 · Installing the runner')
+    if ($LASTEXITCODE) { throw (Get-EnvFailedText $LASTEXITCODE) }
+    if (-not (Complete-RegAfterEnv $p)) { Write-Warn (Get-RegCancelText); return }
+    Stage (T 'Шаг 2 из 2 · Настройка раннера' 'Step 2 of 2 · Setting up the runner')
     & "$WinDir\$($w.Script)" @p
     Stage (T 'Готово' 'Done')
 }
@@ -1279,7 +1428,7 @@ function Invoke-PlanTui {
         return (Complete-Tui $ok)
     }
     if ($w.Action -in 'uninst', 'purge') {
-        Initialize-Pg @($(if ($w.Action -eq 'uninst') { T 'Удаление раннера' 'Removing the runner' } else { T 'Удаление всего, что поставил runner-setup' 'Removing everything runner-setup installed' }))
+        Initialize-Pg @($(if ($w.Action -eq 'uninst') { T 'Удаление раннера' 'Removing the runner' } else { T 'Удаление окружения раннера' 'Removing the runner environment' }))
         $ua = if ($w.Action -eq 'uninst') { $w.RemArgs } else { $w.PurgeArgs }
         $ok = Start-PgPhase 0 "& '$($script:WinDirQ)\Uninstall.ps1' $(ConvertTo-PsArgs $ua)"
         return (Complete-Tui $ok)
@@ -1291,13 +1440,14 @@ function Invoke-PlanTui {
         $ok = Start-PgPhase 0 "$runner $(ConvertTo-PsArgs $rm)"
         return (Complete-Tui $ok)
     }
-    # install
-    $p = @{ Action = 'Install' }
-    foreach ($k in $w.Place.Keys) { $p[$k] = $w.Place[$k] }
-    foreach ($k in $w.Reg.Keys) { $p[$k] = $w.Reg[$k] }
+    # install: в мастере — только ссылка, место и инструменты; токен, метки и регистрация — сразу после окружения
+    $p = New-InstallParams
+    $pre = Resolve-RunnerConflict $p
+    if (-not $pre) { Stop-Tui; return 0 }   # «Выход» — назад в главное меню
     $titles = @()
     if ($w.UserKind -eq 'new') { $titles += "$(T 'Пользователь' 'User') $($w.NewName)" }
-    $titles += (T 'Подготовка окружения' 'Environment preparation'), (T 'Установка раннера' 'Runner install')
+    if ($pre.Remove) { $titles += (T 'Удаление текущего' 'Removing current') }
+    $titles += (T 'Подготовка окружения' 'Environment preparation'), (T 'Настройка раннера' 'Runner setup')
     Initialize-Pg $titles
     $ph = 0
     if ($w.UserKind -eq 'new') {
@@ -1313,47 +1463,20 @@ Write-Step '$(T "Вход проверен" "Login verified")'
 "@
         if (-not (Start-PgPhase 0 $code)) { return (Complete-Tui $false (T "Не удалось создать пользователя $($w.NewName)" "Could not create user $($w.NewName)")) }
         $env:RUNNER_SERVICE_PASSWORD = $w.NewPassword
-        $ph = 1
+        $ph++
+    }
+    if ($pre.Remove) {
+        $saved = $env:RUNNER_TOKEN; $ok = $false
+        if ($null -ne $pre.Token) { if ($pre.Token) { $env:RUNNER_TOKEN = $pre.Token } else { Remove-Item -Path Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue } }
+        try { $ok = Start-PgPhase $ph "$runner $(ConvertTo-PsArgs $pre.Remove)" } finally { $env:RUNNER_TOKEN = $saved }
+        if (-not $ok) { return (Complete-Tui $false (T 'Не удалось удалить текущий раннер' 'Could not remove the current runner')) }
+        $ph++
     }
     if (-not (Start-PgPhase $ph "& '$($script:WinDirQ)\Prepare-Env.ps1' $(ConvertTo-PsArgs $script:EnvArgs)")) {
-        return (Complete-Tui $false (T 'Подготовка окружения завершилась ошибкой — установка раннера не запускалась.' 'Environment preparation failed — the runner install was not started.'))
+        return (Complete-Tui $false (T 'Подготовка окружения завершилась ошибкой — раннер не настраивался.' 'Environment preparation failed — the runner was not set up.'))
     }
     $ph++
-    # Раннер с таким именем и площадкой уже существует? Предлагаем другое имя или удаление текущего.
-    while ($true) {
-        Assert-Placement $p
-        $existing = Find-ExistingRunner $w.Plat $p.Dir $p.Folder $p.ServiceUser
-        if (-not $existing) { break }
-        $script:UiInfo.Add((T "Раннер с таким именем и площадкой уже установлен: $existing" "A runner with this name and platform is already installed: $existing"))
-        if (-not (Invoke-Menu '5' (T 'Такой раннер уже существует' 'This runner already exists') '1' @(
-                "1|$(T 'Выбрать другое имя' 'Choose another name')||", "2|$(T 'Удалить текущий раннер и установить заново' 'Remove the current runner and reinstall')||", "0|$(T 'Выход' 'Exit')||"))) { $script:MenuKey = '0' }
-        switch ($script:MenuKey) {
-            '1' {
-                Reset-Form
-                Add-FormField name (T 'Новое имя раннера' 'New runner name') '' -Required -Hint (T 'Только строчная латиница, цифры и тире.' 'Lowercase Latin letters, digits and dashes only.')
-                if (-not (Invoke-Form '5' (T 'Другое имя' 'Another name'))) { return (Complete-Tui $false) }
-                $p.Remove('Dir'); $p.Folder = [string](Get-FieldValue 0); if ($w.Repo) { $p.Name = $p.Folder }   # иначе регистрация заменит раннер с прежним именем
-                $script:PgPhases[$ph].Title = "$(T 'Установка раннера' 'Runner install') ($($p.Folder))"
-            }
-            '2' {
-                $rm = @{ Action = 'Remove' }
-                foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($p.ContainsKey($k)) { $rm[$k] = $p[$k] } }
-                $saved = $env:RUNNER_TOKEN
-                if (Test-AutoRemoveToken) { Remove-Item -Path Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue; $rm.Repo = $w.RepoRef }
-                elseif ($w.Sys -eq '1') {
-                    $t = Read-RemoveToken (T 'Remove-токен для удаления текущего раннера' 'Remove token to delete the current runner')
-                    if (-not $t) { return (Complete-Tui $false) }
-                    $env:RUNNER_TOKEN = $t
-                }
-                Add-PgPhase (T 'Удаление текущего' 'Removing current')
-                $ok = $false
-                try { $ok = Start-PgPhase ($script:PgPhases.Count - 1) "$runner $(ConvertTo-PsArgs $rm)" } finally { $env:RUNNER_TOKEN = $saved }
-                if (-not $ok) { return (Complete-Tui $false (T 'Не удалось удалить текущий раннер' 'Could not remove the current runner')) }
-                Add-PgPhase (T 'Установка раннера' 'Runner install'); $ph = $script:PgPhases.Count - 1
-            }
-            default { return (Complete-Tui $false) }
-        }
-    }
+    if (-not (Complete-RegAfterEnv $p)) { return (Complete-Tui $true (Get-RegCancelText)) }
     $ok = Start-PgPhase $ph "$runner $(ConvertTo-PsArgs $p)"
     return (Complete-Tui $ok)
 }

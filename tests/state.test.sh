@@ -28,11 +28,20 @@ mkdir -p "$T/w/bin"; touch "$T/w/bin/old"
 manifest_init test; snap_take "$T/w/bin" "$T/w/opt"
 touch "$T/w/bin/new"; mkdir -p "$T/w/opt/tool"
 snap_record
-chk 'журнал: новый файл'      "$(grep -c "^path	$T/w/bin/new$" "$MANIFEST")" 1
-chk 'журнал: новый каталог'   "$(grep -c "^path	$T/w/opt/tool$" "$MANIFEST")" 1
+chk 'журнал: новый файл'      "$(grep -c "^path	$T/w/bin/new	" "$MANIFEST")" 1
+chk 'журнал: новый каталог'   "$(grep -c "^path	$T/w/opt/tool	" "$MANIFEST")" 1
 chk 'журнал: старое не пишется' "$(grep -c "old\$" "$MANIFEST")" 0
 chk 'журнал: корень не пишется' "$(grep -c "^path	$T/w/opt$" "$MANIFEST")" 0
 manifest_add env K /f; manifest_add env K /f; chk 'журнал без дублей' "$(grep -c '^env' "$MANIFEST")" 1
+# группы: запись получает шаг (SEC_FLAG) или MF_GROUP; снимок по шагам — каждому шагу его пути
+SEC_FLAG=node; touch "$T/w/bin/nodejs"; snap_record
+chk 'журнал: путь с группой шага' "$(grep -c "^path	$T/w/bin/nodejs		node$" "$MANIFEST")" 1
+SEC_FLAG=go; touch "$T/w/bin/go"; snap_record
+chk 'журнал: следующий шаг — своя группа' "$(grep -c "	go$" "$MANIFEST")" 1
+MF_GROUP=runner manifest_add path /usr/local/bin/act_runner; chk 'журнал: MF_GROUP' "$(grep -c "act_runner		runner$" "$MANIFEST")" 1
+SEC_FLAG=''; snap_done
+mf_split "pkg	x		node"; chk 'mf_split: пустое поле сохраняется' "$MF_T|$MF_A|$MF_B|$MF_G" 'pkg|x||node'
+mf_split "env	K	/f"; chk 'mf_split: старая строка без группы' "$MF_T|$MF_A|$MF_B|$MF_G" 'env|K|/f|'
 
 # реестр и поиск раннеров (каталог вне домашних папок — аргумент --dir)
 mkdir -p "$T/r1/docker"; printf 'MODE=docker\nCONTAINER=gitlab-runner-x\n' > "$T/r1/docker/.runner-setup"
