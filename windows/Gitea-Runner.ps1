@@ -71,7 +71,7 @@ switch ($Action) {
             try { & $exe generate-config | Out-File -Encoding utf8 -FilePath config.yaml; Clear-ActConfigLabels -Path (Join-Path -Path $Dir -ChildPath 'config.yaml') } finally { Pop-Location }
             $reg = @('register','--no-interactive','--instance',$Url,'--name',$Name,'--labels',$Labels,'--config',"$Dir\config.yaml")
             if ($Ephemeral) {
-                Write-Step (L "Одноразовый раннер: задача $etask регистрирует его перед каждым заданием" "Ephemeral runner: task $etask registers it before each job")
+                Write-Step (T runner.ephemeral_runner_task_registers "$etask")
                 $body = @"
         Remove-Item -Path .runner -Force -ErrorAction SilentlyContinue
         `$t = Get-RegTokenNow
@@ -124,7 +124,7 @@ switch ($Action) {
             Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
         }
         Stop-ProcessUnder $Dir
-        Write-Step (L 'Раннер остановлен. Удалите его в веб-интерфейсе Gitea' 'Runner stopped. Delete it in the Gitea web UI')
+        Write-Step (T runner.runner_stopped_delete_gitea)
         Remove-RunnerDir $Dir ([bool]$Purge)
     }
 }

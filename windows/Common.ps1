@@ -5,8 +5,8 @@ $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 
 # ---------- вывод установки: шаги [n/N], команды, результат со временем, итог ----------
-# Язык сообщений о ходе установки: $env:MENU_LANG = ru|en (задаёт меню), по умолчанию русский.
-function L([string]$ru, [string]$en) { if ($env:MENU_LANG -eq 'en') { $en } else { $ru } }
+# Язык сообщений: $env:MENU_LANG (задаёт меню), по умолчанию русский. Тексты — lang\*.lang, функция T — windows\Lang.ps1
+. (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1')
 $script:Indent = ''      # отступ сообщений внутри шага
 # ---------- общее для скриптов и меню: символы интерфейса, обрезка строк, имена токенов ----------
 # Только ASCII: в части консолей (cp866, старые шрифты) символы вроде «…», «§», «✓» и кадров braille выводятся как «?».
@@ -23,27 +23,15 @@ function Get-Fit([string]$s, [int]$w) {
     if ($s.Length -gt $w) { $s = $(if ($w -gt $e.Length) { $s.Substring(0, $w - $e.Length) + $e } else { $s.Substring(0, $w) }) }
     return $s + (' ' * ($w - $s.Length))
 }
-# Две строки по ширине (подсказки клавиш внизу экрана): текст делится по ' · '; если он не влезает в одну строку —
-# на две части примерно поровну (по границе подсказок); что не влезло и так, обрезается (Get-Fit). Массив из двух строк.
-function Get-Fit2([string]$s, [int]$w) {
-    $parts = @($s -split ' · ')
-    if ($s.Length -le $w -or $parts.Count -lt 2) { return @((Get-Fit $s $w), (Get-Fit '' $w)) }
-    $best = 1; $bd = [int]::MaxValue
-    for ($k = 1; $k -lt $parts.Count; $k++) {   # граница после k-й подсказки: самая длинная из двух строк — как можно короче
-        $l = [Math]::Max(($parts[0..($k - 1)] -join ' · ').Length, ($parts[$k..($parts.Count - 1)] -join ' · ').Length)
-        if ($l -lt $bd) { $best = $k; $bd = $l }
-    }
-    return @((Get-Fit ($parts[0..($best - 1)] -join ' · ') $w), (Get-Fit ($parts[$best..($parts.Count - 1)] -join ' · ') $w))
-}
 # Имена токенов — единые во всех текстах (решение владельца, PR #27): Pat — RUNNER_API_TOKEN, Runner — RUNNER_TOKEN
 function Get-TokenName([ValidateSet('Pat', 'Runner')][string]$Kind) {
-    if ($Kind -eq 'Pat') { return (L 'личный токен (PAT)' 'personal access token (PAT)') }
-    return (L 'токен self-hosted раннера' 'self-hosted runner token')
+    if ($Kind -eq 'Pat') { return (T common.personal_access_token_pat) }
+    return (T common.self_hosted_runner_token)
 }
 # Подпись поля формы: «Автоматически: личный токен (PAT)» / «Вручную: токен self-hosted раннера»
 function Get-TokenField([ValidateSet('Auto', 'Manual')][string]$Kind) {
-    if ($Kind -eq 'Auto') { return ((L 'Автоматически' 'Automatic') + ': ' + (Get-TokenName -Kind Pat)) }
-    return ((L 'Вручную' 'Manual') + ': ' + (Get-TokenName -Kind Runner))
+    if ($Kind -eq 'Auto') { return ((T common.automatic) + ': ' + (Get-TokenName -Kind Pat)) }
+    return ((T common.manual) + ': ' + (Get-TokenName -Kind Runner))
 }
 $script:Sec = $null      # текущий шаг
 $script:SecN = 0; $script:PlanTotal = 0
@@ -101,8 +89,8 @@ function Open-CmdLogs {
 }
 function Format-Duration([double]$Seconds) {
     $s = [int][Math]::Round($Seconds)
-    if ($s -lt 60) { return "$s $(L 'с' 's')" }
-    return '{0} {1} {2:00} {3}' -f [int][Math]::Floor($s / 60), (L 'мин' 'm'), ($s % 60), (L 'с' 's')
+    if ($s -lt 60) { return "$s $(T common.s)" }
+    return '{0} {1} {2:00} {3}' -f [int][Math]::Floor($s / 60), (T common.m), ($s % 60), (T common.s)
 }
 # Командная строка для показа: значения после -Token/--password/... и user:pass@ в URL скрыты
 function Format-CommandLine([string]$Exe, [string[]]$Arguments) {
@@ -192,18 +180,18 @@ function Invoke-Logged([string]$Exe, [string[]]$Arguments = @(), [string]$Show =
             $el = $sw.Elapsed.TotalSeconds
             if ($BeatSec -gt 0 -and $el -ge $nextBeat) {
                 $nextBeat += $BeatSec
-                $msg = '{0} {1} · {2}: {3}' -f (L 'идёт' 'running'), (Format-Duration $el), (L 'последняя строка' 'last line'), (Get-Fit $last 100).TrimEnd()
+                $msg = '{0} {1} · {2}: {3}' -f (T common.running), (Format-Duration $el), (T common.last_line), (Get-Fit $last 100).TrimEnd()
                 Write-Host -Object "$($script:Indent)  $($script:Sym.Ell) $msg" -ForegroundColor DarkGray
                 Send-Event msg $msg
             }
-            if ($TimeoutSec -gt 0 -and $el -ge $TimeoutSec) { $reason = '{0} {1}' -f (L 'превышено время' 'timed out after'), (Format-Duration $TimeoutSec) }
-            elseif ($StallSec -gt 0 -and $el - $lastOut -ge $StallSec) { $reason = '{0} {1}' -f (L 'нет вывода' 'no output for'), (Format-Duration $StallSec) }
+            if ($TimeoutSec -gt 0 -and $el -ge $TimeoutSec) { $reason = '{0} {1}' -f (T common.timed_out_after), (Format-Duration $TimeoutSec) }
+            elseif ($StallSec -gt 0 -and $el - $lastOut -ge $StallSec) { $reason = '{0} {1}' -f (T common.no_output), (Format-Duration $StallSec) }
             if ($reason) { break }
         }
         if ($reason) {
             Stop-ProcessTree $p.Id
             $code = 124
-            $m = '{0}: {1}; {2}' -f (L 'Остановлено' 'Stopped'), $reason, (L 'вероятно, программа ждёт ввода или зависла загрузка' 'the program is probably waiting for input or a download stalled')
+            $m = '{0}: {1}; {2}' -f (T common.stopped), $reason, (T common.program_probably_waiting_input)
             foreach ($w in $ws) { $w.WriteLine("[runner-setup] $m") }
             $tail.Enqueue($m)
         } else {
@@ -256,18 +244,18 @@ function Invoke-LoggedInline([string]$Exe, [string[]]$Arguments, [string]$Show) 
 function Write-CmdResult([string]$Kind, $R) {
     $t = Format-Duration $R.Seconds
     switch ($Kind) {
-        'ok'      { $tag = '[OK]'; $c = 'Green';    $m = L 'готово' 'done' }
-        'present' { $tag = '[=]';  $c = 'DarkGray'; $m = L 'уже установлено' 'already installed' }
-        'reboot'  { $tag = '[OK]'; $c = 'Yellow';   $m = L 'установлено, нужна перезагрузка' 'installed, reboot required' }
-        default   { $tag = '[!!]'; $c = 'Red';      $m = '{0} {1} (0x{1:X8})' -f (L 'ошибка, код' 'failed, code'), $R.Code }
+        'ok'      { $tag = '[OK]'; $c = 'Green';    $m = T common.done_2 }
+        'present' { $tag = '[=]';  $c = 'DarkGray'; $m = T common.already_installed_2 }
+        'reboot'  { $tag = '[OK]'; $c = 'Yellow';   $m = T common.installed_reboot_required }
+        default   { $tag = '[!!]'; $c = 'Red';      $m = '{0} {1} (0x{1:X8})' -f (T common.failed_code), $R.Code }
     }
     Write-Host -Object "$($script:Indent)  " -NoNewline; Write-Host -Object $tag -ForegroundColor $c -NoNewline; Write-Host -Object " $m · $t"
     Send-Event res $(if ($Kind -eq 'fail') { $R.Code } else { 0 }) ([int]$R.Seconds)
     if ($Kind -eq 'fail') {
         foreach ($l in $R.Tail) { Write-Host -Object "$($script:Indent)     | $l" -ForegroundColor DarkGray }
         $sl = Get-StepLog
-        if ($sl) { Write-Host -Object "$($script:Indent)     $(L 'Лог шага:' 'Step log:') $sl" -ForegroundColor DarkGray }
-        Write-Host -Object "$($script:Indent)     $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
+        if ($sl) { Write-Host -Object "$($script:Indent)     $(T common.step_log) $sl" -ForegroundColor DarkGray }
+        Write-Host -Object "$($script:Indent)     $(T common.full_log) $(Get-InstallLog)" -ForegroundColor DarkGray
     }
     if ($script:Sec) {
         switch ($Kind) { 'present' { $script:Sec.Present++ } 'fail' { $script:Sec.Fail++ } default { $script:Sec.Ok++ } }
@@ -306,8 +294,8 @@ function Start-Plan([string]$ScriptPath) {
     $names = [regex]::Matches((Get-Content -LiteralPath $ScriptPath -Raw), "Section '(\w+)'") | ForEach-Object -Process { $_.Groups[1].Value }
     $script:PlanTotal = @($names | Where-Object -FilterScript { [bool](Get-Variable -Name $_ -ValueOnly -ErrorAction SilentlyContinue) }).Count
     Write-Host -Object ''
-    Write-Host -Object (L 'Подготовка окружения' 'Environment setup') -ForegroundColor White -NoNewline
-    Write-Host -Object (" ({0}: {1}, {2}: {3})" -f (L 'шагов' 'steps'), $script:PlanTotal, (L 'лог' 'log'), (Get-InstallLog)) -ForegroundColor DarkGray
+    Write-Host -Object (T common.environment_setup) -ForegroundColor White -NoNewline
+    Write-Host -Object (" ({0}: {1}, {2}: {3})" -f (T common.steps), $script:PlanTotal, (T common.log), (Get-InstallLog)) -ForegroundColor DarkGray
     Send-Event plan $script:PlanTotal (Get-InstallLog)
 }
 function Close-Section {
@@ -332,13 +320,13 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
     Write-Host -Object ('[{0}/{1}] ' -f $script:SecN, $script:PlanTotal) -ForegroundColor Cyan -NoNewline; Write-Host -Object $Title -ForegroundColor White
     Send-Event step $script:SecN $Title
     $script:Indent = '  '
-    if ($Present) { Write-Host -Object '  [=] ' -ForegroundColor DarkGray -NoNewline; Write-Host -Object (L 'уже установлено' 'already installed'); $script:Sec.Present++; return $false }
-    if ($Skip) { Write-Host -Object '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host -Object (L 'пропущено: не выполнено предыдущее условие' 'skipped: prerequisite missing'); $script:Sec.Skipped = $true; return $false }
+    if ($Present) { Write-Host -Object '  [=] ' -ForegroundColor DarkGray -NoNewline; Write-Host -Object (T common.already_installed_2); $script:Sec.Present++; return $false }
+    if ($Skip) { Write-Host -Object '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host -Object (T common.skipped_prerequisite_missing); $script:Sec.Skipped = $true; return $false }
     # условия сторонних компаний, без которых шаг не выполняется (каталог — windows\Licenses.ps1)
     $lic = @(Get-LicForFlag $Flag)
     foreach ($id in $lic) {
         if (Test-License $id) { continue }
-        Write-Host -Object '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host -Object (L 'пропущено: условия лицензии не приняты' 'skipped: license terms not accepted'); $script:Sec.Skipped = $true; return $false
+        Write-Host -Object '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host -Object (T common.skipped_license_terms_not); $script:Sec.Skipped = $true; return $false
     }
     if ($lic.Count) { $script:Sec.LicOk = $true }   # winget получит --accept-package-agreements для пакетов этого шага
     Write-ActNote $Flag   # шаг, после которого нужно ваше действие (каталог ActDb — windows\Licenses.ps1)
@@ -349,16 +337,16 @@ function Write-Summary {
     Close-Section
     if ($script:SumRows.Count -eq 0) { return }
     Write-Host -Object ''
-    Write-Host -Object (L '─── Итог ───' '─── Summary ───') -ForegroundColor White
+    Write-Host -Object (T common.summary) -ForegroundColor White
     $cnt = @{ ok = 0; present = 0; warn = 0; fail = 0; skipped = 0 }
     foreach ($r in $script:SumRows) {
         switch ($r.Status) {
-            'ok'      { $lbl = L 'установлено' 'installed';            $c = 'Green';    $cnt.ok++ }
-            'done'    { $lbl = L 'выполнено' 'done';                    $c = 'Green';    $cnt.ok++ }
-            'present' { $lbl = L 'уже было' 'already present';          $c = 'DarkGray'; $cnt.present++ }
-            'warn'    { $lbl = L 'с предупреждениями' 'with warnings';  $c = 'Yellow';   $cnt.warn++ }
-            'skipped' { $lbl = L 'пропущено' 'skipped';                 $c = 'Yellow';   $cnt.skipped++ }
-            default   { $lbl = L 'ошибка' 'failed';                     $c = 'Red';      $cnt.fail++ }
+            'ok'      { $lbl = T common.installed;            $c = 'Green';    $cnt.ok++ }
+            'done'    { $lbl = T common.done;                    $c = 'Green';    $cnt.ok++ }
+            'present' { $lbl = T common.already_present;          $c = 'DarkGray'; $cnt.present++ }
+            'warn'    { $lbl = T common.with_warnings;  $c = 'Yellow';   $cnt.warn++ }
+            'skipped' { $lbl = T common.skipped;                 $c = 'Yellow';   $cnt.skipped++ }
+            default   { $lbl = T common.failed;                     $c = 'Red';      $cnt.fail++ }
         }
         $title = (Get-Fit $r.Title 44).TrimEnd()
         Write-Host -Object ('  {0,3}  {1,-44} ' -f $r.N, $title) -NoNewline
@@ -366,11 +354,11 @@ function Write-Summary {
         Write-Host -Object (' ' + (Format-Duration $r.Seconds))
     }
     $cnt.skipped += [Math]::Max(0, $script:PlanTotal - $script:SumRows.Count)
-    Write-Host -Object ('  {0}: {1} · {2}: {3} · {4}: {5} · {6}: {7} · {8}: {9}' -f (L 'установлено' 'installed'), $cnt.ok, (L 'уже было' 'present'), $cnt.present, (L 'с предупреждениями' 'warnings'), $cnt.warn, (L 'ошибки' 'failed'), $cnt.fail, (L 'пропущено' 'skipped'), $cnt.skipped)
+    Write-Host -Object ('  {0}: {1} · {2}: {3} · {4}: {5} · {6}: {7} · {8}: {9}' -f (T common.installed), $cnt.ok, (T common.present), $cnt.present, (T common.warnings), $cnt.warn, (T common.failed_2), $cnt.fail, (T common.skipped), $cnt.skipped)
     Write-LicSummary
-    Write-Host -Object "  $(L 'Полный лог:' 'Full log:') $(Get-InstallLog)" -ForegroundColor DarkGray
+    Write-Host -Object "  $(T common.full_log) $(Get-InstallLog)" -ForegroundColor DarkGray
     $sd = Join-Path -Path (Split-Path -Path (Get-InstallLog) -Parent) -ChildPath ([IO.Path]::GetFileNameWithoutExtension((Get-InstallLog)))
-    if (Test-Path -LiteralPath $sd) { Write-Host -Object "  $(L 'Логи по шагам:' 'Per-step logs:') $sd" -ForegroundColor DarkGray }
+    if (Test-Path -LiteralPath $sd) { Write-Host -Object "  $(T common.per_step_logs) $sd" -ForegroundColor DarkGray }
     $script:SumRows.Clear()
 }
 
@@ -484,7 +472,7 @@ $script:WslInstallHint = 'Установите WSL: wsl --install --no-distribut
 function Read-Confirm([string]$Question, [bool]$Default = $true) {
     $redirected = try { [Console]::IsInputRedirected } catch { $true }
     if ($env:RUNNER_NONINTERACTIVE -eq '1' -or -not [Environment]::UserInteractive -or $redirected) {
-        Write-Warn "$Question — $(L 'нет консоли для ответа: «нет»' 'no console to answer: "no"')"
+        Write-Warn "$Question — $(T common.no_console_answer_no)"
         return $false
     }
     try { $a = Read-Host -Prompt "$Question [$(if ($Default) { 'Y/n' } else { 'y/N' })]" } catch { return $false }
@@ -551,8 +539,8 @@ function Invoke-WingetInstall([string]$Id, [string]$Override = '', [bool]$Agree 
 function Install-DockerDesktop {
     if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) { Write-Warn "winget не найден, автоматическая установка невозможна. $script:DockerInstallHint"; return $false }
     if (-not (Test-WslInstalled)) { Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) может не запуститься. Рекомендуется сначала установить WSL.'; if (Read-Confirm 'Установить WSL сейчас?') { [void](Install-Wsl) } }
-    if (-not (Test-License 'docker')) { Write-Warn (L 'Docker Desktop не устанавливается: условия лицензии не приняты.' 'Docker Desktop is not installed: license terms not accepted.'); return $false }
-    Write-Step (L 'Устанавливаю Docker Desktop (winget)' 'Installing Docker Desktop (winget)')
+    if (-not (Test-License 'docker')) { Write-Warn (T common.docker_desktop_not_installed); return $false }
+    Write-Step (T common.installing_docker_desktop_winget)
     if (-not (Invoke-WingetInstall 'Docker.DockerDesktop' '' $true)) { Write-Warn $script:DockerInstallHint; return $false }
     Write-Warn 'Docker Desktop установлен. Дальше: перезагрузите хост, запустите Docker Desktop, примите лицензию и дождитесь «Engine running». Группа docker-users создана установщиком: добавьте в неё нужных пользователей (Add-LocalGroupMember -Group docker-users -Member NAME) и попросите их перелогиниться.'
     return $true
@@ -567,7 +555,7 @@ function Install-WslDistro([string]$Name = 'Ubuntu') {
     if ($LASTEXITCODE -ne 0) { & wsl.exe --install --distribution $Name --no-launch }
     if ($LASTEXITCODE -ne 0) { & wsl.exe --install --distribution $Name }
     if ($LASTEXITCODE -ne 0) { Write-Warn "wsl --install --distribution $Name вернул код $LASTEXITCODE"; return $false }
-    Write-Warn (L "Нужен ваш ввод: запустите $Name (wsl --distribution $Name) — при первом запуске он спросит имя и пароль пользователя Linux." "Your input is needed: start $Name (wsl --distribution $Name) — on first start it asks for a Linux user name and password.")
+    Write-Warn (T common.your_input_needed_start "$Name")
     return $true
 }
 
@@ -607,7 +595,7 @@ function Switch-DockerOs([string]$Os) {
 
 # Базовые образы Windows-контейнеров (servercore) — только с согласия пользователя
 function Assert-WinContainerLicense {
-    if (-not (Test-License 'wincontainer')) { throw (L 'Не приняты условия лицензии базовых образов Windows-контейнеров: Windows-контейнер не собирается. Примите их (параметр -AcceptLicenses или ответ «y») либо выберите Linux-контейнер или нативный режим.' 'The Windows container base image license was not accepted: the Windows container is not built. Accept it (-AcceptLicenses or answer "y") or choose a Linux container or native mode.') }
+    if (-not (Test-License 'wincontainer')) { throw (T common.windows_container_base_image) }
 }
 # Docker готов к работе (демон отвечает, режим контейнеров совпадает с $Os). Если нет — предлагает установить/запустить/переключить.
 function Assert-Docker([string]$Os = '') {
@@ -669,7 +657,7 @@ function Resolve-RepoParams([string]$Repo, [string]$Plat, [Collections.IDictiona
     if (-not $Repo) { return $null }
     $r = ConvertFrom-RepoRef $Repo $Plat
     if (-not $r.Ok) { throw "-Repo: $($r.Err)" }
-    if ($r.Plat -ne $Plat) { throw (L "Ссылка ведёт на $($r.Plat), а это скрипт для $Plat" "The link points to $($r.Plat), but this script is for $Plat") }
+    if ($r.Plat -ne $Plat) { throw (T common.link_points_but_this "$($r.Plat)" "$Plat") }
     if (-not $Bound.ContainsKey('Url')) { $Url.Value = $(if ($Plat -eq 'github') { $r.Url } else { $r.Server }) }
     if (-not $Bound.ContainsKey('Name')) { $Name.Value = $r.Name }
     if (-not $Bound.ContainsKey('Folder') -and -not $Bound.ContainsKey('Dir')) { $Folder.Value = $r.Name }
@@ -684,11 +672,11 @@ function Get-RegTarget([string]$Plat, $RepoInfo, [string]$Url) {
 # Токен self-hosted раннера: заданный (-Token / RUNNER_TOKEN) или полученный через API (RUNNER_API_TOKEN, вход gh)
 function Resolve-RegToken([string]$Token, [string]$Plat, $Target, [string]$Name) {
     if ($Token) { return $Token }
-    if (-not $Target.Path) { throw (L 'Нужен -Token (или RUNNER_TOKEN), либо -Repo с RUNNER_API_TOKEN' 'Need -Token (or RUNNER_TOKEN), or -Repo with RUNNER_API_TOKEN') }
+    if (-not $Target.Path) { throw (T common.need_token_or_runner_2) }
     switch (Get-ForgeAuthKind $Plat $Target.Server) {
-        'api' { Write-Step "$(L 'Получаю токен self-hosted раннера через API' 'Getting a self-hosted runner token via the API') ($($Target.Path))" }
-        'gh' { Write-Step "$(L 'Получаю токен self-hosted раннера через gh' 'Getting a self-hosted runner token via gh') ($($Target.Path))" }
-        default { throw (L 'Нужен -Token (RUNNER_TOKEN), личный токен (PAT; RUNNER_API_TOKEN) или вход в gh' 'Need -Token (RUNNER_TOKEN), a personal access token (PAT; RUNNER_API_TOKEN) or a gh login') }
+        'api' { Write-Step "$(T common.getting_self_hosted_runner) ($($Target.Path))" }
+        'gh' { Write-Step "$(T common.getting_self_hosted_runner_2) ($($Target.Path))" }
+        default { throw (T common.need_token_runner_token_2) }
     }
     return (Get-ForgeRegToken $Plat $Target.Server $Target.Path $Name)
 }
@@ -708,7 +696,9 @@ function Install-EphemeralTask([string]$Task, [string]$RunAs, [string]$Account, 
     # сначала только SYSTEM и Administrators; учётной записи задачи права выдаются после регистрации задачи (её SID появляется тогда)
     $ic = @(Invoke-NativeText { & icacls.exe $d /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' })
     if ($LASTEXITCODE) { throw "Не удалось ограничить доступ к $d (icacls код $LASTEXITCODE): $($ic -join ' ')" }
-    Copy-Item -Path "$PSScriptRoot\Forge.ps1" -Destination $d -Force
+    Copy-Item -Path "$PSScriptRoot\Forge.ps1", "$PSScriptRoot\Lang.ps1" -Destination $d -Force
+    New-Item -ItemType Directory -Force -Path (Join-Path -Path $d -ChildPath 'lang') | Out-Null
+    Copy-Item -Path (Join-Path -Path $script:LangDir -ChildPath '*.lang') -Destination (Join-Path -Path $d -ChildPath 'lang') -Force
     [IO.File]::WriteAllText((Join-Path -Path $d -ChildPath 'secrets.json'), ($Secrets | ConvertTo-Json), (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
     $loop = @"
 # Цикл одноразового раннера (задача $Task): свежая регистрация → одно задание → снова. Создан runner-setup.
@@ -743,7 +733,7 @@ $Body
         Grant-DirAccess $WorkDir $id
     }
     Start-ScheduledTask -TaskName $Task
-    Write-Step (L "Задача $Task запущена (журнал: $d\ephemeral.log)" "Task $Task started (log: $d\ephemeral.log)")
+    Write-Step (T common.task_started_log_ephemeral "$Task" "$d")
 }
 # Процессы, запущенные из каталога раннера (или с ним в командной строке): после остановки задачи их надо добить
 function Stop-ProcessUnder([string]$Dir) {
@@ -827,7 +817,7 @@ function Test-BuiltinAccount([string]$User) { $User -match '^(NT AUTHORITY\\|NT 
 # Без -RunAs: по -ServiceUser (пусто — Virtual; NT SERVICE\…, NETWORK SERVICE — Virtual; SYSTEM — System; иначе User).
 function Resolve-RunAs([string]$RunAs, [string]$ServiceUser) {
     if ($RunAs) {
-        if ($RunAs -eq 'User' -and -not $ServiceUser) { throw (L '-RunAs User: нужен -ServiceUser DOMAIN\user' '-RunAs User needs -ServiceUser DOMAIN\user') }
+        if ($RunAs -eq 'User' -and -not $ServiceUser) { throw (T common.runas_user_needs_serviceuser) }
         return $RunAs
     }
     if (-not $ServiceUser -or $ServiceUser -match '^(NT SERVICE|NT TASK)\\|^(NT AUTHORITY\\)?(NETWORK SERVICE|NetworkService)$') { return 'Virtual' }
@@ -837,15 +827,15 @@ function Resolve-RunAs([string]$RunAs, [string]$ServiceUser) {
 # Описание учётной записи для вывода; System и текущий пользователь — с предупреждением
 function Write-RunAs([string]$RunAs, [string]$User) {
     switch ($RunAs) {
-        'System' { Write-Warn (L 'Учётная запись: NT AUTHORITY\SYSTEM — полный доступ к хосту: код из заданий сможет всё. Лучше служебная учётная запись (-RunAs Virtual).' 'Account: NT AUTHORITY\SYSTEM has full access to the host: job code can do anything. A service account is better (-RunAs Virtual).') }
-        'Virtual' { Write-Step (L 'Учётная запись: служебная (NT SERVICE\<служба> или NETWORK SERVICE с SID задачи) — без пароля и без прав администратора' 'Account: service account (NT SERVICE\<service> or NETWORK SERVICE with a task SID): no password and no admin rights') }
+        'System' { Write-Warn (T common.account_nt_authority_system) }
+        'Virtual' { Write-Step (T common.account_service_account_nt) }
         default {
-            Write-Step "$(L 'Учётная запись' 'Account'): $User"
-            if ($User -ieq "$env:USERDOMAIN\$env:USERNAME" -or $User -ieq $env:USERNAME) { Write-Warn (L 'Текущий пользователь — не рекомендуется: задания видят его файлы, ключи и токены. Лучше служебная учётная запись.' 'The current user is not recommended: jobs see the user''s files, keys and tokens. A service account is better.') }
+            Write-Step "$(T common.account): $User"
+            if ($User -ieq "$env:USERDOMAIN\$env:USERNAME" -or $User -ieq $env:USERNAME) { Write-Warn (T common.current_user_not_recommended) }
             try {
                 $sid = (New-Object -TypeName Security.Principal.NTAccount -ArgumentList ($User)).Translate([Security.Principal.SecurityIdentifier]).Value
                 $adm = @(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | Where-Object -FilterScript { $_.SID.Value -eq $sid })
-                if ($adm.Count) { Write-Warn (L "$User в группе Administrators: задания получают права администратора." "$User is in Administrators: jobs get admin rights.") }
+                if ($adm.Count) { Write-Warn (T common.administrators_jobs_get_admin "$User") }
             } catch { }
         }
     }
@@ -869,7 +859,7 @@ function Register-RunnerTask([string]$Task, $Action, [string]$RunAs, [string]$Us
             $id = "NT TASK\$Task"
             try { [void](New-Object -TypeName Security.Principal.NTAccount -ArgumentList ($id)).Translate([Security.Principal.SecurityIdentifier]) }
             catch {
-                Write-Warn (L "SID задачи $id недоступен: права выдаются NETWORK SERVICE (её разделяют и другие службы)" "Task SID $id is unavailable: rights go to NETWORK SERVICE (shared with other services)")
+                Write-Warn (T common.task_sid_unavailable_rights "$id")
                 $id = 'NT AUTHORITY\NETWORK SERVICE'
             }
             $script:RunAsAccount = $id
@@ -894,7 +884,7 @@ function Set-ServiceAccount([string]$Service, [string]$Account, [string[]]$Full 
     foreach ($p in $Read) { Grant-DirAccess $p $Account 'RX' }
     Start-Service -Name $Service
     $script:RunAsAccount = $Account
-    Write-Step "$(L 'Служба' 'Service') ${Service}: $Account"
+    Write-Step "$(T common.service) ${Service}: $Account"
 }
 
 # Проверка учётной записи службы перед установкой: пароль обязателен, вход должен проходить.
@@ -1021,19 +1011,19 @@ function Remove-RunnerServicesUnder([string]$Dir) {
 }
 function Remove-RunnerDir([string]$Dir, [bool]$Purge) {
     $base = Get-RunnerBase $Dir
-    if (-not $Purge) { Write-Step (L "Каталог $base оставлен (удалить вместе с ним: -Purge)" "Directory $base kept (to delete it too: -Purge)"); return }
+    if (-not $Purge) { Write-Step (T common.directory_kept_delete_too_2 "$base"); return }
     $root = [IO.Path]::GetPathRoot($base)
-    if ($base.TrimEnd('\') -eq $root.TrimEnd('\') -or $base -match '^[A-Za-z]:\\(Users|Windows|Program Files[^\\]*|ProgramData)(\\[^\\]+)?\\?$') { throw (L "Отказ удалять каталог $base" "Refusing to delete $base") }
+    if ($base.TrimEnd('\') -eq $root.TrimEnd('\') -or $base -match '^[A-Za-z]:\\(Users|Windows|Program Files[^\\]*|ProgramData)(\\[^\\]+)?\\?$') { throw (T common.refusing_delete "$base") }
     Stop-ProcessUnder $base
     Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
-    if (Test-Path -LiteralPath $base) { Write-Warn (L "Каталог удалён не полностью (файлы заняты?): $base" "Directory not fully deleted (files in use?): $base") }
+    if (Test-Path -LiteralPath $base) { Write-Warn (T common.directory_not_fully_deleted "$base") }
     $parent = Split-Path -Path $base -Parent
     foreach ($d in @($parent, (Split-Path -Path $parent -Parent))) {
         if ((Split-Path -Path $d -Leaf) -ne 'git-runner' -and (Split-Path -Path (Split-Path -Path $d -Parent) -Leaf) -ne 'git-runner') { continue }
         if ((Test-Path -LiteralPath $d) -and -not @(Get-ChildItem -LiteralPath $d -Force).Count) { Remove-Item -LiteralPath $d -Force }
     }
     Remove-RunnerRegistry $base
-    Write-Step "$(L 'Каталог удалён' 'Directory deleted'): $base"
+    Write-Step "$(T common.directory_deleted): $base"
 }
 
 function Initialize-Manifest([string]$Tag) {
@@ -1076,22 +1066,6 @@ function Get-UserSid([string]$User) {
     $n = if ($User.Contains('\')) { $User } else { "$env:COMPUTERNAME\$User" }
     try { (New-Object -TypeName Security.Principal.NTAccount -ArgumentList $n).Translate([Security.Principal.SecurityIdentifier]).Value }
     catch { (New-Object -TypeName Security.Principal.NTAccount -ArgumentList $User).Translate([Security.Principal.SecurityIdentifier]).Value }
-}
-# Создать профиль пользователя, который ещё ни разу не входил (userenv CreateProfile: папка профиля и NTUSER.DAT),
-# чтобы область «только пользователь» могла поставить инструменты в его профиль. Возвращает путь профиля.
-function New-UserProfile([string]$Sid, [string]$User) {
-    if (-not ('RunnerSetup.NativeProfile' -as [type])) {
-        Add-Type -Namespace RunnerSetup -Name NativeProfile -MemberDefinition @'
-[DllImport("userenv.dll", CharSet = CharSet.Unicode)]
-public static extern int CreateProfile(string pszUserSid, string pszUserName, System.Text.StringBuilder pszProfilePath, uint cchProfilePath);
-'@
-    }
-    $buf = New-Object -TypeName System.Text.StringBuilder -ArgumentList 260
-    $hr = [RunnerSetup.NativeProfile]::CreateProfile($Sid, $User.Split('\')[-1], $buf, [uint32]$buf.Capacity)
-    if ($hr -ne 0 -and $hr -ne -2147024713) { throw "$(L 'Не удалось создать профиль пользователя' 'Could not create the user profile') ${User}: 0x$('{0:X8}' -f $hr)" }   # 0x800700B7 — профиль уже есть
-    $p = Get-UserProfileDir $Sid
-    if (-not $p) { $p = $buf.ToString() }
-    return $p
 }
 function Get-UserProfileDir([string]$Sid) {
     (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Sid" -ErrorAction SilentlyContinue).ProfileImagePath
@@ -1168,20 +1142,20 @@ function Add-SpaceNeed([string]$Path, [int]$MB) {
     $root = $root.ToUpperInvariant()
     if ($script:SpaceNeed.Contains($root)) { $script:SpaceNeed[$root] += $MB } else { $script:SpaceNeed[$root] = $MB }
 }
-function Format-MB([int]$MB) { if ($MB -ge 1024) { '{0:0.0} {1}' -f ($MB / 1024), (L 'ГБ' 'GB') } else { "$MB $(L 'МБ' 'MB')" } }
+function Format-MB([int]$MB) { if ($MB -ge 1024) { '{0:0.0} {1}' -f ($MB / 1024), (T common.gb) } else { "$MB $(T common.mb)" } }
 # Таблица «диск — нужно — свободно»; $false — где-то не хватает
 function Show-SpaceReport {
     $ok = $true
-    Write-Host -Object (L 'Место на диске (оценка)' 'Disk space (estimate)') -ForegroundColor White
+    Write-Host -Object (T common.disk_space_estimate) -ForegroundColor White
     foreach ($root in $script:SpaceNeed.Keys) {
         $di = try { New-Object -TypeName IO.DriveInfo -ArgumentList $root } catch { $null }
         $free = if ($di) { [int]($di.AvailableFreeSpace / 1MB) } else { 0 }
         $res = if ($di) { [int]($di.TotalSize / 1MB * $script:ReservePct / 100) } else { 0 }   # запас: всегда остаётся 5% диска
         $need = $script:SpaceNeed[$root] + $res
-        Write-Host -Object ('  {0,-6} {1} {2} (+{3}% {4} {5}) · {6} {7} · ' -f $root, (L 'нужно' 'need'), (Format-MB $script:SpaceNeed[$root]), $script:ReservePct, (L 'запас' 'reserve'), (Format-MB $res), (L 'свободно' 'free'), (Format-MB $free)) -NoNewline
-        if ($need -gt $free) { $ok = $false; Write-Host -Object "$(L 'НЕ ХВАТАЕТ' 'NOT ENOUGH') $(Format-MB ($need - $free))" -ForegroundColor Red }
+        Write-Host -Object ('  {0,-6} {1} {2} (+{3}% {4} {5}) · {6} {7} · ' -f $root, (T common.need), (Format-MB $script:SpaceNeed[$root]), $script:ReservePct, (T common.reserve), (Format-MB $res), (T common.free), (Format-MB $free)) -NoNewline
+        if ($need -gt $free) { $ok = $false; Write-Host -Object "$(T common.not_enough) $(Format-MB ($need - $free))" -ForegroundColor Red }
         else { Write-Host -Object 'OK' -ForegroundColor Green }
-        Send-Event msg "$(L 'Место' 'Space') $root`: $(L 'нужно' 'need') $(Format-MB $need), $(L 'свободно' 'free') $(Format-MB $free)"
+        Send-Event msg "$(T common.space) $root`: $(T common.need) $(Format-MB $need), $(T common.free) $(Format-MB $free)"
     }
     return $ok
 }
@@ -1190,9 +1164,9 @@ function Assert-RunnerSpace([string]$Plat, [string]$Dir, [bool]$Docker, [bool]$N
     Add-SpaceNeed $Dir ((Get-SizeOf "runner-$Plat") + (Get-SizeOf 'runner-work'))
     if ($Docker) { Add-SpaceNeed $env:ProgramData (Get-SizeOf 'runner-docker') }
     if (Show-SpaceReport) { return }
-    if ($NoCheck) { Write-Warn (L 'Места может не хватить; проверка отключена (-NoSpaceCheck)' 'There may not be enough space; the check is disabled (-NoSpaceCheck)'); return }
-    Write-Host -Object "[x] $(L 'Недостаточно места на диске для раннера. Освободите место или запустите с -NoSpaceCheck' 'Not enough disk space for the runner. Free some space or run with -NoSpaceCheck')" -ForegroundColor Red
-    Send-Event err (L 'Недостаточно места на диске' 'Not enough disk space')
+    if ($NoCheck) { Write-Warn (T common.there_may_not_enough_2); return }
+    Write-Host -Object "[x] $(T common.not_enough_disk_space_3)" -ForegroundColor Red
+    Send-Event err (T common.not_enough_disk_space_2)
     exit 5
 }
 
@@ -1232,7 +1206,7 @@ function Get-DockerSockArgs([bool]$Enabled, [bool]$Win, [switch]$GroupAdd, [stri
 # Одноразовый раннер в Docker: задача $Task (от SYSTEM) на каждое задание запускает новый контейнер (docker run --rm) с новой
 # регистрацией и без тома данных (кэша между заданиями нет). Env контейнера: $Static + "$TokenKey=<свежий токен>".
 function Install-EphemeralContainer([string]$Task, [string]$Dir, [string]$Container, [string]$Image, [string[]]$Static, [string]$TokenKey, [string[]]$Sock, [hashtable]$Secrets) {
-    Write-Step (L "Одноразовый раннер: задача $Task запускает новый контейнер на каждое задание" "Ephemeral runner: task $Task starts a new container for each job")
+    Write-Step (T common.ephemeral_runner_task_starts "$Task")
     $envf = Join-Path -Path (Get-EphemeralDir $Task) -ChildPath 'run.env'
     [void](Invoke-NativeText { & docker rm -f $Container })
     $body = @"

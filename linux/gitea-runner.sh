@@ -46,8 +46,8 @@ case $CMD in
         chmod +x "$BIN"; manifest_init all; MF_GROUP=runner manifest_add path "$BIN"   # общий бинарник: удаляет «uninstall.sh all»
       fi
       # act_runner с метками docker:// запускает задания в контейнерах: без доступа к Docker он не работает
-      if [[ $LABELS == *docker://* ]]; then grant_docker "$RUNNER_USER" "$(_l "метки docker://" "docker:// labels")"
-      else log "$(_l "Метки без docker://: группа docker не нужна" "No docker:// labels: the docker group is not needed")"; fi
+      if [[ $LABELS == *docker://* ]]; then grant_docker "$RUNNER_USER" "$(_t runner.docker_labels)"
+      else log "$(_t runner.no_docker_labels_docker)"; fi
       sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && exec "$2" generate-config > config.yaml' _ "$RUNNER_DIR" "$BIN"
       act_config_clear_labels "$RUNNER_DIR/config.yaml"   # иначе метки из config.yaml заменят --labels при регистрации и запуске
       ARGS=(register --no-interactive --instance "$URL" --name "$NAME" --labels "$LABELS")
@@ -96,7 +96,7 @@ UNITEOF
     else
       systemctl disable --now "$UNIT_NAME" 2>/dev/null || true; rm -f "$UNIT"; systemctl daemon-reload 2>/dev/null || true
     fi
-    log "$(_l "Раннер остановлен. Удалите его в веб-интерфейсе Gitea" "Runner stopped. Delete it in the Gitea web UI")"
+    log "$(_t runner.runner_stopped_delete_gitea)"
     runner_purge
     ;;
   *) sed -n '2,16p' "$0"; exit 1 ;;

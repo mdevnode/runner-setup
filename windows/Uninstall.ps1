@@ -39,12 +39,12 @@ if ($ScopeUser) { $Scope = 'User' }
 
 function Confirm-Removal([string]$Question) {
     if ($Yes) { return $true }
-    if ([Console]::IsInputRedirected) { throw (L 'Нет консоли для подтверждения: добавьте -Yes' 'No console to confirm: add -Yes') }
+    if ([Console]::IsInputRedirected) { throw (T uninst.no_console_confirm_add) }
     return (Read-Confirm $Question $false)
 }
 function Remove-OneRunner($R, [bool]$ForceLocal) {
     if ($R.Platform -eq 'unknown') {
-        Write-Warn "$(L 'Площадка раннера не определена, удаляю только каталог' 'Runner platform unknown, deleting the directory only'): $($R.Dir)"
+        Write-Warn "$(T uninst.runner_platform_unknown_deleting): $($R.Dir)"
         if (-not $KeepDir) { Remove-RunnerDir $R.Dir $true }
         return $true
     }
@@ -54,8 +54,8 @@ function Remove-OneRunner($R, [bool]$ForceLocal) {
     if ($R.User) { $p.ServiceUser = $R.User }
     if (-not $KeepDir) { $p.Purge = $true }
     if ($Local -or $ForceLocal) { $p.Local = $true }
-    Write-Step "$(L 'Удаляю раннер' 'Removing runner') $($R.Platform): $($R.Dir)"
-    try { & $script_ @p; return $true } catch { Write-Warn "$(L 'Раннер удалён не полностью' 'Runner not fully removed'): $($R.Dir): $($_.Exception.Message)"; return $false }
+    Write-Step "$(T uninst.removing_runner) $($R.Platform): $($R.Dir)"
+    try { & $script_ @p; return $true } catch { Write-Warn "$(T uninst.runner_not_fully_removed): $($R.Dir): $($_.Exception.Message)"; return $false }
 }
 function Get-Manifests {
     if (-not (Test-Path -LiteralPath $script:RsState)) { return }
@@ -86,8 +86,8 @@ function Get-ManifestItems {
     return $items
 }
 function Get-GroupTitle([string]$G) {
-    if ($G -eq '-') { return (L 'Без шага: общие настройки и записи старых журналов' 'No step: shared settings and entries of older logs') }
-    if ($G -eq 'runner') { return (L 'Программы раннеров' 'Runner programs') }
+    if ($G -eq '-') { return (T uninst.no_step_shared_settings) }
+    if ($G -eq 'runner') { return (T uninst.runner_programs) }
     if ($script:MfTitle.ContainsKey($G)) { return $script:MfTitle[$G] }
     return $G
 }
@@ -119,20 +119,20 @@ function Edit-EnvTarget([string]$Target, [string]$Name, [scriptblock]$Change) {
 switch ($Action) {
     'List' {
         $rs = @(Get-InstalledRunners)
-        Write-Host -Object (L 'Раннеры' 'Runners') -ForegroundColor White
-        if (-not $rs.Count) { Write-Host -Object "  $(L 'не найдены' 'none found')" }
+        Write-Host -Object (T uninst.runners) -ForegroundColor White
+        if (-not $rs.Count) { Write-Host -Object "  $(T uninst.none_found)" }
         $i = 0; foreach ($r in $rs) { $i++; Write-Host -Object ('  {0,2}) {1,-7} {2,-7} {3,-16} {4}' -f $i, $r.Platform, $r.Mode, $r.User, $r.Dir) }
         Write-Host -Object ''
-        Write-Host -Object (L 'Журналы установки инструментов' 'Tool install logs') -ForegroundColor White
+        Write-Host -Object (T uninst.tool_install_logs) -ForegroundColor White
         $ms = @(Get-Manifests)
-        if (-not $ms.Count) { Write-Host -Object "  $(L 'нет' 'none')" }
+        if (-not $ms.Count) { Write-Host -Object "  $(T uninst.none)" }
         foreach ($f in $ms) {
             $c = @(Get-Content -LiteralPath $f)
-            Write-Host -Object ('  {0}: {1} {2}, {3} {4}' -f ([IO.Path]::GetFileNameWithoutExtension($f) -replace '^manifest-', ''), @($c | Where-Object -FilterScript { $_ -like "pkg`t*" }).Count, (L 'пакетов' 'packages'), @($c | Where-Object -FilterScript { $_ -like "path`t*" }).Count, (L 'путей' 'paths'))
+            Write-Host -Object ('  {0}: {1} {2}, {3} {4}' -f ([IO.Path]::GetFileNameWithoutExtension($f) -replace '^manifest-', ''), @($c | Where-Object -FilterScript { $_ -like "pkg`t*" }).Count, (T uninst.packages), @($c | Where-Object -FilterScript { $_ -like "path`t*" }).Count, (T uninst.paths))
         }
     }
     'Items' {
-        foreach ($r in @(Get-InstalledRunners)) { Write-Output -InputObject "runner:$($r.Dir)`t$(L 'Раннер' 'Runner') $($r.Platform) ($($r.Mode), $($r.User))`t$($r.Dir)" }
+        foreach ($r in @(Get-InstalledRunners)) { Write-Output -InputObject "runner:$($r.Dir)`t$(T uninst.runner) $($r.Platform) ($($r.Mode), $($r.User))`t$($r.Dir)" }
         $items = Get-ManifestItems
         $order = New-Object -TypeName System.Collections.Generic.List[string]; $cnt = @{}
         foreach ($it in $items.Values) {
@@ -141,24 +141,24 @@ switch ($Action) {
                 $c = $(if ($it.T -in 'pkg', 'path') { $it.T } else { 'other' }); $cnt[$g][$c]++
             }
         }
-        foreach ($g in $order) { Write-Output -InputObject "tool:$g`t$(Get-GroupTitle $g)`t$(L 'пакетов' 'packages') $($cnt[$g].pkg), $(L 'путей' 'paths') $($cnt[$g].path), $(L 'настроек' 'settings') $($cnt[$g].other)" }
+        foreach ($g in $order) { Write-Output -InputObject "tool:$g`t$(Get-GroupTitle $g)`t$(T uninst.packages) $($cnt[$g].pkg), $(T uninst.paths) $($cnt[$g].path), $(T uninst.settings) $($cnt[$g].other)" }
         if (-not $Scope) {
             $ownDir = Join-Path -Path $env:ProgramData -ChildPath 'runner-setup'
-            if (Test-Path -LiteralPath $ownDir) { Write-Output -InputObject "own`t$(L 'Служебные файлы runner-setup (реестр, журналы установки, секреты задач)' 'runner-setup own files (registry, install logs, task secrets)')`t$ownDir" }
+            if (Test-Path -LiteralPath $ownDir) { Write-Output -InputObject "own`t$(T uninst.runner_setup_own_files_3)`t$ownDir" }
             $logs = Join-Path -Path $env:TEMP -ChildPath 'runner-setup'
-            if (Test-Path -LiteralPath $logs) { Write-Output -InputObject "logs`t$(L 'Логи установки' 'Install logs')`t$logs" }
+            if (Test-Path -LiteralPath $logs) { Write-Output -InputObject "logs`t$(T uninst.install_logs)`t$logs" }
         }
     }
     'Runner' {
         $rs = @(Get-InstalledRunners)
-        if (-not $Target) { throw (L 'Укажите -Target: номер раннера из -Action List или его каталог' 'Give -Target: the runner number from -Action List or its directory') }
+        if (-not $Target) { throw (T uninst.give_target_runner_number) }
         $sel = if ($Target -match '^\d+$') { if ([int]$Target -ge 1 -and [int]$Target -le $rs.Count) { $rs[[int]$Target - 1] } } else { $rs | Where-Object -FilterScript { $_.Dir -eq $Target.TrimEnd('\') } | Select-Object -First 1 }
-        if (-not $sel) { throw "$(L 'Раннер не найден' 'Runner not found'): $Target" }
-        Write-Host -Object "$(L 'Будет удалено' 'Will be removed'):"
-        Write-Host -Object "  $(L 'раннер' 'runner') $($sel.Platform) ($($sel.Mode), $($sel.User)): $(L 'служба, задача или контейнер, регистрация' 'service, task or container, registration')"
-        if (-not $KeepDir) { Write-Host -Object "  $(L 'каталог' 'directory') $($sel.Dir)" }
+        if (-not $sel) { throw "$(T uninst.runner_not_found): $Target" }
+        Write-Host -Object "$(T uninst.will_removed):"
+        Write-Host -Object "  $(T uninst.runner_2) $($sel.Platform) ($($sel.Mode), $($sel.User)): $(T uninst.service_task_or_container)"
+        if (-not $KeepDir) { Write-Host -Object "  $(T uninst.directory) $($sel.Dir)" }
         if ($DryRun) { return }
-        if (-not (Confirm-Removal (L 'Удалить?' 'Remove?'))) { Write-Host -Object (L 'Отменено' 'Cancelled'); return }
+        if (-not (Confirm-Removal (T uninst.remove))) { Write-Host -Object (T uninst.cancelled); return }
         if (-not (Remove-OneRunner $sel $false)) { exit 1 }
     }
     'All' {
@@ -185,19 +185,19 @@ switch ($Action) {
             $logs = Join-Path -Path $env:TEMP -ChildPath 'runner-setup'
             if (-not $KeepLogs -and (Test-Picked 'logs') -and (Test-Path -LiteralPath $logs)) { $own += $logs }
         }
-        Write-Host -Object "$(L 'Будет удалено' 'Will be removed'):"
-        if ($rs.Count) { Write-Host -Object "  $(L 'Раннеры' 'Runners') ($($rs.Count)):"; foreach ($r in $rs) { Write-Host -Object "    $($r.Platform) $($r.Mode) $($r.User) $($r.Dir)" } }
-        if ($pkgs.Count) { Write-Host -Object "  $(L 'Пакеты winget' 'winget packages') ($($pkgs.Count)): $($pkgs -join ', ')" }
-        if ($paths.Count) { Write-Host -Object "  $(L 'Файлы и каталоги' 'Files and directories') ($($paths.Count)):"; foreach ($p in $paths) { Write-Host -Object "    $p" } }
-        if ($envs.Count) { Write-Host -Object "  $(L 'Переменные окружения' 'Environment variables'): $(@($envs | ForEach-Object -Process { "$($_.Name) ($($_.Target))" }) -join ', ')" }
-        if ($pes.Count) { Write-Host -Object "  $(L 'Записи PATH' 'PATH entries'): $(@($pes | ForEach-Object -Process { $_.Dir }) -join '; ')" }
-        if ($own.Count) { Write-Host -Object "  $(L 'Служебные файлы runner-setup' 'runner-setup own files'): $($own -join ', ')" }
-        if ($skipped) { Write-Host -Object "  $(L 'Остаётся (не выбрано или нужно невыбранному шагу)' 'Kept (not selected or needed by an unselected step)'): $skipped" }
+        Write-Host -Object "$(T uninst.will_removed):"
+        if ($rs.Count) { Write-Host -Object "  $(T uninst.runners) ($($rs.Count)):"; foreach ($r in $rs) { Write-Host -Object "    $($r.Platform) $($r.Mode) $($r.User) $($r.Dir)" } }
+        if ($pkgs.Count) { Write-Host -Object "  $(T uninst.winget_packages) ($($pkgs.Count)): $($pkgs -join ', ')" }
+        if ($paths.Count) { Write-Host -Object "  $(T uninst.files_directories) ($($paths.Count)):"; foreach ($p in $paths) { Write-Host -Object "    $p" } }
+        if ($envs.Count) { Write-Host -Object "  $(T uninst.environment_variables): $(@($envs | ForEach-Object -Process { "$($_.Name) ($($_.Target))" }) -join ', ')" }
+        if ($pes.Count) { Write-Host -Object "  $(T uninst.path_entries): $(@($pes | ForEach-Object -Process { $_.Dir }) -join '; ')" }
+        if ($own.Count) { Write-Host -Object "  $(T uninst.runner_setup_own_files_2): $($own -join ', ')" }
+        if ($skipped) { Write-Host -Object "  $(T uninst.kept_not_selected_or): $skipped" }
         if (-not ($rs.Count + $pkgs.Count + $paths.Count + $envs.Count + $pes.Count + $own.Count)) {
-            Write-Host -Object "  $(L 'ничего: runner-setup на этой машине ничего не записал (или установка была до появления журналов)' 'nothing: runner-setup has recorded nothing on this machine (or the install predates install logs)')"; return
+            Write-Host -Object "  $(T uninst.nothing_runner_setup_has_2)"; return
         }
         if ($DryRun) { return }
-        if (-not (Confirm-Removal (L 'Удалить всё перечисленное?' 'Remove everything listed?'))) { Write-Host -Object (L 'Отменено' 'Cancelled'); return }
+        if (-not (Confirm-Removal (T uninst.remove_everything_listed))) { Write-Host -Object (T uninst.cancelled); return }
         $fails = 0
         foreach ($r in $rs) { if (-not (Remove-OneRunner $r $true)) { $fails++ } }
         foreach ($id in $pkgs) {
@@ -206,11 +206,11 @@ switch ($Action) {
         }
         foreach ($p in $paths) {
             if (-not (Test-Path -LiteralPath $p)) { continue }
-            if (-not (Test-SafePath $p)) { Write-Warn "$(L 'Пропущено (системный каталог)' 'Skipped (system directory)'): $p"; continue }
+            if (-not (Test-SafePath $p)) { Write-Warn "$(T uninst.skipped_system_directory): $p"; continue }
             Stop-ProcessUnder $p
             $it = Get-Item -LiteralPath $p -Force
             if ($it.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($p) } else { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
-            if (Test-Path -LiteralPath $p) { Write-Warn "$(L 'Не удалось удалить (занято?)' 'Could not delete (in use?)'): $p"; $fails++ }
+            if (Test-Path -LiteralPath $p) { Write-Warn "$(T uninst.could_not_delete_use): $p"; $fails++ }
         }
         foreach ($e in $envs) { Edit-EnvTarget $e.Target $e.Name { param($v) $null } }
         foreach ($pe in $pes) { $d = $pe.Dir; Edit-EnvTarget $pe.Target 'Path' { param($v) (@($v -split ';' | Where-Object -FilterScript { $_ -and $_ -ne $d }) -join ';') } }
@@ -232,7 +232,7 @@ switch ($Action) {
                 Set-Content -LiteralPath $f -Value @($keep) -Encoding UTF8
             }
         }
-        if ($fails) { Write-Warn "$(L 'Готово с ошибками' 'Done with errors'): $fails"; exit 1 }
-        Write-Step (L 'Готово: всё перечисленное удалено' 'Done: everything listed was removed')
+        if ($fails) { Write-Warn "$(T uninst.done_with_errors): $fails"; exit 1 }
+        Write-Step (T uninst.done_everything_listed_was)
     }
 }

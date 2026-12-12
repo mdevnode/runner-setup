@@ -30,7 +30,7 @@ while [[ $# -gt 0 ]]; do case $1 in
   --only) ONLY+=("${2:?}"); shift 2 ;;
   --scope) F_SCOPE=${2:?}; shift 2 ;; --scope-user) F_USER=${2:?}; F_SCOPE=user; shift 2 ;;
   -h|--help) sed -n '2,/^DIR=/p' "$0" | sed '$d'; exit 0 ;;
-  -*) die "$(_l 'Неизвестный аргумент' 'Unknown argument'): $1" ;;
+  -*) die "$(_t uninst.unknown_argument): $1" ;;
   *) TARGET=$1; shift ;;
 esac; done
 
@@ -39,17 +39,17 @@ load_runners() { mapfile -t RUNNERS < <(runners_scan); }
 # Подтверждение: в терминале — вопрос (по умолчанию «нет»), без терминала — только с --yes
 confirm() {
   (( YES )) && return 0
-  [[ -t 0 ]] || die "$(_l 'Нет терминала для подтверждения: добавьте --yes' 'No terminal to confirm: add --yes')"
+  [[ -t 0 ]] || die "$(_t uninst.no_terminal_confirm_add)"
   local a; read -r -p "$1 [y/N] " a; [[ ${a,,} == y || ${a,,} == yes || ${a,,} == д || ${a,,} == да ]]
 }
 # Удалить один раннер: «площадка|пользователь|каталог|аргументы|режим»
 remove_runner() {
   local plat user base args mode a=()
   IFS='|' read -r plat user base args mode <<<"$1"
-  [[ $plat == unknown ]] && { warn "$(_l "Площадка раннера не определена, удаляю только каталог" "Runner platform unknown, deleting the directory only"): $base"; (( KEEP_DIR )) || rm -rf -- "$base"; registry_del "$base"; return 0; }
+  [[ $plat == unknown ]] && { warn "$(_t uninst.runner_platform_unknown_deleting): $base"; (( KEEP_DIR )) || rm -rf -- "$base"; registry_del "$base"; return 0; }
   read -ra a <<<"$args"
   a+=(--user "$user"); (( KEEP_DIR )) || a+=(--purge); (( U_LOCAL || ${2:-0} )) && a+=(--local)
-  log "$(_l 'Удаляю раннер' 'Removing runner') $plat: $base"
+  log "$(_t uninst.removing_runner) $plat: $base"
   "$DIR/$plat-runner.sh" remove "${a[@]}"
 }
 
@@ -94,8 +94,8 @@ load_manifests() {
 }
 group_title() {
   case $1 in
-    -) _l 'Без шага: общие настройки и записи старых журналов' 'No step: shared settings and entries of older logs' ;;
-    runner) _l 'Программы раннеров (gitlab-runner, act_runner)' 'Runner programs (gitlab-runner, act_runner)' ;;
+    -) _t uninst.no_step_shared_settings ;;
+    runner) _t uninst.runner_programs_gitlab_runner ;;
     *) printf '%s' "${MF_TITLE[$1]:-$1}" ;;
   esac
 }
@@ -109,26 +109,26 @@ pkg_remove() {
   elif command -v zypper >/dev/null;  then run zypper --non-interactive remove "$@"
   elif command -v pacman >/dev/null;  then run pacman -Rns --noconfirm "$@"
   elif command -v apk >/dev/null;     then run apk del "$@"
-  else warn "$(_l 'Пакетный менеджер не найден' 'No package manager found')"; return 1; fi
+  else warn "$(_t uninst.no_package_manager_found)"; return 1; fi
 }
 
 case $CMD in
   list)
     load_runners
-    printf '%s%s%s\n' "$C_H" "$(_l 'Раннеры' 'Runners')" "$C_0"
-    if (( ${#RUNNERS[@]} == 0 )); then echo "  $(_l 'не найдены' 'none found')"; fi
+    printf '%s%s%s\n' "$C_H" "$(_t uninst.runners)" "$C_0"
+    if (( ${#RUNNERS[@]} == 0 )); then echo "  $(_t uninst.none_found)"; fi
     n=0; for r in "${RUNNERS[@]}"; do n=$((n+1)); IFS='|' read -r plat user base args mode <<<"$r"
       printf '  %2d) %-7s %-7s %-14s %s\n' "$n" "$plat" "$mode" "$user" "$base"; done
-    printf '\n%s%s%s\n' "$C_H" "$(_l 'Журналы установки инструментов' 'Tool install logs')" "$C_0"
+    printf '\n%s%s%s\n' "$C_H" "$(_t uninst.tool_install_logs)" "$C_0"
     found=0; while IFS= read -r f; do found=1
-      printf '  %s: %s %s, %s %s\n' "$(basename "$f" .tsv | sed 's/^manifest-//')" "$(grep -c '^pkg' "$f")" "$(_l пакетов packages)" "$(grep -c '^path' "$f")" "$(_l путей paths)"
+      printf '  %s: %s %s, %s %s\n' "$(basename "$f" .tsv | sed 's/^manifest-//')" "$(grep -c '^pkg' "$f")" "$(_t uninst.packages)" "$(grep -c '^path' "$f")" "$(_t uninst.paths)"
     done < <(manifests)
-    (( found )) || echo "  $(_l 'нет' 'none')"
+    (( found )) || echo "  $(_t uninst.none)"
     ;;
   items)
     load_runners
     for r in "${RUNNERS[@]}"; do IFS='|' read -r plat user base args mode <<<"$r"
-      printf 'runner:%s\t%s\t%s\n' "$base" "$(_l 'Раннер' 'Runner') $plat ($mode, $user)" "$base"; done
+      printf 'runner:%s\t%s\t%s\n' "$base" "$(_t uninst.runner) $plat ($mode, $user)" "$base"; done
     load_manifests
     declare -A np=() nf=() ne=()
     gs=()
@@ -140,26 +140,26 @@ case $CMD in
       done
     done
     for g in "${gs[@]}"; do
-      printf 'tool:%s\t%s\t%s\n' "$g" "$(group_title "$g")" "$(_l пакетов packages) ${np[$g]}, $(_l путей paths) ${nf[$g]}, $(_l настроек settings) ${ne[$g]}"
+      printf 'tool:%s\t%s\t%s\n' "$g" "$(group_title "$g")" "$(_t uninst.packages) ${np[$g]}, $(_t uninst.paths) ${nf[$g]}, $(_t uninst.settings) ${ne[$g]}"
     done
     [[ -z $F_SCOPE ]] && for p in "$EPH_ETC" "$EPH_LIB" "$RS_STATE" /etc/profile.d/toolcache.sh; do
-      [[ -e $p ]] && { printf 'own\t%s\t%s\n' "$(_l 'Служебные файлы runner-setup (реестр, журналы установки, секреты служб)' 'runner-setup own files (registry, install logs, service secrets)')" "$EPH_ETC $EPH_LIB $RS_STATE"; break; }
+      [[ -e $p ]] && { printf 'own\t%s\t%s\n' "$(_t uninst.runner_setup_own_files)" "$EPH_ETC $EPH_LIB $RS_STATE"; break; }
     done
-    [[ -z $F_SCOPE && -d $RS_LOG_DIR ]] && printf 'logs\t%s\t%s\n' "$(_l 'Логи установки' 'Install logs')" "$RS_LOG_DIR"
+    [[ -z $F_SCOPE && -d $RS_LOG_DIR ]] && printf 'logs\t%s\t%s\n' "$(_t uninst.install_logs)" "$RS_LOG_DIR"
     ;;
   runner)
     load_runners
-    [[ -n $TARGET ]] || die "$(_l 'Укажите номер раннера из list или его каталог' 'Give the runner number from list or its directory')"
+    [[ -n $TARGET ]] || die "$(_t uninst.give_runner_number_from)"
     sel=''
     if [[ $TARGET =~ ^[0-9]+$ ]]; then sel=${RUNNERS[TARGET-1]:-}
     else for r in "${RUNNERS[@]}"; do IFS='|' read -r _ _ base _ _ <<<"$r"; [[ $base == "${TARGET%/}" ]] && sel=$r; done; fi
-    [[ -n $sel ]] || die "$(_l 'Раннер не найден' 'Runner not found'): $TARGET ($(_l 'см.' 'see') $0 list)"
+    [[ -n $sel ]] || die "$(_t uninst.runner_not_found): $TARGET ($(_t uninst.see) $0 list)"
     IFS='|' read -r plat user base args mode <<<"$sel"
-    echo "$(_l 'Будет удалено' 'Will be removed'):"
-    echo "  $(_l 'раннер' 'runner') $plat ($mode, $(_l 'пользователь' 'user') $user): $(_l 'служба или контейнер, регистрация' 'service or container, registration')"
-    (( KEEP_DIR )) || echo "  $(_l 'каталог' 'directory') $base"
+    echo "$(_t uninst.will_removed):"
+    echo "  $(_t uninst.runner_2) $plat ($mode, $(_t uninst.user) $user): $(_t uninst.service_or_container_registration)"
+    (( KEEP_DIR )) || echo "  $(_t uninst.directory) $base"
     (( DRY )) && exit 0
-    confirm "$(_l 'Удалить?' 'Remove?')" || { echo "$(_l 'Отменено' 'Cancelled')"; exit 0; }
+    confirm "$(_t uninst.remove)" || { echo "$(_t uninst.cancelled)"; exit 0; }
     remove_runner "$sel"
     ;;
   all)
@@ -181,28 +181,28 @@ case $CMD in
     [[ -z $F_SCOPE ]] && picked own && for p in "$EPH_ETC" "$EPH_LIB" "$RS_STATE" /etc/profile.d/toolcache.sh; do [[ -e $p ]] && OWN+=("$p"); done
     [[ -z $F_SCOPE ]] && (( ! KEEP_LOGS )) && picked logs && [[ -d $RS_LOG_DIR ]] && OWN+=("$RS_LOG_DIR")
 
-    echo "$(_l 'Будет удалено' 'Will be removed'):"
-    if (( ${#RUNNERS[@]} )); then echo "  $(_l 'Раннеры' 'Runners') (${#RUNNERS[@]}):"
+    echo "$(_t uninst.will_removed):"
+    if (( ${#RUNNERS[@]} )); then echo "  $(_t uninst.runners) (${#RUNNERS[@]}):"
       for r in "${RUNNERS[@]}"; do IFS='|' read -r plat user base args mode <<<"$r"; echo "    $plat $mode $user $base"; done; fi
-    if (( ${#PKGS[@]} )); then echo "  $(_l 'Пакеты' 'Packages') (${#PKGS[@]}): ${PKGS[*]}"; fi
-    if (( ${#PATHS[@]} )); then echo "  $(_l 'Файлы и каталоги' 'Files and directories') (${#PATHS[@]}):"; printf '    %s\n' "${PATHS[@]}"; fi
-    if (( ${#ENVS[@]} )); then echo "  $(_l 'Переменные окружения' 'Environment variables'):"; for e in "${ENVS[@]}"; do echo "    ${e%%$'\t'*} ($(_l в in) ${e#*$'\t'})"; done; fi
-    if (( ${#BLOCKS[@]} )); then echo "  $(_l 'Блок runner-setup в' 'runner-setup block in'): ${BLOCKS[*]}"; fi
-    if (( ${#OWN[@]} )); then echo "  $(_l 'Служебные файлы runner-setup' 'runner-setup own files'): ${OWN[*]}"; fi
-    (( SKIPPED )) && echo "  $(_l 'Остаётся (не выбрано или нужно невыбранному шагу)' 'Kept (not selected or needed by an unselected step)'): $SKIPPED"
+    if (( ${#PKGS[@]} )); then echo "  $(_t uninst.packages_2) (${#PKGS[@]}): ${PKGS[*]}"; fi
+    if (( ${#PATHS[@]} )); then echo "  $(_t uninst.files_directories) (${#PATHS[@]}):"; printf '    %s\n' "${PATHS[@]}"; fi
+    if (( ${#ENVS[@]} )); then echo "  $(_t uninst.environment_variables):"; for e in "${ENVS[@]}"; do echo "    ${e%%$'\t'*} ($(_t uninst.in) ${e#*$'\t'})"; done; fi
+    if (( ${#BLOCKS[@]} )); then echo "  $(_t uninst.runner_setup_block): ${BLOCKS[*]}"; fi
+    if (( ${#OWN[@]} )); then echo "  $(_t uninst.runner_setup_own_files_2): ${OWN[*]}"; fi
+    (( SKIPPED )) && echo "  $(_t uninst.kept_not_selected_or): $SKIPPED"
     if (( ! ${#RUNNERS[@]} && ! ${#PKGS[@]} && ! ${#PATHS[@]} && ! ${#ENVS[@]} && ! ${#BLOCKS[@]} && ! ${#OWN[@]} )); then
-      echo "  $(_l 'ничего: runner-setup на этой машине ничего не записал (или журналов нет — установка до этой версии)' 'nothing: runner-setup has recorded nothing on this machine (or the install predates install logs)')"; exit 0
+      echo "  $(_t uninst.nothing_runner_setup_has)"; exit 0
     fi
     (( DRY )) && exit 0
-    confirm "$(_l 'Удалить всё перечисленное?' 'Remove everything listed?')" || { echo "$(_l 'Отменено' 'Cancelled')"; exit 0; }
+    confirm "$(_t uninst.remove_everything_listed)" || { echo "$(_t uninst.cancelled)"; exit 0; }
 
     fails=0
-    for r in "${RUNNERS[@]}"; do remove_runner "$r" 1 || { fails=$((fails+1)); warn "$(_l 'Раннер удалён не полностью' 'Runner not fully removed'): $r"; }; done
-    if (( ${#PKGS[@]} )); then log "$(_l 'Удаляю пакеты' 'Removing packages')"; pkg_remove "${PKGS[@]}" || fails=$((fails+1)); fi
+    for r in "${RUNNERS[@]}"; do remove_runner "$r" 1 || { fails=$((fails+1)); warn "$(_t uninst.runner_not_fully_removed): $r"; }; done
+    if (( ${#PKGS[@]} )); then log "$(_t uninst.removing_packages)"; pkg_remove "${PKGS[@]}" || fails=$((fails+1)); fi
     for p in "${PATHS[@]}"; do
       [[ -e $p || -L $p ]] || continue
-      safe_path "$p" || { warn "$(_l 'Пропущено (вне разрешённых мест)' 'Skipped (outside allowed locations)'): $p"; continue; }
-      pkg_owned "$p" && { warn "$(_l 'Пропущено (теперь принадлежит пакету)' 'Skipped (now owned by a package)'): $p"; continue; }
+      safe_path "$p" || { warn "$(_t uninst.skipped_outside_allowed_locations): $p"; continue; }
+      pkg_owned "$p" && { warn "$(_t uninst.skipped_now_owned_by): $p"; continue; }
       if [[ -d $p && ! -L $p ]] && is_root_dir "$p"; then rmdir -- "$p" 2>/dev/null || true; else rm -rf -- "$p"; fi
     done
     # висячие ссылки в каталогах bin на удалённое
@@ -228,8 +228,8 @@ case $CMD in
       done < <(manifests)
     fi
     systemctl daemon-reload 2>/dev/null || true
-    if (( fails )); then warn "$(_l 'Готово с ошибками' 'Done with errors'): $fails"; exit 1; fi
-    log "$(_l 'Готово: всё перечисленное удалено' 'Done: everything listed was removed')"
+    if (( fails )); then warn "$(_t uninst.done_with_errors): $fails"; exit 1; fi
+    log "$(_t uninst.done_everything_listed_was)"
     ;;
   *) sed -n '2,/^DIR=/p' "$0" | sed '$d'; exit 1 ;;
 esac

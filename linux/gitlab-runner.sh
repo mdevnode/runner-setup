@@ -19,7 +19,7 @@ require_root
 
 EXECUTOR=shell; IMAGE=alpine:latest
 runner_opt() { case $1 in
-  --ephemeral) die "$(_l "У GitLab Runner нет одноразового режима: для чистой среды на каждое задание используйте --executor docker" "GitLab Runner has no ephemeral mode: use --executor docker for a clean environment per job")" ;;
+  --ephemeral) die "$(_t runner.gitlab_runner_has_no)" ;;
   --executor) EXECUTOR=$2; OPT_N=2 ;; --image) IMAGE=$2; OPT_N=2 ;;
 esac; }
 runner_init gitlab gitlab-runner "$@"
@@ -43,7 +43,7 @@ case $CMD in
     [[ $EXECUTOR == docker ]] && REG+=(--docker-image "$IMAGE")
     gitlab_tag_args "$TOKEN" "$TAGS"; REG+=("${TAG_ARGS[@]}")   # старый токен регистрации: теги и задания без тегов
     if [[ $TOKEN == glrt-* && -n $TOKEN_GIVEN ]]; then   # токен glrt-… создан в веб-интерфейсе: теги задаются только там
-      warn "$(_l "Токен glrt-... создан в GitLab заранее: GitLab не принимает теги при регистрации. Добавьте их в настройках раннера в GitLab" "The glrt-... token was created in GitLab beforehand: GitLab does not accept tags at registration. Add them in the runner settings in GitLab"): $TAGS"
+      warn "$(_t runner.glrt_token_was_created): $TAGS"
     fi
     if [[ $MODE == native ]]; then
       if [[ ! -x $BIN ]]; then
@@ -80,7 +80,7 @@ case $CMD in
       "$BIN" unregister --all-runners --config "$CFG" || true
       "$BIN" uninstall --service "$SERVICE" || true
     fi
-    log "$(_l "Раннер удалён" "Runner removed")"
+    log "$(_t runner.runner_removed)"
     runner_purge
     ;;
   *) sed -n '2,12p' "$0"; exit 1 ;;

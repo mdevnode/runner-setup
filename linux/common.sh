@@ -8,8 +8,8 @@ export DEBIAN_FRONTEND=noninteractive
 export NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1 UCF_FORCE_CONFFOLD=1
 
 # ── вывод установки ──
-# Язык сообщений о ходе установки: MENU_LANG=ru|en (задаёт меню), по умолчанию русский.
-_l() { [[ ${MENU_LANG:-ru} == en ]] && printf '%s' "$2" || printf '%s' "$1"; }
+# Язык сообщений: MENU_LANG (задаёт меню), по умолчанию русский. Тексты — lang/*.lang, функция _t — linux/lang.sh
+source "$(dirname "${BASH_SOURCE[0]}")/lang.sh"
 if [[ -t 1 ]]; then C_B=$'\033[1;34m' C_Y=$'\033[1;33m' C_R=$'\033[1;31m' C_G=$'\033[1;32m' C_D=$'\033[2m' C_H=$'\033[1m' C_0=$'\033[0m'
 else C_B='' C_Y='' C_R='' C_G='' C_D='' C_H='' C_0=''; fi
 _IND=''   # отступ сообщений внутри шага установки
@@ -27,31 +27,10 @@ str_fit() {
   printf -v FIT '%s%*s' "$s" $(( w - ${#s} )) ''
 }
 _pad() { str_fit "$1" "$2"; printf '%s' "$FIT"; }   # то же, выводом: "$(_pad ТЕКСТ ШИРИНА)"
-# str_fit2 ТЕКСТ ШИРИНА → FIT1 FIT2: две строки по ШИРИНЕ (подсказки клавиш внизу экрана). Текст делится по « · »:
-# если он не влезает в одну строку — на две части примерно поровну (по границе подсказок); что не влезло и так,
-# обрезается (str_fit).
-str_fit2() {
-  local s=$1 w=$2 rest=$1 p a="" b="" k best=-1 bd n i
-  local -a parts=()
-  while [[ -n $rest ]]; do
-    if [[ $rest == *" · "* ]]; then parts+=("${rest%%" · "*}"); rest=${rest#*" · "}; else parts+=("$rest"); rest=""; fi
-  done
-  n=${#parts[@]}
-  if (( ${#s} <= w || n < 2 )); then str_fit "$s" "$w"; FIT1=$FIT; str_fit "" "$w"; FIT2=$FIT; return 0; fi
-  for (( k = 1; k < n; k++ )); do   # граница после k-й подсказки: самая длинная из двух строк — как можно короче
-    a=${parts[0]}; for (( i = 1; i < k; i++ )); do a+=" · ${parts[i]}"; done
-    b=${parts[k]}; for (( i = k + 1; i < n; i++ )); do b+=" · ${parts[i]}"; done
-    p=$(( ${#a} > ${#b} ? ${#a} : ${#b} ))
-    if (( best < 0 || p < bd )); then best=$k; bd=$p; fi
-  done
-  a=${parts[0]}; for (( i = 1; i < best; i++ )); do a+=" · ${parts[i]}"; done
-  b=${parts[best]}; for (( i = best + 1; i < n; i++ )); do b+=" · ${parts[i]}"; done
-  str_fit "$a" "$w"; FIT1=$FIT; str_fit "$b" "$w"; FIT2=$FIT
-}
 # Имена токенов — единые во всех текстах (решение владельца, PR #27): RUNNER_API_TOKEN и RUNNER_TOKEN
-tok_pat()    { _l "личный токен (PAT)" "personal access token (PAT)"; }
-tok_runner() { _l "токен self-hosted раннера" "self-hosted runner token"; }
-tok_field()  { if [[ $1 == auto ]]; then printf '%s: %s' "$(_l Автоматически Automatic)" "$(tok_pat)"; else printf '%s: %s' "$(_l Вручную Manual)" "$(tok_runner)"; fi; }   # подпись поля формы
+tok_pat()    { _t common.personal_access_token_pat; }
+tok_runner() { _t common.self_hosted_runner_token; }
+tok_field()  { if [[ $1 == auto ]]; then printf '%s: %s' "$(_t common.automatic)" "$(tok_pat)"; else printf '%s: %s' "$(_t common.manual)" "$(tok_runner)"; fi; }   # подпись поля формы
 # лицензионные соглашения сторонних компаний (каталог и вопрос на шаге)
 source "$(dirname "${BASH_SOURCE[0]}")/licenses.sh"
 
@@ -79,7 +58,7 @@ _log_init() {
   return 0
 }
 # Время в читаемом виде: 7 с, 2 мин 05 с
-_dur() { local s=$1; if (( s < 60 )); then printf '%s %s' "$s" "$(_l с s)"; else printf '%d %s %02d %s' $((s/60)) "$(_l мин m)" $((s%60)) "$(_l с s)"; fi; }
+_dur() { local s=$1; if (( s < 60 )); then printf '%s %s' "$s" "$(_t common.s)"; else printf '%d %s %02d %s' $((s/60)) "$(_t common.m)" $((s%60)) "$(_t common.s)"; fi; }
 # Скрыть секреты в показываемой команде: значения после --token/--password/... и user:pass@ в URL
 mask_cmd() {
   local out=() hide=0 a
@@ -105,7 +84,7 @@ plan_init() { # $1 — путь к скрипту с вызовами section
   _log_init
   SEC_TOTAL=0
   for f in $(grep -oE '\bsection [A-Za-z_]+' "$1" | awk '{print $2}'); do flag_on "$f" && SEC_TOTAL=$((SEC_TOTAL+1)); done
-  printf '%s%s%s %s\n' "$C_H" "$(_l 'Подготовка окружения' 'Environment setup')" "$C_0" "$C_D($(_l 'шагов' 'steps'): $SEC_TOTAL, $(_l 'лог' 'log'): $RS_LOG)$C_0"
+  printf '%s%s%s %s\n' "$C_H" "$(_t common.environment_setup)" "$C_0" "$C_D($(_t common.steps): $SEC_TOTAL, $(_t common.log): $RS_LOG)$C_0"
   _ev plan "$SEC_TOTAL" "$RS_LOG"
 }
 _sec_close() {
@@ -135,7 +114,7 @@ section() { # section ФЛАГ "Заголовок"
   local id; lic_for_flag "$1"
   for id in "${LIC_SEC[@]}"; do
     lic_ask "$id" && continue
-    printf '  %s[-]%s %s\n' "$C_Y" "$C_0" "$(_l 'пропущено: условия лицензии не приняты' 'skipped: license terms not accepted')"
+    printf '  %s[-]%s %s\n' "$C_Y" "$C_0" "$(_t common.skipped_license_terms_not)"
     SEC_SKIP=1; return 1
   done
   act_note "$1"   # шаг, после которого нужно ваше действие (каталог ACT_DB — linux/licenses.sh)
@@ -146,7 +125,7 @@ present() {
   local x
   for x in "$@"; do
     if [[ $x == /* ]] && [[ -e $x ]] || [[ $x != /* ]] && command -v "$x" >/dev/null 2>&1; then
-      printf '  %s[=]%s %s %s\n' "$C_G" "$C_0" "$(_l 'уже установлено:' 'already installed:')" "$x"; SEC_PRESENT=1; return 0
+      printf '  %s[=]%s %s %s\n' "$C_G" "$C_0" "$(_t common.already_installed)" "$x"; SEC_PRESENT=1; return 0
     fi
   done
   return 1
@@ -174,8 +153,8 @@ _run_kill() {
 }
 _run_int() {
   _run_kill
-  printf '\n%s%s%s %s %s\n' "$C_Y" "$(_l 'Прервано.' 'Interrupted.')" "$C_0" "$(_l 'Полный лог:' 'Full log:')" "$RS_LOG" >&2
-  _ev err "$(_l 'Прервано' 'Interrupted')"
+  printf '\n%s%s%s %s %s\n' "$C_Y" "$(_t common.interrupted)" "$C_0" "$(_t common.full_log)" "$RS_LOG" >&2
+  _ev err "$(_t common.interrupted_2)"
   exit 130
 }
 run() {
@@ -205,11 +184,11 @@ run() {
     if (( beat > 0 && now - last >= beat )); then
       last=$now
       ll=$(tr '\r' '\n' < "$out" | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-100)
-      printf '%s  %s%s %s %s · %s: %s%s\n' "$_IND" "$C_D" "$SYM_ELL" "$(_l 'идёт' 'running')" "$(_dur $(( now - t0 )))" "$(_l 'последняя строка' 'last line')" "$ll" "$C_0"
-      _ev msg "$(_l 'идёт' 'running') $(_dur $(( now - t0 ))): $ll"
+      printf '%s  %s%s %s %s · %s: %s%s\n' "$_IND" "$C_D" "$SYM_ELL" "$(_t common.running)" "$(_dur $(( now - t0 )))" "$(_t common.last_line)" "$ll" "$C_0"
+      _ev msg "$(_t common.running) $(_dur $(( now - t0 ))): $ll"
     fi
-    if (( tmo > 0 && now - t0 >= tmo )); then reason="$(_l 'превышено время' 'timed out after') $(_dur "$tmo")"
-    elif (( stall > 0 && now - lt >= stall )); then reason="$(_l 'нет вывода' 'no output for') $(_dur "$stall")"; fi
+    if (( tmo > 0 && now - t0 >= tmo )); then reason="$(_t common.timed_out_after) $(_dur "$tmo")"
+    elif (( stall > 0 && now - lt >= stall )); then reason="$(_t common.no_output) $(_dur "$stall")"; fi
     [[ -n $reason ]] && { _run_kill; break; }
   done
   wait "$_RUN_PID" 2>/dev/null; rc=$?
@@ -217,8 +196,8 @@ run() {
   trap - INT TERM; eval "$old_int"; eval "$old_term"   # вернуть ловушки вызывающего скрипта (меню)
   if [[ -n $reason ]]; then
     rc=124
-    printf '[runner-setup] %s: %s; %s\n' "$(_l 'Остановлено' 'Stopped')" "$reason" \
-      "$(_l 'вероятно, программа ждёт ввода или зависла загрузка' 'the program is probably waiting for input or a download stalled')" >> "$out"
+    printf '[runner-setup] %s: %s; %s\n' "$(_t common.stopped)" "$reason" \
+      "$(_t common.program_probably_waiting_input)" >> "$out"
   fi
   # в лог — без кадров полос прогресса (\r)
   sed -e 's/\r$//' -e 's/.*\r//' "$out" | tee -a ${sl:+"$sl"} >> "$RS_LOG"
@@ -228,10 +207,10 @@ run() {
   if (( rc == 0 )); then
     printf '%s  %s[OK]%s %s\n' "$_IND" "$C_G" "$C_0" "$d"; SEC_OK=1
   else
-    printf '%s  %s[!!]%s %s %s · %s\n' "$_IND" "$C_R" "$C_0" "$(_l 'ошибка, код' 'failed, code')" "$rc" "$d"
+    printf '%s  %s[!!]%s %s %s · %s\n' "$_IND" "$C_R" "$C_0" "$(_t common.failed_code)" "$rc" "$d"
     sed -e 's/\r$//' -e 's/.*\r//' "$out" | grep -vE '^\s*$' | tail -n 8 | sed "s/^/$_IND     | /"
-    [[ -n $sl ]] && printf '%s     %s%s %s%s\n' "$_IND" "$C_D" "$(_l 'Лог шага:' 'Step log:')" "$sl" "$C_0"
-    printf '%s     %s%s %s%s\n' "$_IND" "$C_D" "$(_l 'Полный лог:' 'Full log:')" "$RS_LOG" "$C_0"
+    [[ -n $sl ]] && printf '%s     %s%s %s%s\n' "$_IND" "$C_D" "$(_t common.step_log)" "$sl" "$C_0"
+    printf '%s     %s%s %s%s\n' "$_IND" "$C_D" "$(_t common.full_log)" "$RS_LOG" "$C_0"
     SEC_FAIL=1
   fi
   rm -f "$out"
@@ -245,25 +224,25 @@ summary() {
   _sec_close
   (( ${#SUM_ROWS[@]} )) || return 0
   local r n t st d lbl ok=0 pr=0 fl=0 wr=0 c
-  printf '\n%s%s%s\n' "$C_H" "$(_l '─── Итог ───' '─── Summary ───')" "$C_0"
+  printf '\n%s%s%s\n' "$C_H" "$(_t common.summary)" "$C_0"
   for r in "${SUM_ROWS[@]}"; do
     IFS='|' read -r n t st d <<<"$r"
     case $st in
-      ok)      lbl=$(_l 'установлено' 'installed');      c=$C_G; ok=$((ok+1)) ;;
-      done)    lbl=$(_l 'выполнено' 'done');              c=$C_G; ok=$((ok+1)) ;;
-      present) lbl=$(_l 'уже было' 'already present');   c=$C_D; pr=$((pr+1)) ;;
-      warn)    lbl=$(_l 'с предупреждениями' 'with warnings'); c=$C_Y; wr=$((wr+1)) ;;
-      fail)    lbl=$(_l 'ошибка' 'failed');               c=$C_R; fl=$((fl+1)) ;;
-      skipped) lbl=$(_l 'пропущено' 'skipped');            c=$C_Y ;;
+      ok)      lbl=$(_t common.installed);      c=$C_G; ok=$((ok+1)) ;;
+      done)    lbl=$(_t common.done);              c=$C_G; ok=$((ok+1)) ;;
+      present) lbl=$(_t common.already_present);   c=$C_D; pr=$((pr+1)) ;;
+      warn)    lbl=$(_t common.with_warnings); c=$C_Y; wr=$((wr+1)) ;;
+      fail)    lbl=$(_t common.failed);               c=$C_R; fl=$((fl+1)) ;;
+      skipped) lbl=$(_t common.skipped);            c=$C_Y ;;
     esac
     printf '  %3s  %s %s%s%s %s\n' "$n" "$(_pad "$t" 44)" "$c" "$(_pad "$lbl" 18)" "$C_0" "$(_dur "$d")"
   done
   printf '  %s: %d · %s: %d · %s: %d · %s: %d · %s: %d\n' \
-    "$(_l 'установлено' 'installed')" "$ok" "$(_l 'уже было' 'present')" "$pr" "$(_l 'с предупреждениями' 'warnings')" "$wr" \
-    "$(_l 'ошибки' 'failed')" "$fl" "$(_l 'пропущено' 'skipped')" $(( SEC_TOTAL - ok - pr - wr - fl ))
+    "$(_t common.installed)" "$ok" "$(_t common.present)" "$pr" "$(_t common.warnings)" "$wr" \
+    "$(_t common.failed_2)" "$fl" "$(_t common.skipped)" $(( SEC_TOTAL - ok - pr - wr - fl ))
   lic_summary
-  printf '  %s%s %s%s\n' "$C_D" "$(_l 'Полный лог:' 'Full log:')" "$RS_LOG" "$C_0"
-  [[ -d ${RS_LOG%.log} ]] && printf '  %s%s %s%s\n' "$C_D" "$(_l 'Логи по шагам:' 'Per-step logs:')" "${RS_LOG%.log}" "$C_0"
+  printf '  %s%s %s%s\n' "$C_D" "$(_t common.full_log)" "$RS_LOG" "$C_0"
+  [[ -d ${RS_LOG%.log} ]] && printf '  %s%s %s%s\n' "$C_D" "$(_t common.per_step_logs)" "${RS_LOG%.log}" "$C_0"
   SUM_ROWS=()
 }
 
@@ -343,25 +322,25 @@ grant_docker() {
   local u=$1 why=${2:-}
   [[ $u == root ]] && return 0
   getent group docker >/dev/null || return 0
-  id -nG "$u" 2>/dev/null | tr ' ' '\n' | grep -qx docker && { warn "$(_l "Пользователь $u уже в группе docker: доступ к docker-сокету равен root на хосте" "User $u is already in the docker group: docker socket access equals root on the host")"; return 0; }
+  id -nG "$u" 2>/dev/null | tr ' ' '\n' | grep -qx docker && { warn "$(_t common.user_already_docker_group "$u")"; return 0; }
   usermod -aG docker "$u" || return 0
-  warn "$(_l "Пользователь $u добавлен в группу docker${why:+ ($why)}: доступ к docker-сокету равен root на хосте" "User $u added to the docker group${why:+ ($why)}: docker socket access equals root on the host")"
+  warn "$(_t common.user_added_docker_group "$u" "${why:+ ($why)}")"
 }
 
 # Права учётной записи раннера: root, sudo/wheel и docker дают заданиям полный доступ к хосту — предупредить.
 check_user_rights() { # $1 пользователь
   local u=$1 g bad=()
   if [[ $u == root || $(id -u "$u" 2>/dev/null) == 0 ]]; then
-    warn "$(_l "Раннер работает от root: код из заданий получает полный доступ к хосту. Лучше отдельный пользователь без sudo и без группы docker (--user runner)." "The runner runs as root: job code gets full access to the host. Better use a dedicated user without sudo and the docker group (--user runner).")"
+    warn "$(_t common.runner_runs_as_root)"
     return 0
   fi
   for g in $(id -nG "$u" 2>/dev/null); do case $g in sudo|wheel|admin|docker) bad+=("$g") ;; esac; done
   if ((${#bad[@]})); then
-    warn "$(_l "Пользователь $u в группах ${bad[*]}: задания смогут получить права root (docker-сокет и sudo равны root)" "User $u is in groups ${bad[*]}: jobs can gain root rights (the docker socket and sudo equal root)")"
+    warn "$(_t common.user_groups_jobs_can "$u" "${bad[*]}")"
   elif [[ -n ${SUDO_USER:-} && $u == "$SUDO_USER" ]]; then
-    warn "$(_l "Раннер работает от текущего пользователя $u: задания видят его файлы и ключи. Не рекомендуется — лучше отдельный пользователь." "The runner runs as the current user $u: jobs see the user's files and keys. Not recommended: better use a dedicated user.")"
+    warn "$(_t common.runner_runs_as_current "$u")"
   else
-    log "$(_l "Пользователь раннера $u: без sudo и без группы docker" "Runner user $u: no sudo and no docker group")"
+    log "$(_t common.runner_user_no_sudo "$u")"
   fi
 }
 
@@ -457,11 +436,11 @@ toolcache_env() {
     while IFS='=' read -r k _; do [[ $k =~ ^[A-Z_][A-Z0-9_]*$ ]] && ! grep -q "^$k=" "$1" 2>/dev/null && grep -m1 "^$k=" "$uenv" >> "$1"; done < "$uenv"
     local p; p=$(dirname "$1")/.path
     if [[ -d $h/.local/bin && -f $p ]] && ! grep -q "$h/.local/bin" "$p"; then sed -i "1s|^|$h/.local/bin:|" "$p"; fi
-    log "$(_l 'Переменные инструментов пользователя' 'User tool variables'): $uenv"
+    log "$(_t common.user_tool_variables): $uenv"
   fi
   [[ -n $t && -d $t ]] || return 0
   for k in AGENT_TOOLSDIRECTORY RUNNER_TOOL_CACHE; do grep -q "^$k=" "$1" 2>/dev/null || echo "$k=$t" >> "$1"; done
-  log "$(_l 'Кэш инструментов для задач' 'Tool cache for jobs'): $t"
+  log "$(_t common.tool_cache_jobs): $t"
 }
 # Хэш файла ИМЯ из списка «хэш  имя» (SHA256SUMS и т.п.) по URL: sums_lookup URL ИМЯ
 sums_lookup() { curl -fsSL "$1" | awk -v n="$2" '$2==n || $2=="*" n {print $1; exit}'; }
@@ -483,7 +462,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/forge.sh"
 apply_repo() {
   [[ -n ${REPO:-} ]] || return 0
   repo_parse "$REPO" "${PLAT_HINT:-$1}" || die "--repo: $RP_ERR"
-  [[ $RP_PLAT == "$1" ]] || die "$(_l "Ссылка ведёт на $RP_PLAT, а это скрипт для $1" "The link points to $RP_PLAT, but this script is for $1")"
+  [[ $RP_PLAT == "$1" ]] || die "$(_t common.link_points_but_this "$RP_PLAT" "$1")"
   case $1 in github) URL=${URL:-$RP_URL} ;; *) [[ ${URL_GIVEN:-0} -eq 1 ]] || URL=$RP_SERVER ;; esac
   [[ ${NAME_GIVEN:-0} -eq 1 ]] || NAME=$RP_NAME
   if [[ -z ${OPT_DIR:-} && ${FOLDER_GIVEN:-0} -eq 0 ]]; then OPT_FOLDER=$RP_NAME; FOLDER_GIVEN=1; fi
@@ -498,13 +477,13 @@ reg_target() { # $1 площадка
 ensure_token() { # $1 площадка
   [[ -n $TOKEN ]] && return 0
   reg_target "$1"
-  [[ -n $T_PATH ]] || die "$(_l "Нужен --token (или RUNNER_TOKEN), либо --repo с RUNNER_API_TOKEN" "Need --token (or RUNNER_TOKEN), or --repo with RUNNER_API_TOKEN")"
+  [[ -n $T_PATH ]] || die "$(_t common.need_token_or_runner)"
   case $(forge_auth_kind "$1" "$T_SERVER") in
-    api) log "$(_l "Получаю токен self-hosted раннера через API" "Getting a self-hosted runner token via the API") ($T_PATH)" ;;
-    gh)  log "$(_l "Получаю токен self-hosted раннера через gh" "Getting a self-hosted runner token via gh") ($T_PATH)" ;;
-    *)   die "$(_l "Нужен --token (RUNNER_TOKEN), личный токен (PAT; RUNNER_API_TOKEN) или вход в gh" "Need --token (RUNNER_TOKEN), a personal access token (PAT; RUNNER_API_TOKEN) or a gh login")" ;;
+    api) log "$(_t common.getting_self_hosted_runner) ($T_PATH)" ;;
+    gh)  log "$(_t common.getting_self_hosted_runner_2) ($T_PATH)" ;;
+    *)   die "$(_t common.need_token_runner_token)" ;;
   esac
-  TOKEN=$(forge_reg_token "$1" "$T_SERVER" "$T_PATH" "$NAME") || die "$(_l "Токен self-hosted раннера не получен" "No self-hosted runner token")"
+  TOKEN=$(forge_reg_token "$1" "$T_SERVER" "$T_PATH" "$NAME") || die "$(_t common.no_self_hosted_runner)"
 }
 
 # ---------- одноразовые (ephemeral) раннеры ----------
@@ -515,12 +494,13 @@ EPH_LIB=/usr/local/lib/runner-setup EPH_ETC=/etc/runner-setup
 eph_require() {
   has_systemd && return 0
   if is_wsl; then check_platform native; fi
-  die "$(_l "Одноразовому раннеру нужен systemd (служба перезапускает раннер после каждого задания)" "An ephemeral runner needs systemd (the service restarts the runner after each job)")"
+  die "$(_t common.ephemeral_runner_needs_systemd)"
 }
 # eph_install СЛУЖБА ПОЛЬЗОВАТЕЛЬ|"" КАТАЛОГ ТЕЛО_PRE ТЕЛО_RUN [КЛЮЧ=ЗНАЧЕНИЕ ...] — ПОЛЬЗОВАТЕЛЬ "" значит root
 eph_install() {
   local unit=$1 user=$2 wd=$3 pre=$4 body=$5 kv run; shift 5
-  install -d -m 0755 "$EPH_LIB"; install -m 0644 "$(dirname "${BASH_SOURCE[0]}")/forge.sh" "$EPH_LIB/forge.sh"
+  install -d -m 0755 "$EPH_LIB"; install -m 0644 "$(dirname "${BASH_SOURCE[0]}")/forge.sh" "$(dirname "${BASH_SOURCE[0]}")/lang.sh" "$EPH_LIB/"
+  install -d -m 0755 "$EPH_LIB/lang"; install -m 0644 "$RS_LANG_DIR"/*.lang "$EPH_LIB/lang/"
   install -d -m 0700 "$EPH_ETC"
   ( umask 077; : > "$EPH_ETC/$unit.env"; for kv in "$@"; do printf '%s=%q\n' "${kv%%=*}" "${kv#*=}" >> "$EPH_ETC/$unit.env"; done )
   { printf '#!/usr/bin/env bash\n# Перед каждым запуском %s (от root): свежий токен self-hosted раннера\nset -euo pipefail\nsource %s/forge.sh\nset -a; source %s/%s.env; set +a\n' "$unit" "$EPH_LIB" "$EPH_ETC" "$unit"
@@ -615,7 +595,7 @@ eph_token_pre() {
 # eph_native ПЛОЩАДКА ТЕЛО ФАЙЛ_РЕГИСТРАЦИИ... (секреты службы — массив EPH_KV)
 eph_native() {
   local forge=$1 body=$2; shift 2
-  log "$(_l "Одноразовый раннер: служба $EPH_UNIT регистрирует его перед каждым заданием" "Ephemeral runner: service $EPH_UNIT registers it before each job")"
+  log "$(_t common.ephemeral_runner_service_registers "$EPH_UNIT")"
   eph_install "$EPH_UNIT" "$RUNNER_USER" "$RUNNER_DIR" "$(eph_token_pre "$forge" "$@")" "$body" "${EPH_KV[@]}"
   write_marker native "" "$EPH_UNIT"; log "Готово: journalctl -u $EPH_UNIT -f"
 }
@@ -624,7 +604,7 @@ eph_native() {
 # свежий токен служба пишет в env-файл под КЛЮЧ_ТОКЕНА перед каждым запуском. Использует CONTAINER, SOCK_ARGS, EPH_KV.
 eph_docker() {
   local forge=$1 img=$2 tkey=$3 envf=$RUNNER_DIR/.env pre; shift 3
-  log "$(_l "Одноразовый раннер: служба $EPH_UNIT запускает новый контейнер на каждое задание" "Ephemeral runner: service $EPH_UNIT starts a new container for each job")"
+  log "$(_t common.ephemeral_runner_service_starts "$EPH_UNIT")"
   pre="docker rm -f $(printf '%q' "$CONTAINER") >/dev/null 2>&1 || true
 t=\$(forge_reg_token $forge \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
 ( umask 077; printf '%s\\n' $(printf '%q ' "$@") \"$tkey=\$t\" > $(printf '%q' "$envf") )"
@@ -849,18 +829,18 @@ size_of() {
 }
 size_check() { [[ -f $RS_SIZES ]] && awk -F'\t' -v k="${1,,}" '$1 == k { print $6; exit }' "$RS_SIZES"; }
 size_where() { [[ -f $RS_SIZES ]] && awk -F'\t' -v k="${1,,}" '$1 == k { print $5; exit }' "$RS_SIZES"; }
-_mb() { local m=$1; if (( m >= 1024 )); then printf '%d.%d %s' $((m/1024)) $(( (m%1024)*10/1024 )) "$(_l ГБ GB)"; else printf '%d %s' "$m" "$(_l МБ MB)"; fi; }
+_mb() { local m=$1; if (( m >= 1024 )); then printf '%d.%d %s' $((m/1024)) $(( (m%1024)*10/1024 )) "$(_t common.gb)"; else printf '%d %s' "$m" "$(_t common.mb)"; fi; }
 SPACE_SHORT=0
 space_report() {
   local m need free st rc=0 res
   SPACE_SHORT=0
-  printf '%s%s%s\n' "$C_H" "$(_l 'Место на диске (оценка)' 'Disk space (estimate)')" "$C_0"
+  printf '%s%s%s\n' "$C_H" "$(_t common.disk_space_estimate)" "$C_0"
   for m in "${!SPACE_NEED[@]}"; do
     res=$(( ${SPACE_TOTAL[$m]:-0} * RS_RESERVE_PCT / 100 )); need=$(( SPACE_NEED[$m] + res )); free=${SPACE_FREE[$m]:-0}
-    if (( need > free )); then st="${C_R}$(_l 'НЕ ХВАТАЕТ' 'NOT ENOUGH') $(_mb $(( need - free )))${C_0}"; rc=1; SPACE_SHORT=1
+    if (( need > free )); then st="${C_R}$(_t common.not_enough) $(_mb $(( need - free )))${C_0}"; rc=1; SPACE_SHORT=1
     else st="${C_G}OK${C_0}"; fi
-    printf '  %s  %s %s (+%s%% %s %s) · %s %s · %s\n' "$(_pad "$m" 20)" "$(_l нужно need)" "$(_mb "${SPACE_NEED[$m]}")" "$RS_RESERVE_PCT" "$(_l запас reserve)" "$(_mb "$res")" "$(_l свободно free)" "$(_mb "$free")" "$st"
-    _ev msg "$(_l 'Место' 'Space') $m: $(_l нужно need) $(_mb "$need"), $(_l свободно free) $(_mb "$free")"
+    printf '  %s  %s %s (+%s%% %s %s) · %s %s · %s\n' "$(_pad "$m" 20)" "$(_t common.need)" "$(_mb "${SPACE_NEED[$m]}")" "$RS_RESERVE_PCT" "$(_t common.reserve)" "$(_mb "$res")" "$(_t common.free)" "$(_mb "$free")" "$st"
+    _ev msg "$(_t common.space) $m: $(_t common.need) $(_mb "$need"), $(_t common.free) $(_mb "$free")"
   done
   return $rc
 }
@@ -868,13 +848,13 @@ space_report() {
 # После remove с --purge: удалить каталог раннера, пустые родительские каталоги ~/git-runner/ИМЯ и запись в реестре.
 PURGE=0 LOCAL=0
 runner_purge() {
-  if (( ! PURGE )); then log "$(_l "Каталог $BASE_DIR оставлен (удалить вместе с ним: --purge)" "Directory $BASE_DIR kept (to delete it too: --purge)")"; return 0; fi
+  if (( ! PURGE )); then log "$(_t common.directory_kept_delete_too "$BASE_DIR")"; return 0; fi
   local home; home=$(user_home "$RUNNER_USER")
-  case $BASE_DIR in /|/home|/root|/opt|/usr|/usr/*|/etc|/etc/*|/var|"$home"|"") die "$(_l "Отказ удалять каталог $BASE_DIR" "Refusing to delete $BASE_DIR")" ;; esac
+  case $BASE_DIR in /|/home|/root|/opt|/usr|/usr/*|/etc|/etc/*|/var|"$home"|"") die "$(_t common.refusing_delete "$BASE_DIR")" ;; esac
   rm -rf -- "$BASE_DIR"
   [[ -n $home ]] && rmdir -- "$(dirname "$BASE_DIR")" "$home/git-runner" 2>/dev/null || true
   registry_del "$BASE_DIR"
-  log "$(_l "Каталог удалён" "Directory deleted"): $BASE_DIR"
+  log "$(_t common.directory_deleted): $BASE_DIR"
 }
 # Перед установкой раннера: хватит ли места под раннер и рабочий каталог (_work), в Docker-режиме — под образ.
 NO_SPACE_CHECK=0
@@ -882,7 +862,7 @@ runner_space_check() { # площадка
   space_add "$BASE_DIR" $(( $(size_of "runner-$1") + $(size_of runner-work) ))
   [[ ${MODE:-native} == docker ]] && space_add "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)" "$(size_of runner-docker)"
   space_report && return 0
-  (( NO_SPACE_CHECK )) && { warn "$(_l "Места может не хватить; проверка отключена (--no-space-check)" "There may not be enough space; the check is disabled (--no-space-check)")"; return 0; }
-  printf '%s[x]%s %s\n' "$C_R" "$C_0" "$(_l "Недостаточно места на диске для раннера. Освободите место или запустите с --no-space-check" "Not enough disk space for the runner. Free some space or run with --no-space-check")" >&2
-  _ev err "$(_l "Недостаточно места на диске" "Not enough disk space")"; exit 5
+  (( NO_SPACE_CHECK )) && { warn "$(_t common.there_may_not_enough)"; return 0; }
+  printf '%s[x]%s %s\n' "$C_R" "$C_0" "$(_t common.not_enough_disk_space)" >&2
+  _ev err "$(_t common.not_enough_disk_space_2)"; exit 5
 }
