@@ -30,4 +30,7 @@ command rm -f -- "$T/store/demo/src.tgz"
 fetch_pkg demo 1.0 "file:///nope/src.tgz" "$T/o5" >/dev/null 2>&1; chk 'офлайн, файла нет: код 1' "$?" 1
 fetch_pkg other 1.0 "file:///nope/x.tgz" "$T/o6" >/dev/null 2>&1; chk 'офлайн, нет хеша: код 1' "$?" 1
 chk 'папка по умолчанию' "$(STORE_DIR= SUDO_USER= store_root)" "$(user_home root)/.cache/runner-setup/packages"
+chk 'store_version: самая новая 1.x' "$(printf 'demo\t1.0\tdemo/a\th\t1\td\tu\ndemo\t1.10.2\tdemo/b\th\t1\td\tu\ndemo\t1.9.0\tdemo/c\th\t1\td\tu\n' > "$T/store/index.tsv"; store_version demo 1)" 1.10.2
+chk 'store_version: нет такой' "$(store_version demo 2)" ''
+chk 'store_version: точная' "$(store_version demo 1.9.0)" 1.9.0
 exit $fail

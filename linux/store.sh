@@ -18,6 +18,11 @@ store_sha() {
   local ix; ix=$(store_root)/index.tsv; [[ -f $ix ]] || return 0
   awk -F'\t' -v k="$1" -v f="$1/$2" '$1 == k && $3 == f { h = $4 } END { if (h != "") print h }' "$ix"
 }
+# store_version КЛЮЧ ПРЕФИКС → самая новая версия из index.tsv, начинающаяся с ПРЕФИКС (22 → 22.11.0), пусто если нет; без сети
+store_version() {
+  local ix; ix=$(store_root)/index.tsv; [[ -f $ix ]] || return 0
+  awk -F'\t' -v k="$1" -v p="$2" '$1 == k && ($2 == p || index($2, p ".") == 1) { print $2 }' "$ix" | sort -uV | tail -n 1
+}
 # fetch_pkg КЛЮЧ ВЕРСИЯ ССЫЛКА ФАЙЛ_НАЗНАЧЕНИЯ [SHA256]: из папки пакетов (хеш сверен) или из сети (хеш сверен), сохраняет по --save-packages.
 # Код 1 — файла нет и сеть недоступна/запрещена (сообщение уже выведено).
 fetch_pkg() {
