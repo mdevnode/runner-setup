@@ -5,6 +5,7 @@
 #                         [--gh] [--utils] [--llvm] [--gradle] [--pwsh] [--webdrivers] [--podman] [--packer] [--gcloud] [--ndk]
 #   (без флагов) базовый набор: git, git-lfs, curl, jq, сборочные инструменты, cmake, python3+pip+venv
 #   --full       всё перечисленное ниже
+#   --save-packages / --offline / --store ПАПКА  локальная папка скачанных архивов (uv, Node.js, Go), работа без интернета — см. linux/store.sh
 #   --accept-licenses  автоматически принимать условия лицензий сторонних компаний (Android SDK, Chrome, Edge, Miniconda,
 #                CodeQL, MongoDB, zypper). Без флага установка спрашивает на каждом таком шаге; без терминала —
 #                условия отклоняются, компонент пропускается. Строка «Лицензия …: принята/отклонена» печатается всегда.
@@ -77,6 +78,10 @@ while (( i < ${#ARGV[@]} )); do
     --scope-user=*) SCOPE_USER=${a#*=}; SCOPE=user; continue ;;
     --scope-user) SCOPE_USER=${ARGV[i]:-}; i=$((i+1)); SCOPE=user; continue ;;
     --estimate) ESTIMATE=1; continue ;;
+    --save-packages) KEEP_PKGS=1; continue ;;   # локальная папка пакетов (linux/store.sh)
+    --offline) OFFLINE=1; continue ;;
+    --store=*) STORE_DIR=${a#*=}; continue ;;
+    --store) STORE_DIR=${ARGV[i]:-}; i=$((i+1)); continue ;;
     --no-space-check) NO_SPACE_CHECK=1; continue ;;
     --estimate-extra) EST_EXTRA+=("${ARGV[i]:-}"); i=$((i+1)); continue ;;   # ПУТЬ:МБ — добавить к оценке (меню: раннер)
   esac
@@ -246,8 +251,7 @@ install_uv() {
   IFS=$'\t' read -r v u h < <(cat_download uv linux "$a") || true
   [[ -n $h ]] || { warn "uv: $(_t env.unsupported_architecture) $a"; return 1; }
   local t="uv-$a-unknown-linux-gnu"
-  run curl -fsSL -o "$TMPD/uv.tar.gz" "$u" || return 1
-  sha256_check "$TMPD/uv.tar.gz" "$h"
+  fetch_pkg uv "$v" "$u" "$TMPD/uv.tar.gz" "$h" || return 1
   tar -xzf "$TMPD/uv.tar.gz" -C "$TMPD"; install -m 0755 "$TMPD/$t/uv" "$TMPD/$t/uvx" $PREFIX/bin/; rm -rf "${TMPD:?}/$t" "${TMPD:?}/uv.tar.gz"
 }
 NODE_INDEX='[]'
@@ -257,8 +261,8 @@ node_resolve() { # 22 -> v22.x.y (последний выпуск major-верс
 node_fetch() { # node_fetch vX.Y.Z КАТАЛОГ — скачать, проверить SHA-256, распаковать
   local NA; case $ARCH_GH in x64) NA=x64 ;; arm64) NA=arm64 ;; *) NA=armv7l ;; esac
   local f="node-$1-linux-$NA.tar.xz"
-  run curl -fsSL -o "$TMPD/$f" "https://nodejs.org/dist/$1/$f" || return 1
-  sha256_check "$TMPD/$f" "$(sums_lookup "https://nodejs.org/dist/$1/SHASUMS256.txt" "$f")"
+  local sha=""; (( OFFLINE )) || sha=$(sums_lookup "https://nodejs.org/dist/$1/SHASUMS256.txt" "$f")
+  fetch_pkg node "${1#v}" "https://nodejs.org/dist/$1/$f" "$TMPD/$f" "$sha" || return 1
   mkdir -p "$2"; tar -xJ -C "$2" --strip-components=1 -f "$TMPD/$f"; rm -f "$TMPD/$f"
 }
 GO_JSON='[]'
@@ -267,8 +271,8 @@ go_resolve() { # 1.26 -> go1.26.x (последний патч; «1.26.3» — �
 }
 go_fetch() { # go_fetch go1.X.Y КАТАЛОГ (содержимое архивного каталога go/)
   local f="$1.linux-$ARCH_GO.tar.gz"
-  run curl -fsSL -o "$TMPD/$f" "https://go.dev/dl/$f" || return 1
-  sha256_check "$TMPD/$f" "$(jq -r --arg f "$f" '.[].files[]|select(.filename==$f)|.sha256' <<<"$GO_JSON" | head -n1)"
+  local sha=""; (( OFFLINE )) || sha=$(jq -r --arg f "$f" '.[].files[]|select(.filename==$f)|.sha256' <<<"$GO_JSON" | head -n1)
+  fetch_pkg go "${1#go}" "https://go.dev/dl/$f" "$TMPD/$f" "$sha" || return 1
   mkdir -p "$2"; tar -xz -C "$2" --strip-components=1 -f "$TMPD/$f"; rm -f "$TMPD/$f"
 }
 
