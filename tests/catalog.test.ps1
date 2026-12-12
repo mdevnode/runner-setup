@@ -105,4 +105,8 @@ $script:FailWinget = @(); $script:FailChoco = @(); $script:WingetFailed.Clear();
 Test-Eq -Name 'способ: разные item шага ставятся все по порядку' -Got (Get-Calls) -Want 'winget:Kubernetes.kind | winget:Kubernetes.minikube | winget:Kubernetes.kustomize'
 $script:Calls.Clear(); $script:FailWinget = @('Kubernetes.minikube'); Install-Catalog -Key 'Kind'
 Test-Eq -Name 'способ: запасной только у упавшего item' -Got (Get-Calls) -Want 'winget:Kubernetes.kind | winget:Kubernetes.minikube | warn:Kubernetes.minikube: способ winget не сработал, пробую запасной способ choco | choco:install minikube --yes --no-progress | manifest:pkg,minikube,choco | winget:Kubernetes.kustomize'
+# коды winget (winget-codes.tsv) дают те же числа, что раньше были в коде
+Test-Eq -Name 'winget: коды успеха' -Got ($script:WingetOkCodes -join ',') -Want '0,-1978335189,-1978335135,-1978334963'
+Test-Eq -Name 'winget: код перезагрузки' -Got ($script:WingetRebootCodes -join ',') -Want '-1978334967'
+Test-Eq -Name 'winget: код сертификата' -Got "$($script:WingetCertCode)" -Want '-1978335138'
 exit $script:Fail
