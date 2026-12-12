@@ -25,3 +25,13 @@ cat_load_versions() {
     VER_DEF[$k]=$md; VER_PREF[$k]=$pf; VER_LIST[$k]=$ll
   done < <(cat_rows versions.tsv)
 }
+# cat_load_stacks ОС (linux|windows): заполняет STACK_KEYS (порядок строк), STACK_LABEL и STACK_GROUP (ключ → группа) из stacks.tsv.
+# Ассоциативные массивы вызывающий объявляет заранее. Подписи с «@» — ключи lang/*.lang, переводит вызывающий.
+cat_load_stacks() {
+  local os=$1 o k g l
+  STACK_KEYS=()
+  while IFS=$'\t' read -r o k g l; do
+    [[ $o == "$os" ]] || continue
+    STACK_KEYS+=("$k"); STACK_LABEL[$k]=$l; STACK_GROUP[$k]=$g
+  done < <(cat_rows stacks.tsv)
+}
