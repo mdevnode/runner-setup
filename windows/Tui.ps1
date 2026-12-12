@@ -46,7 +46,7 @@ function Get-TuiSize {
     $script:TW = [Math]::Min($w - 1, 110)   # последний столбец и строку не трогаем: иначе консоль прокрутит окно
     $script:TH = $h - 1
     $script:IW = $script:TW - 4             # ширина содержимого внутри «│ … │»
-    $script:BH = $script:TH - 8             # высота области содержимого
+    $script:BH = $script:TH - 9             # высота области содержимого (внизу две строки подсказок клавиш)
 }
 # Можно ли включить TUI: иначе меню работает в прежнем режиме «вопрос — ответ»
 function Test-TuiAvailable {
@@ -143,7 +143,7 @@ function Show-TuiFrame {
     $lines.Add((Format-TuiRow ''))
     for ($i = 0; $i -lt $script:BH; $i++) { $l = ''; if ($i -lt $script:Body.Count) { $l = $script:Body[$i] }; $lines.Add((Format-TuiRow $l)) }
     $lines.Add((Cl 'F' "├$hr┤"))
-    $lines.Add((Format-TuiRow (Cl 'D' (Get-Fit $script:TuiFoot $script:IW))))
+    foreach ($f in (Get-Fit2 $script:TuiFoot $script:IW)) { $lines.Add((Format-TuiRow (Cl 'D' $f))) }
     $lines.Add((Cl 'F' "└$hr┘"))
     for ($r = 0; $r -lt $lines.Count; $r++) { Write-TuiLine ($top + $r) $lines[$r] }
     if ($script:CurRow -ge 0) {

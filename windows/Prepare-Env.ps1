@@ -121,7 +121,11 @@ if ($Scope -eq 'User') {
     $sid = try { Get-UserSid $ScopeUser } catch { $null }
     $prof = if ($isMe) { $env:USERPROFILE } elseif ($sid) { Get-UserProfileDir $sid } else { $null }
     if (-not $prof -and $Estimate) { $prof = Join-Path -Path "$env:SystemDrive\Users" -ChildPath $ScopeUser.Split('\')[-1] }   # пользователь будет создан меню
-    if (-not $prof) { throw "$(L 'Профиль пользователя не найден (пользователь должен хотя бы раз войти в систему)' 'User profile not found (the user must have signed in at least once)'): $ScopeUser" }
+    if (-not $prof -and $sid) {   # учётная запись раннера ещё ни разу не входила: создать её профиль
+        $prof = New-UserProfile $sid $ScopeUser
+        Write-Step "$(L 'Создан профиль пользователя' 'User profile created') ${ScopeUser}: $prof"
+    }
+    if (-not $prof) { throw "$(L 'Пользователь или его профиль не найден' 'User or user profile not found'): $ScopeUser" }
     $script:ScopeTarget = if ($isMe) { 'User' } else { $sid }
     $script:ToolRoot = Join-Path -Path $prof -ChildPath 'runner-tools'
     $env:AGENT_TOOLSDIRECTORY = Join-Path -Path $prof -ChildPath 'hostedtoolcache\windows'
