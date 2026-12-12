@@ -191,3 +191,50 @@ function Save-PackageToStore([string]$Installer, [string]$Id) {
         Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue
     }
 }
+
+# Самая новая версия пакета из index.tsv: $Prefix или $Prefix.* (офлайн-замена индексов nodejs.org и go.dev); '' — нет
+function Resolve-StoreVersion([string]$Installer, [string]$Id, [string]$Prefix) {
+    $best = ''; $bestKey = $null
+    foreach ($r in (Get-StoreIndexRows)) {
+        if ($r.Count -lt 7 -or $r[0] -ne $Installer -or $r[1] -cne $Id) { continue }
+        $v = $r[2]
+        if ($v -ne $Prefix -and -not $v.StartsWith("$Prefix.")) { continue }
+        $k = [version]($v -replace '^(\d+(?:\.\d+){0,3}).*$', '$1' -replace '^(\d+)$', '$1.0')
+        if ($null -eq $bestKey -or $k -gt $bestKey) { $best = $v; $bestKey = $k }
+    }
+    return $best
+}
+# Архив (zip Node.js, Go) из папки: путь к файлу с проверенным хешем или '' (сообщение выведено)
+function Get-ArchiveFromStore([string]$Id, [string]$Version) {
+    $root = Get-StoreRoot
+    foreach ($r in (Get-StoreIndexRows)) {
+        if ($r.Count -lt 7 -or $r[0] -ne 'archive' -or $r[1] -cne $Id -or $r[2] -ne $Version) { continue }
+        $p = Join-Path -Path $root -ChildPath ($r[3] -replace '/', '\')
+        if (-not (Test-Path -LiteralPath $p)) { Write-Warn (T env.offline_missing "$Id $Version" $root); return '' }
+        if ((Get-FileSha256 -Path $p) -ne $r[4].ToLowerInvariant()) { Write-Warn (T env.store_bad_hash $p); return '' }
+        return $p
+    }
+    Write-Warn (T env.offline_missing "$Id $Version" $root)
+    return ''
+}
+# Сохранить скачанный и проверенный архив в папку (только с -SavePackages)
+function Save-ArchiveToStore([string]$Id, [string]$Version, [string]$Zip) {
+    if (-not $script:SavePkgs) { return }
+    $dest = Join-Path -Path (Get-StoreRoot) -ChildPath "archive\$Id\$Version"
+    New-Item -ItemType Directory -Path $dest -Force | Out-Null
+    Copy-Item -LiteralPath $Zip -Destination $dest -Force
+    Add-StoreIndex -Installer 'archive' -Id $Id -Version $Version -Files @((Join-Path -Path $dest -ChildPath (Split-Path -Path $Zip -Leaf)))
+    Write-Step (T env.store_saved "$dest")
+}
+# Удалить из кэша инструментов старые патчи линии ($Line: 22 → 22.*, 1.26 → 1.26.*), кроме новой версии; зовётся только после успешной установки новой
+function Remove-OldPatches([string]$Cache, [string]$Tool, [string]$New, [string]$Line) {
+    $td = Join-Path -Path $Cache -ChildPath $Tool
+    if (-not (Test-Path -LiteralPath $td)) { return }
+    foreach ($d in @(Get-ChildItem -LiteralPath $td -Directory)) {
+        $v = $d.Name
+        if ($v -eq $New -or ($v -ne $Line -and -not $v.StartsWith("$Line."))) { continue }
+        if (-not (@(Get-ChildItem -LiteralPath $d.FullName -Filter '*.complete' -File -ErrorAction SilentlyContinue).Count)) { continue }
+        Remove-Item -LiteralPath $d.FullName -Recurse -Force
+        Write-Step (T env.patch_removed $Tool $v $New)
+    }
+}

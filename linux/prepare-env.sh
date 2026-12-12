@@ -317,7 +317,7 @@ if section NODE "Node.js $([[ -n ${VERS[node]:-} ]] && vtitle node || echo LTS)"
     for v in $(vlist node); do
       NV=$(node_resolve "$v"); [[ -n $NV ]] || { warn "Node.js $v: $(_t env.version_not_found_nodejs)"; continue; }
       tc_has node "${NV#v}" && { log "Node.js $NV: $(_t env.already_tool_cache)"; continue; }
-      rm -rf "$TMPD/node-x"; node_fetch "$NV" "$TMPD/node-x" && tc_put node "${NV#v}" "$TMPD/node-x" || warn "Node.js $NV $(_t env.failed_install)"
+      rm -rf "$TMPD/node-x"; node_fetch "$NV" "$TMPD/node-x" && tc_put node "${NV#v}" "$TMPD/node-x" && { [[ $v == *.* ]] || tc_prune node "${NV#v}" "$v"; } || warn "Node.js $NV $(_t env.failed_install)"
     done
     # версия по умолчанию — в $PREFIX (как раньше), если там другая major-версия или Node нет
     NV=$(node_resolve "${DEFV[node]}")
@@ -340,7 +340,7 @@ if section GO "Go ${VERS[go]:+$(vtitle go)}"; then
     for v in $(vlist go); do
       GV=$(go_resolve "$v"); [[ -n $GV ]] || { warn "Go $v: $(_t env.version_not_found_go)"; continue; }
       tc_has go "${GV#go}" && { log "Go $GV: $(_t env.already_tool_cache)"; continue; }
-      rm -rf "$TMPD/go-x"; go_fetch "$GV" "$TMPD/go-x" && tc_put go "${GV#go}" "$TMPD/go-x" || warn "Go $GV $(_t env.failed_install)"
+      rm -rf "$TMPD/go-x"; go_fetch "$GV" "$TMPD/go-x" && tc_put go "${GV#go}" "$TMPD/go-x" && { [[ $v == *.*.* ]] || tc_prune go "${GV#go}" "$v"; } || warn "Go $GV $(_t env.failed_install)"
     done
     GV=$(go_resolve "${DEFV[go]}")
     if [[ -n $GV && $($PREFIX/go/bin/go env GOVERSION 2>/dev/null) != "$GV" ]]; then

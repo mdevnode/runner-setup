@@ -33,4 +33,16 @@ chk 'папка по умолчанию' "$(STORE_DIR= SUDO_USER= store_root)" "
 chk 'store_version: самая новая 1.x' "$(printf 'demo\t1.0\tdemo/a\th\t1\td\tu\ndemo\t1.10.2\tdemo/b\th\t1\td\tu\ndemo\t1.9.0\tdemo/c\th\t1\td\tu\n' > "$T/store/index.tsv"; store_version demo 1)" 1.10.2
 chk 'store_version: нет такой' "$(store_version demo 2)" ''
 chk 'store_version: точная' "$(store_version demo 1.9.0)" 1.9.0
+
+# офлайн-версия по индексу и удаление старых патчей
+STORE_DIR="$T/store2"; mkdir -p "$STORE_DIR"
+printf 'node\t22.1.0\tnode/a\tx\t1\td\tu\nnode\t22.10.2\tnode/b\ty\t1\td\tu\nnode\t24.0.0\tnode/c\tz\t1\td\tu\ngo\t1.26.3\tgo/a\tx\t1\td\tu\ngo\t1.26\tgo/b\tx\t1\td\tu\n' > "$STORE_DIR/index.tsv"
+chk 'store_version: новейший патч major' "$(store_version node 22)" 22.10.2
+chk 'store_version: нет такой major' "$(store_version node 20)" ""
+chk 'store_version: линия Go' "$(store_version go 1.26)" 1.26.3
+chk 'store_version: точная версия' "$(store_version go 1.26.3)" 1.26.3
+TOOLCACHE="$T/tc"; TCA=x64
+for v in 22.1.0 22.3.4 24.0.0 220.1.0; do mkdir -p "$TOOLCACHE/node/$v/$TCA"; touch "$TOOLCACHE/node/$v/$TCA.complete"; done
+tc_prune node 22.10.2 22 >/dev/null 2>&1
+chk 'tc_prune: старые патчи линии удалены' "$(ls "$TOOLCACHE/node" | tr '\n' ' ')" '220.1.0 24.0.0 '
 exit $fail

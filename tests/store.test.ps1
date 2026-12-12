@@ -1,4 +1,4 @@
-# Проверка без сети и без прав администратора: локальная папка пакетов Windows (windows\Store.ps1): индекс с меткой способа, хеши,
+﻿# Проверка без сети и без прав администратора: локальная папка пакетов Windows (windows\Store.ps1): индекс с меткой способа, хеши,
 # разбор манифеста winget, команда тихой установки из файла. Сами winget/choco/scoop здесь не запускаются (нет Windows).
 # Запуск: pwsh -NoProfile -File tests/store.test.ps1
 $ErrorActionPreference = 'Stop'
@@ -45,5 +45,20 @@ try {
     Test-Eq -Name 'zip: из файла не ставится' -Got ([string]($null -eq (Get-FileInstallCommand -File 'a.zip' -Type 'zip' -Silent ''))) -Want 'True'
     [System.IO.File]::WriteAllText($exe, 'broken')
     Test-Eq -Name 'плохой хеш: файлов нет' -Got (@(Get-StoreFiles -Installer 'winget' -Id 'Demo.App').Count) -Want '0'
+    # архивы, версии офлайн и старые патчи
+    $z = Join-Path -Path $T -ChildPath 'node-v22.10.2.zip'; [System.IO.File]::WriteAllText($z, 'zipdata')
+    $script:SavePkgs = $true
+    Save-ArchiveToStore -Id 'node' -Version '22.10.2' -Zip $z
+    Save-ArchiveToStore -Id 'node' -Version '22.9.0' -Zip $z
+    Save-ArchiveToStore -Id 'node' -Version '24.0.0' -Zip $z
+    Test-Eq -Name 'resolve: новейший патч major (сравнение чисел, не строк)' -Got (Resolve-StoreVersion -Installer 'archive' -Id 'node' -Prefix '22') -Want '22.10.2'
+    Test-Eq -Name 'resolve: нет такой major' -Got (Resolve-StoreVersion -Installer 'archive' -Id 'node' -Prefix '20') -Want ''
+    Test-Eq -Name 'resolve: 2 не совпадает с 22' -Got (Resolve-StoreVersion -Installer 'archive' -Id 'node' -Prefix '2') -Want ''
+    Test-Eq -Name 'архив из папки' -Got ([string]((Get-ArchiveFromStore -Id 'node' -Version '22.10.2') -like '*archive*node*22.10.2*node-v22.10.2.zip')) -Want 'True'
+    Test-Eq -Name 'архива нет: пусто' -Got (Get-ArchiveFromStore -Id 'node' -Version '9.9.9') -Want ''
+    $tc = Join-Path -Path $T -ChildPath 'tc'
+    foreach ($v in '22.1.0', '22.10.2', '220.1.0', '24.0.0') { $d = Join-Path -Path (Join-Path -Path $tc -ChildPath 'node') -ChildPath $v; New-Item -ItemType Directory -Path $d -Force | Out-Null; [System.IO.File]::WriteAllText((Join-Path -Path $d -ChildPath 'x64.complete'), '') }
+    Remove-OldPatches -Cache $tc -Tool 'node' -New '22.10.2' -Line '22'
+    Test-Eq -Name 'старые патчи линии удалены' -Got ((Get-ChildItem -LiteralPath (Join-Path -Path $tc -ChildPath 'node') -Directory | ForEach-Object -Process { $_.Name } | Sort-Object) -join ' ') -Want '22.10.2 220.1.0 24.0.0'
 } finally { Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue }
 exit $script:Fail
