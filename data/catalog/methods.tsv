@@ -3,104 +3,144 @@
 # Поля разделены табуляцией; пустые строки и строки с # пропускаются; «-» — пусто. Порядок строк — порядок установки.
 # os       windows | linux
 # key      шаг prepare-env: Section 'КЛЮЧ' в Prepare-Env.ps1 (Install-Catalog) или section КЛЮЧ в prepare-env.sh (pkg_catalog); регистр как там
-# method   Windows: winget (дальше: choco, scoop, archive …); Linux: apt | dnf (dnf и yum) | zypper | pacman | other (менеджер не распознан)
+# method   Windows: winget | choco | scoop (дальше: archive …); Linux: apt | dnf (dnf и yum) | zypper | pacman | other (менеджер не распознан)
 # id       id пакета winget; для Linux — пакеты через пробел (одним вызовом pkg_install)
 # args     аргументы установщика (--override), «-» — без них
 # flags    agree — условия пакета уже приняты шагом (--accept-package-agreements), «-» — нет
-# os	key	method	id	args	flags
-windows	Java	winget	EclipseAdoptium.Temurin.17.JDK	-	-
-windows	Java	winget	Apache.Maven	-	-
-windows	Cloud	winget	Kubernetes.kubectl	-	-
-windows	Cloud	winget	Helm.Helm	-	-
-windows	Gh	winget	GitHub.cli	-	-
-windows	Utils	winget	MikeFarah.yq	-	-
-windows	Utils	winget	koalaman.shellcheck	-	-
-windows	Utils	winget	Meta.Zstandard	-	-
-windows	Utils	winget	aria2.aria2	-	-
-windows	Utils	winget	ShiningLight.OpenSSL.Light	-	-
-windows	Utils	winget	SWIG.SWIG	-	-
-windows	Utils	winget	Microsoft.NuGet	-	-
-windows	Llvm	winget	LLVM.LLVM	-	-
-windows	Podman	winget	RedHat.Podman	-	-
-windows	Packer	winget	Hashicorp.Packer	-	-
-windows	Gcloud	winget	Google.CloudSDK	-	-
-windows	Ruby	winget	RubyInstallerTeam.RubyWithDevKit.3.3	-	-
-windows	Php	winget	PHP.PHP.8.3	-	-
-windows	Php	winget	Composer.Composer	-	-
-windows	Terraform	winget	Hashicorp.Terraform	-	-
-windows	Aws	winget	Amazon.AWSCLI	-	-
-windows	Azure	winget	Microsoft.AzureCLI	-	-
-windows	Chrome	winget	Google.Chrome	-	-
-windows	Firefox	winget	Mozilla.Firefox	-	-
-windows	Swift	winget	Swift.Toolchain	-	-
-windows	Bazel	winget	Bazel.Bazelisk	-	-
-windows	Julia	winget	Julialang.Julia	-	-
-windows	R	winget	RProject.R	-	-
-windows	Perl	winget	StrawberryPerl.StrawberryPerl	-	-
-windows	Miniconda	winget	Anaconda.Miniconda3	-	-
-windows	Bicep	winget	Microsoft.Bicep	-	-
-windows	Azcopy	winget	Microsoft.Azure.AZCopy.10	-	-
-windows	Sam	winget	Amazon.SAM-CLI	-	-
-windows	Sam	winget	Amazon.SessionManagerPlugin	-	-
-windows	Kind	winget	Kubernetes.kind	-	-
-windows	Kind	winget	Kubernetes.minikube	-	-
-windows	Kind	winget	Kubernetes.kustomize	-	-
-windows	Pulumi	winget	Pulumi.Pulumi	-	-
-windows	Edge	winget	Microsoft.Edge	-	-
-windows	Imagemagick	winget	ImageMagick.ImageMagick	-	-
-windows	Winappdriver	winget	Microsoft.WinAppDriver	-	-
-windows	Nvm	winget	CoreyButler.NVMforWindows	-	-
-windows	Security	winget	AquaSecurity.Trivy	-	-
-windows	Security	winget	Anchore.Grype	-	-
-windows	Security	winget	Anchore.Syft	-	-
-windows	Security	winget	Sigstore.Cosign	-	-
-windows	Security	winget	Hadolint.Hadolint	-	-
-windows	Security	winget	Gitleaks.Gitleaks	-	-
-windows	K8stools	winget	Derailed.k9s	-	-
-windows	K8stools	winget	Argoproj.ArgoCD	-	-
-windows	K8stools	winget	FluxCD.Flux	-	-
-windows	K8stools	winget	GoogleContainerTools.Skaffold	-	-
-windows	Golangci	winget	GolangCI.golangci-lint	-	-
-windows	Webtools	winget	pnpm.pnpm	-	-
-windows	Webtools	winget	DenoLand.Deno	-	-
-windows	Webtools	winget	Oven-sh.Bun	-	-
-windows	Zig	winget	zig.zig	-	-
-windows	Docs	winget	JohnMacFarlane.Pandoc	-	-
-windows	Docs	winget	Graphviz.Graphviz	-	-
-windows	Docs	winget	DimitriVanHeesch.Doxygen	-	-
-windows	Latex	winget	MiKTeX.MiKTeX	-	-
-windows	Windowssdk	winget	Microsoft.WindowsSDK.10.0.26100	-	-
-windows	Cosmosdb	winget	Microsoft.Azure.CosmosEmulator	-	-
-linux	BASE	apt	ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz-utils rsync openssh-client build-essential make cmake ninja-build pkg-config libssl-dev python3 python3-pip python3-venv	-	-
-linux	BASE	dnf	ca-certificates curl wget gnupg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients gcc gcc-c++ make cmake ninja-build pkgconf-pkg-config openssl-devel python3 python3-pip	-	-
-linux	BASE	zypper	ca-certificates curl wget gpg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients gcc gcc-c++ make cmake ninja pkg-config libopenssl-devel python3 python3-pip	-	-
-linux	BASE	pacman	ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz rsync openssh base-devel cmake ninja pkgconf openssl python python-pip	-	-
-linux	BASE	other	ca-certificates curl wget git jq zip unzip tar gzip make gcc python3	-	-
-linux	RUBY	apt	ruby-full	-	-
-linux	RUBY	dnf	ruby ruby-devel	-	-
-linux	RUBY	zypper	ruby ruby-devel	-	-
-linux	RUBY	pacman	ruby	-	-
-linux	PHP	apt	php-cli php-mbstring php-xml php-curl php-zip	-	-
-linux	PHP	dnf	php-cli php-mbstring php-xml php-zip	-	-
-linux	PHP	zypper	php-cli php-mbstring php-xml php-zip	-	-
-linux	PHP	pacman	php	-	-
-linux	r	apt	r-base r-base-dev	-	-
-linux	r	dnf	R	-	-
-linux	r	zypper	R-base	-	-
-linux	r	pacman	r	-	-
-linux	fortran	apt	gfortran	-	-
-linux	fortran	dnf	gcc-gfortran	-	-
-linux	fortran	zypper	gcc-gfortran	-	-
-linux	fortran	pacman	gcc-fortran	-	-
-linux	lua	apt	lua5.4 luarocks	-	-
-linux	lua	dnf	lua luarocks	-	-
-linux	lua	zypper	lua luarocks	-	-
-linux	lua	pacman	lua luarocks	-	-
-linux	erlang	apt	erlang elixir	-	-
-linux	erlang	dnf	erlang elixir	-	-
-linux	erlang	zypper	erlang elixir	-	-
-linux	erlang	pacman	erlang elixir	-	-
-linux	ocaml	apt	ocaml opam	-	-
-linux	ocaml	dnf	ocaml opam	-	-
-linux	ocaml	zypper	ocaml opam	-	-
-linux	ocaml	pacman	ocaml opam	-	-
+# item     что устанавливается (id основной строки): строки с одним item — способы установки одного и того же, порядок строк = приоритет;
+#          если способ не сработал, скрипт сам пробует следующий (запасной) и пишет об этом в сводку и журнал; разные item шага ставятся все.
+#          Linux: pkgs (пакеты шага ставятся одним вызовом менеджера хоста)
+# Запасные id choco (шаг 4) записаны по общеизвестным именам пакетов Chocolatey и не сверялись с живым репозиторием: неверный id
+# проявится только после ошибки основного способа и попадёт в журнал.
+# os	key	method	id	args	flags	item
+windows	Java	winget	EclipseAdoptium.Temurin.17.JDK	-	-	EclipseAdoptium.Temurin.17.JDK
+windows	Java	winget	Apache.Maven	-	-	Apache.Maven
+windows	Java	choco	maven	-	-	Apache.Maven
+windows	Cloud	winget	Kubernetes.kubectl	-	-	Kubernetes.kubectl
+windows	Cloud	choco	kubernetes-cli	-	-	Kubernetes.kubectl
+windows	Cloud	winget	Helm.Helm	-	-	Helm.Helm
+windows	Cloud	choco	kubernetes-helm	-	-	Helm.Helm
+windows	Gh	winget	GitHub.cli	-	-	GitHub.cli
+windows	Gh	choco	gh	-	-	GitHub.cli
+windows	Utils	winget	MikeFarah.yq	-	-	MikeFarah.yq
+windows	Utils	choco	yq	-	-	MikeFarah.yq
+windows	Utils	winget	koalaman.shellcheck	-	-	koalaman.shellcheck
+windows	Utils	choco	shellcheck	-	-	koalaman.shellcheck
+windows	Utils	winget	Meta.Zstandard	-	-	Meta.Zstandard
+windows	Utils	winget	aria2.aria2	-	-	aria2.aria2
+windows	Utils	choco	aria2	-	-	aria2.aria2
+windows	Utils	winget	ShiningLight.OpenSSL.Light	-	-	ShiningLight.OpenSSL.Light
+windows	Utils	winget	SWIG.SWIG	-	-	SWIG.SWIG
+windows	Utils	winget	Microsoft.NuGet	-	-	Microsoft.NuGet
+windows	Llvm	winget	LLVM.LLVM	-	-	LLVM.LLVM
+windows	Llvm	choco	llvm	-	-	LLVM.LLVM
+windows	Podman	winget	RedHat.Podman	-	-	RedHat.Podman
+windows	Packer	winget	Hashicorp.Packer	-	-	Hashicorp.Packer
+windows	Packer	choco	packer	-	-	Hashicorp.Packer
+windows	Gcloud	winget	Google.CloudSDK	-	-	Google.CloudSDK
+windows	Ruby	winget	RubyInstallerTeam.RubyWithDevKit.3.3	-	-	RubyInstallerTeam.RubyWithDevKit.3.3
+windows	Php	winget	PHP.PHP.8.3	-	-	PHP.PHP.8.3
+windows	Php	winget	Composer.Composer	-	-	Composer.Composer
+windows	Php	choco	composer	-	-	Composer.Composer
+windows	Terraform	winget	Hashicorp.Terraform	-	-	Hashicorp.Terraform
+windows	Terraform	choco	terraform	-	-	Hashicorp.Terraform
+windows	Aws	winget	Amazon.AWSCLI	-	-	Amazon.AWSCLI
+windows	Aws	choco	awscli	-	-	Amazon.AWSCLI
+windows	Azure	winget	Microsoft.AzureCLI	-	-	Microsoft.AzureCLI
+windows	Azure	choco	azure-cli	-	-	Microsoft.AzureCLI
+windows	Chrome	winget	Google.Chrome	-	-	Google.Chrome
+windows	Chrome	choco	googlechrome	-	-	Google.Chrome
+windows	Firefox	winget	Mozilla.Firefox	-	-	Mozilla.Firefox
+windows	Firefox	choco	firefox	-	-	Mozilla.Firefox
+windows	Swift	winget	Swift.Toolchain	-	-	Swift.Toolchain
+windows	Bazel	winget	Bazel.Bazelisk	-	-	Bazel.Bazelisk
+windows	Julia	winget	Julialang.Julia	-	-	Julialang.Julia
+windows	Julia	choco	julia	-	-	Julialang.Julia
+windows	R	winget	RProject.R	-	-	RProject.R
+windows	Perl	winget	StrawberryPerl.StrawberryPerl	-	-	StrawberryPerl.StrawberryPerl
+windows	Perl	choco	strawberryperl	-	-	StrawberryPerl.StrawberryPerl
+windows	Miniconda	winget	Anaconda.Miniconda3	-	-	Anaconda.Miniconda3
+windows	Miniconda	choco	miniconda3	-	-	Anaconda.Miniconda3
+windows	Bicep	winget	Microsoft.Bicep	-	-	Microsoft.Bicep
+windows	Azcopy	winget	Microsoft.Azure.AZCopy.10	-	-	Microsoft.Azure.AZCopy.10
+windows	Sam	winget	Amazon.SAM-CLI	-	-	Amazon.SAM-CLI
+windows	Sam	winget	Amazon.SessionManagerPlugin	-	-	Amazon.SessionManagerPlugin
+windows	Kind	winget	Kubernetes.kind	-	-	Kubernetes.kind
+windows	Kind	choco	kind	-	-	Kubernetes.kind
+windows	Kind	winget	Kubernetes.minikube	-	-	Kubernetes.minikube
+windows	Kind	choco	minikube	-	-	Kubernetes.minikube
+windows	Kind	winget	Kubernetes.kustomize	-	-	Kubernetes.kustomize
+windows	Kind	choco	kustomize	-	-	Kubernetes.kustomize
+windows	Pulumi	winget	Pulumi.Pulumi	-	-	Pulumi.Pulumi
+windows	Pulumi	choco	pulumi	-	-	Pulumi.Pulumi
+windows	Edge	winget	Microsoft.Edge	-	-	Microsoft.Edge
+windows	Imagemagick	winget	ImageMagick.ImageMagick	-	-	ImageMagick.ImageMagick
+windows	Imagemagick	choco	imagemagick	-	-	ImageMagick.ImageMagick
+windows	Winappdriver	winget	Microsoft.WinAppDriver	-	-	Microsoft.WinAppDriver
+windows	Nvm	winget	CoreyButler.NVMforWindows	-	-	CoreyButler.NVMforWindows
+windows	Security	winget	AquaSecurity.Trivy	-	-	AquaSecurity.Trivy
+windows	Security	choco	trivy	-	-	AquaSecurity.Trivy
+windows	Security	winget	Anchore.Grype	-	-	Anchore.Grype
+windows	Security	winget	Anchore.Syft	-	-	Anchore.Syft
+windows	Security	winget	Sigstore.Cosign	-	-	Sigstore.Cosign
+windows	Security	winget	Hadolint.Hadolint	-	-	Hadolint.Hadolint
+windows	Security	choco	hadolint	-	-	Hadolint.Hadolint
+windows	Security	winget	Gitleaks.Gitleaks	-	-	Gitleaks.Gitleaks
+windows	Security	choco	gitleaks	-	-	Gitleaks.Gitleaks
+windows	K8stools	winget	Derailed.k9s	-	-	Derailed.k9s
+windows	K8stools	choco	k9s	-	-	Derailed.k9s
+windows	K8stools	winget	Argoproj.ArgoCD	-	-	Argoproj.ArgoCD
+windows	K8stools	winget	FluxCD.Flux	-	-	FluxCD.Flux
+windows	K8stools	winget	GoogleContainerTools.Skaffold	-	-	GoogleContainerTools.Skaffold
+windows	Golangci	winget	GolangCI.golangci-lint	-	-	GolangCI.golangci-lint
+windows	Golangci	choco	golangci-lint	-	-	GolangCI.golangci-lint
+windows	Webtools	winget	pnpm.pnpm	-	-	pnpm.pnpm
+windows	Webtools	choco	pnpm	-	-	pnpm.pnpm
+windows	Webtools	winget	DenoLand.Deno	-	-	DenoLand.Deno
+windows	Webtools	choco	deno	-	-	DenoLand.Deno
+windows	Webtools	winget	Oven-sh.Bun	-	-	Oven-sh.Bun
+windows	Webtools	choco	bun	-	-	Oven-sh.Bun
+windows	Zig	winget	zig.zig	-	-	zig.zig
+windows	Zig	choco	zig	-	-	zig.zig
+windows	Docs	winget	JohnMacFarlane.Pandoc	-	-	JohnMacFarlane.Pandoc
+windows	Docs	choco	pandoc	-	-	JohnMacFarlane.Pandoc
+windows	Docs	winget	Graphviz.Graphviz	-	-	Graphviz.Graphviz
+windows	Docs	choco	graphviz	-	-	Graphviz.Graphviz
+windows	Docs	winget	DimitriVanHeesch.Doxygen	-	-	DimitriVanHeesch.Doxygen
+windows	Latex	winget	MiKTeX.MiKTeX	-	-	MiKTeX.MiKTeX
+windows	Latex	choco	miktex	-	-	MiKTeX.MiKTeX
+windows	Windowssdk	winget	Microsoft.WindowsSDK.10.0.26100	-	-	Microsoft.WindowsSDK.10.0.26100
+windows	Cosmosdb	winget	Microsoft.Azure.CosmosEmulator	-	-	Microsoft.Azure.CosmosEmulator
+linux	BASE	apt	ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz-utils rsync openssh-client build-essential make cmake ninja-build pkg-config libssl-dev python3 python3-pip python3-venv	-	-	pkgs
+linux	BASE	dnf	ca-certificates curl wget gnupg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients gcc gcc-c++ make cmake ninja-build pkgconf-pkg-config openssl-devel python3 python3-pip	-	-	pkgs
+linux	BASE	zypper	ca-certificates curl wget gpg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients gcc gcc-c++ make cmake ninja pkg-config libopenssl-devel python3 python3-pip	-	-	pkgs
+linux	BASE	pacman	ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz rsync openssh base-devel cmake ninja pkgconf openssl python python-pip	-	-	pkgs
+linux	BASE	other	ca-certificates curl wget git jq zip unzip tar gzip make gcc python3	-	-	pkgs
+linux	RUBY	apt	ruby-full	-	-	pkgs
+linux	RUBY	dnf	ruby ruby-devel	-	-	pkgs
+linux	RUBY	zypper	ruby ruby-devel	-	-	pkgs
+linux	RUBY	pacman	ruby	-	-	pkgs
+linux	PHP	apt	php-cli php-mbstring php-xml php-curl php-zip	-	-	pkgs
+linux	PHP	dnf	php-cli php-mbstring php-xml php-zip	-	-	pkgs
+linux	PHP	zypper	php-cli php-mbstring php-xml php-zip	-	-	pkgs
+linux	PHP	pacman	php	-	-	pkgs
+linux	r	apt	r-base r-base-dev	-	-	pkgs
+linux	r	dnf	R	-	-	pkgs
+linux	r	zypper	R-base	-	-	pkgs
+linux	r	pacman	r	-	-	pkgs
+linux	fortran	apt	gfortran	-	-	pkgs
+linux	fortran	dnf	gcc-gfortran	-	-	pkgs
+linux	fortran	zypper	gcc-gfortran	-	-	pkgs
+linux	fortran	pacman	gcc-fortran	-	-	pkgs
+linux	lua	apt	lua5.4 luarocks	-	-	pkgs
+linux	lua	dnf	lua luarocks	-	-	pkgs
+linux	lua	zypper	lua luarocks	-	-	pkgs
+linux	lua	pacman	lua luarocks	-	-	pkgs
+linux	erlang	apt	erlang elixir	-	-	pkgs
+linux	erlang	dnf	erlang elixir	-	-	pkgs
+linux	erlang	zypper	erlang elixir	-	-	pkgs
+linux	erlang	pacman	erlang elixir	-	-	pkgs
+linux	ocaml	apt	ocaml opam	-	-	pkgs
+linux	ocaml	dnf	ocaml opam	-	-	pkgs
+linux	ocaml	zypper	ocaml opam	-	-	pkgs
+linux	ocaml	pacman	ocaml opam	-	-	pkgs
