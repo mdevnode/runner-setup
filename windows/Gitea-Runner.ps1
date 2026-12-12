@@ -2,7 +2,7 @@
 .SYNOPSIS  Gitea / Forgejo Actions runner (act_runner) на Windows: нативно (задача планировщика) или в Docker-контейнере.
 .EXAMPLE
   .\Gitea-Runner.ps1 -Action Install (-Repo ССЫЛКА|owner/repo | -Url https://gitea.example.com) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "a,b"] [-Ephemeral] [-DockerSocket]
+        [-Dir PATH | -Folder NAME] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "a,b"] [-Ephemeral] [-DockerSocket]
   .\Gitea-Runner.ps1 -Action Remove [-Purge] [-Local] [-Dir PATH | -Folder NAME]
 .NOTES
   -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
@@ -10,7 +10,10 @@
   -Repo: ссылка или owner/repo; из неё — сервер, имя и папка ~\git-runner\<owner-repo>\gitea (регистрация — на репозиторий).
   Токен: -Token или RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: write:repository, администратор репозитория).
   act_runner принимает токен ТОЛЬКО аргументом --token (переменной окружения у register нет): он виден в списке процессов
-  на время регистрации; на экране и в логах маскируется. Пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile. Без -ServiceUser — SYSTEM.
+  на время регистрации; на экране и в логах маскируется. Пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile.
+  От чьего имени (-RunAs): Virtual (по умолчанию) — служебная учётная запись без пароля и прав администратора (служба — NT SERVICE\<служба>,
+  задача планировщика — NETWORK SERVICE с SID задачи NT TASK\<задача>); System — NT AUTHORITY\SYSTEM (полный доступ к хосту,
+  с предупреждением); User — -ServiceUser с паролем (текущий пользователь не рекомендуется). Docker-режим: задача от SYSTEM.
   -Ephemeral: одно задание на регистрацию (act_runner 0.2.12+); задача регистрирует раннер заново перед каждым заданием,
   в Docker-режиме — каждый раз новый контейнер. Кэша между заданиями нет.
   -DockerSocket: в Docker-режиме пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
@@ -30,6 +33,7 @@ param(
     [string]$Dir = '',
     [string]$Folder = '',
     [string]$ServiceUser = '',
+    [ValidateSet('','Virtual','System','User')][string]$RunAs = '',   # от чьего имени раннер: служебная учётка (по умолчанию) | SYSTEM | -ServiceUser
     [string]$ServicePasswordFile = '',
     [switch]$Ephemeral,
     [switch]$DockerSocket,
@@ -42,6 +46,8 @@ param(
 $script:LicAuto = [bool]$AcceptLicenses
 Assert-Admin
 $ServicePassword = Get-ServicePassword $ServicePasswordFile
+$RunAs = Resolve-RunAs $RunAs $ServiceUser
+if ($RunAs -ne 'User') { $ServiceUser = '' }   # служебная и системная учётки: без пароля, каталог — в профиле текущего администратора
 $ri = Resolve-RepoParams $Repo 'gitea' $PSBoundParameters ([ref]$Url) ([ref]$Name) ([ref]$Folder)
 if ($ri -and -not $PSBoundParameters.ContainsKey('Folder') -and -not $Dir) { $PSBoundParameters['Folder'] = $Folder }
 if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
@@ -56,7 +62,7 @@ $etask = "act_runner-eph-$id"
 switch ($Action) {
     'Install' {
         Assert-RunnerSpace 'gitea' $Dir ($Mode -eq 'Docker') ([bool]$NoSpaceCheck)
-        if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
+        if ($Mode -ne 'Docker') { Write-RunAs $RunAs $ServiceUser; Assert-ServiceAccount $ServiceUser $ServicePassword }
         if (-not $Url) { throw 'Нужен -Url или -Repo' }
         $tg = Get-RegTarget 'gitea' $ri $Url
         $Token = Resolve-RegToken $Token 'gitea' $tg $Name   # токен self-hosted раннера Gitea многоразовый: одноразовая задача хранит его
@@ -85,7 +91,8 @@ switch ($Action) {
         if (`$LASTEXITCODE) { throw "register: `$LASTEXITCODE" }
         & $(ConvertTo-PsLiteral $exe) daemon --config $(ConvertTo-PsLiteral "$Dir\config.yaml")
 "@
-                Install-EphemeralTask $etask $ServiceUser $ServicePassword $Dir $body $sec
+                Install-EphemeralTask $etask $RunAs $ServiceUser $ServicePassword $Dir $body $sec
+                Grant-DirAccess (Split-Path -Path $exe) $script:RunAsAccount 'RX'
                 Set-Marker $Dir 'native' '' $etask
                 return
             }
@@ -96,15 +103,8 @@ switch ($Action) {
                 if ($LASTEXITCODE) { throw 'register не удался' }
             } finally { Pop-Location }
             $act = New-ScheduledTaskAction -Execute $exe -Argument 'daemon --config config.yaml' -WorkingDirectory $Dir
-            $trg = New-ScheduledTaskTrigger -AtStartup
-            $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
-            if ($ServiceUser -and -not (Test-BuiltinAccount $ServiceUser)) {
-                if (-not $ServicePassword) { throw 'Для -ServiceUser нужен пароль (RUNNER_SERVICE_PASSWORD или -ServicePasswordFile)' }
-                Register-ScheduledTask -TaskName $task -Action $act -Trigger $trg -Settings $set -User $ServiceUser -Password $ServicePassword -RunLevel Highest -Force | Out-Null
-            } else {
-                $prn = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-                Register-ScheduledTask -TaskName $task -Action $act -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null
-            }
+            $id = Register-RunnerTask $task $act $RunAs $ServiceUser $ServicePassword
+            Grant-DirAccess $Dir $id; Grant-DirAccess (Split-Path -Path $exe) $id 'RX'
             Start-ScheduledTask -TaskName $task
             Set-Marker $Dir 'native'; Write-Step "Готово: задача планировщика $task запущена"
         } else {
@@ -137,7 +137,7 @@ switch ($Action) {
         try { & docker run --rm --name $(ConvertTo-PsLiteral $container) --env-file $(ConvertTo-PsLiteral $envf) @($(ConvertTo-PsArray $sock)) $(ConvertTo-PsLiteral $img) }
         finally { Remove-Item -LiteralPath $(ConvertTo-PsLiteral $envf) -Force -ErrorAction SilentlyContinue }
 "@
-                Install-EphemeralTask $etask '' '' $Dir $body $sec
+                Install-EphemeralTask $etask 'System' '' '' $Dir $body $sec
                 Set-Marker $Dir 'docker' $container $etask
                 return
             }

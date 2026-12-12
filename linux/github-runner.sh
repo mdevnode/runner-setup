@@ -3,7 +3,7 @@
 #
 #   sudo ./github-runner.sh install (--repo OWNER/REPO|ССЫЛКА | --url https://github.com/OWNER[/REPO]) [--token TOKEN] \
 #        [--mode native|docker] [--user runner] [--dir PATH | --folder NAME] \
-#        [--name NAME] [--labels a,b] [--group G] [--ephemeral] [--docker-socket]
+#        [--name NAME] [--labels a,b] [--group G] [--ephemeral] [--docker-socket] [--docker-group]
 #   sudo ./github-runner.sh remove [--purge] [--local] [--token REMOVE_TOKEN] [--user ..] [--dir PATH | --folder NAME]
 #
 # --repo: ссылка или owner/repo; из неё — URL регистрации, имя раннера и папка ~/git-runner/<owner-repo>/github.
@@ -12,6 +12,10 @@
 # Токен: RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
 # --ephemeral: одно задание на регистрацию; служба systemd регистрирует раннер заново перед каждым заданием
 #   (нужен личный токен (PAT) или вход gh; в Docker-режиме каждый раз — новый контейнер). --docker-socket пробрасывает docker.sock.
+# --user: по умолчанию отдельный пользователь runner без sudo и без группы docker (создаётся, если его нет); root и
+#   пользователи из групп sudo/docker работают, но с предупреждением (полный доступ к хосту).
+# --docker-group (нативный режим): добавить пользователя в группу docker — нужно для заданий с container:/services: и
+#   docker-actions, но доступ к docker-сокету равен root на хосте. По умолчанию выключено.
 # remove --purge: удалить и каталог раннера; --local: без remove-токена только остановить и удалить службу локально
 #   (регистрацию тогда удалите в Settings → Actions → Runners).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
@@ -19,7 +23,7 @@ require_root
 
 CMD=${1:-}; shift || true
 URL=""; TOKEN=${RUNNER_TOKEN:-}; NAME=$(hostname); LABELS=""; GROUP=""
-RUNNER_USER=runner; OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; EPHEMERAL=0; MODE=native; SOCK=0; REPO=""; NAME_GIVEN=0
+RUNNER_USER=runner; OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; EPHEMERAL=0; MODE=native; SOCK=0; REPO=""; NAME_GIVEN=0; DOCKER_GROUP=0
 while [[ $# -gt 0 ]]; do case $1 in
   --url) URL=$2; shift 2 ;;   --token) TOKEN=$2; shift 2 ;;   --repo) REPO=$2; shift 2 ;;
   --name) NAME=$2; NAME_GIVEN=1; shift 2 ;; --labels) LABELS=$2; shift 2 ;;
@@ -27,7 +31,7 @@ while [[ $# -gt 0 ]]; do case $1 in
   --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
   --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
   --mode) MODE=$2; shift 2 ;; --ephemeral) EPHEMERAL=1; shift ;;
-  --docker-socket) SOCK=1; shift ;;
+  --docker-socket) SOCK=1; shift ;; --docker-group) DOCKER_GROUP=1; shift ;;
   --purge) PURGE=1; shift ;; --local) LOCAL=1; shift ;; --no-space-check) NO_SPACE_CHECK=1; shift ;;
   *) die "Неизвестный аргумент: $1" ;;
 esac; done
@@ -39,7 +43,9 @@ EPH_UNIT="github-runner-eph-$RUNNER_ID"
 
 # Выполнить команду от имени пользователя раннера в $RUNNER_DIR. Аргументы передаются как есть (без eval),
 # токен — только через окружение ACTIONS_RUNNER_INPUT_TOKEN, чтобы не попадать в ps и журнал sudo.
-run_as() { sudo -u "$RUNNER_USER" -H --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$@"; }
+# От root config.sh/run.sh работают только с RUNNER_ALLOW_RUNASROOT=1 (раннер от root — с предупреждением check_user_rights).
+[[ $RUNNER_USER == root ]] && export RUNNER_ALLOW_RUNASROOT=1
+run_as() { sudo -u "$RUNNER_USER" -H --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN,RUNNER_ALLOW_RUNASROOT bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$@"; }
 latest_ver() {
   local v; v=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/^v//')
   [[ -n $v && $v != null ]] || die "Не удалось получить версию actions/runner"; echo "$v"
@@ -67,7 +73,8 @@ case $CMD in
     # Секреты одноразовой службы: личный токен (PAT; свежий токен self-hosted раннера берётся перед каждым запуском)
     EPH_KV=("RUNNER_API_TOKEN=$EPH_API" "T_SERVER=$T_SERVER" "T_PATH=$T_PATH" "R_NAME=$NAME")
     if [[ $MODE == native ]]; then
-      grant_docker "$RUNNER_USER"
+      if (( DOCKER_GROUP )); then grant_docker "$RUNNER_USER" "--docker-group"
+      else log "$(_l "Группа docker не выдана: задания с container:/services: и docker-actions требуют --docker-group" "No docker group: jobs with container:/services: and docker actions need --docker-group")"; fi
       if [[ ! -x $RUNNER_DIR/config.sh ]]; then
         VER=$(latest_ver); log "Скачиваю runner $VER ($ARCH_GH)"
         run_sh "curl -fsSL 'https://github.com/actions/runner/releases/download/v${VER}/actions-runner-linux-${ARCH_GH}-${VER}.tar.gz' | tar -xz -C '$RUNNER_DIR'"
@@ -84,7 +91,8 @@ case $CMD in
 rm -rf _work .runner .credentials .credentials_rsaparams
 t=\$(forge_reg_token github \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
 ( umask 077; printf '%s' \"\$t\" > .reg-token ); chown $(printf '%q' "$RUNNER_USER"): .reg-token"
-        BODY="cd $(printf '%q' "$RUNNER_DIR")
+        BODY="cd $(printf '%q' "$RUNNER_DIR")${RUNNER_ALLOW_RUNASROOT:+
+export RUNNER_ALLOW_RUNASROOT=1}
 ACTIONS_RUNNER_INPUT_TOKEN=\$(<.reg-token); rm -f .reg-token; export ACTIONS_RUNNER_INPUT_TOKEN
 ./config.sh $(printf '%q ' "${ARGS[@]}")
 unset ACTIONS_RUNNER_INPUT_TOKEN

@@ -60,7 +60,9 @@ case $CMD in
         run curl -fsSL -o "$BIN" "https://dl.gitea.com/act_runner/${VER}/act_runner-${VER}-linux-${ARCH_GO}"
         chmod +x "$BIN"; manifest_init all; MF_GROUP=runner manifest_add path "$BIN"   # общий бинарник: удаляет «uninstall.sh all»
       fi
-      grant_docker "$RUNNER_USER"
+      # act_runner с метками docker:// запускает задания в контейнерах: без доступа к Docker он не работает
+      if [[ $LABELS == *docker://* ]]; then grant_docker "$RUNNER_USER" "$(_l "метки docker://" "docker:// labels")"
+      else log "$(_l "Метки без docker://: группа docker не нужна" "No docker:// labels: the docker group is not needed")"; fi
       sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && exec "$2" generate-config > config.yaml' _ "$RUNNER_DIR" "$BIN"
       act_config_clear_labels "$RUNNER_DIR/config.yaml"   # иначе метки из config.yaml заменят --labels при регистрации и запуске
       ARGS=(register --no-interactive --instance "$URL" --name "$NAME")

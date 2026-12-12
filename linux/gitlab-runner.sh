@@ -65,7 +65,7 @@ case $CMD in
         sha256_check "$local_tmp" "$(sums_lookup https://gitlab-runner-downloads.s3.amazonaws.com/latest/release.sha256 "binaries/gitlab-runner-linux-${ARCH_GO}")"
         install -m 0755 "$local_tmp" "$BIN"; rm -f "$local_tmp"; manifest_init all; MF_GROUP=runner manifest_add path "$BIN"
       fi
-      [[ $EXECUTOR == docker ]] && grant_docker "$RUNNER_USER"
+      [[ $EXECUTOR == docker ]] && grant_docker "$RUNNER_USER" "executor docker"
       CFG=$RUNNER_DIR/config/config.toml
       log "Регистрирую раннер"
       sudo --preserve-env=CI_SERVER_TOKEN -u "$RUNNER_USER" -H "$BIN" "${REG[@]}" --config "$CFG"
