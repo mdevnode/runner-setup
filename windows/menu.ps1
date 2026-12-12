@@ -769,36 +769,53 @@ function Select-ExistingUser {
     if ($u -match '^\d+$' -and [int]$u -ge 1 -and [int]$u -le $names.Count) { $u = $names[[int]$u - 1] }
     return $u
 }
-# Пользователь: системная учётная запись / текущий / существующий / новый с нужными правами. $false — назад.
+# Пользователь: служебная учётная запись (по умолчанию) / системная / текущий / существующий / новый с нужными правами.
+# $p.RunAs: Virtual | System | User (+ $p.ServiceUser). $false — назад.
 function Step-User([hashtable]$p) {
     $w = $script:W
     $cur = "$env:USERDOMAIN\$env:USERNAME"
+    $svcName = $(if ($w.Sys -eq '3') { T 'NETWORK SERVICE с SID задачи' 'NETWORK SERVICE with a task SID' } else { "NT SERVICE\<$(T 'служба раннера' 'runner service')>" })
     :userLoop while ($true) {
-        $w.UserKind = 'system'; $p.Remove('ServiceUser')
+        $w.UserKind = 'virtual'; $p.RunAs = 'Virtual'; $p.Remove('ServiceUser')
         Remove-Item -Path Env:\RUNNER_SERVICE_PASSWORD -ErrorAction SilentlyContinue
+        $script:UiInfo.Add((T 'Служебная учётная запись не имеет пароля и прав администратора: права на каталог раннера выдаются ей явно. Одноразовые раннеры и Gitea работают как задача планировщика — там это NETWORK SERVICE с собственным SID задачи.' 'The service account has no password and no admin rights: it gets explicit rights on the runner directory. Ephemeral runners and Gitea run as a scheduled task: there it is NETWORK SERVICE with its own task SID.'))
         $ok = Invoke-Menu '=2' (T 'Пользователь (учётная запись службы), от которого работает раннер' 'User (service account) the runner runs as') '1' @(
-            "1|$(T 'Системная учётная запись' 'System account'): NT AUTHORITY\SYSTEM|$(T 'по умолчанию, пароль не нужен' 'default, no password needed')|",
-            "2|$(T 'Текущий пользователь' 'Current user'): $cur||",
-            "3|$(T 'Выбрать существующего локального пользователя' 'Choose an existing local user')||",
-            "4|$(T 'Создать нового с нужными правами' 'Create a new user with the required rights')||$(if ($w.Action -ne 'install') { 'off' })")
+            "1|$(T 'Служебная учётная запись (рекомендуется)' 'Service account (recommended)'): $svcName|$(T 'по умолчанию, без пароля и без прав администратора' 'default, no password and no admin rights')|",
+            "2|$(T 'Системная учётная запись' 'System account'): NT AUTHORITY\SYSTEM|$(T 'полный доступ к хосту — не рекомендуется' 'full access to the host: not recommended')|",
+            "3|$(T 'Текущий пользователь' 'Current user'): $cur|$(T 'не рекомендуется: задания видят его файлы и ключи' 'not recommended: jobs see the user''s files and keys')|",
+            "4|$(T 'Выбрать существующего локального пользователя' 'Choose an existing local user')||",
+            "5|$(T 'Создать нового с нужными правами' 'Create a new user with the required rights')||$(if ($w.Action -ne 'install') { 'off' })")
         if (-not $ok) { return $false }
         switch ($script:MenuKey) {
             '1' { return $true }
-            '2' { $w.UserKind = 'current'; $p.ServiceUser = $cur }
-            '3' {
+            '2' {
+                if ($w.Action -eq 'install' -and -not (Invoke-Confirm (T 'Раннер от SYSTEM?' 'Runner as SYSTEM?') (T 'NT AUTHORITY\SYSTEM имеет полный доступ к хосту: код из заданий сможет всё (файлы, службы, ключи). Лучше служебная учётная запись. Продолжить от SYSTEM?' 'NT AUTHORITY\SYSTEM has full access to the host: job code can do anything (files, services, keys). A service account is better. Continue as SYSTEM?') $false)) { continue userLoop }
+                $w.UserKind = 'system'; $p.RunAs = 'System'; return $true
+            }
+            '3' { $w.UserKind = 'current'; $p.RunAs = 'User'; $p.ServiceUser = $cur }
+            '4' {
                 $u = Select-ExistingUser
                 if (-not $u) { continue userLoop }
                 if ($u -notmatch '\\') { $u = "$env:COMPUTERNAME\$u" }
-                $w.UserKind = 'existing'; $p.ServiceUser = $u
+                $w.UserKind = 'existing'; $p.RunAs = 'User'; $p.ServiceUser = $u
             }
-            '4' {
+            '5' {
                 if (-not (Read-NewUser)) { continue userLoop }
-                $w.UserKind = 'new'; $p.ServiceUser = "$env:COMPUTERNAME\$($w.NewName)"
+                $w.UserKind = 'new'; $p.RunAs = 'User'; $p.ServiceUser = "$env:COMPUTERNAME\$($w.NewName)"
                 return $true
             }
         }
         if ($w.Action -eq 'install' -and $w.UserKind -in 'current', 'existing') { if (-not (Read-AccountPassword $p.ServiceUser)) { continue userLoop } }
         return $true
+    }
+}
+# Учётная запись раннера для сводки и списков
+function Get-RunAsText([hashtable]$p) {
+    if (-not $p) { return '' }
+    switch ([string]$p.RunAs) {
+        'System' { return 'NT AUTHORITY\SYSTEM' }
+        'User' { return [string]$p.ServiceUser }
+        default { return $(if ($p.Mode -eq 'Docker') { 'NT AUTHORITY\SYSTEM' } else { T 'служебная (NT SERVICE / NETWORK SERVICE)' 'service account (NT SERVICE / NETWORK SERVICE)' }) }
     }
 }
 
@@ -858,13 +875,13 @@ function Step-Place {
                 if ($r.Mode -ne 'Docker') {
                     if (-not (Step-User $r)) { if ($w.Action -eq 'install') { $s = 0; continue } else { return $false } }
                 } else {
-                    $w.UserKind = 'system'
+                    $w.UserKind = 'docker'; $r.Remove('RunAs'); $r.Remove('ServiceUser')
                     if (-not $script:Tui) { Write-Hint (T 'Docker-режим: отдельный пользователь службы не нужен.' 'Docker mode: no separate service user is needed.') }
                 }
                 $s = 2
             }
             2 {
-                $profile_ = if ($r.ServiceUser) { Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
+                $profile_ = if ($r.ServiceUser -and $r.RunAs -eq 'User') { Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
                 $rp = $w.Repo; $sub = Get-DockerSubText $r
                 # по ссылке каталог по умолчанию — от ссылки, отдельного экрана нет (он показан в «Что получилось из ссылки»);
                 # другой — «2 — пользователь и каталог» в сводке (тогда $w.DirChosen уже задан и экран показывается)
@@ -1117,16 +1134,16 @@ function Get-SummaryRows {
         }
         'remove' {
             $rows.Add(@((T 'Действие' 'Action'), "$(T 'Удаление раннера' 'Remove runner') $($names[$w.Sys])"))
-            $rows.Add(@((T 'Пользователь' 'User'), $(if ($w.Place.ServiceUser) { $w.Place.ServiceUser } else { T 'системная учётная запись' 'system account' })))
+            $rows.Add(@((T 'Пользователь' 'User'), (Get-RunAsText $w.Place)))
             $rows.Add(@((T 'Каталог' 'Directory'), $w.DirDesc))
             if ($w.Sys -eq '1') { $rows.Add(@((T 'Токен' 'Token'), (T "введён ($($env:RUNNER_TOKEN.Length) симв., скрыт)" "entered ($($env:RUNNER_TOKEN.Length) chars, hidden)"))) }
         }
         'install' {
-            $kind = switch ($w.UserKind) { 'system' { T 'системная, пароль не нужен' 'system, no password needed' } 'current' { T 'текущий, вход проверен' 'current, login verified' } 'existing' { T 'существующий, вход проверен' 'existing, login verified' }
+            $kind = switch ($w.UserKind) { 'virtual' { T 'служебная, без пароля и прав администратора' 'service, no password and no admin rights' } 'docker' { T 'Docker-режим: задача от SYSTEM' 'Docker mode: task as SYSTEM' } 'system' { T 'системная: полный доступ к хосту, не рекомендуется' 'system: full access to the host, not recommended' } 'current' { T 'текущий, вход проверен, не рекомендуется' 'current, login verified, not recommended' } 'existing' { T 'существующий, вход проверен' 'existing, login verified' }
                 'new' { "$(T 'будет создан' 'will be created'); Administrators: $(if ($w.NewAdmin) { T 'да' 'yes' } else { T 'нет' 'no' }); docker-users: $(if ($w.NewDocker) { T 'да' 'yes' } else { T 'нет' 'no' })" } }
             $rows.Add(@((T 'Площадка' 'Platform'), $names[$w.Sys]))
             $rows.Add(@((T 'Способ' 'Mode'), $(if ($w.Place.Mode -eq 'Docker') { "Docker ($(if ($w.Place.ContainerOs -eq 'Windows') { 'windows-runner' } else { 'linux-runner' }))" } else { T 'нативно (служба)' 'native (service)' })))
-            $rows.Add(@((T 'Пользователь' 'User'), "$(if ($w.Place.ServiceUser) { $w.Place.ServiceUser } else { 'LocalSystem' })  ($kind)"))
+            $rows.Add(@((T 'Пользователь' 'User'), "$(Get-RunAsText $w.Place)  ($kind)"))
             $rows.Add(@((T 'Каталог' 'Directory'), $w.DirDesc)); $rows.Add(@((T 'Инструменты' 'Tools'), (Get-ToolsSummary)))
             $rows.Add(@('URL', $w.Repo.Url)); $rows.Add(@((T 'Токен' 'Token'), (T 'после подготовки окружения: форма токена, меток и регистрации откроется сразу после неё' 'after the environment is prepared: the token, labels and registration form opens right after it')))
             $rows.Add(@((T 'Имя раннера' 'Runner name'), $w.Repo.Name))
@@ -1337,7 +1354,7 @@ function Resolve-RunnerConflict([hashtable]$P) {
             }
             '2' {
                 $rm = @{ Action = 'Remove' }
-                foreach ($k in 'Dir', 'Folder', 'ServiceUser') { if ($P.ContainsKey($k)) { $rm[$k] = $P[$k] } }
+                foreach ($k in 'Dir', 'Folder', 'ServiceUser', 'RunAs') { if ($P.ContainsKey($k)) { $rm[$k] = $P[$k] } }
                 $tok = $null
                 if (Test-AutoRemoveToken) { $tok = ''; $rm.Repo = $w.Repo.Url }
                 elseif ($w.Sys -eq '1') {

@@ -315,9 +315,33 @@ ensure_user() {
   useradd --system --create-home --home-dir "$home" --shell /bin/bash "$u"
 }
 
-# Добавить пользователя в группу docker, если Docker установлен
+# Добавить пользователя в группу docker, если Docker установлен. $2 — зачем нужен доступ (для предупреждения).
+# Доступ к docker-сокету по сути равен root на хосте, поэтому по умолчанию пользователь раннера в группу не добавляется:
+# только когда без Docker раннер не работает (act_runner с метками docker://, executor docker) или по --docker-group.
 grant_docker() {
-  getent group docker >/dev/null && usermod -aG docker "$1" && log "Пользователь $1 добавлен в группу docker" || true
+  local u=$1 why=${2:-}
+  [[ $u == root ]] && return 0
+  getent group docker >/dev/null || return 0
+  id -nG "$u" 2>/dev/null | tr ' ' '\n' | grep -qx docker && { warn "$(_l "Пользователь $u уже в группе docker: доступ к docker-сокету равен root на хосте" "User $u is already in the docker group: docker socket access equals root on the host")"; return 0; }
+  usermod -aG docker "$u" || return 0
+  warn "$(_l "Пользователь $u добавлен в группу docker${why:+ ($why)}: доступ к docker-сокету равен root на хосте" "User $u added to the docker group${why:+ ($why)}: docker socket access equals root on the host")"
+}
+
+# Права учётной записи раннера: root, sudo/wheel и docker дают заданиям полный доступ к хосту — предупредить.
+check_user_rights() { # $1 пользователь
+  local u=$1 g bad=()
+  if [[ $u == root || $(id -u "$u" 2>/dev/null) == 0 ]]; then
+    warn "$(_l "Раннер работает от root: код из заданий получает полный доступ к хосту. Лучше отдельный пользователь без sudo и без группы docker (--user runner)." "The runner runs as root: job code gets full access to the host. Better use a dedicated user without sudo and the docker group (--user runner).")"
+    return 0
+  fi
+  for g in $(id -nG "$u" 2>/dev/null); do case $g in sudo|wheel|admin|docker) bad+=("$g") ;; esac; done
+  if ((${#bad[@]})); then
+    warn "$(_l "Пользователь $u в группах ${bad[*]}: задания смогут получить права root (docker-сокет и sudo равны root)" "User $u is in groups ${bad[*]}: jobs can gain root rights (the docker socket and sudo equal root)")"
+  elif [[ -n ${SUDO_USER:-} && $u == "$SUDO_USER" ]]; then
+    warn "$(_l "Раннер работает от текущего пользователя $u: задания видят его файлы и ключи. Не рекомендуется — лучше отдельный пользователь." "The runner runs as the current user $u: jobs see the user's files and keys. Not recommended: better use a dedicated user.")"
+  else
+    log "$(_l "Пользователь раннера $u: без sudo и без группы docker" "Runner user $u: no sudo and no docker group")"
+  fi
 }
 
 # ---------- пользователь, каталог, Docker ----------
@@ -577,6 +601,7 @@ setup_runner_user() { # $1 пользователь
     log "Пароль не задан: проверен только вход через sudo -u (для сервисных пользователей этого достаточно)"
   fi
   unset USER_PASSWORD
+  check_user_rights "$u"
 }
 
 # ---------- состояние runner-setup: реестр раннеров, журнал установленного (manifest), место на диске ----------

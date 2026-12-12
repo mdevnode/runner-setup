@@ -428,7 +428,7 @@ function Get-DockerSubdir([string]$ContainerOs) { if ($ContainerOs -eq 'Windows'
 function Get-RunnerBase([string]$Dir) { if ((Split-Path -Path $Dir -Leaf) -in $script:DockerSubdirs) { Split-Path -Path $Dir -Parent } else { $Dir } }
 function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [bool]$Docker, [bool]$Remove, [string]$ContainerOs = 'Linux') {
     $home_ = $env:USERPROFILE
-    if ($User) { $home_ = Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($User.Split('\')[-1]) }
+    if ($User -and -not (Test-BuiltinAccount $User)) { $home_ = Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($User.Split('\')[-1]) }
     if ($Dir) { $base = if ($Dir.StartsWith('~')) { $home_ + $Dir.Substring(1) } else { $Dir } }
     elseif ($Folder) { $base = Join-Path -Path $home_ -ChildPath "git-runner\$(Get-RunnerId '' $Folder)\$Platform" }
     else      { $base = Join-Path -Path $home_ -ChildPath 'runner' }
@@ -440,8 +440,11 @@ function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [st
     return $base
 }
 
-function Grant-DirAccess([string]$Path, [string]$User) {
-    if ($User) { icacls $Path /grant "${User}:(OI)(CI)F" /T /C | Out-Null }
+# Права учётной записи раннера на каталог: F — полный доступ (каталог раннера), RX — чтение и запуск (общие бинарники)
+function Grant-DirAccess([string]$Path, [string]$User, [string]$Rights = 'F') {
+    if (-not $User -or $User -match '^(NT AUTHORITY\\)?(SYSTEM|LocalSystem)$') { return }
+    $ic = @(Invoke-NativeText { & icacls.exe $Path /grant "${User}:(OI)(CI)$Rights" /T /C })
+    if ($LASTEXITCODE) { Write-Warn "icacls ${User}: $($ic -join ' ')" }
 }
 
 # Состояние Docker: missing (не установлен) | stopped (установлен, демон не отвечает) | ok
@@ -639,6 +642,7 @@ function Write-EnvFile([string]$Path, [string[]]$Lines) {
 # Маркер установки (режим, контейнер, задача, площадка, учётная запись) и запись в реестре раннеров
 function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [string]$Ephemeral = '', [string]$User = '') {
     $plat = ((Split-Path -Path $MyInvocation.ScriptName -Leaf) -replace '-Runner\.ps1$', '').ToLowerInvariant()
+    if (-not $User) { $User = [string](Get-Variable -Name RunAsAccount -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
     if (-not $User) { $User = [string](Get-Variable -Name ServiceUser -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
     Set-Content -Path (Join-Path -Path $Dir -ChildPath '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral", "PLATFORM=$plat", "USER=$User")
     $base = Get-RunnerBase $Dir
@@ -683,13 +687,13 @@ function Resolve-RegToken([string]$Token, [string]$Plat, $Target, [string]$Name)
 function ConvertTo-PsLiteral([string]$s) { "'" + ($s -replace "'", "''") + "'" }
 function ConvertTo-PsArray([string[]]$a) { '@(' + ((@($a) | ForEach-Object -Process { ConvertTo-PsLiteral $_ }) -join ', ') + ')' }
 function Get-EphemeralDir([string]$Task) { Join-Path -Path $env:ProgramData -ChildPath "runner-setup\$Task" }
-# Install-EphemeralTask ЗАДАЧА УЧЁТКА ПАРОЛЬ КАТАЛОГ ТЕЛО @{секреты}. В теле доступна функция Get-RegTokenNow (свежий токен self-hosted раннера).
-function Install-EphemeralTask([string]$Task, [string]$Account, [string]$Password, [string]$WorkDir, [string]$Body, [hashtable]$Secrets) {
+# Install-EphemeralTask ЗАДАЧА RUNAS УЧЁТКА ПАРОЛЬ КАТАЛОГ ТЕЛО @{секреты}. RUNAS: Virtual | System | User (см. Resolve-RunAs).
+# В теле доступна функция Get-RegTokenNow (свежий токен self-hosted раннера).
+function Install-EphemeralTask([string]$Task, [string]$RunAs, [string]$Account, [string]$Password, [string]$WorkDir, [string]$Body, [hashtable]$Secrets) {
     $d = Get-EphemeralDir $Task
     New-Item -ItemType Directory -Force -Path $d | Out-Null
-    $grant = @('SYSTEM:(OI)(CI)F', 'Administrators:(OI)(CI)F')
-    if ($Account -and -not (Test-BuiltinAccount $Account)) { $grant += "$($Account):(OI)(CI)RX" }
-    $ic = @(Invoke-NativeText { & icacls.exe $d /inheritance:r /grant:r @grant })
+    # сначала только SYSTEM и Administrators; учётной записи задачи права выдаются после регистрации задачи (её SID появляется тогда)
+    $ic = @(Invoke-NativeText { & icacls.exe $d /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' })
     if ($LASTEXITCODE) { throw "Не удалось ограничить доступ к $d (icacls код $LASTEXITCODE): $($ic -join ' ')" }
     Copy-Item -Path "$PSScriptRoot\Forge.ps1" -Destination $d -Force
     [IO.File]::WriteAllText((Join-Path -Path $d -ChildPath 'secrets.json'), ($Secrets | ConvertTo-Json), (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
@@ -716,14 +720,14 @@ $Body
 "@
     [IO.File]::WriteAllText((Join-Path -Path $d -ChildPath 'loop.ps1'), $loop, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $true))
     $act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument "-NoProfile -ExecutionPolicy Bypass -File `"$d\loop.ps1`"" -WorkingDirectory $WorkDir
-    $trg = New-ScheduledTaskTrigger -AtStartup
-    $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
-    if ($Account -and -not (Test-BuiltinAccount $Account)) {
-        if (-not $Password) { throw 'Для учётной записи задачи нужен пароль (RUNNER_SERVICE_PASSWORD или -ServicePasswordFile)' }
-        Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Settings $set -User $Account -Password $Password -RunLevel Highest -Force | Out-Null
-    } else {
-        $prn = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
-        Register-ScheduledTask -TaskName $Task -Action $act -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null
+    $id = Register-RunnerTask $Task $act $RunAs $Account $Password
+    if ($RunAs -ne 'System') {
+        # учётке задачи: чтение секретов и цикла, запись только в свой журнал, полный доступ к каталогу раннера
+        $log = Join-Path -Path $d -ChildPath 'ephemeral.log'; if (-not (Test-Path -LiteralPath $log)) { [IO.File]::WriteAllText($log, '') }
+        $ic = @(Invoke-NativeText { & icacls.exe $d /grant "$($id):(OI)(CI)RX" })
+        if ($LASTEXITCODE) { throw "Не удалось выдать $id доступ к $d (icacls код $LASTEXITCODE): $($ic -join ' ')" }
+        [void](Invoke-NativeText { & icacls.exe $log /grant "$($id):M" })
+        Grant-DirAccess $WorkDir $id
     }
     Start-ScheduledTask -TaskName $Task
     Write-Step (L "Задача $Task запущена (журнал: $d\ephemeral.log)" "Task $Task started (log: $d\ephemeral.log)")
@@ -799,7 +803,86 @@ public static extern bool CloseHandle(IntPtr handle);
 }
 
 # Встроенные учётные записи не требуют пароля.
-function Test-BuiltinAccount([string]$User) { $User -match '^(NT AUTHORITY\\|NT SERVICE\\)|^(LocalSystem|SYSTEM|LocalService|NetworkService)$' }
+function Test-BuiltinAccount([string]$User) { $User -match '^(NT AUTHORITY\\|NT SERVICE\\|NT TASK\\)|^(LocalSystem|SYSTEM|LocalService|NetworkService|NETWORK SERVICE|LOCAL SERVICE)$' }
+
+# ---------- от чьего имени работает раннер (-RunAs) ----------
+# Virtual (по умолчанию) — служебная учётная запись без пароля и без прав администратора: у службы — виртуальная
+#   NT SERVICE\<служба> (права на каталоги выдаются ей явно); у задачи планировщика (Gitea, одноразовые раннеры) —
+#   NETWORK SERVICE с собственным SID задачи NT TASK\<задача>: виртуальные учётки служб планировщик не поддерживает.
+# System — NT AUTHORITY\SYSTEM: полный доступ к хосту, только с предупреждением.
+# User — -ServiceUser (локальный или доменный пользователь, gMSA) с паролем; текущий пользователь не рекомендуется.
+# Без -RunAs: по -ServiceUser (пусто — Virtual; NT SERVICE\…, NETWORK SERVICE — Virtual; SYSTEM — System; иначе User).
+function Resolve-RunAs([string]$RunAs, [string]$ServiceUser) {
+    if ($RunAs) {
+        if ($RunAs -eq 'User' -and -not $ServiceUser) { throw (L '-RunAs User: нужен -ServiceUser DOMAIN\user' '-RunAs User needs -ServiceUser DOMAIN\user') }
+        return $RunAs
+    }
+    if (-not $ServiceUser -or $ServiceUser -match '^(NT SERVICE|NT TASK)\\|^(NT AUTHORITY\\)?(NETWORK SERVICE|NetworkService)$') { return 'Virtual' }
+    if ($ServiceUser -match '^(NT AUTHORITY\\)?(SYSTEM|LocalSystem)$') { return 'System' }
+    return 'User'
+}
+# Описание учётной записи для вывода; System и текущий пользователь — с предупреждением
+function Write-RunAs([string]$RunAs, [string]$User) {
+    switch ($RunAs) {
+        'System' { Write-Warn (L 'Учётная запись: NT AUTHORITY\SYSTEM — полный доступ к хосту: код из заданий сможет всё. Лучше служебная учётная запись (-RunAs Virtual).' 'Account: NT AUTHORITY\SYSTEM has full access to the host: job code can do anything. A service account is better (-RunAs Virtual).') }
+        'Virtual' { Write-Step (L 'Учётная запись: служебная (NT SERVICE\<служба> или NETWORK SERVICE с SID задачи) — без пароля и без прав администратора' 'Account: service account (NT SERVICE\<service> or NETWORK SERVICE with a task SID): no password and no admin rights') }
+        default {
+            Write-Step "$(L 'Учётная запись' 'Account'): $User"
+            if ($User -ieq "$env:USERDOMAIN\$env:USERNAME" -or $User -ieq $env:USERNAME) { Write-Warn (L 'Текущий пользователь — не рекомендуется: задания видят его файлы, ключи и токены. Лучше служебная учётная запись.' 'The current user is not recommended: jobs see the user''s files, keys and tokens. A service account is better.') }
+            try {
+                $sid = (New-Object -TypeName Security.Principal.NTAccount -ArgumentList ($User)).Translate([Security.Principal.SecurityIdentifier]).Value
+                $adm = @(Get-LocalGroupMember -SID 'S-1-5-32-544' -ErrorAction Stop | Where-Object -FilterScript { $_.SID.Value -eq $sid })
+                if ($adm.Count) { Write-Warn (L "$User в группе Administrators: задания получают права администратора." "$User is in Administrators: jobs get admin rights.") }
+            } catch { }
+        }
+    }
+}
+# Задача планировщика раннера (запуск при старте, перезапуск при сбое) от учётной записи RUNAS.
+# Возвращает учётку, которой выдавать права на каталоги.
+function Register-RunnerTask([string]$Task, $Action, [string]$RunAs, [string]$User, [string]$Password) {
+    $trg = New-ScheduledTaskTrigger -AtStartup
+    $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
+    switch ($RunAs) {
+        'User' {
+            if (-not $Password) { throw 'Для учётной записи задачи нужен пароль (RUNNER_SERVICE_PASSWORD или -ServicePasswordFile)' }
+            Register-ScheduledTask -TaskName $Task -Action $Action -Trigger $trg -Settings $set -User $User -Password $Password -RunLevel Highest -Force | Out-Null
+            $script:RunAsAccount = $User
+            return $User
+        }
+        'Virtual' {
+            # NETWORK SERVICE без повышения; Unrestricted добавляет в токен SID задачи NT TASK\<задача> — права выдаются ему
+            $prn = New-ScheduledTaskPrincipal -UserId 'NT AUTHORITY\NETWORK SERVICE' -LogonType ServiceAccount -RunLevel Limited -ProcessTokenSidType Unrestricted
+            Register-ScheduledTask -TaskName $Task -Action $Action -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null
+            $id = "NT TASK\$Task"
+            try { [void](New-Object -TypeName Security.Principal.NTAccount -ArgumentList ($id)).Translate([Security.Principal.SecurityIdentifier]) }
+            catch {
+                Write-Warn (L "SID задачи $id недоступен: права выдаются NETWORK SERVICE (её разделяют и другие службы)" "Task SID $id is unavailable: rights go to NETWORK SERVICE (shared with other services)")
+                $id = 'NT AUTHORITY\NETWORK SERVICE'
+            }
+            $script:RunAsAccount = $id
+            return $id
+        }
+        default {
+            $prn = New-ScheduledTaskPrincipal -UserId 'SYSTEM' -LogonType ServiceAccount -RunLevel Highest
+            Register-ScheduledTask -TaskName $Task -Action $Action -Trigger $trg -Principal $prn -Settings $set -Force | Out-Null
+            $script:RunAsAccount = 'NT AUTHORITY\SYSTEM'
+            return 'NT AUTHORITY\SYSTEM'
+        }
+    }
+}
+# Перевести установленную службу на учётку без пароля: виртуальную NT SERVICE\<служба> или LocalSystem.
+# Права на каталоги ($Full — полный доступ, $Read — чтение и запуск) выдаются ей явно; служба перезапускается.
+function Set-ServiceAccount([string]$Service, [string]$Account, [string[]]$Full = @(), [string[]]$Read = @()) {
+    if (-not $Account) { $Account = "NT SERVICE\$Service" }
+    Stop-Service -Name $Service -Force -ErrorAction SilentlyContinue
+    Invoke-Cmd sc.exe config $Service obj= $Account
+    if ($LASTEXITCODE) { throw "sc.exe config $Service obj= ${Account}: $LASTEXITCODE" }
+    foreach ($p in $Full) { Grant-DirAccess $p $Account 'F' }
+    foreach ($p in $Read) { Grant-DirAccess $p $Account 'RX' }
+    Start-Service -Name $Service
+    $script:RunAsAccount = $Account
+    Write-Step "$(L 'Служба' 'Service') ${Service}: $Account"
+}
 
 # Проверка учётной записи службы перед установкой: пароль обязателен, вход должен проходить.
 function Assert-ServiceAccount([string]$User, [string]$Password) {

@@ -681,8 +681,9 @@ step_platform() {
   done
 }
 
-# Выбор пользователя: текущий / существующий / новый с нужными правами.
-# Заполняет RUSER, USER_KIND (current|existing|new), NEW_GROUPS, NEW_SUDO; пароль — в RUNNER_USER_PASSWORD (скрытый ввод).
+# Выбор пользователя: служебный (по умолчанию) / текущий / существующий / новый с нужными правами / root.
+# Заполняет RUSER, USER_KIND (service|current|existing|new|root), NEW_GROUPS, NEW_SUDO, DOCKER_GROUP;
+# пароль — в RUNNER_USER_PASSWORD (скрытый ввод).
 list_users() { getent passwd | awk -F: '$3>=1000 && $3<60000 && $7!~/(nologin|false)$/ {print $1}'; }
 # Пароль существующего пользователя (необязателен): проверяется сразу, три попытки
 PW_TRIES=0
@@ -719,7 +720,7 @@ step_new_user() { # код 1 — назад
   form_add text "$(_t "Имя нового пользователя" "New user name")" "${NEW_NAME:-$DEFUSER}" 1 "$(_t "Строчные латинские буквы, цифры, _ и - (до 32 символов)." "Lowercase Latin letters, digits, _ and - (up to 32 characters).")"
   form_add secret "$(_t "Пароль" "Password")" "" 0 "$(_t "Необязательно. Пусто — без пароля, вход только через sudo -u." "Optional. Empty — no password, login via sudo -u only.")"
   form_add secret "$(_t "Повторите пароль" "Repeat password")" "" 0 ""
-  form_add bool "$(_t "Группа docker" "docker group")" 1 0 "$(_t "Запуск контейнеров без sudo." "Run containers without sudo.")"
+  form_add bool "$(_t "Группа docker" "docker group")" 0 0 "$(_t "Запуск контейнеров без sudo. Доступ к docker-сокету равен root на хосте." "Run containers without sudo. Docker socket access equals root on the host.")"
   form_add bool "$(_t "Администратор (sudo с паролем)" "Administrator (sudo with password)")" 0 0 "$(_t "Группа sudo/wheel." "The sudo/wheel group.")"
   form_add bool "$(_t "sudo без пароля (NOPASSWD)" "Passwordless sudo (NOPASSWD)")" 0 0 "$(_t "Нужно, если задачи ставят пакеты." "Needed if jobs install packages.")"
   FORM_SHOW=_new_show FORM_CHECK=_chk_new_user
@@ -759,26 +760,51 @@ pick_existing_user() { # код 1 — назад
 }
 _chk_exists() { id "${FV[0]}" >/dev/null 2>&1 && return 0; FORM_ERR="$(_t "Пользователь ${FV[0]} не найден" "User ${FV[0]} not found")"; FORM_FOCUS=0; return 1; }
 
+# Доступ раннера GitHub к Docker (группа docker) для служебного пользователя в нативном режиме: по умолчанию нет
+ask_docker_group() {
+  DOCKER_GROUP=0
+  [[ $ACTION == install && $PLAT == github && ${MODE:-native} == native ]] || return 0
+  ui_confirm "$(_t "Доступ к Docker" "Docker access")" "$(_t "Добавить $RUSER в группу docker? Нужно для заданий с container:/services: и docker-actions, но доступ к docker-сокету равен root на хосте." "Add $RUSER to the docker group? Needed for jobs with container:/services: and docker actions, but docker socket access equals root on the host.")" n && DOCKER_GROUP=1
+  return 0
+}
+# Предупредить, если у выбранного пользователя есть sudo или группа docker (это равно root)
+warn_user_groups() {
+  local g bad=()
+  [[ $ACTION == install ]] || return 0
+  for g in $(id -nG "$1" 2>/dev/null); do case $g in sudo|wheel|admin|docker) bad+=("$g") ;; esac; done
+  ((${#bad[@]})) || return 0
+  ui_confirm "$(_t "Права пользователя" "User rights")" "$(_t "Пользователь $1 в группах ${bad[*]}: задания смогут получить права root. Лучше служебный пользователь без sudo и docker. Продолжить с $1?" "User $1 is in groups ${bad[*]}: jobs can gain root rights. A service user without sudo and docker is better. Continue with $1?")" n
+}
 step_user() { # код 1 — назад
-  local cur=${SUDO_USER:-root} note=""
+  local cur=${SUDO_USER:-root} svc=$DEFUSER items
   while :; do
-    unset RUNNER_USER_PASSWORD; USER_KIND=existing; NEW_GROUPS=""; NEW_SUDO=none
-    [[ $cur == root ]] && note="$(_t "root — не рекомендуется" "root is not recommended")"
-    ui_menu "=2" "$(_t "Пользователь, от которого будет работать раннер" "User the runner will run as")" 1 \
-      "1|$(_t "Текущий пользователь" "Current user"): $cur|$note|" \
-      "2|$(_t "Выбрать существующего" "Choose an existing user")||" \
-      "3|$(_t "Создать нового с нужными правами" "Create a new user with the required rights")||$([[ $ACTION == install ]] || echo off)" || return 1
+    unset RUNNER_USER_PASSWORD; USER_KIND=service; NEW_GROUPS=""; NEW_SUDO=none; DOCKER_GROUP=0
+    UI_INFO=("$(_t "Доступ к docker-сокету и sudo по сути равны root: раннеру лучше отдельный пользователь без них." "Docker socket access and sudo effectively equal root: a dedicated user without them is better for the runner.")")
+    items=("1|$(_t "Служебный пользователь (рекомендуется)" "Service user (recommended)"): $svc|$(_t "без sudo и без группы docker; создаётся, если его нет" "no sudo and no docker group; created if missing")|")
+    [[ $cur != root ]] && items+=("2|$(_t "Текущий пользователь" "Current user"): $cur|$(_t "не рекомендуется: задания видят его файлы и ключи" "not recommended: jobs see the user's files and keys")|")
+    items+=("3|$(_t "Выбрать существующего" "Choose an existing user")||"
+      "4|$(_t "Создать нового с нужными правами" "Create a new user with the required rights")||$([[ $ACTION == install ]] || echo off)"
+      "5|$(_t "Суперпользователь" "Superuser"): root|$(_t "полный доступ к хосту — не рекомендуется" "full access to the host: not recommended")|")
+    ui_menu "=2" "$(_t "Пользователь, от которого будет работать раннер" "User the runner will run as")" 1 "${items[@]}" || return 1
     case $MENU_KEY in
-      1) RUSER=$cur; USER_KIND=current
-         if [[ $cur == root ]]; then
-           if (( TUI )); then ui_confirm "$(_t "Раннер от root?" "Runner as root?")" "$(_t "Раннер от root выполняет чужой код с полными правами — лучше выбрать или создать отдельного пользователя. Продолжить от root?" "A runner as root executes untrusted code with full rights — better choose or create a dedicated user. Continue as root?")" n || continue
-           else warn "$(_t "Раннер от root выполняет чужой код с полными правами — лучше выбрать или создать отдельного пользователя." "A runner as root executes untrusted code with full rights — better choose or create a dedicated user.")"; fi
-         fi
-         return 0 ;;
-      2) pick_existing_user || continue
+      1) RUSER=$svc; USER_KIND=service
+         if id "$svc" >/dev/null 2>&1; then warn_user_groups "$svc" || continue; fi
+         ask_docker_group; return 0 ;;
+      2) RUSER=$cur; USER_KIND=current
+         warn_user_groups "$cur" || continue
          [[ $ACTION == install ]] && { ask_user_password "$RUSER" || continue; }
          return 0 ;;
-      3) USER_KIND=new; step_new_user || continue; return 0 ;;
+      3) pick_existing_user || continue
+         USER_KIND=existing
+         if [[ $RUSER == root ]]; then USER_KIND=root; else warn_user_groups "$RUSER" || continue; fi
+         [[ $ACTION == install && $USER_KIND == existing ]] && { ask_user_password "$RUSER" || continue; }
+         return 0 ;;
+      4) USER_KIND=new; step_new_user || continue; return 0 ;;
+      5) RUSER=root; USER_KIND=root
+         if [[ $ACTION == install ]]; then
+           ui_confirm "$(_t "Раннер от root?" "Runner as root?")" "$(_t "Раннер от root выполняет чужой код с полными правами на хосте — лучше служебный пользователь. Продолжить от root?" "A runner as root executes untrusted code with full rights on the host: a service user is better. Continue as root?")" n || continue
+         fi
+         return 0 ;;
     esac
   done
 }
@@ -801,7 +827,7 @@ step_place() {
          # выбрать другой — «2 — пользователь и каталог» в сводке (тогда DIR_KIND уже задан и экран показывается)
          if (( REPO_MODE )) && [[ $ACTION == install && -z ${DIR_KIND:-} ]]; then
            DIR_KIND=2; R_FOLDER=$RP_NAME; DIR_VAL=$R_FOLDER; DIRDESC="$home/git-runner/$R_FOLDER/$PLAT$(docker_sub)"
-           COMMON_ARGS=(--mode "$MODE" --user "$RUSER" --folder "$DIR_VAL"); return 0
+           COMMON_ARGS=(--mode "$MODE" --user "$RUSER" --folder "$DIR_VAL"); (( ${DOCKER_GROUP:-0} )) && COMMON_ARGS+=(--docker-group); return 0
          fi
          UI_INFO=("$(_t "В Docker-режиме файлы лежат в подпапке docker (она показана в путях)." "In Docker mode the files are in the docker subfolder (shown in the paths).")")
          ui_menu "=2" "$(_t "Каталог раннера" "Runner directory")" "$( (( REPO_MODE )) && echo r || echo 1)" \
@@ -821,7 +847,7 @@ step_place() {
               R_DIR=${FV[0]}; DIR_VAL=$R_DIR; DIRDESC=$R_DIR ;;
          esac
          COMMON_ARGS=(); [[ $ACTION == install ]] && COMMON_ARGS+=(--mode "$MODE")
-         COMMON_ARGS+=(--user "$RUSER")
+         COMMON_ARGS+=(--user "$RUSER"); [[ $ACTION == install ]] && (( ${DOCKER_GROUP:-0} )) && COMMON_ARGS+=(--docker-group)
          case $DIR_KIND in 2) COMMON_ARGS+=(--folder "$DIR_VAL") ;; 3) COMMON_ARGS+=(--dir "$DIR_VAL") ;; esac
          return 0 ;;
     esac
@@ -993,7 +1019,9 @@ user_desc() {
   local pw="$(_t "пароль не задан" "no password")"
   [[ -n ${RUNNER_USER_PASSWORD:-} ]] && { [[ $USER_KIND == new ]] && pw="$(_t "пароль задан" "password set")" || pw="$(_t "пароль задан, вход проверен" "password set, login verified")"; }
   case $USER_KIND in
-    current)  echo "$(_t текущий current); $pw" ;;
+    service)  echo "$(_t "служебный: без sudo; docker" "service: no sudo; docker"): $( (( ${DOCKER_GROUP:-0} )) && _t "да (= root)" "yes (= root)" || _t нет no)" ;;
+    root)     _t "суперпользователь: полный доступ к хосту, не рекомендуется" "superuser: full access to the host, not recommended" ;;
+    current)  echo "$(_t "текущий, не рекомендуется" "current, not recommended"); $pw" ;;
     existing) echo "$(_t существующий existing); $pw" ;;
     new)      echo "$(_t "будет создан" "will be created"); $pw; docker: $([[ $NEW_GROUPS == *docker* ]] && echo "$(_t да yes)" || echo "$(_t нет no)"); sudo: $(case $NEW_SUDO in none) _t нет no ;; password) _t "с паролем" "with password" ;; nopasswd) _t "без пароля" "passwordless" ;; esac)" ;;
   esac

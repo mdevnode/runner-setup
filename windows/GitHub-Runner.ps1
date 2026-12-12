@@ -2,7 +2,7 @@
 .SYNOPSIS  GitHub Actions self-hosted runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitHub-Runner.ps1 -Action Install (-Repo OWNER/REPO|ССЫЛКА | -Url https://github.com/OWNER/REPO) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Folder NAME] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral] [-DockerSocket] [-ContainerOs Linux|Windows]
+        [-Dir PATH | -Folder NAME] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral] [-DockerSocket] [-ContainerOs Linux|Windows]
   .\GitHub-Runner.ps1 -Action Remove [-Purge] [-Local] [-Token REMOVE_TOKEN | -Repo ...] [-Dir PATH | -Folder NAME]
 .NOTES
   -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
@@ -10,6 +10,9 @@
   -Repo: ссылка или owner/repo; из неё — URL регистрации, имя раннера и папка ~\git-runner\<owner-repo>\github.
   Токен: -Token или RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
   Пароль учётной записи: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
+  От чьего имени (-RunAs): Virtual (по умолчанию) — служебная учётная запись без пароля и прав администратора (служба — NT SERVICE\<служба>,
+  задача планировщика — NETWORK SERVICE с SID задачи NT TASK\<задача>); System — NT AUTHORITY\SYSTEM (полный доступ к хосту,
+  с предупреждением); User — -ServiceUser с паролем (текущий пользователь не рекомендуется). Docker-режим: задача от SYSTEM.
   -Ephemeral: одно задание на регистрацию; задача планировщика регистрирует раннер заново перед каждым заданием (нужен
   личный токен (PAT) или вход gh), в Docker-режиме — каждый раз новый контейнер. Без личного токена (PAT) — одно задание и снятие с регистрации.
   Docker-режим запускает Linux-контейнер (Docker Desktop, режим Linux containers).
@@ -28,6 +31,7 @@ param(
     [string]$Dir = '',
     [string]$Folder = '',
     [string]$ServiceUser = '',
+    [ValidateSet('','Virtual','System','User')][string]$RunAs = '',   # от чьего имени раннер: служебная учётка (по умолчанию) | SYSTEM | -ServiceUser
     [string]$ServicePasswordFile = '',
     [switch]$Ephemeral,
     [switch]$DockerSocket,
@@ -40,6 +44,8 @@ param(
 $script:LicAuto = [bool]$AcceptLicenses
 Assert-Admin
 $ServicePassword = Get-ServicePassword $ServicePasswordFile
+$RunAs = Resolve-RunAs $RunAs $ServiceUser
+if ($RunAs -ne 'User') { $ServiceUser = '' }   # служебная и системная учётки: без пароля, каталог — в профиле текущего администратора
 $ri = Resolve-RepoParams $Repo 'github' $PSBoundParameters ([ref]$Url) ([ref]$Name) ([ref]$Folder)
 if ($ri -and -not $PSBoundParameters.ContainsKey('Folder') -and -not $Dir) { $PSBoundParameters['Folder'] = $Folder }
 if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
@@ -52,7 +58,7 @@ $task = "github-runner-eph-$id"
 switch ($Action) {
     'Install' {
         Assert-RunnerSpace 'github' $Dir ($Mode -eq 'Docker') ([bool]$NoSpaceCheck)
-        if ($Mode -ne 'Docker') { Assert-ServiceAccount $ServiceUser $ServicePassword }
+        if ($Mode -ne 'Docker') { Write-RunAs $RunAs $ServiceUser; Assert-ServiceAccount $ServiceUser $ServicePassword }
         if (-not $Url) { throw 'Нужен -Url или -Repo' }
         $tg = Get-RegTarget 'github' $ri $Url
         $api = ''
@@ -77,7 +83,7 @@ switch ($Action) {
             $base += @('--labels',$Labels)
             if ($Group)     { $base += @('--runnergroup',$Group) }
             if ($api) {
-                # Одноразовый: задача планировщика от учётной записи службы (или SYSTEM) — регистрация перед каждым заданием
+                # Одноразовый: задача планировщика от учётной записи раннера (-RunAs) — регистрация перед каждым заданием
                 Write-Step (L "Одноразовый раннер: задача $task регистрирует его перед каждым заданием" "Ephemeral runner: task $task registers it before each job")
                 $body = @"
         Remove-Item -Path _work, .runner, .credentials, .credentials_rsaparams -Recurse -Force -ErrorAction SilentlyContinue
@@ -86,11 +92,11 @@ switch ($Action) {
         if (`$LASTEXITCODE) { throw "config.cmd: `$LASTEXITCODE" }
         & .\run.cmd
 "@
-                Install-EphemeralTask $task $ServiceUser $ServicePassword $Dir $body $sec
+                Install-EphemeralTask $task $RunAs $ServiceUser $ServicePassword $Dir $body $sec
                 Set-Marker $Dir 'native' '' $task
             } else {
                 $cfg = $base + @('--runasservice')
-                if ($ServiceUser) { $cfg += @('--windowslogonaccount',$ServiceUser); }
+                if ($RunAs -eq 'User') { $cfg += @('--windowslogonaccount',$ServiceUser) }   # иначе config.cmd ставит службу от NETWORK SERVICE, затем — своя учётка
                 if ($Ephemeral) { $cfg += '--ephemeral' }
                 Write-Step 'Регистрирую раннер и устанавливаю службу'
                 Push-Location -Path $Dir
@@ -99,6 +105,15 @@ switch ($Action) {
                 if ($ServiceUser -and $ServicePassword) { $env:ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD = $ServicePassword }
                 try { & .\config.cmd @cfg; if ($LASTEXITCODE) { throw "config.cmd завершился с кодом $LASTEXITCODE" } }
                 finally { Pop-Location; Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN, Env:\ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD -ErrorAction SilentlyContinue }
+                if ($RunAs -ne 'User') {
+                    # имя службы config.cmd пишет в .service; служба переходит на NT SERVICE\<служба> или LocalSystem
+                    $sf = Join-Path -Path $Dir -ChildPath '.service'
+                    $svc = $(if (Test-Path -LiteralPath $sf) { (Get-Content -LiteralPath $sf -TotalCount 1).Trim() } else { @(Get-CimInstance -ClassName Win32_Service | Where-Object -FilterScript { $_.PathName -like "*$Dir\*" })[0].Name })
+                    if (-not $svc) { throw (L 'Служба раннера не найдена' 'Runner service not found') }
+                    $acct = $(if ($RunAs -eq 'System') { 'LocalSystem' } else { "NT SERVICE\$svc" })
+                    Set-ServiceAccount -Service $svc -Account $acct -Full @($Dir)
+                    if ($RunAs -eq 'Virtual') { [void](Invoke-NativeText { & icacls.exe $Dir /remove 'NT AUTHORITY\NETWORK SERVICE' /T /C }) }   # права, выданные config.cmd, больше не нужны
+                }
                 Set-Marker $Dir 'native'
                 Get-Service -Name 'actions.runner.*' | Format-Table -Property Name, Status
             }
@@ -129,7 +144,7 @@ switch ($Action) {
         try { & docker run --rm --name $(ConvertTo-PsLiteral $container) --env-file $(ConvertTo-PsLiteral $envf) @($(ConvertTo-PsArray $sock)) $(ConvertTo-PsLiteral $img) }
         finally { Remove-Item -LiteralPath $(ConvertTo-PsLiteral $envf) -Force -ErrorAction SilentlyContinue }
 "@
-                Install-EphemeralTask $task '' '' $Dir $body $sec
+                Install-EphemeralTask $task 'System' '' '' $Dir $body $sec
                 Set-Marker $Dir 'docker' $container $task
             } else {
                 New-Item -ItemType Directory -Force -Path "$Dir\data" | Out-Null
