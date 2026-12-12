@@ -1,0 +1,12 @@
+# Закреплённые загрузки (архивы, установщики) с проверкой SHA-256: единый источник для prepare-env.sh (шаг 4 стека каталога: хеши и размеры
+# каждой версии для оценки установки, локальной папки пакетов и офлайн-режима). Pinned downloads with SHA-256.
+# Поля разделены табуляцией; пустые строки и строки с # пропускаются; «-» — пусто.
+# key      пакет (как в prepare-env)
+# version  закреплённая версия
+# os       linux | windows
+# arch     uname -m (x86_64, aarch64 …)
+# url      шаблон ссылки: {version} и {arch} подставляет скрипт
+# sha256   SHA-256 файла по ссылке (сверены с релизом производителя)
+# key	version	os	arch	url	sha256
+uv	0.11.32	linux	x86_64	https://github.com/astral-sh/uv/releases/download/{version}/uv-{arch}-unknown-linux-gnu.tar.gz	aab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49f1371b528a4b967
+uv	0.11.32	linux	aarch64	https://github.com/astral-sh/uv/releases/download/{version}/uv-{arch}-unknown-linux-gnu.tar.gz	4d4fa08d95b06642e5800df6a22bd71455f23f988269e18da2847971d8c0bf31

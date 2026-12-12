@@ -37,6 +37,13 @@ $script:Sec = $null      # текущий шаг
 $script:SecN = 0; $script:PlanTotal = 0
 $script:SumRows = New-Object -TypeName System.Collections.Generic.List[object]
 # Лицензионные соглашения сторонних компаний (каталог, вопрос на шаге, итог)
+$script:CatalogDir = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'data\catalog'
+# Каталог пакетов (data\catalog\*.tsv): строки таблицы без комментариев и пустых. Формат тот же, что читает linux/catalog.sh
+function Get-CatalogRows([string]$Name) {   # выдаёт строки по одной (каждая — массив полей): @(Get-CatalogRows -Name …) даёт массив массивов
+    $f = Join-Path -Path $script:CatalogDir -ChildPath $Name
+    if (-not (Test-Path -LiteralPath $f)) { return }
+    foreach ($l in [System.IO.File]::ReadAllLines($f)) { if ($l.Trim() -and -not $l.TrimStart().StartsWith('#')) { , @($l -split "`t") } }
+}
 . (Join-Path -Path $PSScriptRoot -ChildPath 'Licenses.ps1')
 
 # События для экрана хода установки в меню (TUI): если задан $env:RS_EVENTS, туда дописываются строки «тип<TAB>поля».
@@ -948,14 +955,7 @@ function New-RunnerUser([string]$Name, [Security.SecureString]$Password, [bool]$
 # manifest-all.tsv (для всех пользователей) или manifest-user-ИМЯ.tsv:
 #   pkg<TAB>id winget · path<TAB>путь · env<TAB>имя<TAB>Machine|SID · pathentry<TAB>каталог<TAB>Machine|SID
 $script:RsState = Join-Path -Path $env:ProgramData -ChildPath 'runner-setup\state'
-$script:CatalogDir = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'data\catalog'
 $script:SizesFile = Join-Path -Path $script:CatalogDir -ChildPath 'packages.tsv'
-# Каталог пакетов (data\catalog\*.tsv): строки таблицы без комментариев и пустых. Формат тот же, что читает linux/catalog.sh
-function Get-CatalogRows([string]$Name) {   # выдаёт строки по одной (каждая — массив полей): @(Get-CatalogRows -Name …) даёт массив массивов
-    $f = Join-Path -Path $script:CatalogDir -ChildPath $Name
-    if (-not (Test-Path -LiteralPath $f)) { return }
-    foreach ($l in [System.IO.File]::ReadAllLines($f)) { if ($l.Trim() -and -not $l.TrimStart().StartsWith('#')) { , @($l -split "`t") } }
-}
 # Стеки с несколькими версиями из data\catalog\versions.tsv (порядок — как в файле): Key (с заглавной: Pythons, Node …), Param, Name,
 # Opts и Sel (через пробел, список Windows), MenuDefault, Pref, List (набор без списка, через запятую); «-» в таблице — пустая строка
 function Get-VersionStacks {

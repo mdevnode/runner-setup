@@ -239,16 +239,15 @@ tc_put() { # tc_put Инструмент версия КАТАЛОГ [copy|move|
   case ${4:-move} in copy) cp -a "$3" "$dst" ;; link) ln -sfn "$3" "$dst" ;; *) mv "$3" "$dst" ;; esac
   touch "$dst.complete"; log "$(_t env.tool_cache): $1 $2 -> $dst"
 }
-# uv — закреплённая версия с проверкой SHA-256 (хэши сверены с релизом astral-sh/uv)
-UV_VERSION=0.11.32
-declare -A UV_SHA=([x86_64]=aab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49f1371b528a4b967 [aarch64]=4d4fa08d95b06642e5800df6a22bd71455f23f988269e18da2847971d8c0bf31)
+# uv — закреплённая версия с проверкой SHA-256 (версия, ссылка и хеши — data/catalog/downloads.tsv, сверены с релизом astral-sh/uv)
 install_uv() {
   have uv && return 0
-  local a; a=$(uname -m)
-  [[ -n ${UV_SHA[$a]:-} ]] || { warn "uv: $(_t env.unsupported_architecture) $a"; return 1; }
+  local a v u h; a=$(uname -m)
+  IFS=$'\t' read -r v u h < <(cat_download uv linux "$a") || true
+  [[ -n $h ]] || { warn "uv: $(_t env.unsupported_architecture) $a"; return 1; }
   local t="uv-$a-unknown-linux-gnu"
-  run curl -fsSL -o "$TMPD/uv.tar.gz" "https://github.com/astral-sh/uv/releases/download/$UV_VERSION/$t.tar.gz" || return 1
-  sha256_check "$TMPD/uv.tar.gz" "${UV_SHA[$a]}"
+  run curl -fsSL -o "$TMPD/uv.tar.gz" "$u" || return 1
+  sha256_check "$TMPD/uv.tar.gz" "$h"
   tar -xzf "$TMPD/uv.tar.gz" -C "$TMPD"; install -m 0755 "$TMPD/$t/uv" "$TMPD/$t/uvx" $PREFIX/bin/; rm -rf "${TMPD:?}/$t" "${TMPD:?}/uv.tar.gz"
 }
 NODE_INDEX='[]'

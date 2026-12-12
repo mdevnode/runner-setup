@@ -43,10 +43,10 @@ USED=$(
   # подписи пунктов меню «@КЛЮЧ» из каталога (data/catalog/stacks.tsv, 4-й столбец)
   awk -F'\t' '!/^#/ && $4 ~ /^@/ { print substr($4, 2) }' data/catalog/stacks.tsv
   # каталоги лицензий и действий: lic.linux.ID.terms|note, act.linux.ID, lic.win.ID.terms|note, act.win.ID
-  for id in $(sed -n '/^LIC_DB=(/,/^)/s/^"\([^|]*\)|.*/\1/p' linux/licenses.sh); do echo "lic.linux.$id.terms"; echo "lic.linux.$id.note"; done
-  for id in $(sed -n '/^ACT_DB=(/,/^)/s/^"\([^|]*\)|.*/\1/p' linux/licenses.sh); do echo "act.linux.$id"; done
-  for id in $(sed -n '/^\$script:LicDb = @(/,/^)/s/.*@{ Id = '"'"'\([^'"'"']*\)'"'"'.*/\1/p' windows/Licenses.ps1); do echo "lic.win.$id.terms"; echo "lic.win.$id.note"; done
-  for id in $(sed -n '/^\$script:ActDb = @(/,/^)/s/.*@{ Id = '"'"'\([^'"'"']*\)'"'"'.*/\1/p' windows/Licenses.ps1); do echo "act.win.$id"; done
+  for id in $(awk -F'\t' '!/^#/ && $1 == "lic" && $2 == "linux" { print $3 }' data/catalog/licenses.tsv); do echo "lic.linux.$id.terms"; echo "lic.linux.$id.note"; done
+  for id in $(awk -F'\t' '!/^#/ && $1 == "act" && $2 == "linux" { print $3 }' data/catalog/licenses.tsv); do echo "act.linux.$id"; done
+  for id in $(awk -F'\t' '!/^#/ && $1 == "lic" && $2 == "windows" { print $3 }' data/catalog/licenses.tsv); do echo "lic.win.$id.terms"; echo "lic.win.$id.note"; done
+  for id in $(awk -F'\t' '!/^#/ && $1 == "act" && $2 == "windows" { print $3 }' data/catalog/licenses.tsv); do echo "act.win.$id"; done
   # группы инструментов Windows: T "menu.group_$g" по ключам $script:Groups
   for g in $(sed -n '/^\$script:Groups = \[ordered\]@{/,/^}/s/^ *\([a-z]*\) *=.*/\1/p' windows/menu.ps1); do echo "menu.group_$g"; done
   echo lang.name   # название языка в меню выбора

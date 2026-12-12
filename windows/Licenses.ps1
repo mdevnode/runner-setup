@@ -6,20 +6,8 @@
 # Flags — шаги Prepare-Env.ps1: «Флаг» — шаг целиком пропускается без согласия (проверяет Section), «~Флаг» — шаг есть в списке,
 # а вопрос задаёт сам код шага (Test-License), «@winget» — любой запуск Prepare-Env.ps1, «@wincontainer» — Windows-контейнеры раннера.
 # Название условий и примечание — тексты lic.win.ID.terms и lic.win.ID.note в lang/*.lang.
-$script:LicDb = @(
-    @{ Id = 'winget'; Flags = '@winget'; Vendor = 'Microsoft (winget)'; Url = 'https://learn.microsoft.com/windows/package-manager/winget/install' }
-    @{ Id = 'buildtools'; Flags = 'BuildTools'; Vendor = 'Microsoft'; Url = 'https://visualstudio.microsoft.com/license-terms/' }
-    @{ Id = 'vs'; Flags = 'Vs'; Vendor = 'Microsoft'; Url = 'https://visualstudio.microsoft.com/license-terms/' }
-    @{ Id = 'docker'; Flags = 'Docker'; Vendor = 'Docker Inc.'; Url = 'https://www.docker.com/legal/docker-subscription-service-agreement' }
-    @{ Id = 'android'; Flags = 'Android Ndk Androidextra'; Vendor = 'Google'; Url = 'https://developer.android.com/studio/terms' }
-    @{ Id = 'chrome'; Flags = 'Chrome'; Vendor = 'Google'; Url = 'https://www.google.com/chrome/terms/' }
-    @{ Id = 'edge'; Flags = 'Edge'; Vendor = 'Microsoft'; Url = 'https://explore.microsoft.com/edge/terms' }
-    @{ Id = 'miniconda'; Flags = 'Miniconda'; Vendor = 'Anaconda Inc.'; Url = 'https://www.anaconda.com/legal/terms/terms-of-service' }
-    @{ Id = 'codeql'; Flags = 'Codeql'; Vendor = 'GitHub'; Url = 'https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md' }
-    @{ Id = 'mongodb'; Flags = '~Databases'; Vendor = 'MongoDB Inc.'; Url = 'https://www.mongodb.com/legal/licensing/server-side-public-license' }
-    @{ Id = 'mssdk'; Flags = 'Windowssdk Winappdriver Cosmosdb Servicefabric ~Dotnet ~Sqltools'; Vendor = 'Microsoft'; Url = '' }
-    @{ Id = 'wincontainer'; Flags = '@wincontainer'; Vendor = 'Microsoft'; Url = 'https://learn.microsoft.com/virtualization/windowscontainers/images-eula' }
-)
+$script:LicDb = @(Get-CatalogRows -Name 'licenses.tsv' | Where-Object -FilterScript { $_[0] -eq 'lic' -and $_[1] -eq 'windows' } | ForEach-Object -Process {
+    @{ Id = $_[2]; Flags = $_[3]; Vendor = $_[4]; Url = $(if ($_[5] -eq '-') { '' } else { $_[5] }) } })   # каталог — data\catalog\licenses.tsv
 if ($null -eq $script:LicAuto) { $script:LicAuto = $false }
 $script:LicAns = @{}
 $script:LicRows = New-Object -TypeName System.Collections.Generic.List[object]
@@ -129,12 +117,7 @@ function Write-LicSummary {
 # ── Шаги, где нужен ваш ввод или действие (кроме согласия с лицензией) ──
 # Сами установщики ничего не спрашивают (без ввода с консоли, тихие ключи); здесь — то, что нужно сделать после них.
 # Flags — как в LicDb; «@scopeuser» — область «только пользователь». Текст — act.win.ID в lang/*.lang.
-$script:ActDb = @(
-    @{ Id = 'wsl'; Flags = 'Wsl' }
-    @{ Id = 'docker'; Flags = 'Docker' }
-    @{ Id = 'vs'; Flags = 'Vs BuildTools' }
-    @{ Id = 'scopeuser'; Flags = '@scopeuser' }
-)
+$script:ActDb = @(Get-CatalogRows -Name 'licenses.tsv' | Where-Object -FilterScript { $_[0] -eq 'act' -and $_[1] -eq 'windows' } | ForEach-Object -Process { @{ Id = $_[2]; Flags = $_[3] } })
 # Строка в общий журнал установки с датой
 function Write-LogLine([string]$Text) {
     try { [IO.File]::AppendAllText((Get-InstallLog), ('{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $Text) + [Environment]::NewLine, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false)) } catch { }
