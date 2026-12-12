@@ -27,6 +27,27 @@ str_fit() {
   printf -v FIT '%s%*s' "$s" $(( w - ${#s} )) ''
 }
 _pad() { str_fit "$1" "$2"; printf '%s' "$FIT"; }   # то же, выводом: "$(_pad ТЕКСТ ШИРИНА)"
+# str_fit2 ТЕКСТ ШИРИНА → FIT1 FIT2: две строки по ШИРИНЕ (подсказки клавиш внизу экрана). Текст делится по « · »:
+# если он не влезает в одну строку — на две части примерно поровну (по границе подсказок); что не влезло и так,
+# обрезается (str_fit).
+str_fit2() {
+  local s=$1 w=$2 rest=$1 p a="" b="" k best=-1 bd n i
+  local -a parts=()
+  while [[ -n $rest ]]; do
+    if [[ $rest == *" · "* ]]; then parts+=("${rest%%" · "*}"); rest=${rest#*" · "}; else parts+=("$rest"); rest=""; fi
+  done
+  n=${#parts[@]}
+  if (( ${#s} <= w || n < 2 )); then str_fit "$s" "$w"; FIT1=$FIT; str_fit "" "$w"; FIT2=$FIT; return 0; fi
+  for (( k = 1; k < n; k++ )); do   # граница после k-й подсказки: самая длинная из двух строк — как можно короче
+    a=${parts[0]}; for (( i = 1; i < k; i++ )); do a+=" · ${parts[i]}"; done
+    b=${parts[k]}; for (( i = k + 1; i < n; i++ )); do b+=" · ${parts[i]}"; done
+    p=$(( ${#a} > ${#b} ? ${#a} : ${#b} ))
+    if (( best < 0 || p < bd )); then best=$k; bd=$p; fi
+  done
+  a=${parts[0]}; for (( i = 1; i < best; i++ )); do a+=" · ${parts[i]}"; done
+  b=${parts[best]}; for (( i = best + 1; i < n; i++ )); do b+=" · ${parts[i]}"; done
+  str_fit "$a" "$w"; FIT1=$FIT; str_fit "$b" "$w"; FIT2=$FIT
+}
 # Имена токенов — единые во всех текстах (решение владельца, PR #27): RUNNER_API_TOKEN и RUNNER_TOKEN
 tok_pat()    { _l "личный токен (PAT)" "personal access token (PAT)"; }
 tok_runner() { _l "токен self-hosted раннера" "self-hosted runner token"; }

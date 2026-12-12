@@ -286,7 +286,7 @@ choose_env() { # шаг «Инструменты»
   [[ -z ${SEL[docker]:-} ]] && set_all 1     # по умолчанию отмечено всё (Full package)
   while :; do
     header 3 "$(_t 'Набор инструментов' 'Tool set')"
-    printf '  %s[x]%s %s%s%s — %s %s(%s)%s\n' "$D" "$RS" "$B" "$(_t 'Базовая группа' 'Base group')" "$RS" "$(_t 'git, jq, сборка, Python, установка раннера' 'git, jq, build tools, Python, runner install')" "$D" "$(_t заблокирована locked)" "$RS"
+    printf '  %s[x]%s %s%s%s — %s %s(%s)%s\n' "$D" "$RS" "$B" "$(_t 'Базовая группа' 'Base group')" "$RS" "$(_t 'git, jq, сборка, Python, установка раннера' 'git, jq, build tools, Python, runner install')" "$D" "$(_t 'включено по умолчанию' 'enabled by default')" "$RS"
     all_selected && mark=x || mark=' '
     printf '  %s 0) [%s] Full package%s — %s  %s(%s %d/%d)%s\n\n' "$B" "$mark" "$RS" "$(_t 'все группы целиком' 'all groups')" "$D" "$(_t выбрано selected)" "$(selected_count)" "$total" "$RS"
     for g in "${!GROUP_NAMES[@]}"; do
@@ -401,7 +401,7 @@ _tools_row() {
   R_MC=$T_G
   case $r in
     base) R_MARK="[x]"; R_MC=$T_DM; R_OFF=1
-          R_TEXT="$(_t "Базовая группа — git, jq, сборка, Python, установка раннера" "Base group — git, jq, build tools, Python, runner install")"; R_NOTE="$(_t заблокирована locked)" ;;
+          R_TEXT="$(_t "Базовая группа — git, jq, сборка, Python, установка раннера" "Base group — git, jq, build tools, Python, runner install")"; R_NOTE="$(_t 'включено по умолчанию' 'enabled by default')" ;;
     full) if all_selected; then R_MARK="[x]"; else R_MARK="[ ]"; fi
           R_TEXT="Full package — $(_t "все группы целиком" "all groups")"; R_NOTE="$(_t выбрано selected) $(selected_count)/${#STACK_KEYS[@]}" ;;
     g:*)  g=${r#g:}; group_count "$g"; R_MARK="[$(group_mark "$g")]"
@@ -451,8 +451,8 @@ step_tools() {
   [[ -z ${SEL[docker]:-} ]] && set_all 1     # по умолчанию отмечено всё (Full package)
   if (( TUI )); then
     TUI_STEP=3; TUI_TITLE="$(_t "Набор инструментов" "Tool set")"; TUI_INFO=()
-    tui_info_add "$(_t "Отметьте группы или отдельные инструменты. Базовая группа ставится всегда." "Select groups or single tools. The base group is always installed.")" "$T_DM"
-    TUI_FOOT="$(_t "Пробел — отметить · -> <- — раскрыть/свернуть (у > стека — версии) · d — версия по умолчанию · a — всё · + - — все группы · Enter — далее · Esc — назад" "Space — toggle · -> <- — expand/collapse (> stack — versions) · d — default version · a — all · + - — all groups · Enter — next · Esc — back")"
+    tui_info_add "$(_t "Отметьте группы или отдельные инструменты. Базовая группа ставится всегда. У стека с > стрелкой -> раскрываются версии, d — версия по умолчанию." "Select groups or single tools. The base group is always installed. For a stack marked > the -> key opens its versions, d sets the default version.")" "$T_DM"
+    TUI_FOOT="$(_t "Пробел — отметить · <- -> — раскрыть · d — по умолчанию · a — всё · +/- — все группы · Enter — далее · Esc — назад" "Space — toggle · <- -> — expand · d — default version · a — all · +/- — all groups · Enter — next · Esc — back")"
     tools_rows
     while :; do
       if ! tui_list _tools_row "$TUI_N" _tools_key 1; then TUI_FOOT=""; TUI_INFO=(); return 1; fi
@@ -602,18 +602,33 @@ step_purge_all() {
   return 0
 }
 
-# Область установки инструментов: все пользователи или один (пользователь раннера) -> SCOPE_ARGS
+# Область установки инструментов: все пользователи или один -> SCOPE_ARGS. «Только для пользователя» — это
+# пользователь, выбранный для раннера (RUSER, шаг «Пользователь»), а не тот, кто запустил меню; в «Подготовке
+# окружения» без раннера — текущий пользователь. root своего ~/.local для раннера не даёт: там только «для всех».
 SCOPE_ARGS=()
+scope_user() { if [[ $ACTION == prepare ]]; then printf '%s' "${SUDO_USER:-}"; else printf '%s' "${RUSER:-}"; fi; }
+# Привести SCOPE_ARGS к выбранному пользователю (после смены пользователя из сводки и т. п.)
+scope_sync() {
+  [[ ${SCOPE_ARGS[1]:-all} == user ]] || return 0
+  local u; u=$(scope_user)
+  if [[ -n $u && $u != root ]]; then SCOPE_ARGS=(--scope user --scope-user "$u"); else SCOPE_ARGS=(--scope all); fi
+  env_args
+}
 step_scope() { # код 1 — назад
-  local u=${RUSER:-${SUDO_USER:-}}
+  local u; u=$(scope_user)
   [[ -n $u && $u != root ]] || { SCOPE_ARGS=(); return 0; }
   UI_INFO=("$(_t "Для одного пользователя инструменты ставятся в ~/.local и ~/.config/runner-setup (кэш инструментов — ~/.local/opt/hostedtoolcache)." "For one user, tools go to ~/.local and ~/.config/runner-setup (tool cache: ~/.local/opt/hostedtoolcache).")" "$(scope_machine_text)")
+  [[ $ACTION == install ]] && UI_INFO+=("$(_t "Пользователь — тот, от которого будет работать раннер" "The user is the one the runner will run as"): $u$(id "$u" >/dev/null 2>&1 || _t " (будет создан до установки инструментов)" " (created before the tools are installed)").")
   ui_menu "=3" "$(_t "Для кого ставить инструменты?" "Install tools for whom?")" "$([[ ${SCOPE_ARGS[1]:-all} == user ]] && echo 2 || echo 1)" \
     "1|$(_t "Для всех пользователей" "For all users")|/usr/local, /opt|" \
     "2|$(_t "Только для пользователя" "Only for user") $u|~$u/.local|" || return 1
   if [[ $MENU_KEY == 2 ]]; then SCOPE_ARGS=(--scope user --scope-user "$u"); else SCOPE_ARGS=(--scope all); fi
   return 0
 }
+# Служебный пользователь раннера создаётся скриптом раннера уже после окружения; при области «только пользователь»
+# его домашняя папка нужна раньше — создаём так же, как ensure_user в common.sh (useradd --system, /home/ИМЯ).
+scope_user_missing() { [[ $ACTION == install && ${SCOPE_ARGS[1]:-all} == user && $USER_KIND != new ]] && ! id "$RUSER" >/dev/null 2>&1; }
+scope_user_cmd() { SCOPE_UCMD=(useradd --system --create-home --home-dir "/home/$RUSER" --shell /bin/bash "$RUSER"); }
 # Оценка места: prepare-env.sh --estimate по выбранным инструментам (+ раннер) -> SPACE_DESC, SPACE_BAD
 space_estimate() {
   local extra=() out mb
@@ -1044,6 +1059,7 @@ token_desc() {
 summary_rows() {
   local lbl=("" "GitHub Actions" "GitLab Runner" "Gitea / Forgejo")
   SR=()
+  [[ $ACTION == install || $ACTION == prepare ]] && scope_sync
   case $ACTION in
     prepare) SR+=("$(_t Действие Action)|$(_t "Подготовка окружения" "Environment preparation")" "$(_t Инструменты Tools)|$(tools_summary)") ;;
     uninst)  IFS='|' read -r plat user base args mode <<<"$REM_SEL"
@@ -1296,6 +1312,10 @@ run_plain() {
     stage "$(_t "Создание пользователя" "Creating user") $RUSER"
     "$DIR/create-user.sh" --user "$RUSER" ${NEW_GROUPS:+--groups "$NEW_GROUPS"} --sudo "$NEW_SUDO" || die "$(_t "Не удалось создать пользователя" "Could not create user") $RUSER"
   fi
+  if scope_user_missing; then
+    stage "$(_t "Создание пользователя" "Creating user") $RUSER"
+    scope_user_cmd; "${SCOPE_UCMD[@]}" || die "$(_t "Не удалось создать пользователя" "Could not create user") $RUSER"
+  fi
   if (( PRE_REMOVE )); then
     stage "$(_t "Удаление текущего раннера" "Removing the current runner")"
     RUNNER_TOKEN=$RM_TOKEN "$DIR/$SCRIPT" remove "${PLACE[@]}" || die "$(_t "Не удалось удалить текущий раннер" "Could not remove the current runner")"
@@ -1348,12 +1368,15 @@ run_tui() {
   ARGS=("${COMMON_ARGS[@]}"); RENAMED=''
   precheck_runner || { menu_signal shown; exit 0; }   # «Выход» — назад в главное меню
   local phases=()
-  [[ $USER_KIND == new ]] && phases+=("$(_t "Пользователь" "User") $RUSER")
+  { [[ $USER_KIND == new ]] || scope_user_missing; } && phases+=("$(_t "Пользователь" "User") $RUSER")
   (( PRE_REMOVE )) && phases+=("$(_t "Удаление текущего" "Removing current")")
   phases+=("$(_t "Подготовка окружения" "Environment preparation")" "$(_t "Настройка раннера" "Runner setup")")
   pg_init "${phases[@]}"; ph=0
   if [[ $USER_KIND == new ]]; then
     pg_run 0 "$DIR/create-user.sh" --user "$RUSER" ${NEW_GROUPS:+--groups "$NEW_GROUPS"} --sudo "$NEW_SUDO" || tui_done 1 "$(_t "Не удалось создать пользователя" "Could not create user") $RUSER"
+    ph=1
+  elif scope_user_missing; then
+    scope_user_cmd; pg_run 0 "${SCOPE_UCMD[@]}" || tui_done 1 "$(_t "Не удалось создать пользователя" "Could not create user") $RUSER"
     ph=1
   fi
   if (( PRE_REMOVE )); then

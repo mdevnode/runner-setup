@@ -23,6 +23,18 @@ function Get-Fit([string]$s, [int]$w) {
     if ($s.Length -gt $w) { $s = $(if ($w -gt $e.Length) { $s.Substring(0, $w - $e.Length) + $e } else { $s.Substring(0, $w) }) }
     return $s + (' ' * ($w - $s.Length))
 }
+# Две строки по ширине (подсказки клавиш внизу экрана): текст делится по ' · '; если он не влезает в одну строку —
+# на две части примерно поровну (по границе подсказок); что не влезло и так, обрезается (Get-Fit). Массив из двух строк.
+function Get-Fit2([string]$s, [int]$w) {
+    $parts = @($s -split ' · ')
+    if ($s.Length -le $w -or $parts.Count -lt 2) { return @((Get-Fit $s $w), (Get-Fit '' $w)) }
+    $best = 1; $bd = [int]::MaxValue
+    for ($k = 1; $k -lt $parts.Count; $k++) {   # граница после k-й подсказки: самая длинная из двух строк — как можно короче
+        $l = [Math]::Max(($parts[0..($k - 1)] -join ' · ').Length, ($parts[$k..($parts.Count - 1)] -join ' · ').Length)
+        if ($l -lt $bd) { $best = $k; $bd = $l }
+    }
+    return @((Get-Fit ($parts[0..($best - 1)] -join ' · ') $w), (Get-Fit ($parts[$best..($parts.Count - 1)] -join ' · ') $w))
+}
 # Имена токенов — единые во всех текстах (решение владельца, PR #27): Pat — RUNNER_API_TOKEN, Runner — RUNNER_TOKEN
 function Get-TokenName([ValidateSet('Pat', 'Runner')][string]$Kind) {
     if ($Kind -eq 'Pat') { return (L 'личный токен (PAT)' 'personal access token (PAT)') }
@@ -1064,6 +1076,22 @@ function Get-UserSid([string]$User) {
     $n = if ($User.Contains('\')) { $User } else { "$env:COMPUTERNAME\$User" }
     try { (New-Object -TypeName Security.Principal.NTAccount -ArgumentList $n).Translate([Security.Principal.SecurityIdentifier]).Value }
     catch { (New-Object -TypeName Security.Principal.NTAccount -ArgumentList $User).Translate([Security.Principal.SecurityIdentifier]).Value }
+}
+# Создать профиль пользователя, который ещё ни разу не входил (userenv CreateProfile: папка профиля и NTUSER.DAT),
+# чтобы область «только пользователь» могла поставить инструменты в его профиль. Возвращает путь профиля.
+function New-UserProfile([string]$Sid, [string]$User) {
+    if (-not ('RunnerSetup.NativeProfile' -as [type])) {
+        Add-Type -Namespace RunnerSetup -Name NativeProfile -MemberDefinition @'
+[DllImport("userenv.dll", CharSet = CharSet.Unicode)]
+public static extern int CreateProfile(string pszUserSid, string pszUserName, System.Text.StringBuilder pszProfilePath, uint cchProfilePath);
+'@
+    }
+    $buf = New-Object -TypeName System.Text.StringBuilder -ArgumentList 260
+    $hr = [RunnerSetup.NativeProfile]::CreateProfile($Sid, $User.Split('\')[-1], $buf, [uint32]$buf.Capacity)
+    if ($hr -ne 0 -and $hr -ne -2147024713) { throw "$(L 'Не удалось создать профиль пользователя' 'Could not create the user profile') ${User}: 0x$('{0:X8}' -f $hr)" }   # 0x800700B7 — профиль уже есть
+    $p = Get-UserProfileDir $Sid
+    if (-not $p) { $p = $buf.ToString() }
+    return $p
 }
 function Get-UserProfileDir([string]$Sid) {
     (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Sid" -ErrorAction SilentlyContinue).ProfileImagePath

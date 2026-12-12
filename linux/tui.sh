@@ -26,7 +26,7 @@ tui_size() {
   TUI_W=$(( TUI_W0 - 1 > 110 ? 110 : TUI_W0 - 1 ))   # последний столбец и строку не трогаем: иначе терминал прокрутит экран
   TUI_H=$(( TUI_H0 - 1 ))
   TUI_IW=$(( TUI_W - 4 ))                            # ширина содержимого внутри рамки «│ … │»
-  TUI_BH=$(( TUI_H - 8 ))                            # высота области содержимого
+  TUI_BH=$(( TUI_H - 9 ))                            # высота области содержимого (внизу две строки подсказок клавиш)
 }
 
 # Можно ли включить TUI: иначе меню работает в прежнем режиме «вопрос — ответ»
@@ -120,7 +120,7 @@ tui_draw() {
   tui_line ""; out+=$LINE
   for (( i = 0; i < TUI_BH; i++ )); do tui_line "${BODY[i]:-}"; out+=$LINE; done
   tui_rep ─ $(( TUI_W - 2 )); out+="$T_FR├$REP┤$T_0"$'\e[K\n'
-  tui_fit "$TUI_FOOT" "$TUI_IW"; tui_line "$T_DM$FIT"; out+=$LINE
+  str_fit2 "$TUI_FOOT" "$TUI_IW"; tui_line "$T_DM$FIT1"; out+=$LINE; tui_line "$T_DM$FIT2"; out+=$LINE
   tui_rep ─ $(( TUI_W - 2 )); out+="$T_FR└$REP┘$T_0"$'\e[K'
   out+=$'\e[J'
   if (( TUI_CUR_ROW > 0 )); then out+=$'\e['"$TUI_CUR_ROW;${TUI_CUR_COL}H"$'\e[?25h'; else out+=$'\e[?25l'; fi

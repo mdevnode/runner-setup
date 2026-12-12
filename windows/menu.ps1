@@ -287,7 +287,7 @@ function Select-Tools {
     $names = @($script:Groups.Keys); $msg = ''
     while ($true) {
         Show-Header 3 (T 'Набор инструментов' 'Tool set')
-        Write-Host -Object '  [x] ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object (T 'Базовая группа' 'Base group') -NoNewline; Write-Host -Object (' — ' + (T 'Git, jq, CMake, Python, установка раннера (заблокирована)' 'Git, jq, CMake, Python, runner install (locked)')) -ForegroundColor DarkGray
+        Write-Host -Object '  [x] ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object (T 'Базовая группа' 'Base group') -NoNewline; Write-Host -Object (' — ' + (T 'Git, jq, CMake, Python, установка раннера (включено по умолчанию)' 'Git, jq, CMake, Python, runner install (enabled by default)')) -ForegroundColor DarkGray
         $m = if (Test-AllSelected) { 'x' } else { ' ' }
         Write-Host -Object ("   0) [{0}] Full package — {3}  ({4} {1}/{2})" -f $m, (Get-SelectedCount), $script:Stacks.Count, (T 'все группы целиком' 'all groups'), (T 'выбрано' 'selected'))
         Write-Host -Object ''
@@ -424,12 +424,12 @@ function Find-ToolRow([string]$Row) { for ($i = 0; $i -lt $script:TRows.Count; $
 function Select-ToolsTui {
     Initialize-Groups
     $script:TuiStep = 3; $script:TuiTitle = T 'Набор инструментов' 'Tool set'
-    $script:TuiInfo.Clear(); Add-TuiInfo (T 'Отметьте группы или отдельные инструменты. Базовая группа ставится всегда.' 'Select groups or single tools. The base group is always installed.') 'D'
-    $script:TuiFoot = T 'Пробел — отметить · -> <- — раскрыть/свернуть (у > стека — версии) · d — версия по умолчанию · a — всё · + - — все группы · Enter — далее · Esc — назад' 'Space — toggle · -> <- — expand/collapse (> stack — versions) · d — default version · a — all · + - — all groups · Enter — next · Esc — back'
+    $script:TuiInfo.Clear(); Add-TuiInfo (T 'Отметьте группы или отдельные инструменты. Базовая группа ставится всегда. У стека с > стрелкой -> раскрываются версии, d — версия по умолчанию.' 'Select groups or single tools. The base group is always installed. For a stack marked > the -> key opens its versions, d sets the default version.') 'D'
+    $script:TuiFoot = T 'Пробел — отметить · <- -> — раскрыть · d — по умолчанию · a — всё · +/- — все группы · Enter — далее · Esc — назад' 'Space — toggle · <- -> — expand · d — default version · a — all · +/- — all groups · Enter — next · Esc — back'
     Update-ToolRows
     $row = { param($i)
         $r = $script:TRows[$i]
-        if ($r -eq 'base') { return @{ Mark = '[x]'; MC = 'D'; Off = $true; Text = (T 'Базовая группа — Git, jq, CMake, Python, установка раннера' 'Base group — Git, jq, CMake, Python, runner install'); Note = (T 'заблокирована' 'locked') } }
+        if ($r -eq 'base') { return @{ Mark = '[x]'; MC = 'D'; Off = $true; Text = (T 'Базовая группа — Git, jq, CMake, Python, установка раннера' 'Base group — Git, jq, CMake, Python, runner install'); Note = (T 'включено по умолчанию' 'enabled by default') } }
         if ($r -eq 'full') { return @{ Mark = $(if (Test-AllSelected) { '[x]' } else { '[ ]' }); Text = "Full package — $(T 'все группы целиком' 'all groups')"; Note = "$(T 'выбрано' 'selected') $(Get-SelectedCount)/$($script:Stacks.Count)" } }
         if ($r.StartsWith('g:')) {
             $g = $r.Substring(2); $s = Get-GroupState $g
@@ -629,17 +629,39 @@ function Select-PurgeItems {
         return $true
     }
 }
-# Область установки инструментов: все пользователи или один (учётная запись раннера) -> $script:ScopeArgs
+# Область установки инструментов: все пользователи или один -> $script:ScopeArgs. «Только для пользователя» — это
+# учётная запись, выбранная для раннера (шаг «Пользователь»), а не тот, кто запустил меню; в «Подготовке окружения»
+# без раннера — текущий пользователь. У служебной учётной записи (NT SERVICE / NETWORK SERVICE), SYSTEM и в Docker-режиме
+# своего профиля пользователя нет: там только «для всех пользователей».
 $script:ScopeArgs = @{}
-function Step-Scope {
+function Get-ScopeUser {
     $w = $script:W
-    $u = if ($w.Place -and $w.Place.ServiceUser) { [string]$w.Place.ServiceUser } else { $env:USERNAME }
+    if ($w.Action -eq 'prepare') { return "$env:USERDOMAIN\$env:USERNAME" }
+    if ($w.Place -and $w.Place.RunAs -eq 'User' -and $w.Place.ServiceUser) { return [string]$w.Place.ServiceUser }
+    return ''
+}
+# Привести $script:ScopeArgs к выбранной учётной записи (после смены пользователя из сводки и т. п.)
+function Sync-ScopeArgs {
+    if ($script:ScopeArgs.Scope -ne 'User') { return }
+    $u = Get-ScopeUser
+    $script:ScopeArgs = if ($u) { @{ Scope = 'User'; ScopeUser = $u } } else { @{ Scope = 'All' } }
+    $script:EnvArgs = Get-EnvArgs
+}
+function Step-Scope {
+    $u = Get-ScopeUser
     $script:UiInfo.Add((T 'Для одного пользователя инструменты ставятся в его профиль (runner-tools, hostedtoolcache), переменные и PATH — его.' 'For one user, tools go to the profile (runner-tools, hostedtoolcache), with the user''s own variables and PATH.'))
     $script:UiInfo.Add((Get-ScopeMachineText))
-    if (-not (Invoke-Menu '=3' (T 'Для кого ставить инструменты?' 'Install tools for whom?') $(if ($script:ScopeArgs.Scope -eq 'User') { '2' } else { '1' }) @(
+    if ($u -and $script:W.Action -eq 'install') {
+        $script:UiInfo.Add((T "Пользователь — учётная запись, от которой будет работать раннер: $u. Если у неё ещё нет профиля, он будет создан." "The user is the account the runner will run as: $u. If it has no profile yet, one is created."))
+    } elseif (-not $u) {
+        $script:UiInfo.Add((T 'Раннер работает от служебной или системной учётной записи (или в Docker): своего профиля у неё нет, поэтому инструменты ставятся для всех пользователей.' 'The runner runs as a service or system account (or in Docker): it has no user profile, so the tools are installed for all users.'))
+    }
+    $def = $(if ($u -and $script:ScopeArgs.Scope -eq 'User') { '2' } else { '1' })
+    $shown = $(if ($u) { $u } else { T '(нет: служебная учётная запись)' '(none: service account)' })
+    if (-not (Invoke-Menu '=3' (T 'Для кого ставить инструменты?' 'Install tools for whom?') $def @(
             "1|$(T 'Для всех пользователей' 'For all users')|C:\, C:\hostedtoolcache|",
-            "2|$(T 'Только для пользователя' 'Only for user') $u|$(T 'профиль пользователя' 'user profile')|"))) { return $false }
-    $script:ScopeArgs = if ($script:MenuKey -eq '2') { @{ Scope = 'User'; ScopeUser = $u } } else { @{ Scope = 'All' } }
+            "2|$(T 'Только для пользователя' 'Only for user') $shown|$(T 'профиль пользователя' 'user profile')|$(if (-not $u) { 'off' })"))) { return $false }
+    $script:ScopeArgs = if ($script:MenuKey -eq '2' -and $u) { @{ Scope = 'User'; ScopeUser = $u } } else { @{ Scope = 'All' } }
     return $true
 }
 # Оценка места: Prepare-Env.ps1 -Estimate (+ раннер) -> строка для сводки
@@ -1117,6 +1139,7 @@ function Get-TokenDesc {
 # Строки сводки
 function Get-SummaryRows {
     $w = $script:W; $names = @{ '1' = 'GitHub Actions'; '2' = 'GitLab Runner'; '3' = 'Gitea / Forgejo' }
+    if ($w.Action -in 'install', 'prepare') { Sync-ScopeArgs }
     $rows = New-Object -TypeName System.Collections.Generic.List[object]
     switch ($w.Action) {
         'prepare' { $rows.Add(@((T 'Действие' 'Action'), (T 'Подготовка окружения' 'Environment preparation'))); $rows.Add(@((T 'Инструменты' 'Tools'), (Get-ToolsSummary))) }
