@@ -4,18 +4,11 @@
 # установка спрашивает на каждом шаге, где нужно согласие: в терминале — вопрос y/N, под меню (TUI) — окно меню
 # (через RS_ASK, см. lic_ask), без терминала — условия отклоняются и компонент пропускается.
 #
-# Каталог: id|флаги|производитель|ссылка; название условий и примечание — тексты lic.linux.ID.terms и lic.linux.ID.note (lang/*.lang)
+# Каталог (data/catalog/licenses.tsv): id|флаги|производитель|ссылка; название условий и примечание — тексты lic.linux.ID.terms и lic.linux.ID.note (lang/*.lang)
 #   флаги — шаги prepare-env.sh через пробел: «ФЛАГ» — шаг целиком пропускается без согласия (проверяет section),
 #   «~ФЛАГ» — шаг показывается в списке, а вопрос задаёт сам код шага (lic_ask), «@zypper» — если пакетный менеджер zypper.
-LIC_DB=(
-"android|ANDROID|Google|https://developer.android.com/studio/terms"
-"chrome|CHROME|Google|https://www.google.com/chrome/terms/"
-"edge|edge|Microsoft|https://explore.microsoft.com/edge/terms"
-"miniconda|miniconda|Anaconda Inc.|https://www.anaconda.com/legal/terms/terms-of-service"
-"codeql|codeql|GitHub|https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md"
-"mongodb|mongodb|MongoDB Inc.|https://www.mongodb.com/legal/licensing/server-side-public-license"
-"zypper|@zypper|SUSE / openSUSE|"
-)
+# Каталог — data/catalog/licenses.tsv (читает cat_rows из catalog.sh): LIC_DB — «id|флаги|производитель|ссылка»
+mapfile -t LIC_DB < <(cat_rows licenses.tsv | awk -F'\t' '$1 == "lic" && $2 == "linux" { printf "%s|%s|%s|%s\n", $3, $4, $5, ($6 == "-" ? "" : $6) }')
 LIC_AUTO=${LIC_AUTO:-0}
 declare -A LIC_ANS=()      # id → y|n (ответ за этот запуск)
 LIC_ROWS=()                # для итога: «id|y|кем»
@@ -138,10 +131,7 @@ lic_summary() {
 # Сама установка ничего не спрашивает (stdin — /dev/null, DEBIAN_FRONTEND=noninteractive, NEEDRESTART_MODE=l);
 # здесь — то, что нужно сделать до или после неё. Каталог: id|флаги (текст — act.linux.ID в lang/*.lang); флаги как в LIC_DB,
 # «@always» — любой запуск prepare-env.sh, «@scopeuser» — область «только пользователь».
-ACT_DB=(
-"docker|DOCKER"
-"scopeuser|@scopeuser"
-)
+mapfile -t ACT_DB < <(cat_rows licenses.tsv | awk -F'\t' '$1 == "act" && $2 == "linux" { printf "%s|%s\n", $3, $4 }')   # «id|флаги»
 ACT_NEED=()
 act_text() { local r; for r in "${ACT_DB[@]}"; do [[ ${r%%|*} == "$1" ]] || continue; LF=$(_t "act.linux.$1"); return 0; done; LF=''; return 1; }
 # act_needed [аргументы prepare-env.sh] → ACT_NEED (меню передаёт аргументы, prepare-env.sh — нет)

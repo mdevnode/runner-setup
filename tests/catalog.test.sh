@@ -3,6 +3,8 @@
 # Те же значения проверяет tests/catalog.test.ps1 для Windows. bash tests/catalog.test.sh
 set -u
 source "$(dirname "$0")/../linux/catalog.sh"
+source "$(dirname "$0")/../linux/common.sh" >/dev/null 2>&1   # LIC_DB, ACT_DB (читают каталог лицензий)
+set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }
 
@@ -97,4 +99,20 @@ MGRS="apk";     mgr_have; chk 'неизвестный менеджер: BASE —
 MGRS="apk";     mgr_have; pkg_catalog RUBY >/dev/null; chk 'неизвестный менеджер: Ruby — код 1' $? 1
 MGRS="apt-get dnf"; mgr_have; chk 'порядок менеджеров: apt раньше dnf' "$(pkg_mgr_group)" apt
 unset -f have pkg_install
+
+# лицензии и действия (licenses.tsv): те же записи, что раньше были в LIC_DB/ACT_DB и $script:LicDb/ActDb
+bad=$(cat_rows licenses.tsv | awk -F'\t' 'NF != 6 { print $3; exit }'); chk 'licenses.tsv: 6 столбцов' "$bad" ''
+bad=$(cat_rows licenses.tsv | awk -F'\t' '$1 !~ /^(lic|act)$/ || $2 !~ /^(linux|windows)$/ { print $3; exit }'); chk 'licenses.tsv: kind и ОС известны' "$bad" ''
+bad=$(cat_rows licenses.tsv | awk -F'\t' 'seen[$1 FS $2 FS $3]++ { print $3; exit }'); chk 'licenses.tsv: записи без повторов' "$bad" ''
+bad=$(cat_rows licenses.tsv | awk -F'\t' '$1 == "lic" && ($5 == "-" || $5 == "") { print $3; exit }'); chk 'licenses.tsv: у условий есть производитель' "$bad" ''
+chk 'LIC_DB: число условий Linux' "${#LIC_DB[@]}" 7
+chk 'LIC_DB: формат zypper' "$(printf '%s\n' "${LIC_DB[@]}" | grep '^zypper|')" 'zypper|@zypper|SUSE / openSUSE|'
+chk 'ACT_DB: действия Linux' "${ACT_DB[*]}" 'docker|DOCKER scopeuser|@scopeuser'
+chk 'licenses.tsv: число строк' "$(cat_rows licenses.tsv | wc -l)" 25
+
+# закреплённые загрузки (downloads.tsv): uv с хешами из прежнего кода prepare-env.sh
+bad=$(cat_rows downloads.tsv | awk -F'\t' 'NF != 6 || $6 !~ /^[0-9a-f]{64}$/ || $5 !~ /^https:\/\// { print $1; exit }'); chk 'downloads.tsv: 6 столбцов, https, SHA-256' "$bad" ''
+chk 'cat_download uv x86_64' "$(cat_download uv linux x86_64)" $'0.11.32\thttps://github.com/astral-sh/uv/releases/download/0.11.32/uv-x86_64-unknown-linux-gnu.tar.gz\taab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49f1371b528a4b967'
+chk 'cat_download uv aarch64 (хеш)' "$(cat_download uv linux aarch64 | cut -f3)" 4d4fa08d95b06642e5800df6a22bd71455f23f988269e18da2847971d8c0bf31
+chk 'cat_download: нет архитектуры' "$(cat_download uv linux riscv64)" ''
 exit $fail

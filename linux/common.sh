@@ -32,6 +32,7 @@ tok_pat()    { _t common.personal_access_token_pat; }
 tok_runner() { _t common.self_hosted_runner_token; }
 tok_field()  { if [[ $1 == auto ]]; then printf '%s: %s' "$(_t common.automatic)" "$(tok_pat)"; else printf '%s: %s' "$(_t common.manual)" "$(tok_runner)"; fi; }   # подпись поля формы
 # лицензионные соглашения сторонних компаний (каталог и вопрос на шаге)
+source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"   # каталог пакетов: data/catalog/*.tsv (размеры, версии стеков, лицензии)
 source "$(dirname "${BASH_SOURCE[0]}")/licenses.sh"
 
 # События для экрана хода установки в меню (TUI): если задан RS_EVENTS, в этот файл пишутся строки «тип<TAB>поля».
@@ -259,7 +260,6 @@ detect_arch() {
 }
 
 source "$(dirname "${BASH_SOURCE[0]}")/labels.sh"   # метки и теги раннера (правила — data/labels.tsv)
-source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"  # каталог пакетов: data/catalog/*.tsv (размеры, версии стеков)
 
 APT_UPDATED=0
 pkg_install() {

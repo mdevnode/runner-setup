@@ -1,0 +1,36 @@
+# Лицензионные условия сторонних компаний и шаги, где нужно ваше действие: единый источник для linux/licenses.sh и windows/Licenses.ps1.
+# Third-party license terms and steps that need your action. Тексты — lang/*.lang: lic.ОС.ID.terms, lic.ОС.ID.note, act.ОС.ID.
+# Поля разделены табуляцией; пустые строки и строки с # пропускаются; «-» — пусто.
+# kind     lic — условия сторонней компании | act — шаг, после которого нужно действие пользователя
+# os       linux | windows (ключи текстов: lic.linux.ID, lic.win.ID — для Windows «win»)
+# id       идентификатор записи
+# flags    шаги prepare-env через пробел: «ФЛАГ» — шаг целиком пропускается без согласия, «~ФЛАГ» — шаг показывается, а вопрос задаёт код
+#          шага, «@…» — особые случаи (@zypper, @always, @scopeuser, @winget, @wincontainer); регистр флага как в prepare-env
+# vendor   производитель (только lic)
+# url      ссылка на условия (только lic)
+# kind	os	id	flags	vendor	url
+lic	linux	android	ANDROID	Google	https://developer.android.com/studio/terms
+lic	linux	chrome	CHROME	Google	https://www.google.com/chrome/terms/
+lic	linux	edge	edge	Microsoft	https://explore.microsoft.com/edge/terms
+lic	linux	miniconda	miniconda	Anaconda Inc.	https://www.anaconda.com/legal/terms/terms-of-service
+lic	linux	codeql	codeql	GitHub	https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md
+lic	linux	mongodb	mongodb	MongoDB Inc.	https://www.mongodb.com/legal/licensing/server-side-public-license
+lic	linux	zypper	@zypper	SUSE / openSUSE	-
+act	linux	docker	DOCKER	-	-
+act	linux	scopeuser	@scopeuser	-	-
+lic	windows	winget	@winget	Microsoft (winget)	https://learn.microsoft.com/windows/package-manager/winget/install
+lic	windows	buildtools	BuildTools	Microsoft	https://visualstudio.microsoft.com/license-terms/
+lic	windows	vs	Vs	Microsoft	https://visualstudio.microsoft.com/license-terms/
+lic	windows	docker	Docker	Docker Inc.	https://www.docker.com/legal/docker-subscription-service-agreement
+lic	windows	android	Android Ndk Androidextra	Google	https://developer.android.com/studio/terms
+lic	windows	chrome	Chrome	Google	https://www.google.com/chrome/terms/
+lic	windows	edge	Edge	Microsoft	https://explore.microsoft.com/edge/terms
+lic	windows	miniconda	Miniconda	Anaconda Inc.	https://www.anaconda.com/legal/terms/terms-of-service
+lic	windows	codeql	Codeql	GitHub	https://github.com/github/codeql-cli-binaries/blob/main/LICENSE.md
+lic	windows	mongodb	~Databases	MongoDB Inc.	https://www.mongodb.com/legal/licensing/server-side-public-license
+lic	windows	mssdk	Windowssdk Winappdriver Cosmosdb Servicefabric ~Dotnet ~Sqltools	Microsoft	-
+lic	windows	wincontainer	@wincontainer	Microsoft	https://learn.microsoft.com/virtualization/windowscontainers/images-eula
+act	windows	wsl	Wsl	-	-
+act	windows	docker	Docker	-	-
+act	windows	vs	Vs BuildTools	-	-
+act	windows	scopeuser	@scopeuser	-	-

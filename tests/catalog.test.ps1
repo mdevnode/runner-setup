@@ -63,4 +63,13 @@ $have = @($mw | ForEach-Object -Process { $_[1] } | Sort-Object -Unique)
 Test-Eq -Name 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' -Got (($used -join ',') -ceq ($have -join ',')).ToString() -Want 'True'
 Test-Eq -Name 'шагов из каталога' -Got $have.Count -Want '39'
 Test-Eq -Name 'Kind: id и порядок' -Got (($mw | Where-Object -FilterScript { $_[1] -eq 'Kind' } | ForEach-Object -Process { $_[3] }) -join ' ') -Want 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize'
+
+# лицензии и действия (licenses.tsv) читает Licenses.ps1 в $script:LicDb / $script:ActDb
+$lt = @(Get-CatalogRows -Name 'licenses.tsv')
+Test-Eq -Name 'licenses.tsv: 6 столбцов' -Got (@($lt | Where-Object -FilterScript { $_.Count -ne 6 }).Count) -Want '0'
+Test-Eq -Name 'licenses.tsv: число строк' -Got $lt.Count -Want '25'
+Test-Eq -Name 'LicDb: число условий Windows' -Got @($script:LicDb).Count -Want '12'
+Test-Eq -Name 'LicDb: mssdk без ссылки' -Got (($script:LicDb | Where-Object -FilterScript { $_.Id -eq 'mssdk' }).Url) -Want ''
+Test-Eq -Name 'LicDb: флаги android' -Got (($script:LicDb | Where-Object -FilterScript { $_.Id -eq 'android' }).Flags) -Want 'Android Ndk Androidextra'
+Test-Eq -Name 'ActDb: действия Windows' -Got ((@($script:ActDb) | ForEach-Object -Process { $_.Id }) -join ' ') -Want 'wsl docker vs scopeuser'
 exit $script:Fail

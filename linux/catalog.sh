@@ -56,3 +56,9 @@ pkg_catalog() {
   if [[ -n $ids ]]; then pkg_install $ids; return; fi
   [[ $g != other ]]
 }
+# cat_download КЛЮЧ ОС АРХ → «версия<TAB>ссылка<TAB>sha256» из downloads.tsv ({version} и {arch} в ссылке уже подставлены); пусто, если нет строки
+cat_download() {
+  [[ -f $RS_CATALOG/downloads.tsv ]] || return 1
+  awk -F'\t' -v k="$1" -v o="$2" -v a="$3" '/^[[:space:]]*#/ || !NF { next }
+    $1 == k && $3 == o && $4 == a { u = $5; gsub(/\{version\}/, $2, u); gsub(/\{arch\}/, a, u); print $2 "\t" u "\t" $6; exit }' "$RS_CATALOG/downloads.tsv"
+}
