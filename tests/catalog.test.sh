@@ -67,4 +67,16 @@ for k in "${STACK_KEYS[@]}"; do
   [[ ${STACK_LABEL[$k]} == @* ]] || continue
   grep -q "^${STACK_LABEL[$k]#@}=" "$(dirname "$0")/../lang/ru.lang" || { echo "FAIL Windows: нет ключа ${STACK_LABEL[$k]#@} в lang/ru.lang"; fail=1; }
 done
+
+# способы установки (methods.tsv): id winget для шагов Prepare-Env.ps1, вызываемых как Install-Catalog 'КЛЮЧ'
+bad=$(cat_rows methods.tsv | awk -F'\t' 'NF != 6 { print $2; exit }'); chk 'methods.tsv: 6 столбцов' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' '$1 !~ /^(linux|windows)$/ || $3 !~ /^(winget)$/ { print $2; exit }'); chk 'methods.tsv: ОС и способ известны' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' 'seen[$1 FS $2 FS $3 FS $4]++ { print $4; exit }'); chk 'methods.tsv: пакеты без повторов' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' '$4 !~ /^[A-Za-z0-9][A-Za-z0-9.+_-]*$/ { print $4; exit }'); chk 'methods.tsv: id winget' "$bad" ''
+chk 'methods.tsv: число строк windows' "$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows"' | wc -l)" 63
+used=$(grep -o "Install-Catalog '[A-Za-z0-9]*'" "$(dirname "$0")/../windows/Prepare-Env.ps1" | sed "s/Install-Catalog '//;s/'//" | sort -u)
+have=$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows" { print $2 }' | sort -u)
+chk 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' "$(diff <(echo "$used") <(echo "$have") | wc -l)" 0
+chk 'шагов из каталога' "$(wc -l <<<"$have")" 39
+chk 'Kind: id и порядок' "$(cat_rows methods.tsv | awk -F'\t' '$2 == "Kind" { printf "%s ", $4 }')" 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize '
 exit $fail

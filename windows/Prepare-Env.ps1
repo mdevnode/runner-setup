@@ -111,6 +111,14 @@ function Install-Pkg([string]$Id, [string]$Override = '', [bool]$Agree = $false)
     Write-Step (T env.installing "$Id")
     [void](Invoke-WingetInstall $Id $Override $Agree)
 }
+# Пакеты шага из data\catalog\methods.tsv (os windows, способ winget) по порядку строк: id, аргументы установщика (--override), флаг agree
+function Install-Catalog([string]$Key) {
+    if (-not $script:MethodRows) { $script:MethodRows = @(Get-CatalogRows -Name 'methods.tsv' | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[2] -eq 'winget' }) }
+    foreach ($r in $script:MethodRows) {
+        if ($r[1] -ne $Key) { continue }
+        Install-Pkg $r[3] $(if ($r[4] -eq '-') { '' } else { $r[4] }) ($r[5] -eq 'agree')
+    }
+}
 
 # ── область установки: все пользователи (Machine) или один пользователь (его профиль, переменные и PATH) ──
 if ($ScopeUser) { $Scope = 'User' }
@@ -290,7 +298,7 @@ if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
         }
     }
 }
-if (Section 'Java' 'Temurin JDK 17 + Maven')       { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK'; Install-Pkg 'Apache.Maven' }
+if (Section 'Java' 'Temurin JDK 17 + Maven')       { Install-Catalog 'Java' }
 if (Section 'Dotnet' '.NET SDK 8')     { Install-Pkg 'Microsoft.DotNet.SDK.8'; if (Test-License 'mssdk') { Install-Pkg 'Microsoft.DotNet.Framework.DeveloperPack_4' '' $true } }
 if (Section 'Rust' 'Rust (rustup)') {
     Install-Pkg 'Rustlang.Rustup'
@@ -298,19 +306,19 @@ if (Section 'Rust' 'Rust (rustup)') {
     if (Test-Path -Path $rustup) { Invoke-Cmd $rustup default stable; Invoke-Cmd $rustup component add clippy rustfmt }
     else { Write-Warn 'rustup не найден — после перезапуска оболочки: rustup default stable; rustup component add clippy rustfmt' }
 }
-if (Section 'Cloud' 'kubectl, Helm')      { Install-Pkg 'Kubernetes.kubectl'; Install-Pkg 'Helm.Helm' }
+if (Section 'Cloud' 'kubectl, Helm')      { Install-Catalog 'Cloud' }
 
 
-if (Section 'Gh' 'GitHub CLI')         { Install-Pkg 'GitHub.cli' }
-if (Section 'Utils' 'yq, shellcheck, zstd, aria2, OpenSSL, SWIG, NuGet')      { Install-Pkg 'MikeFarah.yq'; Install-Pkg 'koalaman.shellcheck'; Install-Pkg 'Meta.Zstandard'; Install-Pkg 'aria2.aria2'; Install-Pkg 'ShiningLight.OpenSSL.Light'; Install-Pkg 'SWIG.SWIG'; Install-Pkg 'Microsoft.NuGet' }
-if (Section 'Llvm' 'LLVM / Clang')       { Install-Pkg 'LLVM.LLVM' }
+if (Section 'Gh' 'GitHub CLI')         { Install-Catalog 'Gh' }
+if (Section 'Utils' 'yq, shellcheck, zstd, aria2, OpenSSL, SWIG, NuGet')      { Install-Catalog 'Utils' }
+if (Section 'Llvm' 'LLVM / Clang')       { Install-Catalog 'Llvm' }
 if (Section 'Gradle' 'Gradle') {
     if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' }
     Install-Pkg 'Gradle.Gradle'
 }
-if (Section 'Podman' 'Podman')     { Install-Pkg 'RedHat.Podman' }
-if (Section 'Packer' 'Packer')     { Install-Pkg 'Hashicorp.Packer' }
-if (Section 'Gcloud' 'Google Cloud SDK')     { Install-Pkg 'Google.CloudSDK' }
+if (Section 'Podman' 'Podman')     { Install-Catalog 'Podman' }
+if (Section 'Packer' 'Packer')     { Install-Catalog 'Packer' }
+if (Section 'Gcloud' 'Google Cloud SDK')     { Install-Catalog 'Gcloud' }
 if (Section 'Mingw' 'MSYS2 + MinGW (gcc, gdb, make)') {
     Install-Pkg 'MSYS2.MSYS2'
     $bash = 'C:\msys64\usr\bin\bash.exe'
@@ -359,13 +367,13 @@ if (Section 'Wix3' 'WiX Toolset 3.14') {
     $wixBin = Join-Path -Path ${env:ProgramFiles(x86)} -ChildPath 'WiX Toolset v3.14\bin'
     if (Test-Path -Path $wixBin) { Add-ScopedPath -Dirs $wixBin }
 }
-if (Section 'Ruby' 'Ruby + DevKit')      { Install-Pkg 'RubyInstallerTeam.RubyWithDevKit.3.3' }
-if (Section 'Php' 'PHP 8.3 + Composer')       { Install-Pkg 'PHP.PHP.8.3'; Install-Pkg 'Composer.Composer' }
-if (Section 'Terraform' 'Terraform') { Install-Pkg 'Hashicorp.Terraform' }
-if (Section 'Aws' 'AWS CLI')       { Install-Pkg 'Amazon.AWSCLI' }
-if (Section 'Azure' 'Azure CLI')     { Install-Pkg 'Microsoft.AzureCLI' }
-if (Section 'Chrome' 'Google Chrome')    { Install-Pkg 'Google.Chrome' }
-if (Section 'Firefox' 'Mozilla Firefox')   { Install-Pkg 'Mozilla.Firefox' }
+if (Section 'Ruby' 'Ruby + DevKit')      { Install-Catalog 'Ruby' }
+if (Section 'Php' 'PHP 8.3 + Composer')       { Install-Catalog 'Php' }
+if (Section 'Terraform' 'Terraform') { Install-Catalog 'Terraform' }
+if (Section 'Aws' 'AWS CLI')       { Install-Catalog 'Aws' }
+if (Section 'Azure' 'Azure CLI')     { Install-Catalog 'Azure' }
+if (Section 'Chrome' 'Google Chrome')    { Install-Catalog 'Chrome' }
+if (Section 'Firefox' 'Mozilla Firefox')   { Install-Catalog 'Firefox' }
 # sdkmanager: после согласия пользователя (Test-License 'android') принять лицензии (ответы «y» на stdin), затем ставить пакеты. stdin закрыт после ответов,
 # поэтому новый вопрос не ждёт клавиатуру; тайм-аут и «нет вывода 15 мин» снимают зависший sdkmanager/java.
 $script:AndroidSdk = "$($script:ToolRoot)\Android\sdk"
@@ -447,13 +455,13 @@ if (Section 'Dotnetall' ".NET SDK $($DotnetList -join ' ')") {
     if (Test-Path -Path $dn) { Invoke-Cmd $dn tool install nbgv --tool-path (Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet-tools') }
 }
 if (Section 'Kotlin' 'Kotlin')    { Ensure-Jdk; Install-Pkg 'JetBrains.Kotlin.Compiler' }
-if (Section 'Swift' 'Swift')     { Install-Pkg 'Swift.Toolchain' }
-if (Section 'Bazel' 'Bazelisk')     { Install-Pkg 'Bazel.Bazelisk' }
+if (Section 'Swift' 'Swift')     { Install-Catalog 'Swift' }
+if (Section 'Bazel' 'Bazelisk')     { Install-Catalog 'Bazel' }
 if (Section 'Haskell' 'Haskell (GHC, Cabal, Stack)')   { Ensure-Choco; Invoke-Cmd choco install ghc cabal haskell-stack --yes --no-progress }
-if (Section 'Julia' 'Julia')     { Install-Pkg 'Julialang.Julia' }
-if (Section 'R' 'R')         { Install-Pkg 'RProject.R' }
-if (Section 'Perl' 'Strawberry Perl')      { Install-Pkg 'StrawberryPerl.StrawberryPerl' }
-if (Section 'Miniconda' 'Miniconda') { Install-Pkg 'Anaconda.Miniconda3' }
+if (Section 'Julia' 'Julia')     { Install-Catalog 'Julia' }
+if (Section 'R' 'R')         { Install-Catalog 'R' }
+if (Section 'Perl' 'Strawberry Perl')      { Install-Catalog 'Perl' }
+if (Section 'Miniconda' 'Miniconda') { Install-Catalog 'Miniconda' }
 if (Section 'Pipx' 'pipx')      { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input pipx; if ($LASTEXITCODE) { Write-Warn 'pipx не установился (перезапустите оболочку, чтобы python был в PATH)' } }
 if (Section 'Vcpkg' 'vcpkg (C:\vcpkg)' -Present (Test-Path -Path "$($script:ToolRoot)\vcpkg")) {
     Write-Step 'Устанавливаю vcpkg (C:\vcpkg)'
@@ -472,10 +480,10 @@ if (Section 'Webservers' 'nginx, Apache') {
     Ensure-Choco; Invoke-Cmd choco install nginx apache-httpd --yes --no-progress
     Disable-Svc @('nginx','Apache*')
 }
-if (Section 'Bicep' 'Bicep')     { Install-Pkg 'Microsoft.Bicep' }
-if (Section 'Azcopy' 'AzCopy')    { Install-Pkg 'Microsoft.Azure.AZCopy.10' }
-if (Section 'Sam' 'AWS SAM CLI + Session Manager')       { Install-Pkg 'Amazon.SAM-CLI'; Install-Pkg 'Amazon.SessionManagerPlugin' }
-if (Section 'Kind' 'kind, minikube, kustomize')      { Install-Pkg 'Kubernetes.kind'; Install-Pkg 'Kubernetes.minikube'; Install-Pkg 'Kubernetes.kustomize' }
+if (Section 'Bicep' 'Bicep')     { Install-Catalog 'Bicep' }
+if (Section 'Azcopy' 'AzCopy')    { Install-Catalog 'Azcopy' }
+if (Section 'Sam' 'AWS SAM CLI + Session Manager')       { Install-Catalog 'Sam' }
+if (Section 'Kind' 'kind, minikube, kustomize')      { Install-Catalog 'Kind' }
 if (Section 'Azdevops' 'Azure DevOps CLI') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
     if (Get-Command -Name az -ErrorAction SilentlyContinue) { Invoke-Cmd az extension add --name azure-devops --yes } else { Write-Warn 'az не найден — перезапустите оболочку и выполните: az extension add -n azure-devops' }
@@ -487,10 +495,10 @@ if (Section 'Selenium' 'Selenium server') {
     Save-File (Get-GhAsset 'SeleniumHQ/selenium' '^selenium-server-[0-9.]+\.jar$') "$($script:ToolRoot)\selenium\selenium-server.jar"
     Set-ScopedEnv 'SELENIUM_JAR_PATH' "$($script:ToolRoot)\selenium\selenium-server.jar"
 }
-if (Section 'Pulumi' 'Pulumi')       { Install-Pkg 'Pulumi.Pulumi' }
-if (Section 'Edge' 'Microsoft Edge')         { Install-Pkg 'Microsoft.Edge' }
-if (Section 'Imagemagick' 'ImageMagick')  { Install-Pkg 'ImageMagick.ImageMagick' }
-if (Section 'Winappdriver' 'WinAppDriver') { Install-Pkg 'Microsoft.WinAppDriver' }
+if (Section 'Pulumi' 'Pulumi')       { Install-Catalog 'Pulumi' }
+if (Section 'Edge' 'Microsoft Edge')         { Install-Catalog 'Edge' }
+if (Section 'Imagemagick' 'ImageMagick')  { Install-Catalog 'Imagemagick' }
+if (Section 'Winappdriver' 'WinAppDriver') { Install-Catalog 'Winappdriver' }
 if (Section 'Npmtools' 'newman, lerna, parcel, yarn') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
     if (Get-Command -Name npm -ErrorAction SilentlyContinue) { Invoke-Cmd npm install --global --no-fund --no-audit newman lerna parcel yarn } else { Write-Warn 'npm не найден — перезапустите оболочку и повторите' }
@@ -505,7 +513,7 @@ if (Section 'Androidextra' 'Android: emulator, API 35/36, CMake' -Skip (-not (Te
 }
 
 # ---------- третья волна: остальное из hosted-образов и инструменты сверх них ----------
-if (Section 'Nvm' 'NVM for Windows')        { Install-Pkg 'CoreyButler.NVMforWindows' }
+if (Section 'Nvm' 'NVM for Windows')        { Install-Catalog 'Nvm' }
 if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher, PyPy, Poetry") {
     # CPython из winget для всех пользователей (C:\Program Files\Python3XX), без правки PATH: PATH и py.ini задаёт версия по умолчанию
     function Find-PythonDir([string]$v) {
@@ -561,16 +569,16 @@ if (Section 'Pwshmodules' 'Az, Microsoft.Graph, AWS modules') {
     try { Install-Module -Name PSWindowsUpdate,MarkdownPS -Repository PSGallery -Scope AllUsers -Force } catch { Write-Warn 'PSWindowsUpdate/MarkdownPS не установились' }
     } else { Write-Warn 'pwsh.exe не найден (-Pwsh) — модули не установлены' }
 }
-if (Section 'Security' 'trivy, grype, syft, cosign, hadolint, gitleaks')   { foreach ($id in 'AquaSecurity.Trivy','Anchore.Grype','Anchore.Syft','Sigstore.Cosign','Hadolint.Hadolint','Gitleaks.Gitleaks') { Install-Pkg $id } }
-if (Section 'K8stools' 'k9s, argocd, flux, skaffold')   { foreach ($id in 'Derailed.k9s','Argoproj.ArgoCD','FluxCD.Flux','GoogleContainerTools.Skaffold') { Install-Pkg $id } }
+if (Section 'Security' 'trivy, grype, syft, cosign, hadolint, gitleaks')   { Install-Catalog 'Security' }
+if (Section 'K8stools' 'k9s, argocd, flux, skaffold')   { Install-Catalog 'K8stools' }
 if (Section 'Iactools' 'tflint, terragrunt, terraform-docs, checkov') {
     foreach ($id in 'TerraformLinters.tflint','Gruntwork.Terragrunt','Hashicorp.TerraformDocs') { Install-Pkg $id }
     if (Get-Command -Name python -ErrorAction SilentlyContinue) { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input checkov } else { Write-Warn 'python не найден — checkov не установлен' }
 }
-if (Section 'Golangci' 'golangci-lint')   { Install-Pkg 'GolangCI.golangci-lint' }
+if (Section 'Golangci' 'golangci-lint')   { Install-Catalog 'Golangci' }
 if (Section 'Buildcache' 'sccache, ccache') { Install-Pkg 'Mozilla.sccache'; Ensure-Choco; Invoke-Cmd choco install ccache --yes --no-progress }
-if (Section 'Webtools' 'pnpm, Deno, Bun')   { Install-Pkg 'pnpm.pnpm'; Install-Pkg 'DenoLand.Deno'; Install-Pkg 'Oven-sh.Bun' }
-if (Section 'Zig' 'Zig')        { Install-Pkg 'zig.zig' }
+if (Section 'Webtools' 'pnpm, Deno, Bun')   { Install-Catalog 'Webtools' }
+if (Section 'Zig' 'Zig')        { Install-Catalog 'Zig' }
 if (Section 'Erlang' 'Erlang + Elixir')     { Install-Pkg 'Erlang.ErlangOTP'; Ensure-Choco; Invoke-Cmd choco install elixir --yes --no-progress }
 if (Section 'Flutter' 'Flutter (C:\flutter)' -Present (Test-Path -Path "$($script:ToolRoot)\flutter")) {
     Write-Step 'Устанавливаю Flutter (C:\flutter)'
@@ -586,14 +594,14 @@ if (Section 'Playwright' 'Playwright + browsers') {
         Invoke-Cmd playwright install chromium firefox webkit
     } else { Write-Warn 'npm не найден (-Node) — перезапустите оболочку и повторите' }
 }
-if (Section 'Docs' 'pandoc, graphviz, doxygen')       { foreach ($id in 'JohnMacFarlane.Pandoc','Graphviz.Graphviz','DimitriVanHeesch.Doxygen') { Install-Pkg $id } }
-if (Section 'Latex' 'MiKTeX')      { Install-Pkg 'MiKTeX.MiKTeX' }
-if (Section 'Windowssdk' 'Windows SDK 10.0.26100') { Install-Pkg 'Microsoft.WindowsSDK.10.0.26100' }
+if (Section 'Docs' 'pandoc, graphviz, doxygen')       { Install-Catalog 'Docs' }
+if (Section 'Latex' 'MiKTeX')      { Install-Catalog 'Latex' }
+if (Section 'Windowssdk' 'Windows SDK 10.0.26100') { Install-Catalog 'Windowssdk' }
 if (Section 'Vs' 'Visual Studio 2022 Community') {
     Install-Pkg 'Microsoft.VisualStudio.2022.Community' '--wait --quiet --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.NetWeb --add Microsoft.VisualStudio.Workload.Azure --includeRecommended'
 }
 if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { Initialize-PsGallery; try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; Install-Pkg 'Microsoft.Sqlcmd'; if (Test-License 'mssdk') { foreach ($id in 'Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id '' $true } }; Install-Pkg 'MongoDB.Shell' }
-if (Section 'Cosmosdb' 'Cosmos DB Emulator')   { Install-Pkg 'Microsoft.Azure.CosmosEmulator' }
+if (Section 'Cosmosdb' 'Cosmos DB Emulator')   { Install-Catalog 'Cosmosdb' }
 if (Section 'Servicefabric' 'Service Fabric Runtime + SDK') {
     Write-Step 'Устанавливаю Service Fabric Runtime и SDK'
     foreach ($u in @('https://aka.ms/servicefabricruntime','https://aka.ms/servicefabricsdk')) {

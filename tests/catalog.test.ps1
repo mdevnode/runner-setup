@@ -50,4 +50,17 @@ Test-Eq -Name 'Windows: подпись и группа BuildTools' -Got (($win |
 foreach ($s in $vs) { if (-not ($win | Where-Object -FilterScript { $_[1] -eq $s.Key })) { Write-Output -InputObject "FAIL Windows: у стека версий $($s.Key) нет пункта в меню"; $script:Fail = 1 } }
 $ru = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\lang\ru.lang'))
 foreach ($r in $win) { if ($r[3].StartsWith('@') -and $ru -notmatch "(?m)^$([regex]::Escape($r[3].Substring(1)))=") { Write-Output -InputObject "FAIL Windows: нет ключа $($r[3]) в lang/ru.lang"; $script:Fail = 1 } }
+
+# способы установки (methods.tsv): id winget для шагов Prepare-Env.ps1, вызываемых как Install-Catalog 'КЛЮЧ'
+$mt = @(Get-CatalogRows -Name 'methods.tsv')
+Test-Eq -Name 'methods.tsv: 6 столбцов' -Got (@($mt | Where-Object -FilterScript { $_.Count -ne 6 }).Count) -Want '0'
+Test-Eq -Name 'methods.tsv: пакеты без повторов' -Got (@($mt | Group-Object -Property { $_[0..3] -join '|' } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
+Test-Eq -Name 'methods.tsv: id winget' -Got (@($mt | Where-Object -FilterScript { $_[3] -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]*$' }).Count) -Want '0'
+$mw = @($mt | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[2] -eq 'winget' })
+Test-Eq -Name 'methods.tsv: число строк windows' -Got $mw.Count -Want '63'
+$used = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Prepare-Env.ps1')), "Install-Catalog '([A-Za-z0-9]+)'") | ForEach-Object -Process { $_.Groups[1].Value } | Sort-Object -Unique)
+$have = @($mw | ForEach-Object -Process { $_[1] } | Sort-Object -Unique)
+Test-Eq -Name 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' -Got (($used -join ',') -ceq ($have -join ',')).ToString() -Want 'True'
+Test-Eq -Name 'шагов из каталога' -Got $have.Count -Want '39'
+Test-Eq -Name 'Kind: id и порядок' -Got (($mw | Where-Object -FilterScript { $_[1] -eq 'Kind' } | ForEach-Object -Process { $_[3] }) -join ' ') -Want 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize'
 exit $script:Fail
