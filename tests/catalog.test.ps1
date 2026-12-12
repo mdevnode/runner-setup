@@ -55,7 +55,7 @@ foreach ($r in $win) { if ($r[3].StartsWith('@') -and $ru -notmatch "(?m)^$([reg
 $mt = @(Get-CatalogRows -Name 'methods.tsv')
 Test-Eq -Name 'methods.tsv: 6 столбцов' -Got (@($mt | Where-Object -FilterScript { $_.Count -ne 6 }).Count) -Want '0'
 Test-Eq -Name 'methods.tsv: пакеты без повторов' -Got (@($mt | Group-Object -Property { $_[0..3] -join '|' } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
-Test-Eq -Name 'methods.tsv: id winget' -Got (@($mt | Where-Object -FilterScript { $_[3] -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]*$' }).Count) -Want '0'
+Test-Eq -Name 'methods.tsv: id winget' -Got (@($mt | Where-Object -FilterScript { $_[2] -eq 'winget' -and $_[3] -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]*$' }).Count) -Want '0'
 $mw = @($mt | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[2] -eq 'winget' })
 Test-Eq -Name 'methods.tsv: число строк windows' -Got $mw.Count -Want '63'
 $used = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Prepare-Env.ps1')), "Install-Catalog '([A-Za-z0-9]+)'") | ForEach-Object -Process { $_.Groups[1].Value } | Sort-Object -Unique)
