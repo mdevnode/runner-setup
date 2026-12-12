@@ -41,18 +41,7 @@ param(
     [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
-$script:LicAuto = [bool]$AcceptLicenses
-Assert-Admin
-$ServicePassword = Get-ServicePassword $ServicePasswordFile
-$RunAs = Resolve-RunAs $RunAs $ServiceUser
-if ($RunAs -ne 'User') { $ServiceUser = '' }   # служебная и системная учётки: без пароля, каталог — в профиле текущего администратора
-$ri = Resolve-RepoParams $Repo 'github' $PSBoundParameters ([ref]$Url) ([ref]$Name) ([ref]$Folder)
-if ($ri -and -not $PSBoundParameters.ContainsKey('Folder') -and -not $Dir) { $PSBoundParameters['Folder'] = $Folder }
-if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
-if ($Action -eq 'Install') { Assert-RunnerNotExists 'github' $Dir $Folder $ServiceUser }
-$id = Get-RunnerId $Dir $Folder
-$Dir = Resolve-RunnerDir 'github' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove') $ContainerOs
-$container = "github-runner-$(Get-SafeName $Name)"
+. Initialize-RunnerScript 'github' $PSBoundParameters   # права, учётка, -Repo, каталог: $Dir, $id, $container, $ri
 $task = "github-runner-eph-$id"
 
 switch ($Action) {
@@ -123,48 +112,22 @@ switch ($Action) {
             $arch = Get-RunnerArch
             $img = if ($win) { "gh-runner-win:$ver" } else { "gh-runner:$ver" }
             $src = if ($win) { 'github-runner-windows' } else { 'github-runner' }
-            $mnt = if ($win) { 'C:\data' } else { '/data' }
             Write-Step "Собираю образ $img ($ContainerOs-контейнер)"
             New-Item -ItemType Directory -Force -Path "$Dir\build" | Out-Null
             Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath "..\docker\$src\*") -Destination "$Dir\build" -Force
             Invoke-Docker build -t $img --build-arg "RUNNER_VERSION=$ver" --build-arg "ARCH=$arch" "$Dir\build"
-            $sock = @()
-            if ($DockerSocket -and -not $win) { $sock = @('-v','/var/run/docker.sock:/var/run/docker.sock','--group-add','0') }
-            elseif ($DockerSocket) { Write-Warn '-DockerSocket не применяется к Windows-контейнерам' }
-            [void](Invoke-NativeText { & docker rm -f $container })
-            if ($api) {
-                # Каждое задание — новый контейнер (docker run --rm) с новой регистрацией; кэша между заданиями нет
-                Write-Step (L "Одноразовый раннер: задача $task запускает новый контейнер на каждое задание" "Ephemeral runner: task $task starts a new container for each job")
-                $envf = Join-Path -Path (Get-EphemeralDir $task) -ChildPath 'run.env'
-                $static = @("RUNNER_URL=$Url", "RUNNER_NAME=$Name", "RUNNER_LABELS=$Labels", "RUNNER_GROUP=$Group", 'RUNNER_EPHEMERAL=1')
-                $body = @"
-        docker rm -f $(ConvertTo-PsLiteral $container) *> `$null
-        `$t = Get-RegTokenNow
-        [IO.File]::WriteAllLines($(ConvertTo-PsLiteral $envf), [string[]]($(ConvertTo-PsArray $static) + "RUNNER_TOKEN=`$t"))
-        try { & docker run --rm --name $(ConvertTo-PsLiteral $container) --env-file $(ConvertTo-PsLiteral $envf) @($(ConvertTo-PsArray $sock)) $(ConvertTo-PsLiteral $img) }
-        finally { Remove-Item -LiteralPath $(ConvertTo-PsLiteral $envf) -Force -ErrorAction SilentlyContinue }
-"@
-                Install-EphemeralTask $task 'System' '' '' $Dir $body $sec
-                Set-Marker $Dir 'docker' $container $task
-            } else {
-                New-Item -ItemType Directory -Force -Path "$Dir\data" | Out-Null
-                Write-EnvFile "$Dir\.env" @("RUNNER_URL=$Url","RUNNER_TOKEN=$Token","RUNNER_NAME=$Name","RUNNER_LABELS=$Labels","RUNNER_GROUP=$Group","RUNNER_EPHEMERAL=$([int][bool]$Ephemeral)")
-                $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:$mnt") + $sock
-                Invoke-Docker @run $img
-                Set-Marker $Dir 'docker' $container
-                Write-Step "Готово: docker logs -f $container"
-            }
+            $sock = Get-DockerSockArgs ([bool]$DockerSocket) $win -GroupAdd
+            $kv = @("RUNNER_URL=$Url", "RUNNER_NAME=$Name", "RUNNER_LABELS=$Labels", "RUNNER_GROUP=$Group")
+            if ($api) { Install-EphemeralContainer $task $Dir $container $img ($kv + 'RUNNER_EPHEMERAL=1') 'RUNNER_TOKEN' $sock $sec }
+            else { Start-RunnerContainer $Dir $container $img ($kv + @("RUNNER_TOKEN=$Token", "RUNNER_EPHEMERAL=$([int][bool]$Ephemeral)")) $sock $win }
         }
     }
     'Remove' {
         if (-not (Test-Path -Path $Dir)) { throw "Каталог $Dir не найден" }
-        $eu = Get-Marker $Dir 'EPHEMERAL'
-        if ($eu) {
-            # Одноразовый: остановить задачу и снять текущую (ожидающую задание) регистрацию через API
-            $s = Remove-EphemeralTask $eu
-            $c = Get-Marker $Dir 'CONTAINER'; if ($c -and (Test-DockerReady)) { [void](Invoke-NativeText { & docker rm -f $c }) }
-            Stop-ProcessUnder $Dir
-            $ok = $false
+        $eph = Remove-EphemeralRunner $Dir
+        if ($eph) {
+            # Одноразовый: задача и контейнер остановлены; снять текущую (ожидающую задание) регистрацию через API
+            $s = $eph.Secrets; $ok = $false
             if ($s -and $s.RUNNER_API_TOKEN) {
                 $env:RUNNER_API_TOKEN = $s.RUNNER_API_TOKEN
                 try { $ok = Remove-ForgeRunner 'github' $s.T_SERVER $s.T_PATH $s.R_NAME } finally { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue }
@@ -188,12 +151,11 @@ switch ($Action) {
             }
         }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
-            $c = Get-Marker $Dir 'CONTAINER'
-            if (Test-DockerReady) {
+            if ($Token) {
                 $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
-                if ($Token) { try { docker exec -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner $c ./config.sh remove } finally { Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue } }
-                docker rm -f $c | Out-Null
-            } else { Write-Warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе" }
+                try { Remove-RunnerContainer $Dir @('-e', 'ACTIONS_RUNNER_INPUT_TOKEN', '-w', '/actions-runner') @('./config.sh', 'remove') }
+                finally { Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
+            } else { Remove-RunnerContainer $Dir }
         } elseif ($Token) {
             Push-Location -Path $Dir
             $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token

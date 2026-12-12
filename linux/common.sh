@@ -537,6 +537,107 @@ eph_remove() { # СЛУЖБА
 # Секреты одноразовой службы (для снятия регистрации при удалении): в окружение текущего процесса
 eph_load_env() { [[ -f $EPH_ETC/$1.env ]] && { set -a; source "$EPH_ETC/$1.env"; set +a; }; return 0; }
 
+# ---------- общий каркас скриптов раннеров (github / gitea / gitlab-runner.sh) ----------
+# runner_init ПЛОЩАДКА ПОЛЬЗОВАТЕЛЬ_ПО_УМОЛЧАНИЮ "$@" — разбор общих флагов, --repo и каталог раннера.
+# Общие флаги: --url --token --repo --name --user --dir --folder --password-file --mode --docker-socket --purge --local
+# --no-space-check. Свои флаги площадки скрипт разбирает функцией runner_opt (определить до вызова): она получает
+# оставшиеся аргументы и пишет в OPT_N, сколько из них взяла (0 — флаг не её). Выход: CMD, URL, TOKEN, NAME, LABELS,
+# RUNNER_USER, MODE, SOCK, REPO, RUNNER_ID, BASE_DIR, RUNNER_DIR, CONTAINER (<площадка>-runner-<имя>).
+runner_init() {
+  local forge=$1; RUNNER_USER=$2; shift 2
+  CMD=${1:-}; shift || true
+  URL=""; URL_GIVEN=0; TOKEN=${RUNNER_TOKEN:-}; NAME=$(hostname); NAME_GIVEN=0; LABELS=""
+  OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native; SOCK=0; REPO=""
+  while [[ $# -gt 0 ]]; do
+    OPT_N=0; declare -F runner_opt >/dev/null && runner_opt "$@"
+    if (( OPT_N )); then shift "$OPT_N"; continue; fi
+    case $1 in
+      --url) URL=$2; URL_GIVEN=1; shift 2 ;; --token) TOKEN=$2; shift 2 ;; --repo) REPO=$2; shift 2 ;;
+      --name) NAME=$2; NAME_GIVEN=1; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
+      --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
+      --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
+      --mode) MODE=$2; shift 2 ;; --docker-socket) SOCK=1; shift ;;
+      --purge) PURGE=1; shift ;; --local) LOCAL=1; shift ;; --no-space-check) NO_SPACE_CHECK=1; shift ;;
+      *) die "Неизвестный аргумент: $1" ;;
+    esac
+  done
+  [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
+  apply_repo "$forge"
+  resolve_runner_dir "$forge"
+  CONTAINER="$forge-runner-$(sanitize "$NAME")"
+}
+
+# Общее начало install: раннер ещё не установлен, платформа подходит, места хватает
+install_checks() { check_exists; check_platform "$MODE"; runner_space_check "$1"; }
+
+# sock_args [--group-add] [ПРЕДУПРЕЖДЕНИЕ] — SOCK_ARGS для docker run: проброс docker.sock, если задан --docker-socket.
+# --group-add: добавить в контейнер группу сокета. Без проброса печатается ПРЕДУПРЕЖДЕНИЕ (если задано).
+sock_args() {
+  local grp=0; [[ ${1:-} == --group-add ]] && { grp=1; shift; }
+  SOCK_ARGS=()
+  if [[ $SOCK -eq 1 && -S /var/run/docker.sock ]]; then
+    SOCK_ARGS=(-v /var/run/docker.sock:/var/run/docker.sock)
+    (( grp )) && SOCK_ARGS+=(--group-add "$(stat -c %g /var/run/docker.sock)")
+  elif [[ -n ${1:-} ]]; then warn "$1"; fi
+  return 0
+}
+
+# Строка ExecStartPre одноразовой службы: свежий токен self-hosted раннера -> .reg-token (0600, владелец — пользователь
+# раннера); перед этим удалить файлы прошлой регистрации. eph_token_pre ПЛОЩАДКА [ФАЙЛ ...]
+eph_token_pre() {
+  local forge=$1; shift
+  printf '%s\n' "cd $(printf '%q' "$RUNNER_DIR")" "rm -rf $(printf '%q ' "$@")" \
+    "t=\$(forge_reg_token $forge \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")" \
+    "( umask 077; printf '%s' \"\$t\" > .reg-token ); chown $(printf '%q' "$RUNNER_USER"): .reg-token"
+}
+# Нативный одноразовый раннер: служба $EPH_UNIT регистрирует его перед каждым заданием и запускает ТЕЛО.
+# eph_native ПЛОЩАДКА ТЕЛО ФАЙЛ_РЕГИСТРАЦИИ... (секреты службы — массив EPH_KV)
+eph_native() {
+  local forge=$1 body=$2; shift 2
+  log "$(_l "Одноразовый раннер: служба $EPH_UNIT регистрирует его перед каждым заданием" "Ephemeral runner: service $EPH_UNIT registers it before each job")"
+  eph_install "$EPH_UNIT" "$RUNNER_USER" "$RUNNER_DIR" "$(eph_token_pre "$forge" "$@")" "$body" "${EPH_KV[@]}"
+  write_marker native "" "$EPH_UNIT"; log "Готово: journalctl -u $EPH_UNIT -f"
+}
+# Одноразовый раннер в Docker: каждое задание — новый контейнер (docker run --rm) с новой регистрацией и без тома
+# данных (кэша между заданиями нет). eph_docker ПЛОЩАДКА ОБРАЗ КЛЮЧ_ТОКЕНА [КЛЮЧ=ЗНАЧЕНИЕ ...] — env контейнера;
+# свежий токен служба пишет в env-файл под КЛЮЧ_ТОКЕНА перед каждым запуском. Использует CONTAINER, SOCK_ARGS, EPH_KV.
+eph_docker() {
+  local forge=$1 img=$2 tkey=$3 envf=$RUNNER_DIR/.env pre; shift 3
+  log "$(_l "Одноразовый раннер: служба $EPH_UNIT запускает новый контейнер на каждое задание" "Ephemeral runner: service $EPH_UNIT starts a new container for each job")"
+  pre="docker rm -f $(printf '%q' "$CONTAINER") >/dev/null 2>&1 || true
+t=\$(forge_reg_token $forge \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
+( umask 077; printf '%s\\n' $(printf '%q ' "$@") \"$tkey=\$t\" > $(printf '%q' "$envf") )"
+  eph_install "$EPH_UNIT" "" "$RUNNER_DIR" "$pre" \
+    "exec docker run --rm --name $(printf '%q ' "$CONTAINER" --env-file "$envf" "${SOCK_ARGS[@]}" "$img")" "${EPH_KV[@]}"
+  write_marker docker "$CONTAINER" "$EPH_UNIT"; log "Готово: journalctl -u $EPH_UNIT -f"
+}
+# Постоянный контейнер раннера: env-файл (0600) + том data + перезапуск unless-stopped.
+# docker_runner ОБРАЗ [КЛЮЧ=ЗНАЧЕНИЕ ...] — env контейнера (с токеном). Использует CONTAINER, SOCK_ARGS.
+docker_runner() {
+  local img=$1; shift
+  sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/data"
+  write_envfile "$RUNNER_DIR/.env" "$@"
+  run docker run -d --name "$CONTAINER" --restart unless-stopped --env-file "$RUNNER_DIR/.env" -v "$RUNNER_DIR/data:/data" "${SOCK_ARGS[@]}" "$img"
+  write_marker docker "$CONTAINER"; log "Готово: docker logs -f $CONTAINER"
+}
+# remove: остановить контейнер из маркера; перед этим (если задано) выполнить в нём КОМАНДУ — например, снять регистрацию.
+# Docker недоступен — только предупреждение. docker_remove [ОПЦИЯ_DOCKER_EXEC ...] [-- КОМАНДА ...]
+docker_remove() {
+  local c opts=(); c=$(marker_get CONTAINER)
+  while [[ $# -gt 0 && $1 != -- ]]; do opts+=("$1"); shift; done; [[ ${1:-} == -- ]] && shift
+  if docker_ready; then
+    (( $# )) && { docker exec "${opts[@]}" "$c" "$@" || warn "Не удалось снять регистрацию"; }
+    docker rm -f "$c" || true
+  else warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе"; fi
+}
+# remove одноразового раннера: служба и её контейнер; возвращает 1, если раннер не одноразовый (EU — имя службы)
+eph_teardown() {
+  EU=$(marker_get EPHEMERAL); [[ -n $EU ]] || return 1
+  eph_load_env "$EU"; eph_remove "$EU"
+  local c; c=$(marker_get CONTAINER); [[ -n $c ]] && docker rm -f "$c" >/dev/null 2>&1 || true
+  return 0
+}
+
 # ---------- пароль пользователя и проверка входа ----------
 # Пароль никогда не передаётся аргументом командной строки: только через переменную окружения
 # RUNNER_USER_PASSWORD или файл --password-file (права 0600/0400, владелец root).

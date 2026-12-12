@@ -43,20 +43,9 @@ param(
     [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
-$script:LicAuto = [bool]$AcceptLicenses
-Assert-Admin
-$ServicePassword = Get-ServicePassword $ServicePasswordFile
-$RunAs = Resolve-RunAs $RunAs $ServiceUser
-if ($RunAs -ne 'User') { $ServiceUser = '' }   # служебная и системная учётки: без пароля, каталог — в профиле текущего администратора
-$ri = Resolve-RepoParams $Repo 'gitea' $PSBoundParameters ([ref]$Url) ([ref]$Name) ([ref]$Folder)
-if ($ri -and -not $PSBoundParameters.ContainsKey('Folder') -and -not $Dir) { $PSBoundParameters['Folder'] = $Folder }
-if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
-if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitea' $Dir $Folder $ServiceUser }
-$id = Get-RunnerId $Dir $Folder
-$Dir = Resolve-RunnerDir 'gitea' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove') $ContainerOs
+. Initialize-RunnerScript 'gitea' $PSBoundParameters   # права, учётка, -Repo, каталог: $Dir, $id, $container, $ri
 $exe = 'C:\act_runner\act_runner.exe'
 $task = "act_runner-$id"
-$container = "gitea-runner-$(Get-SafeName $Name)"
 $etask = "act_runner-eph-$id"
 
 switch ($Action) {
@@ -119,47 +108,18 @@ switch ($Action) {
                 $aarch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Invoke-Docker build -t gitea-runner-win --build-arg "ACT_VERSION=$ver" --build-arg "ARCH=$aarch" "$Dir\build"
             }
-            [void](Invoke-NativeText { & docker rm -f $container })
-            $sock = @()
-            if ($win) { if ($DockerSocket) { Write-Warn '-DockerSocket не применяется к Windows-контейнерам' } }
-            elseif ($DockerSocket) { $sock = @('-v','/var/run/docker.sock:/var/run/docker.sock') }
-            else { Write-Warn 'docker.sock не проброшен (нужен -DockerSocket): задания в контейнерах работать не будут' }
+            $sock = Get-DockerSockArgs ([bool]$DockerSocket) $win -Missing 'docker.sock не проброшен (нужен -DockerSocket): задания в контейнерах работать не будут'
             $img = $(if ($win) { 'gitea-runner-win' } else { 'gitea/act_runner:latest' })
-            if ($Ephemeral) {
-                # Каждое задание — новый контейнер без тома данных: регистрация каждый раз новая, кэша между заданиями нет
-                Write-Step (L "Одноразовый раннер: задача $etask запускает новый контейнер на каждое задание" "Ephemeral runner: task $etask starts a new container for each job")
-                $envf = Join-Path -Path (Get-EphemeralDir $etask) -ChildPath 'run.env'
-                $static = @("GITEA_INSTANCE_URL=$Url", "GITEA_RUNNER_NAME=$Name", "GITEA_RUNNER_LABELS=$Labels", 'GITEA_RUNNER_EPHEMERAL=1')
-                $body = @"
-        docker rm -f $(ConvertTo-PsLiteral $container) *> `$null
-        `$t = Get-RegTokenNow
-        [IO.File]::WriteAllLines($(ConvertTo-PsLiteral $envf), [string[]]($(ConvertTo-PsArray $static) + "GITEA_RUNNER_REGISTRATION_TOKEN=`$t"))
-        try { & docker run --rm --name $(ConvertTo-PsLiteral $container) --env-file $(ConvertTo-PsLiteral $envf) @($(ConvertTo-PsArray $sock)) $(ConvertTo-PsLiteral $img) }
-        finally { Remove-Item -LiteralPath $(ConvertTo-PsLiteral $envf) -Force -ErrorAction SilentlyContinue }
-"@
-                Install-EphemeralTask $etask 'System' '' '' $Dir $body $sec
-                Set-Marker $Dir 'docker' $container $etask
-                return
-            }
-            Write-EnvFile "$Dir\.env" @("GITEA_INSTANCE_URL=$Url","GITEA_RUNNER_REGISTRATION_TOKEN=$Token","GITEA_RUNNER_NAME=$Name","GITEA_RUNNER_LABELS=$Labels")
-            $run = @('run','-d','--name',$container,'--restart','unless-stopped','--env-file',"$Dir\.env",'-v',"$Dir\data:$(if ($win) { 'C:\data' } else { '/data' })") + $sock
-            Invoke-Docker @run $img
-            Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
+            $kv = @("GITEA_INSTANCE_URL=$Url", "GITEA_RUNNER_NAME=$Name", "GITEA_RUNNER_LABELS=$Labels")
+            if ($Ephemeral) { Install-EphemeralContainer $etask $Dir $container $img ($kv + 'GITEA_RUNNER_EPHEMERAL=1') 'GITEA_RUNNER_REGISTRATION_TOKEN' $sock $sec }
+            else { Start-RunnerContainer $Dir $container $img ($kv + "GITEA_RUNNER_REGISTRATION_TOKEN=$Token") $sock $win }
         }
     }
     'Remove' {
         if (-not (Test-Path -Path $Dir)) { throw "Каталог $Dir не найден" }
-        $eu = Get-Marker $Dir 'EPHEMERAL'
-        if ($eu) {
-            $null = Remove-EphemeralTask $eu
-            $c = Get-Marker $Dir 'CONTAINER'; if ($c -and (Test-DockerReady)) { [void](Invoke-NativeText { & docker rm -f $c }) }
-            Stop-ProcessUnder $Dir
-        }
-        elseif ((Get-Marker $Dir 'MODE') -eq 'docker') {
-            if (Test-DockerReady) { docker rm -f (Get-Marker $Dir 'CONTAINER') | Out-Null }
-            else { Write-Warn "Docker не установлен или не запущен: контейнер $(Get-Marker $Dir 'CONTAINER') не остановлен" }
-        }
-        else {
+        $eph = Remove-EphemeralRunner $Dir   # одноразовый: задача и её контейнер
+        if (-not $eph -and (Get-Marker $Dir 'MODE') -eq 'docker') { Remove-RunnerContainer $Dir }
+        elseif (-not $eph) {
             Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
             Unregister-ScheduledTask -TaskName $task -Confirm:$false -ErrorAction SilentlyContinue
         }
