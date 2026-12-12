@@ -71,17 +71,20 @@ for k in "${STACK_KEYS[@]}"; do
 done
 
 # способы установки (methods.tsv): id winget для шагов Prepare-Env.ps1, вызываемых как Install-Catalog 'КЛЮЧ'
-bad=$(cat_rows methods.tsv | awk -F'\t' 'NF != 6 { print $2; exit }'); chk 'methods.tsv: 6 столбцов' "$bad" ''
-bad=$(cat_rows methods.tsv | awk -F'\t' '!(($1 == "windows" && $3 == "winget") || ($1 == "linux" && $3 ~ /^(apt|dnf|zypper|pacman|other)$/)) { print $2; exit }'); chk 'methods.tsv: ОС и способ известны' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' 'NF != 7 { print $2; exit }'); chk 'methods.tsv: 7 столбцов' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' '!(($1 == "windows" && $3 ~ /^(winget|choco|scoop)$/) || ($1 == "linux" && $3 ~ /^(apt|dnf|zypper|pacman|other)$/)) { print $2; exit }'); chk 'methods.tsv: ОС и способ известны' "$bad" ''
 bad=$(cat_rows methods.tsv | awk -F'\t' 'seen[$1 FS $2 FS $3 FS $4]++ { print $4; exit }'); chk 'methods.tsv: пакеты без повторов' "$bad" ''
-bad=$(cat_rows methods.tsv | awk -F'\t' '$3 == "winget" && $4 !~ /^[A-Za-z0-9][A-Za-z0-9.+_-]*$/ { print $4; exit }'); chk 'methods.tsv: id winget' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows" && $4 !~ /^[A-Za-z0-9][A-Za-z0-9.+_-]*$/ { print $4; exit }'); chk 'methods.tsv: id winget и choco' "$bad" ''
 bad=$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux" && $4 !~ /^[A-Za-z0-9][A-Za-z0-9.+_ -]*$/ { print $2; exit }'); chk 'methods.tsv: пакеты Linux' "$bad" ''
-chk 'methods.tsv: число строк windows' "$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows"' | wc -l)" 63
+chk 'methods.tsv: число строк windows' "$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows"' | wc -l)" 98
+chk 'methods.tsv: строк choco (запасные)' "$(cat_rows methods.tsv | awk -F'\t' '$3 == "choco"' | wc -l)" 35
+bad=$(cat_rows methods.tsv | awk -F'\t' '$3 == "choco" && !(($2 FS $7) in w) { } $3 == "winget" { w[$2 FS $7] = 1 } $3 == "choco" && !(($2 FS $7) in w) { print $7; exit }'); chk 'methods.tsv: у запасной строки есть основная (item)' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows" && $3 == "winget" && $4 != $7 { print $4; exit }'); chk 'methods.tsv: item основной строки = её id' "$bad" ''
 used=$(grep -o "Install-Catalog '[A-Za-z0-9]*'" "$(dirname "$0")/../windows/Prepare-Env.ps1" | sed "s/Install-Catalog '//;s/'//" | sort -u)
 have=$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows" { print $2 }' | sort -u)
 chk 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' "$(diff <(echo "$used") <(echo "$have") | wc -l)" 0
 chk 'шагов из каталога' "$(wc -l <<<"$have")" 39
-chk 'Kind: id и порядок' "$(cat_rows methods.tsv | awk -F'\t' '$2 == "Kind" { printf "%s ", $4 }')" 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize '
+chk 'Kind: id и порядок' "$(cat_rows methods.tsv | awk -F'\t' '$2 == "Kind" && $3 == "winget" { printf "%s ", $4 }')" 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize '
 
 # Linux: pkg_catalog ставит пакеты шага для менеджера хоста (так же, как прежние лесенки if have apt-get … в prepare-env.sh)
 usedl=$(grep -o 'pkg_catalog [A-Za-z0-9]*' "$(dirname "$0")/../linux/prepare-env.sh" | sed 's/pkg_catalog //' | sort -u)

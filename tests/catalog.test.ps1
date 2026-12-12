@@ -53,11 +53,12 @@ foreach ($r in $win) { if ($r[3].StartsWith('@') -and $ru -notmatch "(?m)^$([reg
 
 # способы установки (methods.tsv): id winget для шагов Prepare-Env.ps1, вызываемых как Install-Catalog 'КЛЮЧ'
 $mt = @(Get-CatalogRows -Name 'methods.tsv')
-Test-Eq -Name 'methods.tsv: 6 столбцов' -Got (@($mt | Where-Object -FilterScript { $_.Count -ne 6 }).Count) -Want '0'
+Test-Eq -Name 'methods.tsv: 7 столбцов' -Got (@($mt | Where-Object -FilterScript { $_.Count -ne 7 }).Count) -Want '0'
 Test-Eq -Name 'methods.tsv: пакеты без повторов' -Got (@($mt | Group-Object -Property { $_[0..3] -join '|' } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
-Test-Eq -Name 'methods.tsv: id winget' -Got (@($mt | Where-Object -FilterScript { $_[2] -eq 'winget' -and $_[3] -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]*$' }).Count) -Want '0'
+Test-Eq -Name 'methods.tsv: id winget и choco' -Got (@($mt | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[3] -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]*$' }).Count) -Want '0'
 $mw = @($mt | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[2] -eq 'winget' })
-Test-Eq -Name 'methods.tsv: число строк windows' -Got $mw.Count -Want '63'
+Test-Eq -Name 'methods.tsv: число строк winget' -Got $mw.Count -Want '63'
+Test-Eq -Name 'methods.tsv: строк choco (запасные)' -Got (@($mt | Where-Object -FilterScript { $_[2] -eq 'choco' }).Count) -Want '35'
 $used = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Prepare-Env.ps1')), "Install-Catalog '([A-Za-z0-9]+)'") | ForEach-Object -Process { $_.Groups[1].Value } | Sort-Object -Unique)
 $have = @($mw | ForEach-Object -Process { $_[1] } | Sort-Object -Unique)
 Test-Eq -Name 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' -Got (($used -join ',') -ceq ($have -join ',')).ToString() -Want 'True'
@@ -72,4 +73,36 @@ Test-Eq -Name 'LicDb: число условий Windows' -Got @($script:LicDb).C
 Test-Eq -Name 'LicDb: mssdk без ссылки' -Got (($script:LicDb | Where-Object -FilterScript { $_.Id -eq 'mssdk' }).Url) -Want ''
 Test-Eq -Name 'LicDb: флаги android' -Got (($script:LicDb | Where-Object -FilterScript { $_.Id -eq 'android' }).Flags) -Want 'Android Ndk Androidextra'
 Test-Eq -Name 'ActDb: действия Windows' -Got ((@($script:ActDb) | ForEach-Object -Process { $_.Id }) -join ' ') -Want 'wsl docker vs scopeuser'
+
+# Install-Item / Install-Catalog из Prepare-Env.ps1 (выбор способа и запасной способ) — с подставными командами установки
+$pe = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Prepare-Env.ps1'))
+$a0 = $pe.IndexOf('function Install-Item'); $b0 = $pe.IndexOf("`n}`n", $pe.IndexOf('function Install-Catalog')) + 3
+$script:Calls = New-Object -TypeName System.Collections.Generic.List[string]
+$script:WingetFailed = New-Object -TypeName System.Collections.Generic.List[string]
+$script:FailWinget = @(); $script:FailChoco = @()
+function Write-Warn([string]$Message) { $script:Calls.Add("warn:$Message") }
+function Write-Step([string]$Message) { $script:Calls.Add("step:$Message") }
+function Write-LogLine([string]$Text) { $script:Calls.Add("log:$Text") }
+function Write-CmdResult($Kind, $Res) { }
+function Ensure-Choco { }
+function Add-ManifestEntry { $script:Calls.Add('manifest:' + (@($args) -join ',')) }
+function Invoke-WingetInstall([string]$Id, [string]$Override = '', [bool]$Agree = $false) {
+    $script:Calls.Add("winget:$Id"); if ($script:FailWinget -contains $Id) { $script:WingetFailed.Add($Id); return $false }; return $true
+}
+function Invoke-Logged([string]$Exe, [string[]]$Arguments = @(), [string]$Show = '') {
+    $script:Calls.Add("${Exe}:$($Arguments -join ' ')"); [pscustomobject]@{ Code = $(if (($Exe -eq 'choco') -and ($script:FailChoco -contains $Arguments[1])) { 1 } else { 0 }) }
+}
+Invoke-Expression -Command $pe.Substring($a0, $b0 - $a0)
+function Get-Calls { ($script:Calls | Where-Object -FilterScript { $_ -notmatch '^(step|log):' }) -join ' | ' }
+$script:Calls.Clear(); Install-Catalog -Key 'Gh'
+Test-Eq -Name 'способ: основной сработал, запасной не нужен' -Got (Get-Calls) -Want 'winget:GitHub.cli'
+$script:Calls.Clear(); $script:FailWinget = @('GitHub.cli'); Install-Catalog -Key 'Gh'
+Test-Eq -Name 'способ: winget не сработал, choco, способ в журнал установки' -Got (Get-Calls) -Want 'winget:GitHub.cli | warn:GitHub.cli: способ winget не сработал, пробую запасной способ choco | choco:install gh --yes --no-progress | manifest:pkg,gh,choco'
+Test-Eq -Name 'способ: пакет не остаётся в списке ошибок winget' -Got $script:WingetFailed.Count -Want '0'
+$script:Calls.Clear(); $script:FailChoco = @('gh'); Install-Catalog -Key 'Gh'
+Test-Eq -Name 'способ: оба не сработали, пакет остаётся в ошибках' -Got ((Get-Calls) + ' / ' + ($script:WingetFailed -join ',')) -Want 'winget:GitHub.cli | warn:GitHub.cli: способ winget не сработал, пробую запасной способ choco | choco:install gh --yes --no-progress / GitHub.cli'
+$script:FailWinget = @(); $script:FailChoco = @(); $script:WingetFailed.Clear(); $script:Calls.Clear(); Install-Catalog -Key 'Kind'
+Test-Eq -Name 'способ: разные item шага ставятся все по порядку' -Got (Get-Calls) -Want 'winget:Kubernetes.kind | winget:Kubernetes.minikube | winget:Kubernetes.kustomize'
+$script:Calls.Clear(); $script:FailWinget = @('Kubernetes.minikube'); Install-Catalog -Key 'Kind'
+Test-Eq -Name 'способ: запасной только у упавшего item' -Got (Get-Calls) -Want 'winget:Kubernetes.kind | winget:Kubernetes.minikube | warn:Kubernetes.minikube: способ winget не сработал, пробую запасной способ choco | choco:install minikube --yes --no-progress | manifest:pkg,minikube,choco | winget:Kubernetes.kustomize'
 exit $script:Fail

@@ -111,12 +111,49 @@ function Install-Pkg([string]$Id, [string]$Override = '', [bool]$Agree = $false)
     Write-Step (T env.installing "$Id")
     [void](Invoke-WingetInstall $Id $Override $Agree)
 }
-# Пакеты шага из data\catalog\methods.tsv (os windows, способ winget) по порядку строк: id, аргументы установщика (--override), флаг agree
+# Пакеты шага из data\catalog\methods.tsv (os windows). Строки с одним item — способы установки одного пакета (winget, choco, scoop) в порядке
+# приоритета: если способ не сработал, пробуется следующий, об этом пишется в сводку и журнал; в журнал установленного (manifest) идёт способ,
+# которым поставлено на самом деле. Разные item шага ставятся все. Колонки: os key method id args flags item
+function Install-Item([object[]]$Rows) {
+    $prev = ''; $item = [string]$Rows[0][6]
+    foreach ($r in $Rows) {
+        $m = [string]$r[2]; $id = [string]$r[3]; $extra = $(if ($r[4] -eq '-') { '' } else { [string]$r[4] })
+        if ($prev) { Write-Warn (T env.method_fallback $item $prev $m); Write-LogLine "method fallback: $item $prev -> $m" }
+        $ok = $false
+        switch ($m) {
+            'winget' { Write-Step (T env.installing $id); $ok = Invoke-WingetInstall $id $extra ($r[5] -eq 'agree') }
+            'choco' {
+                Ensure-Choco; Write-Step (T env.installing "$id (choco)")
+                $res = Invoke-Logged 'choco' @('install', $id, '--yes', '--no-progress')
+                $ok = @(0, 1641, 3010) -contains $res.Code
+                Write-CmdResult $(if ($ok) { 'ok' } else { 'fail' }) $res
+                if ($res.Code -eq 0) { Add-ManifestEntry 'pkg' $id 'choco' }
+            }
+            'scoop' {
+                if (Get-Command -Name scoop -ErrorAction SilentlyContinue) {
+                    Write-Step (T env.installing "$id (scoop)")
+                    $res = Invoke-Logged 'scoop' @('install', $id)
+                    $ok = ($res.Code -eq 0); Write-CmdResult $(if ($ok) { 'ok' } else { 'fail' }) $res
+                    if ($ok) { Add-ManifestEntry 'pkg' $id 'scoop' }
+                }
+            }
+        }
+        if ($ok) {
+            if ($prev) {
+                Write-Step (T env.method_used $item $m); Write-LogLine "method used: $item $m"
+                [void]$script:WingetFailed.Remove($item)   # основной способ не сработал, но пакет поставлен запасным
+            }
+            return $true
+        }
+        $prev = $m
+    }
+    return $false
+}
 function Install-Catalog([string]$Key) {
-    if (-not $script:MethodRows) { $script:MethodRows = @(Get-CatalogRows -Name 'methods.tsv' | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[2] -eq 'winget' }) }
-    foreach ($r in $script:MethodRows) {
-        if ($r[1] -ne $Key) { continue }
-        Install-Pkg $r[3] $(if ($r[4] -eq '-') { '' } else { $r[4] }) ($r[5] -eq 'agree')
+    if (-not $script:MethodRows) { $script:MethodRows = @(Get-CatalogRows -Name 'methods.tsv' | Where-Object -FilterScript { $_[0] -eq 'windows' }) }
+    $rows = @($script:MethodRows | Where-Object -FilterScript { $_[1] -eq $Key })
+    foreach ($item in @($rows | ForEach-Object -Process { $_[6] } | Select-Object -Unique)) {
+        [void](Install-Item -Rows @($rows | Where-Object -FilterScript { $_[6] -eq $item }))
     }
 }
 

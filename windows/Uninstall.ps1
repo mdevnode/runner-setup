@@ -163,7 +163,7 @@ switch ($Action) {
     }
     'All' {
         $rs = @(if (-not $KeepRunners -and -not $Scope) { Get-InstalledRunners | Where-Object -FilterScript { Test-Picked "runner:$($_.Dir)" } })
-        $pkgs = New-Object -TypeName System.Collections.Generic.List[string]
+        $pkgs = New-Object -TypeName System.Collections.Generic.List[string]; $pkgMethod = @{}   # id -> способ из журнала (пусто — winget)
         $paths = New-Object -TypeName System.Collections.Generic.List[string]
         $envs = New-Object -TypeName System.Collections.Generic.List[object]
         $pes = New-Object -TypeName System.Collections.Generic.List[object]
@@ -171,7 +171,7 @@ switch ($Action) {
         foreach ($it in $items.Values) {
             if (-not (Test-ItemPicked $it)) { $skipped++; continue }
             switch ($it.T) {
-                'pkg'       { if (-not $pkgs.Contains($it.A)) { $pkgs.Add($it.A) } }
+                'pkg'       { if (-not $pkgs.Contains($it.A)) { $pkgs.Add($it.A); $pkgMethod[$it.A] = [string]$it.B } }
                 'path'      { if (-not $paths.Contains($it.A)) { $paths.Add($it.A) } }
                 'env'       { $envs.Add([pscustomobject]@{ Name = $it.A; Target = $it.B }) }
                 'pathentry' { $pes.Add([pscustomobject]@{ Dir = $it.A; Target = $it.B }) }
@@ -201,7 +201,11 @@ switch ($Action) {
         $fails = 0
         foreach ($r in $rs) { if (-not (Remove-OneRunner $r $true)) { $fails++ } }
         foreach ($id in $pkgs) {
-            $r = Invoke-Logged 'winget' (@('uninstall', '--id', $id, '--exact', '--silent') + (Get-WingetCommonArgs))
+            $r = switch ($pkgMethod[$id]) {   # тем способом, которым поставлено (журнал установки)
+                'choco' { Invoke-Logged 'choco' @('uninstall', $id, '--yes', '--no-progress') }
+                'scoop' { Invoke-Logged 'scoop' @('uninstall', $id) }
+                default { Invoke-Logged 'winget' (@('uninstall', '--id', $id, '--exact', '--silent') + (Get-WingetCommonArgs)) }
+            }
             if ($r.Code -eq 0) { Write-CmdResult 'ok' $r } else { Write-CmdResult 'fail' $r; $fails++ }
         }
         foreach ($p in $paths) {
