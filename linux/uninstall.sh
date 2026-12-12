@@ -5,9 +5,15 @@
 #   sudo ./uninstall.sh runner НОМЕР|КАТАЛОГ [--keep-dir] [--local] [--yes]
 #                                                  удалить один раннер (номер из list или каталог): служба/контейнер,
 #                                                  регистрация, каталог; --keep-dir — каталог оставить
-#   sudo ./uninstall.sh all [--scope all|user] [--scope-user ИМЯ] [--keep-packages] [--keep-runners] [--keep-logs]
-#                           [--dry-run] [--yes]  всё: раннеры, инструменты из журналов установки (пакеты, каталоги,
-#                                                  переменные окружения, блоки в ~/.profile), служебные файлы runner-setup
+#   sudo ./uninstall.sh items                      что найдено, по пунктам для выбора: КЛЮЧ<TAB>ПОДПИСЬ<TAB>ПОДРОБНО
+#                                                  (runner:КАТАЛОГ, tool:ШАГ — инструменты шага prepare-env, tool:- — без
+#                                                  шага, tool:runner — программы раннеров, own — служебные файлы, logs — логи)
+#   sudo ./uninstall.sh all [--only КЛЮЧ ...] [--scope all|user] [--scope-user ИМЯ] [--keep-packages] [--keep-runners]
+#                           [--keep-logs] [--dry-run] [--yes]
+#                                                  всё или только выбранные пункты (--only, можно несколько): раннеры,
+#                                                  инструменты из журналов установки (пакеты, каталоги, переменные окружения,
+#                                                  блоки в ~/.profile), служебные файлы runner-setup. Пакет или путь, который
+#                                                  записан и за невыбранным шагом, остаётся
 #
 # Перед удалением показывается список того, что будет удалено, и спрашивается подтверждение (--yes — без вопроса,
 # без терминала подтверждение обязательно через --yes). --dry-run — только показать список.
@@ -17,10 +23,11 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
 CMD=${1:-}; shift || true
-YES=0 DRY=0 KEEP_PKG=0 KEEP_RUN=0 KEEP_LOGS=0 KEEP_DIR=0 U_LOCAL=0 F_SCOPE='' F_USER='' TARGET=''
+YES=0 DRY=0 KEEP_PKG=0 KEEP_RUN=0 KEEP_LOGS=0 KEEP_DIR=0 U_LOCAL=0 F_SCOPE='' F_USER='' TARGET='' ONLY=()
 while [[ $# -gt 0 ]]; do case $1 in
   --yes) YES=1; shift ;; --dry-run) DRY=1; shift ;; --keep-packages) KEEP_PKG=1; shift ;; --keep-runners) KEEP_RUN=1; shift ;;
   --keep-logs) KEEP_LOGS=1; shift ;; --keep-dir) KEEP_DIR=1; shift ;; --local) U_LOCAL=1; shift ;;
+  --only) ONLY+=("${2:?}"); shift 2 ;;
   --scope) F_SCOPE=${2:?}; shift 2 ;; --scope-user) F_USER=${2:?}; F_SCOPE=user; shift 2 ;;
   -h|--help) sed -n '2,/^DIR=/p' "$0" | sed '$d'; exit 0 ;;
   -*) die "$(_l 'Неизвестный аргумент' 'Unknown argument'): $1" ;;
@@ -67,6 +74,34 @@ manifests() {
     printf '%s\n' "$f"
   done
 }
+# Выбран ли пункт (без --only — выбрано всё)
+picked() { (( ${#ONLY[@]} == 0 )) && return 0; local k; for k in "${ONLY[@]}"; do [[ $k == "$1" ]] && return 0; done; return 1; }
+# Журналы -> MF_ITEMS (строки «тип<TAB>поле<TAB>поле»), MF_GROUPS[строка] — группы через пробел, MF_TITLE[группа]
+declare -A MF_GROUPS=() MF_TITLE=()
+MF_ITEMS=()
+load_manifests() {
+  local f l k g
+  while IFS= read -r f; do
+    while IFS= read -r l; do
+      [[ -n $l ]] || continue
+      mf_split "$l"; g=${MF_G:--}
+      if [[ $MF_T == group ]]; then MF_TITLE[$MF_A]=$MF_B; continue; fi
+      k="$MF_T"$'\t'"$MF_A"$'\t'"$MF_B"
+      [[ -v MF_GROUPS[$k] ]] || MF_ITEMS+=("$k")
+      [[ " ${MF_GROUPS[$k]:-} " == *" $g "* ]] || MF_GROUPS[$k]="${MF_GROUPS[$k]:-}${MF_GROUPS[$k]:+ }$g"
+    done < "$f"
+  done < <(manifests)
+}
+group_title() {
+  case $1 in
+    -) _l 'Без шага: общие настройки и записи старых журналов' 'No step: shared settings and entries of older logs' ;;
+    runner) _l 'Программы раннеров (gitlab-runner, act_runner)' 'Runner programs (gitlab-runner, act_runner)' ;;
+    *) printf '%s' "${MF_TITLE[$1]:-$1}" ;;
+  esac
+}
+# Удалять запись журнала, только если выбраны все шаги, за которыми она записана (общий пакет нужен невыбранному)
+item_picked() { local g; for g in ${MF_GROUPS[$1]}; do picked "tool:$g" || return 1; done; return 0; }
+
 pkg_remove() {
   if   command -v apt-get >/dev/null; then run apt-get purge -y "$@" && run apt-get autoremove -y
   elif command -v dnf >/dev/null;     then run dnf remove -y "$@"
@@ -90,6 +125,28 @@ case $CMD in
     done < <(manifests)
     (( found )) || echo "  $(_l 'нет' 'none')"
     ;;
+  items)
+    load_runners
+    for r in "${RUNNERS[@]}"; do IFS='|' read -r plat user base args mode <<<"$r"
+      printf 'runner:%s\t%s\t%s\n' "$base" "$(_l 'Раннер' 'Runner') $plat ($mode, $user)" "$base"; done
+    load_manifests
+    declare -A np=() nf=() ne=()
+    gs=()
+    for k in "${MF_ITEMS[@]}"; do
+      t=${k%%$'\t'*}
+      for g in ${MF_GROUPS[$k]}; do
+        [[ -v np[$g] ]] || { gs+=("$g"); np[$g]=0; nf[$g]=0; ne[$g]=0; }
+        case $t in pkg) np[$g]=$(( np[$g] + 1 )) ;; path) nf[$g]=$(( nf[$g] + 1 )) ;; *) ne[$g]=$(( ne[$g] + 1 )) ;; esac
+      done
+    done
+    for g in "${gs[@]}"; do
+      printf 'tool:%s\t%s\t%s\n' "$g" "$(group_title "$g")" "$(_l пакетов packages) ${np[$g]}, $(_l путей paths) ${nf[$g]}, $(_l настроек settings) ${ne[$g]}"
+    done
+    [[ -z $F_SCOPE ]] && for p in "$EPH_ETC" "$EPH_LIB" "$RS_STATE" /etc/profile.d/toolcache.sh; do
+      [[ -e $p ]] && { printf 'own\t%s\t%s\n' "$(_l 'Служебные файлы runner-setup (реестр, журналы установки, секреты служб)' 'runner-setup own files (registry, install logs, service secrets)')" "$EPH_ETC $EPH_LIB $RS_STATE"; break; }
+    done
+    [[ -z $F_SCOPE && -d $RS_LOG_DIR ]] && printf 'logs\t%s\t%s\n' "$(_l 'Логи установки' 'Install logs')" "$RS_LOG_DIR"
+    ;;
   runner)
     load_runners
     [[ -n $TARGET ]] || die "$(_l 'Укажите номер раннера из list или его каталог' 'Give the runner number from list or its directory')"
@@ -109,18 +166,20 @@ case $CMD in
     load_runners
     (( KEEP_RUN )) && RUNNERS=()
     [[ -n $F_SCOPE ]] && RUNNERS=()   # область задана — только инструменты этой области
-    PKGS=() PATHS=() ENVS=() BLOCKS=()
-    while IFS= read -r f; do
-      while IFS=$'\t' read -r t a b; do case $t in
-        pkg) PKGS+=("$a") ;; path) PATHS+=("$a") ;; env) ENVS+=("$a"$'\t'"$b") ;; block) BLOCKS+=("$a") ;;
-      esac; done < "$f"
-    done < <(manifests)
+    SEL=(); for r in "${RUNNERS[@]}"; do IFS='|' read -r _ _ base _ _ <<<"$r"; picked "runner:$base" && SEL+=("$r"); done; RUNNERS=("${SEL[@]}")
+    PKGS=() PATHS=() ENVS=() BLOCKS=() SKIPPED=0
+    load_manifests
+    for k in "${MF_ITEMS[@]}"; do
+      item_picked "$k" || { SKIPPED=$(( SKIPPED + 1 )); continue; }
+      IFS=$'\x1f' read -r t a b <<<"${k//$'\t'/$'\x1f'}"
+      case $t in pkg) PKGS+=("$a") ;; path) PATHS+=("$a") ;; env) ENVS+=("$a"$'\t'"$b") ;; block) BLOCKS+=("$a") ;; esac
+    done
     # пакеты, которые сейчас нужны другим (уже удалены или стали зависимостями), apt пропустит сам
     (( KEEP_PKG )) && PKGS=()
     mapfile -t PATHS < <(printf '%s\n' "${PATHS[@]}" | awk 'NF' | sort -u -r)   # глубже — раньше
     OWN=()
-    [[ -z $F_SCOPE ]] && for p in "$EPH_ETC" "$EPH_LIB" "$RS_STATE" /etc/profile.d/toolcache.sh; do [[ -e $p ]] && OWN+=("$p"); done
-    [[ -z $F_SCOPE ]] && (( ! KEEP_LOGS )) && [[ -d $RS_LOG_DIR ]] && OWN+=("$RS_LOG_DIR")
+    [[ -z $F_SCOPE ]] && picked own && for p in "$EPH_ETC" "$EPH_LIB" "$RS_STATE" /etc/profile.d/toolcache.sh; do [[ -e $p ]] && OWN+=("$p"); done
+    [[ -z $F_SCOPE ]] && (( ! KEEP_LOGS )) && picked logs && [[ -d $RS_LOG_DIR ]] && OWN+=("$RS_LOG_DIR")
 
     echo "$(_l 'Будет удалено' 'Will be removed'):"
     if (( ${#RUNNERS[@]} )); then echo "  $(_l 'Раннеры' 'Runners') (${#RUNNERS[@]}):"
@@ -130,6 +189,7 @@ case $CMD in
     if (( ${#ENVS[@]} )); then echo "  $(_l 'Переменные окружения' 'Environment variables'):"; for e in "${ENVS[@]}"; do echo "    ${e%%$'\t'*} ($(_l в in) ${e#*$'\t'})"; done; fi
     if (( ${#BLOCKS[@]} )); then echo "  $(_l 'Блок runner-setup в' 'runner-setup block in'): ${BLOCKS[*]}"; fi
     if (( ${#OWN[@]} )); then echo "  $(_l 'Служебные файлы runner-setup' 'runner-setup own files'): ${OWN[*]}"; fi
+    (( SKIPPED )) && echo "  $(_l 'Остаётся (не выбрано или нужно невыбранному шагу)' 'Kept (not selected or needed by an unselected step)'): $SKIPPED"
     if (( ! ${#RUNNERS[@]} && ! ${#PKGS[@]} && ! ${#PATHS[@]} && ! ${#ENVS[@]} && ! ${#BLOCKS[@]} && ! ${#OWN[@]} )); then
       echo "  $(_l 'ничего: runner-setup на этой машине ничего не записал (или журналов нет — установка до этой версии)' 'nothing: runner-setup has recorded nothing on this machine (or the install predates install logs)')"; exit 0
     fi
@@ -150,8 +210,23 @@ case $CMD in
     for e in "${ENVS[@]}"; do k=${e%%$'\t'*}; f=${e#*$'\t'}; [[ -f $f ]] && sed -i "/^$k=/d" "$f"; done
     for f in "${BLOCKS[@]}"; do [[ -f $f ]] && sed -i '/^# >>> runner-setup >>>$/,/^# <<< runner-setup <<<$/d' "$f"; done
     for p in "${OWN[@]}"; do rm -rf -- "$p"; done
-    # файлы журналов выбранной области
-    if [[ -n $F_SCOPE ]]; then while IFS= read -r f; do rm -f -- "$f"; done < <(manifests); fi
+    # файлы журналов выбранной области (если удалено всё); при выборе пунктов — убрать из журналов удалённое
+    if [[ -n $F_SCOPE ]] && (( ! ${#ONLY[@]} )); then while IFS= read -r f; do rm -f -- "$f"; done < <(manifests)
+    elif (( ${#ONLY[@]} )); then
+      while IFS= read -r f; do
+        [[ -f $f ]] || continue
+        tmp=$(mktemp)
+        while IFS= read -r l; do
+          mf_split "$l"; k="$MF_T"$'\t'"$MF_A"$'\t'"$MF_B"
+          # удалённое — из журнала; то, что удалить не вышло (путь остался, пакет стоит), остаётся в журнале
+          if [[ $MF_T != group ]] && [[ -v MF_GROUPS[$k] ]] && item_picked "$k"; then
+            case $MF_T in path) [[ -e $MF_A || -L $MF_A ]] || continue ;; pkg) (( KEEP_PKG )) || pkg_installed "$MF_A" || continue ;; *) continue ;; esac
+          fi
+          printf '%s\n' "$l"
+        done < "$f" > "$tmp"
+        cat "$tmp" > "$f"; rm -f "$tmp"
+      done < <(manifests)
+    fi
     systemctl daemon-reload 2>/dev/null || true
     if (( fails )); then warn "$(_l 'Готово с ошибками' 'Done with errors'): $fails"; exit 1; fi
     log "$(_l 'Готово: всё перечисленное удалено' 'Done: everything listed was removed')"

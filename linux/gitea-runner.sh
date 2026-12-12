@@ -58,7 +58,7 @@ case $CMD in
         VER=$(curl -fsSL https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest | jq -r .tag_name | sed 's/^v//')
         [[ -n $VER && $VER != null ]] || die "Не удалось получить версию"
         run curl -fsSL -o "$BIN" "https://dl.gitea.com/act_runner/${VER}/act_runner-${VER}-linux-${ARCH_GO}"
-        chmod +x "$BIN"; manifest_init all; manifest_add path "$BIN"   # общий бинарник: удаляет «uninstall.sh all»
+        chmod +x "$BIN"; manifest_init all; MF_GROUP=runner manifest_add path "$BIN"   # общий бинарник: удаляет «uninstall.sh all»
       fi
       grant_docker "$RUNNER_USER"
       sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && exec "$2" generate-config > config.yaml' _ "$RUNNER_DIR" "$BIN"

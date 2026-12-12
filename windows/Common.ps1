@@ -301,6 +301,7 @@ function Start-Plan([string]$ScriptPath) {
 function Close-Section {
     $s = $script:Sec
     if (-not $s) { return }
+    Save-Snapshot   # что поставил шаг — в журнал с его группой
     $st = if ($s.Skipped) { 'skipped' } elseif ($s.Fail -and -not $s.Ok) { 'fail' } elseif ($s.Fail -or $s.Warn) { 'warn' } elseif ($s.Ok) { 'ok' } elseif ($s.Present) { 'present' } else { 'done' }
     $script:SumRows.Add([pscustomobject]@{ N = $s.N; Title = $s.Title; Status = $st; Seconds = $s.Watch.Elapsed.TotalSeconds })
     Send-Event done $s.N $st ([int]$s.Watch.Elapsed.TotalSeconds)
@@ -314,6 +315,7 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
     $script:SecN++
     if (-not $Title) { $Title = $Flag }
     $script:Sec = [pscustomobject]@{ N = $script:SecN; Flag = $Flag; Log = $null; Title = $Title; Ok = 0; Present = 0; Fail = 0; Warn = $false; Skipped = $false; LicOk = $false; Watch = [Diagnostics.Stopwatch]::StartNew() }
+    Add-ManifestEntry 'group' $Flag $Title   # подпись группы для «Удаления окружения раннера»
     Write-Host -Object ''
     Write-Host -Object ('[{0}/{1}] ' -f $script:SecN, $script:PlanTotal) -ForegroundColor Cyan -NoNewline; Write-Host -Object $Title -ForegroundColor White
     Send-Event step $script:SecN $Title
@@ -419,15 +421,22 @@ function Get-RunnerId([string]$Dir, [string]$Folder) {
     if ($Folder) { return $Folder }   # уже проверено Assert-RunnerName
     return 'default'
 }
-function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [bool]$Docker, [bool]$Remove) {
+# Подпапка Docker-режима: Linux-контейнер — docker, Windows-контейнер — docker-win (решение владельца; старые установки
+# Windows-контейнеров лежат в docker — их находят удаление и поиск раннеров)
+$script:DockerSubdirs = @('docker', 'docker-win')
+function Get-DockerSubdir([string]$ContainerOs) { if ($ContainerOs -eq 'Windows') { 'docker-win' } else { 'docker' } }
+function Get-RunnerBase([string]$Dir) { if ((Split-Path -Path $Dir -Leaf) -in $script:DockerSubdirs) { Split-Path -Path $Dir -Parent } else { $Dir } }
+function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [bool]$Docker, [bool]$Remove, [string]$ContainerOs = 'Linux') {
     $home_ = $env:USERPROFILE
     if ($User) { $home_ = Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($User.Split('\')[-1]) }
     if ($Dir) { $base = if ($Dir.StartsWith('~')) { $home_ + $Dir.Substring(1) } else { $Dir } }
     elseif ($Folder) { $base = Join-Path -Path $home_ -ChildPath "git-runner\$(Get-RunnerId '' $Folder)\$Platform" }
     else      { $base = Join-Path -Path $home_ -ChildPath 'runner' }
-    $dockerDir = Join-Path -Path $base -ChildPath 'docker'
-    if ($Remove) { if (Test-Path -Path (Join-Path -Path $dockerDir -ChildPath '.runner-setup')) { return $dockerDir } else { return $base } }
-    if ($Docker) { return $dockerDir }
+    if ($Remove) {
+        foreach ($sd in $script:DockerSubdirs) { $d = Join-Path -Path $base -ChildPath $sd; if (Test-Path -Path (Join-Path -Path $d -ChildPath '.runner-setup')) { return $d } }
+        return $base
+    }
+    if ($Docker) { return (Join-Path -Path $base -ChildPath (Get-DockerSubdir $ContainerOs)) }
     return $base
 }
 
@@ -632,7 +641,7 @@ function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [strin
     $plat = ((Split-Path -Path $MyInvocation.ScriptName -Leaf) -replace '-Runner\.ps1$', '').ToLowerInvariant()
     if (-not $User) { $User = [string](Get-Variable -Name ServiceUser -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
     Set-Content -Path (Join-Path -Path $Dir -ChildPath '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral", "PLATFORM=$plat", "USER=$User")
-    $base = if ((Split-Path -Path $Dir -Leaf) -eq 'docker') { Split-Path -Path $Dir -Parent } else { $Dir }
+    $base = Get-RunnerBase $Dir
     Add-RunnerRegistry $plat $User $base
 }
 
@@ -744,7 +753,7 @@ function Get-Marker([string]$Dir, [string]$Key) {
 # Путь уже установленного раннера с тем же именем и площадкой (нативного или Docker), иначе $null.
 function Find-ExistingRunner([string]$Platform, [string]$Dir, [string]$Folder, [string]$User) {
     $base = Resolve-RunnerDir $Platform $Dir $Folder $User $false $false
-    foreach ($d in @($base, (Join-Path -Path $base -ChildPath 'docker'))) {
+    foreach ($d in @($base) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $base -ChildPath $_ })) {
         if (Test-Path -Path (Join-Path -Path $d -ChildPath '.runner-setup')) { return $base }
     }
     return $null
@@ -866,7 +875,7 @@ function Remove-RunnerRegistry([string]$Dir) {
 }
 # Площадка раннера по каталогу: из маркера, у старых маркеров — по имени контейнера и файлам
 function Get-RunnerPlatform([string]$Base) {
-    foreach ($d in @($Base, (Join-Path -Path $Base -ChildPath 'docker'))) {
+    foreach ($d in @($Base) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $Base -ChildPath $_ })) {
         $p = Get-Marker $d 'PLATFORM'; if ($p) { return $p }
         $c = Get-Marker $d 'CONTAINER'; if ($c -match '^(github|gitlab|gitea)-runner-') { return $Matches[1] }
     }
@@ -889,7 +898,8 @@ function Get-InstalledRunners {
     $seen = @{}
     foreach ($c in $cand) {
         $b = $c[1]; if ($seen.ContainsKey($b)) { continue }
-        $m = if (Test-Path -LiteralPath (Join-Path -Path $b -ChildPath '.runner-setup')) { $b } elseif (Test-Path -LiteralPath (Join-Path -Path $b -ChildPath 'docker\.runner-setup')) { Join-Path -Path $b -ChildPath 'docker' } else { $null }
+        $m = $null
+        foreach ($d in @($b) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $b -ChildPath $_ })) { if (-not $m -and (Test-Path -LiteralPath (Join-Path -Path $d -ChildPath '.runner-setup'))) { $m = $d } }
         if (-not $m) { continue }
         $seen[$b] = $true
         $plat = Get-RunnerPlatform $b
@@ -914,7 +924,7 @@ function Remove-RunnerServicesUnder([string]$Dir) {
     Stop-ProcessUnder $Dir
 }
 function Remove-RunnerDir([string]$Dir, [bool]$Purge) {
-    $base = if ((Split-Path -Path $Dir -Leaf) -eq 'docker') { Split-Path -Path $Dir -Parent } else { $Dir }
+    $base = Get-RunnerBase $Dir
     if (-not $Purge) { Write-Step (L "Каталог $base оставлен (удалить вместе с ним: -Purge)" "Directory $base kept (to delete it too: -Purge)"); return }
     $root = [IO.Path]::GetPathRoot($base)
     if ($base.TrimEnd('\') -eq $root.TrimEnd('\') -or $base -match '^[A-Za-z]:\\(Users|Windows|Program Files[^\\]*|ProgramData)(\\[^\\]+)?\\?$') { throw (L "Отказ удалять каталог $base" "Refusing to delete $base") }
@@ -935,9 +945,16 @@ function Initialize-Manifest([string]$Tag) {
     $script:Manifest = Join-Path -Path $script:RsState -ChildPath "manifest-$Tag.tsv"
     if (-not (Test-Path -LiteralPath $script:Manifest)) { New-Item -ItemType File -Path $script:Manifest | Out-Null }
 }
+# Строка журнала: тип, поле, [поле], группа. Группа — шаг Prepare-Env ($script:Sec.Flag) или $script:MfGroup; по ней
+# «Удаление окружения раннера» показывает, что поставлено, и удаляет выбранное. «group ФЛАГ Заголовок» — подпись группы.
+# Старые журналы (до групп): 2–3 поля без группы.
+$script:MfGroup = ''
 function Add-ManifestEntry {
     if (-not $script:Manifest) { return }
-    $l = ($args | ForEach-Object -Process { [string]$_ }) -join "`t"
+    $g = $(if ($script:MfGroup) { $script:MfGroup } elseif ($script:Sec) { [string]$script:Sec.Flag } else { '' })
+    $f = @($args | ForEach-Object -Process { [string]$_ })
+    if ($f.Count -lt 3) { $f += @('') * (3 - $f.Count) }
+    $l = (@($f[0], $f[1], $f[2], $g)) -join "`t"
     if (@(Get-Content -LiteralPath $script:Manifest) -notcontains $l) { Add-Content -LiteralPath $script:Manifest -Value $l -Encoding UTF8 }
 }
 # Снимок каталогов до установки и новые пути после — в журнал
@@ -949,8 +966,10 @@ function Start-Snapshot([string[]]$Dirs) {
     $script:SnapDirs = $Dirs; $script:Snap = @{}
     foreach ($p in @(Get-SnapList $Dirs)) { $script:Snap[$p] = $true }
 }
+# Новые пути — в журнал с группой текущего шага; вызывается при закрытии каждого шага (Close-Section) и в конце
 function Save-Snapshot {
-    foreach ($p in @(Get-SnapList $script:SnapDirs)) { if (-not $script:Snap.ContainsKey($p)) { Add-ManifestEntry 'path' $p } }
+    if (-not $script:SnapDirs.Count) { return }
+    foreach ($p in @(Get-SnapList $script:SnapDirs)) { if (-not $script:Snap.ContainsKey($p)) { Add-ManifestEntry 'path' $p; $script:Snap[$p] = $true } }
 }
 
 # ---------- область установки: все пользователи (Machine) или один пользователь (его профиль и переменные) ----------

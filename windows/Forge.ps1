@@ -2,12 +2,15 @@
 # а для одноразовых (ephemeral) раннеров копируется в %ProgramData%\runner-setup и подключается циклом раннера.
 # Секреты не попадают в командную строку: личный токен (PAT) — из $env:RUNNER_API_TOKEN, запросы — Invoke-WebRequest в этом же процессе.
 #
-#   ConvertFrom-RepoRef ССЫЛКА|owner/repo [github|gitlab|gitea] → @{ Ok; Err; Plat; Server; Path; Url; Name }
+#   ConvertFrom-RepoRef ССЫЛКА|owner/repo|ORG [github|gitlab|gitea] [repo|org] → @{ Ok; Err; Plat; Server; Path; Url; Name; Kind }
 #   Get-ForgeAuthKind ПЛОЩАДКА СЕРВЕР                         → 'api' | 'gh' | 'reg' | ''
 #   Test-ForgeAccess ПЛОЩАДКА СЕРВЕР ПУТЬ                      → '' (доступ есть) или текст ошибки
 #   Get-ForgeRegToken ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [ВИД]         → токен self-hosted раннера ($env:RUNNER_TOKEN, если задан; иначе API / gh)
 #   Get-ForgeApiToken ПЛОЩАДКА СЕРВЕР                          → личный токен (PAT) для перерегистрации ($env:RUNNER_API_TOKEN или вход gh)
 #   Remove-ForgeRunner ПЛОЩАДКА СЕРВЕР ПУТЬ ИМЯ                → снять регистрацию по имени (GitHub, Gitea)
+#
+# Организация (GitHub, Gitea/Forgejo) или группа (GitLab) вместо репозитория — раннер уровня организации. Признак —
+# Kind = 'org' последнего ConvertFrom-RepoRef ($script:ForgeKind) или путь без «/» (так работает и копия в одноразовой задаче).
 
 function Get-ForgeText([string]$ru, [string]$en) { if ($env:MENU_LANG -eq 'en') { $en } else { $ru } }
 
@@ -44,16 +47,18 @@ function Get-RepoPlatByProbe([string]$Server) {
     return ''
 }
 
-function ConvertFrom-RepoRef([string]$Ref, [string]$Hint = '') {
-    $o = @{ Ok = $false; Err = ''; Plat = ''; Server = ''; Path = ''; Url = ''; Name = '' }
+function ConvertFrom-RepoRef([string]$Ref, [string]$Hint = '', [string]$Want = '') {
+    $o = @{ Ok = $false; Err = ''; Plat = ''; Server = ''; Path = ''; Url = ''; Name = ''; Kind = 'repo' }
+    $script:ForgeKind = 'repo'
     if ($Hint -eq 'auto') { $Hint = '' }
+    if ($Want -eq 'auto') { $Want = '' }
     $Ref = ([string]$Ref).Trim()
-    if (-not $Ref) { $o.Err = Get-ForgeText 'Укажите ссылку на репозиторий или owner/repo' 'Enter a repository link or owner/repo'; return $o }
+    if (-not $Ref) { $o.Err = Get-ForgeText 'Укажите ссылку на репозиторий или организацию (owner/repo, ORG)' 'Enter a repository or organization link (owner/repo, ORG)'; return $o }
     $scheme = 'https'; $hostName = ''; $path = ''
     if ($Ref -match '^(https?)://([^/@]+@)?([^/]+)(/.*)?$') { $scheme = $Matches[1]; $hostName = $Matches[3]; $path = ([string]$Matches[4]).TrimStart('/') }
     elseif ($Ref -match '^ssh://([^@/]+@)?([^/:]+)(:[0-9]+)?/(.+)$') { $hostName = $Matches[2]; $path = $Matches[4] }
     elseif ($Ref -match '^[A-Za-z0-9._-]+@([^:/]+):(.+)$') { $hostName = $Matches[1]; $path = $Matches[2] }
-    elseif ($Ref -match '^([A-Za-z0-9.-]+\.[A-Za-z]{2,}(:[0-9]+)?)/(.+/.+)$') { $hostName = $Matches[1]; $path = $Matches[3] }
+    elseif ($Ref -match '^([A-Za-z0-9.-]+\.[A-Za-z]{2,}(:[0-9]+)?)/(.+)$') { $hostName = $Matches[1]; $path = $Matches[3] }
     else { $path = $Ref }
     $path = ($path -split '[?#]')[0].TrimEnd('/')
     $i = $path.IndexOf('/-/'); if ($i -ge 0) { $path = $path.Substring(0, $i) }   # GitLab: дальше — страницы репозитория
@@ -70,10 +75,24 @@ function ConvertFrom-RepoRef([string]$Ref, [string]$Hint = '') {
     }
     if ($o.Plat -notin 'github', 'gitlab', 'gitea') { $o.Err = "$(Get-ForgeText 'Неизвестная площадка' 'Unknown service'): $($o.Plat)"; return $o }
     $seg = @($path -split '/' | Where-Object -FilterScript { $_ -ne '' })
-    if ($seg.Count -lt 2) { $o.Err = $(if ($o.Plat -eq 'gitlab') { Get-ForgeText 'Нужен путь вида группа/проект' 'A path of the form group/project is needed' } else { Get-ForgeText 'Нужен путь вида владелец/репозиторий' 'A path of the form owner/repo is needed' }); return $o }
-    if ($o.Plat -ne 'gitlab') { $path = "$($seg[0])/$($seg[1])"; if ($path.EndsWith('.git')) { $path = $path.Substring(0, $path.Length - 4) } } else { $path = $seg -join '/' }
-    if ($path -cnotmatch '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)+$') { $o.Err = "$(Get-ForgeText 'Недопустимые символы в пути репозитория' 'Invalid characters in the repository path'): $path"; return $o }
+    # Организация: один сегмент (ORG) или страница организации (GitHub /orgs/ORG, Gitea /org/ORG, GitLab /groups/ГРУППА)
+    $first = $(if ($seg.Count) { $seg[0] } else { '' })
+    if ($seg.Count -ge 2 -and (($o.Plat -eq 'github' -and $first -in 'orgs', 'organizations') -or ($o.Plat -eq 'gitea' -and $first -eq 'org'))) { $o.Kind = 'org'; $seg = @($seg[1]) }
+    elseif ($seg.Count -ge 2 -and $o.Plat -eq 'gitlab' -and $first -eq 'groups') { $o.Kind = 'org'; $seg = @($seg | Select-Object -Skip 1) }
+    elseif ($seg.Count -eq 1) { $o.Kind = 'org' }
+    if ($Want -eq 'org') { $o.Kind = 'org' }
+    if ($o.Kind -eq 'org') {
+        if (-not $seg.Count) { $o.Err = Get-ForgeText 'Укажите ссылку на репозиторий или организацию (owner/repo, ORG)' 'Enter a repository or organization link (owner/repo, ORG)'; return $o }
+        $path = $(if ($o.Plat -eq 'gitlab') { $seg -join '/' } else { $seg[0] })
+    } else {
+        if ($seg.Count -lt 2) { $o.Err = $(if ($o.Plat -eq 'gitlab') { Get-ForgeText 'Нужен путь вида группа/проект' 'A path of the form group/project is needed' } else { Get-ForgeText 'Нужен путь вида владелец/репозиторий' 'A path of the form owner/repo is needed' }); return $o }
+        if ($o.Plat -ne 'gitlab') { $path = "$($seg[0])/$($seg[1])"; if ($path.EndsWith('.git')) { $path = $path.Substring(0, $path.Length - 4) } } else { $path = $seg -join '/' }
+    }
+    if ($path -cnotmatch '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$') { $o.Err = "$(Get-ForgeText 'Недопустимые символы в пути' 'Invalid characters in the path'): $path"; return $o }
     $o.Path = $path; $o.Server = "${scheme}://$hostName"; $o.Url = "$($o.Server)/$path"; $o.Name = Get-RepoRunnerName $path
+    # GitLab: ссылка на группу с подгруппами неотличима от ссылки на проект, поэтому для группы — однозначная /groups/…
+    if ($o.Kind -eq 'org' -and $o.Plat -eq 'gitlab') { $o.Url = "$($o.Server)/groups/$path" }
+    $script:ForgeKind = $o.Kind
     if (-not $o.Name) { $o.Err = Get-ForgeText 'Из пути не получилось имя раннера (нужны латинские буквы или цифры)' 'Could not derive a runner name from the path (Latin letters or digits needed)'; return $o }
     $o.Ok = $true; return $o
 }
@@ -106,8 +125,8 @@ function Get-ForgeHttpError($R) {
     switch ($R.Code) {
         0 { Get-ForgeText 'сервер недоступен' 'server unreachable' }
         401 { Get-ForgeText 'токен не принят (401)' 'token rejected (401)' }
-        403 { Get-ForgeText 'недостаточно прав (403): нужен доступ администратора/maintainer к репозиторию' 'insufficient rights (403): admin/maintainer access to the repository is needed' }
-        404 { Get-ForgeText 'репозиторий не найден или нет доступа (404)' 'repository not found or no access (404)' }
+        403 { Get-ForgeText 'недостаточно прав (403): нужен доступ администратора/maintainer к репозиторию или владельца/администратора организации' 'insufficient rights (403): admin/maintainer access to the repository or owner/admin of the organization is needed' }
+        404 { Get-ForgeText 'репозиторий или организация не найдены, либо нет доступа (404)' 'repository or organization not found, or no access (404)' }
         default { "HTTP $($R.Code) $($R.Text)" }
     }
 }
@@ -122,19 +141,70 @@ function Get-ForgeAuthKind([string]$Plat, [string]$Server) {
     if ($env:RUNNER_TOKEN) { return 'reg' }
     return ''
 }
-function Get-ForgeEndpoint([string]$Path) { if ($Path.Contains('/')) { "repos/$Path" } else { "orgs/$Path" } }
+# Путь — организация/группа? (Kind 'org' последнего разбора или путь без «/»)
+function Test-ForgeOrg([string]$Path) { return ($script:ForgeKind -eq 'org' -or -not $Path.Contains('/')) }
+function Get-ForgeEndpoint([string]$Path) { if (Test-ForgeOrg $Path) { "orgs/$Path" } else { "repos/$Path" } }
 
-function Test-ForgeAccess([string]$Plat, [string]$Server, [string]$Path) {
+# Права на раннеры организации: GitHub — владелец (classic PAT admin:org; fine-grained — Self-hosted runners: Read and write;
+# gh auth refresh -s admin:org); Gitea — владелец/администратор (write:organization); GitLab — роль Owner в группе (create_runner)
+function Get-OrgNeedText([string]$Plat) {
+    switch ($Plat) {
+        'github' { Get-ForgeText 'нужен владелец организации: classic PAT с admin:org, fine-grained — Self-hosted runners: Read and write (gh: gh auth refresh -s admin:org)' 'organization owner needed: classic PAT with admin:org, fine-grained — Self-hosted runners: Read and write (gh: gh auth refresh -s admin:org)' }
+        'gitea' { Get-ForgeText 'нужен владелец или администратор организации, права токена write:organization' 'organization owner or admin needed, token scope write:organization' }
+        default { Get-ForgeText 'нужна роль Owner в группе и scope create_runner' 'the Owner role in the group and the create_runner scope are needed' }
+    }
+}
+function Test-ForgeOrgAccess([string]$Plat, [string]$Server, [string]$Org) {
+    $patErr = Get-ForgeText 'Проверка личного токена (PAT)' 'Personal access token (PAT) check'
+    $orgWord = $(if ($Plat -eq 'gitlab') { Get-ForgeText 'Группа' 'Group' } else { Get-ForgeText 'Организация' 'Organization' })
     switch (Get-ForgeAuthKind $Plat $Server) {
         'gh' {
-            if (-not $Path.Contains('/')) { return '' }
+            $out = @(Invoke-NativeText { & gh api --hostname (Get-GhHost $Server) "orgs/$Org/actions/runners" --jq .total_count })
+            if ($LASTEXITCODE) { return "gh: $(@($out)[-1]) - $(Get-OrgNeedText 'github')" }
+            return ''
+        }
+        'api' {
+            switch ($Plat) {
+                'github' {
+                    $r = Invoke-ForgeApi GET "$(Get-GhApiBase $Server)/orgs/$Org/actions/runners?per_page=1" Bearer
+                    if ($r.Code -eq 200) { return '' }
+                    if ($r.Code -eq 404) { return (Get-ForgeText "Организация $Org не найдена или нет доступа (404). У личного аккаунта GitHub раннеров уровня аккаунта нет: укажите репозиторий" "Organization $Org not found or no access (404). A personal GitHub account has no account-level runners: enter a repository") }
+                    if ($r.Code -eq 401) { return "${patErr}: $(Get-ForgeHttpError $r)" }
+                    return "$orgWord ${Org}: $(Get-OrgNeedText 'github') (HTTP $($r.Code))"
+                }
+                'gitea' {
+                    $u = Invoke-ForgeApi GET "$Server/api/v1/user" token
+                    if ($u.Code -ne 200 -or -not $u.Body -or -not $u.Body.login) { return "${patErr}: $(Get-ForgeHttpError $u)" }
+                    $r = Invoke-ForgeApi GET "$Server/api/v1/users/$($u.Body.login)/orgs/$Org/permissions" token
+                    if ($r.Code -ne 200) { return "$orgWord ${Org}: $(Get-ForgeHttpError $r)" }
+                    if ($r.Body -and ($r.Body.is_owner -or $r.Body.is_admin)) { return '' }
+                    return "$orgWord ${Org}: $(Get-OrgNeedText 'gitea')"
+                }
+                'gitlab' {
+                    $u = Invoke-ForgeApi GET "$Server/api/v4/user" Bearer
+                    if ($u.Code -ne 200 -or -not $u.Body -or -not $u.Body.id) { return "${patErr}: $(Get-ForgeHttpError $u)" }
+                    $r = Invoke-ForgeApi GET "$Server/api/v4/groups/$([uri]::EscapeDataString($Org))/members/all/$($u.Body.id)" Bearer
+                    if ($r.Code -ne 200) { return "$orgWord ${Org}: $(Get-ForgeHttpError $r)" }
+                    if ($r.Body -and [int]$r.Body.access_level -ge 50) { return '' }
+                    return "$orgWord ${Org}: $(Get-OrgNeedText 'gitlab')"
+                }
+            }
+        }
+        'reg' { return '' }
+        default { return (Get-ForgeText 'Нужен личный токен (PAT), вход в gh (только GitHub) или токен self-hosted раннера' 'A personal access token (PAT), a gh login (GitHub only) or a self-hosted runner token is needed') }
+    }
+}
+
+function Test-ForgeAccess([string]$Plat, [string]$Server, [string]$Path) {
+    if (Test-ForgeOrg $Path) { return (Test-ForgeOrgAccess $Plat $Server $Path) }
+    switch (Get-ForgeAuthKind $Plat $Server) {
+        'gh' {
             $adm = @(Invoke-NativeText { & gh api --hostname (Get-GhHost $Server) "repos/$Path" --jq .permissions.admin })
             if ($LASTEXITCODE) { return "gh: $(@($adm)[-1])" }
             if ("$adm".Trim() -ne 'true') { return (Get-ForgeText "gh: у вашей учётной записи нет прав администратора на $Path" "gh: your account has no admin rights on $Path") }
             return ''
         }
         'api' {
-            if (-not $Path.Contains('/')) { return '' }
             $r = switch ($Plat) {
                 'github' { Invoke-ForgeApi GET "$(Get-GhApiBase $Server)/repos/$Path" Bearer }
                 'gitea' { Invoke-ForgeApi GET "$Server/api/v1/repos/$Path" token }
@@ -162,10 +232,14 @@ function Get-ForgeRegToken([string]$Plat, [string]$Server, [string]$Path, [strin
                     if ($r.Code -lt 200 -or $r.Code -ge 300) { $r = Invoke-ForgeApi GET "$Server/api/v1/$ep/actions/runners/registration-token" token }
                 }
                 'gitlab' {
-                    # GitLab 16+: создать раннер проекта и получить его токен glrt-…
-                    $pr = Invoke-ForgeApi GET "$Server/api/v4/projects/$([uri]::EscapeDataString($Path))" Bearer
-                    if (-not $pr.Body -or -not $pr.Body.id) { throw "$(Get-ForgeText 'GitLab: проект не найден' 'GitLab: project not found'): $(Get-ForgeHttpError $pr)" }
-                    $r = Invoke-ForgeApi POST "$Server/api/v4/user/runners" Bearer @{ runner_type = 'project_type'; project_id = [string]$pr.Body.id; description = $Name; tag_list = $env:RS_GITLAB_TAGS; run_untagged = 'true' }   # с тегами — и задания без тегов, как раньше
+                    # GitLab 16+: создать раннер проекта (или группы) и получить его токен glrt-…
+                    $grp = Test-ForgeOrg $Path
+                    $ent = $(if ($grp) { 'groups' } else { 'projects' })
+                    $pr = Invoke-ForgeApi GET "$Server/api/v4/$ent/$([uri]::EscapeDataString($Path))" Bearer
+                    if (-not $pr.Body -or -not $pr.Body.id) { throw "$(if ($grp) { Get-ForgeText 'GitLab: группа не найдена' 'GitLab: group not found' } else { Get-ForgeText 'GitLab: проект не найден' 'GitLab: project not found' }): $(Get-ForgeHttpError $pr)" }
+                    $form = @{ description = $Name; tag_list = $env:RS_GITLAB_TAGS; run_untagged = 'true' }   # с тегами — и задания без тегов, как раньше
+                    if ($grp) { $form.runner_type = 'group_type'; $form.group_id = [string]$pr.Body.id } else { $form.runner_type = 'project_type'; $form.project_id = [string]$pr.Body.id }
+                    $r = Invoke-ForgeApi POST "$Server/api/v4/user/runners" Bearer $form
                 }
             }
             if ($r.Body) { $t = [string]$r.Body.token }
