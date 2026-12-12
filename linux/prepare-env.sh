@@ -255,7 +255,8 @@ install_uv() {
   tar -xzf "$TMPD/uv.tar.gz" -C "$TMPD"; install -m 0755 "$TMPD/$t/uv" "$TMPD/$t/uvx" $PREFIX/bin/; rm -rf "${TMPD:?}/$t" "${TMPD:?}/uv.tar.gz"
 }
 NODE_INDEX='[]'
-node_resolve() { # 22 -> v22.x.y (последний выпуск major-версии); NODE_INDEX загружается заранее
+node_resolve() { # 22 -> v22.x.y (последний выпуск major-версии); NODE_INDEX загружается заранее; --offline: из index.tsv папки пакетов
+  if (( OFFLINE )); then local sv; sv=$(store_resolve node "$1"); [[ -n $sv ]] && echo "v$sv"; return 0; fi
   jq -r --arg m "v$1." '[.[]|select(.version|startswith($m))][0].version // empty' <<<"$NODE_INDEX"
 }
 node_fetch() { # node_fetch vX.Y.Z КАТАЛОГ — скачать, проверить SHA-256, распаковать
@@ -266,7 +267,8 @@ node_fetch() { # node_fetch vX.Y.Z КАТАЛОГ — скачать, прове
   mkdir -p "$2"; tar -xJ -C "$2" --strip-components=1 -f "$TMPD/$f"; rm -f "$TMPD/$f"
 }
 GO_JSON='[]'
-go_resolve() { # 1.26 -> go1.26.x (последний патч; «1.26.3» — точная версия); GO_JSON загружается заранее
+go_resolve() { # 1.26 -> go1.26.x (последний патч; «1.26.3» — точная версия); GO_JSON загружается заранее; --offline: из index.tsv папки пакетов
+  if (( OFFLINE )); then local sv; sv=$(store_resolve go "$1"); [[ -n $sv ]] && echo "go$sv"; return 0; fi
   jq -r --arg v "go$1" '[.[]|select(.stable and (.version==$v or (.version|startswith($v+"."))))][0].version // empty' <<<"$GO_JSON"
 }
 go_fetch() { # go_fetch go1.X.Y КАТАЛОГ (содержимое архивного каталога go/)
@@ -311,11 +313,11 @@ fi
 
 if section NODE "Node.js $([[ -n ${VERS[node]:-} ]] && vtitle node || echo LTS)"; then
   if [[ -n ${VERS[node]:-} ]]; then
-    NODE_INDEX=$(curl -fsSL https://nodejs.org/dist/index.json) || NODE_INDEX='[]'   # один раз: node_resolve вызывается в $(...)
+    (( OFFLINE )) || NODE_INDEX=$(curl -fsSL https://nodejs.org/dist/index.json) || NODE_INDEX='[]'   # один раз: node_resolve вызывается в $(...)
     for v in $(vlist node); do
       NV=$(node_resolve "$v"); [[ -n $NV ]] || { warn "Node.js $v: $(_t env.version_not_found_nodejs)"; continue; }
       tc_has node "${NV#v}" && { log "Node.js $NV: $(_t env.already_tool_cache)"; continue; }
-      rm -rf "$TMPD/node-x"; node_fetch "$NV" "$TMPD/node-x" && tc_put node "${NV#v}" "$TMPD/node-x" || warn "Node.js $NV $(_t env.failed_install)"
+      rm -rf "$TMPD/node-x"; node_fetch "$NV" "$TMPD/node-x" && tc_put node "${NV#v}" "$TMPD/node-x" && { [[ $v == *.* ]] || tc_prune node "${NV#v}" "$v"; } || warn "Node.js $NV $(_t env.failed_install)"
     done
     # версия по умолчанию — в $PREFIX (как раньше), если там другая major-версия или Node нет
     NV=$(node_resolve "${DEFV[node]}")
@@ -334,11 +336,11 @@ fi
 
 if section GO "Go ${VERS[go]:+$(vtitle go)}"; then
   if [[ -n ${VERS[go]:-} ]]; then
-    GO_JSON=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all') || GO_JSON='[]'   # один раз: нужен и для SHA-256 в go_fetch
+    (( OFFLINE )) || GO_JSON=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all') || GO_JSON='[]'   # один раз: нужен и для SHA-256 в go_fetch
     for v in $(vlist go); do
       GV=$(go_resolve "$v"); [[ -n $GV ]] || { warn "Go $v: $(_t env.version_not_found_go)"; continue; }
       tc_has go "${GV#go}" && { log "Go $GV: $(_t env.already_tool_cache)"; continue; }
-      rm -rf "$TMPD/go-x"; go_fetch "$GV" "$TMPD/go-x" && tc_put go "${GV#go}" "$TMPD/go-x" || warn "Go $GV $(_t env.failed_install)"
+      rm -rf "$TMPD/go-x"; go_fetch "$GV" "$TMPD/go-x" && tc_put go "${GV#go}" "$TMPD/go-x" && { [[ $v == *.*.* ]] || tc_prune go "${GV#go}" "$v"; } || warn "Go $GV $(_t env.failed_install)"
     done
     GV=$(go_resolve "${DEFV[go]}")
     if [[ -n $GV && $($PREFIX/go/bin/go env GOVERSION 2>/dev/null) != "$GV" ]]; then

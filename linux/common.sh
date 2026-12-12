@@ -264,8 +264,12 @@ source "$(dirname "${BASH_SOURCE[0]}")/labels.sh"   # метки и теги р�
 
 APT_UPDATED=0
 pkg_install() {
-  (( ${OFFLINE:-0} )) && die "$(_t env.offline_system_pkgs "$*")"   # без сети системные пакеты не ставим (папка пакетов пока только для архивов)
   pkg_watch "$@"
+  if (( ${OFFLINE:-0} || ${KEEP_PKGS:-0} )); then   # папка пакетов (linux/store.sh): apt и dnf/yum
+    store_pkgs "$@"; local rc=$?
+    if (( rc != 2 )); then return $rc; fi
+    (( ${OFFLINE:-0} )) && die "$(_t env.offline_system_pkgs "$*")"   # менеджер без поддержки папки (zypper, pacman, apk): без сети не ставим
+  fi
   if   command -v apt-get >/dev/null; then
     if [[ $APT_UPDATED -eq 0 ]]; then run apt-get update -y && APT_UPDATED=1; fi   # индекс обновляем один раз за запуск
     run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"

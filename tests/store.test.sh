@@ -30,4 +30,16 @@ command rm -f -- "$T/store/demo/src.tgz"
 fetch_pkg demo 1.0 "file:///nope/src.tgz" "$T/o5" >/dev/null 2>&1; chk 'офлайн, файла нет: код 1' "$?" 1
 fetch_pkg other 1.0 "file:///nope/x.tgz" "$T/o6" >/dev/null 2>&1; chk 'офлайн, нет хеша: код 1' "$?" 1
 chk 'папка по умолчанию' "$(STORE_DIR= SUDO_USER= store_root)" "$(user_home root)/.cache/runner-setup/packages"
+
+# офлайн-версия по индексу и удаление старых патчей
+STORE_DIR="$T/store2"; mkdir -p "$STORE_DIR"
+printf 'node\t22.1.0\tnode/a\tx\t1\td\tu\nnode\t22.10.2\tnode/b\ty\t1\td\tu\nnode\t24.0.0\tnode/c\tz\t1\td\tu\ngo\t1.26.3\tgo/a\tx\t1\td\tu\ngo\t1.26\tgo/b\tx\t1\td\tu\n' > "$STORE_DIR/index.tsv"
+chk 'store_resolve: новейший патч major' "$(store_resolve node 22)" 22.10.2
+chk 'store_resolve: нет такой major' "$(store_resolve node 20)" ""
+chk 'store_resolve: линия Go' "$(store_resolve go 1.26)" 1.26.3
+chk 'store_resolve: точная версия' "$(store_resolve go 1.26.3)" 1.26.3
+TOOLCACHE="$T/tc"; TCA=x64
+for v in 22.1.0 22.3.4 24.0.0 220.1.0; do mkdir -p "$TOOLCACHE/node/$v/$TCA"; touch "$TOOLCACHE/node/$v/$TCA.complete"; done
+tc_prune node 22.10.2 22 >/dev/null 2>&1
+chk 'tc_prune: старые патчи линии удалены' "$(ls "$TOOLCACHE/node" | tr '\n' ' ')" '220.1.0 24.0.0 '
 exit $fail
