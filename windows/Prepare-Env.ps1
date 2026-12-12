@@ -43,7 +43,7 @@
   Область установки: -Scope All (по умолчанию: C:\, C:\hostedtoolcache, переменные машины) | -Scope User [-ScopeUser ИМЯ]
     (профиль пользователя: %USERPROFILE%\runner-tools, %USERPROFILE%\hostedtoolcache\windows, его переменные и PATH;
     без имени — текущий пользователь). Пакеты winget и choco ставятся для всей машины при любой области.
-  Место на диске: перед установкой оценивается по data\sizes.tsv (без уже установленного) и сравнивается со свободным
+  Место на диске: перед установкой оценивается по data\catalog\packages.tsv (без уже установленного) и сравнивается со свободным
     местом дисков; на каждом диске всегда остаётся 5% объёма. При нехватке — остановка (код 5). -Estimate — только
     показать оценку (код 5 — не хватает), -NoSpaceCheck — не останавливаться.
 .EXAMPLE   .\Prepare-Env.ps1 -Full
@@ -90,15 +90,16 @@ if ($GoVersion) { $Go = $true }
 if ($DotnetVersion) { $Dotnetall = $true }
 # списки (версия по умолчанию всегда входит в список); -Pythons, -Jdks, -Dotnetall без списка — набор по умолчанию
 $PyList = @(); $NodeList = @(); $JdkList = @(); $GoList = @(); $DotnetList = @()
-if ($Pythons) { $PyList = Get-VersionList $PythonVersion '3.9,3.10,3.11,3.12,3.13,3.14' 'PythonVersion' $PythonDefault }
-if ($NodeVersion) { $NodeList = Get-VersionList $NodeVersion '' 'NodeVersion' $NodeDefault }
-if ($Jdks) { $JdkList = Get-VersionList $JavaVersion '8,11,17,21,25' 'JavaVersion' $JavaDefault }
-if ($GoVersion) { $GoList = Get-VersionList $GoVersion '' 'GoVersion' $GoDefault }
-if ($Dotnetall) { $DotnetList = @((Get-VersionList $DotnetVersion '8,9,10' 'DotnetVersion') | ForEach-Object -Process { ($_ -split '\.')[0] } | Select-Object -Unique) }
-$PyDef = Get-DefaultVersion $PyList $PythonDefault '3.12'
-$NodeDef = Get-DefaultVersion $NodeList $NodeDefault '24'
-$JdkDef = Get-DefaultVersion $JdkList $JavaDefault '17'
-$GoDef = Get-DefaultVersion $GoList $GoDefault ''
+$VerStacks = @{}; foreach ($st in Get-VersionStacks) { $VerStacks[$st.Key] = $st }   # наборы и версии по умолчанию — data\catalog\versions.tsv
+if ($Pythons) { $PyList = Get-VersionList $PythonVersion $VerStacks['Pythons'].List 'PythonVersion' $PythonDefault }
+if ($NodeVersion) { $NodeList = Get-VersionList $NodeVersion $VerStacks['Node'].List 'NodeVersion' $NodeDefault }
+if ($Jdks) { $JdkList = Get-VersionList $JavaVersion $VerStacks['Jdks'].List 'JavaVersion' $JavaDefault }
+if ($GoVersion) { $GoList = Get-VersionList $GoVersion $VerStacks['Go'].List 'GoVersion' $GoDefault }
+if ($Dotnetall) { $DotnetList = @((Get-VersionList $DotnetVersion $VerStacks['Dotnetall'].List 'DotnetVersion') | ForEach-Object -Process { ($_ -split '\.')[0] } | Select-Object -Unique) }
+$PyDef = Get-DefaultVersion $PyList $PythonDefault $VerStacks['Pythons'].Pref
+$NodeDef = Get-DefaultVersion $NodeList $NodeDefault $VerStacks['Node'].Pref
+$JdkDef = Get-DefaultVersion $JdkList $JavaDefault $VerStacks['Jdks'].Pref
+$GoDef = Get-DefaultVersion $GoList $GoDefault $VerStacks['Go'].Pref
 function Format-VersionTitle([string[]]$List, [string]$Def) { $t = $List -join ' '; if ($Def) { $t += " ($(T env.default) $Def)" }; return $t }
 
 if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) {
@@ -183,7 +184,7 @@ function Get-JdkCacheVersion([string]$JdkDir) {
 }
 
 $Base = $true
-# ── место на диске: размеры из data\sizes.tsv по включённым шагам, без уже установленного; на диске остаётся 5% ──
+# ── место на диске: размеры из data\catalog\packages.tsv по включённым шагам, без уже установленного; на диске остаётся 5% ──
 $verLists = @{ pythons = $PyList; node = $NodeList; jdks = $JdkList; go = $GoList; dotnetall = $DotnetList }
 # только свои флаги-переключатели: [CmdletBinding()] добавляет общие параметры (Verbose, Debug), переменных для них нет
 $selfParams = (Get-Command -Name $PSCommandPath).Parameters

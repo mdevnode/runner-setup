@@ -948,7 +948,25 @@ function New-RunnerUser([string]$Name, [Security.SecureString]$Password, [bool]$
 # manifest-all.tsv (для всех пользователей) или manifest-user-ИМЯ.tsv:
 #   pkg<TAB>id winget · path<TAB>путь · env<TAB>имя<TAB>Machine|SID · pathentry<TAB>каталог<TAB>Machine|SID
 $script:RsState = Join-Path -Path $env:ProgramData -ChildPath 'runner-setup\state'
-$script:SizesFile = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'data\sizes.tsv'
+$script:CatalogDir = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'data\catalog'
+$script:SizesFile = Join-Path -Path $script:CatalogDir -ChildPath 'packages.tsv'
+# Каталог пакетов (data\catalog\*.tsv): строки таблицы без комментариев и пустых. Формат тот же, что читает linux/catalog.sh
+function Get-CatalogRows([string]$Name) {   # выдаёт строки по одной (каждая — массив полей): @(Get-CatalogRows -Name …) даёт массив массивов
+    $f = Join-Path -Path $script:CatalogDir -ChildPath $Name
+    if (-not (Test-Path -LiteralPath $f)) { return }
+    foreach ($l in [System.IO.File]::ReadAllLines($f)) { if ($l.Trim() -and -not $l.TrimStart().StartsWith('#')) { , @($l -split "`t") } }
+}
+# Стеки с несколькими версиями из data\catalog\versions.tsv (порядок — как в файле): Key (с заглавной: Pythons, Node …), Param, Name,
+# Opts и Sel (через пробел, список Windows), MenuDefault, Pref, List (набор без списка, через запятую); «-» в таблице — пустая строка
+function Get-VersionStacks {
+    foreach ($r in (Get-CatalogRows -Name 'versions.tsv')) {
+        $v = @($r | ForEach-Object -Process { if ($_ -eq '-') { '' } else { $_ } })
+        [pscustomobject]@{
+            Key = $v[0].Substring(0, 1).ToUpperInvariant() + $v[0].Substring(1); Param = $v[2]; Name = $v[3]
+            Opts = $v[5]; Sel = $v[7]; MenuDefault = $v[8]; Pref = $v[9]; List = $v[11]
+        }
+    }
+}
 $script:Manifest = $null
 function Add-RunnerRegistry([string]$Plat, [string]$User, [string]$Dir) {
     New-Item -ItemType Directory -Force -Path $script:RsState | Out-Null
@@ -1121,7 +1139,7 @@ function Add-ScopedPath([string[]]$Dirs, [switch]$First, [string]$DropPattern = 
 # ---------- место на диске ----------
 $script:SpaceNeed = [ordered]@{}
 $script:ReservePct = if ($env:RS_RESERVE_PCT) { [int]$env:RS_RESERVE_PCT } else { 5 }   # на каждом диске всегда остаётся 5% объёма
-# Размер компонента из data\sizes.tsv (МБ): Get-SizeOf Ключ [ЧислоВерсий]
+# Размер компонента из data\catalog\packages.tsv (МБ): Get-SizeOf Ключ [ЧислоВерсий]
 function Get-SizeOf([string]$Key, [int]$Versions = 0) {
     if (-not (Test-Path -LiteralPath $script:SizesFile)) { return 0 }
     foreach ($l in Get-Content -LiteralPath $script:SizesFile -Encoding UTF8) {

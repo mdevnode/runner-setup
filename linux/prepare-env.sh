@@ -40,7 +40,7 @@
 #     --dotnet 8.0,10.0   .NET SDK рядом в /usr/share/dotnet, то же что --dotnetall СПИСОК (без списка: 8.0, 9.0, 10.0)
 #   Область установки: --scope all (по умолчанию: /usr/local, /opt, /etc/profile.d) | --scope user [--scope-user ИМЯ]
 #     (~ИМЯ/.local, ~ИМЯ/.config/runner-setup; без имени — пользователь, вызвавший sudo). Пакеты apt/dnf и службы — всегда в систему.
-#   Место на диске: перед установкой оценивается по data/sizes.tsv и сравнивается со свободным местом разделов;
+#   Место на диске: перед установкой оценивается по data/catalog/packages.tsv и сравнивается со свободным местом разделов;
 #     при нехватке — остановка (код 5). --estimate — только показать оценку (код 5 — не хватает), --no-space-check — не останавливаться.
 #     --python-default 3.12 | --node-default 24 | --java-default 17 | --go-default 1.26   версия «по умолчанию» в PATH
 #       (без флага: 3.12 / 24 / 17 / новейшая из списка; --python-default system — не трогать python/python3 системы)
@@ -56,11 +56,17 @@ NEW_FLAGS="jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran mi
 declare -A ON=()
 # Версии: VERS[ключ]="3.9,3.12", DEFV[ключ]=версия по умолчанию. Ключи — стеки, у которых есть выбор версий.
 declare -A VERS=() DEFV=()
-declare -A VER_ALIAS=([python]=pythons [pythons]=pythons [node]=node [java]=jdks [jdks]=jdks [go]=go [dotnet]=dotnetall [dotnetall]=dotnetall)
+# Алиасы флагов (--python/--pythons → pythons), списки по умолчанию (для --pythons/--jdks/--dotnetall без списка) и предпочтительная
+# версия «по умолчанию» — из data/catalog/versions.tsv
+declare -A VER_ALIAS=() DEF_LIST=() DEF_PREF=() VER_FLAG=() VER_OPTS=() VER_SEL=() VER_DEF=() VER_NAME=() VER_PREF=() VER_LIST=()
+cat_load_versions
+for _k in "${VER_KEYS[@]}"; do
+  VER_ALIAS[$_k]=$_k; VER_ALIAS[${VER_FLAG[$_k]}]=$_k
+  [[ -n ${VER_LIST[$_k]} ]] && DEF_LIST[$_k]=${VER_LIST[$_k]}
+  [[ -n ${VER_PREF[$_k]} ]] && DEF_PREF[$_k]=${VER_PREF[$_k]}
+done
+unset _k
 VER_RE='^[0-9][0-9.]*(,[0-9][0-9.]*)*$'
-# Списки по умолчанию (для --pythons/--jdks/--dotnetall без списка) и предпочтительная версия «по умолчанию»
-declare -A DEF_LIST=([pythons]="3.9,3.10,3.11,3.12,3.13,3.14" [jdks]="8,11,17,21,25" [dotnetall]="8.0,9.0,10.0")
-declare -A DEF_PREF=([pythons]=3.12 [node]=24 [jdks]=17)
 SCOPE=all SCOPE_USER=${SUDO_USER:-} ESTIMATE=0 NO_SPACE_CHECK=0 EST_EXTRA=()
 ARGV=("$@"); i=0
 while (( i < ${#ARGV[@]} )); do
@@ -185,7 +191,7 @@ scope_finish() { # в конце (и при ошибке): журнал новы
   fi
 }
 
-# ── оценка места: размеры из data/sizes.tsv по включённым шагам, по разделам дисков ──
+# ── оценка места: размеры из data/catalog/packages.tsv по включённым шагам, по разделам дисков ──
 space_plan() {
   local k n w mb dest f v
   local -A seen=()

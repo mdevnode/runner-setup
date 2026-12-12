@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Проверка без сети и без root: каталог пакетов data/catalog (форматы таблиц, чтение из bash, версии стеков для меню и prepare-env.sh).
+# Те же значения проверяет tests/catalog.test.ps1 для Windows. bash tests/catalog.test.sh
+set -u
+source "$(dirname "$0")/../linux/catalog.sh"
+fail=0
+chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }
+
+# форматы: столбцы
+bad=$(cat_rows packages.tsv | awk -F'\t' 'NF != 6 { print $1; exit }'); chk 'packages.tsv: 6 столбцов' "$bad" ''
+bad=$(cat_rows versions.tsv | awk -F'\t' 'NF != 12 { print $1; exit }'); chk 'versions.tsv: 12 столбцов' "$bad" ''
+bad=$(cat_rows packages.tsv | awk -F'\t' 'seen[$1]++ { print $1; exit }'); chk 'packages.tsv: ключи без повторов' "$bad" ''
+bad=$(cat_rows versions.tsv | awk -F'\t' 'seen[$1]++ { print $1; exit }'); chk 'versions.tsv: ключи без повторов' "$bad" ''
+bad=$(cat_rows packages.tsv | awk -F'\t' '$2 !~ /^[0-9]+$|^-$/ || $3 !~ /^[0-9]+$|^-$/ || $4 !~ /^[0-9]+$/ { print $1; exit }'); chk 'packages.tsv: размеры — числа' "$bad" ''
+bad=$(cat_rows packages.tsv | awk -F'\t' '$5 !~ /^(sys|own|tc|runner)$/ { print $1; exit }'); chk 'packages.tsv: where — sys|own|tc|runner' "$bad" ''
+chk 'нет таблицы' "$(cat_rows nope.tsv; echo $?)" 1
+chk 'cat_get размер node, linux' "$(cat_get packages.tsv node 2)" 210
+chk 'cat_get «-» → пусто' "$(cat_get packages.tsv base 6)" ''
+
+# версии стеков: значения, которые раньше были зашиты в menu-linux.sh и prepare-env.sh
+declare -A VER_FLAG=() VER_OPTS=() VER_SEL=() VER_DEF=() VER_NAME=() VER_PREF=() VER_LIST=()
+cat_load_versions
+chk 'порядок стеков' "${VER_KEYS[*]}" 'pythons node jdks go dotnetall'
+chk 'флаги' "${VER_FLAG[pythons]} ${VER_FLAG[node]} ${VER_FLAG[jdks]} ${VER_FLAG[go]} ${VER_FLAG[dotnetall]}" 'python node java go dotnet'
+chk 'названия' "${VER_NAME[pythons]}|${VER_NAME[node]}|${VER_NAME[jdks]}|${VER_NAME[go]}|${VER_NAME[dotnetall]}" 'Python|Node.js|JDK|Go|.NET'
+chk 'python: варианты' "${VER_OPTS[pythons]}" '3.8 3.9 3.10 3.11 3.12 3.13 3.14'
+chk 'python: отмечено' "${VER_SEL[pythons]}" '3.9 3.10 3.11 3.12 3.13 3.14'
+chk 'node: варианты' "${VER_OPTS[node]}" '18 20 22 24 26'
+chk 'node: отмечено' "${VER_SEL[node]}" '22 24 26'
+chk 'jdk: варианты' "${VER_OPTS[jdks]}" '8 11 17 21 25'
+chk 'go: варианты' "${VER_OPTS[go]}" '1.23 1.24 1.25 1.26 1.27'
+chk 'go: отмечено' "${VER_SEL[go]}" '1.25 1.26'
+chk '.NET: варианты (Linux)' "${VER_OPTS[dotnetall]}" '6.0 8.0 9.0 10.0 11.0'
+chk '.NET: отмечено (Linux)' "${VER_SEL[dotnetall]}" '8.0 9.0 10.0'
+chk 'по умолчанию в меню' "${VER_DEF[pythons]}|${VER_DEF[node]}|${VER_DEF[jdks]}|${VER_DEF[go]}|${VER_DEF[dotnetall]}" '3.12|24|17|1.26|'
+chk 'предпочтительная версия prepare-env' "${VER_PREF[pythons]}|${VER_PREF[node]}|${VER_PREF[jdks]}|${VER_PREF[go]}|${VER_PREF[dotnetall]}" '3.12|24|17||'
+chk 'набор без списка' "${VER_LIST[pythons]}|${VER_LIST[node]}|${VER_LIST[jdks]}|${VER_LIST[dotnetall]}" '3.9,3.10,3.11,3.12,3.13,3.14||8,11,17,21,25|8.0,9.0,10.0'
+# отмеченное и умолчание входят в варианты
+for k in "${VER_KEYS[@]}"; do
+  for v in ${VER_SEL[$k]} ${VER_DEF[$k]}; do [[ " ${VER_OPTS[$k]} " == *" $v "* ]] || { echo "FAIL $k: $v нет среди вариантов"; fail=1; }; done
+done
+exit $fail

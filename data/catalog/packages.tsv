@@ -1,5 +1,6 @@
-# Оценка места на диске (МБ, установленный размер с запасом) — для проверки свободного места перед установкой.
-# Estimated disk space (MB, installed size with headroom) — used to check free space before installing.
+# Каталог пакетов (шаг 1): оценка места на диске (МБ, установленный размер с запасом) — для проверки свободного места перед установкой.
+# Package catalog (step 1): estimated disk space (MB, installed size with headroom) — used to check free space before installing.
+# Читают linux/catalog.sh и windows/Common.ps1 (Get-CatalogRows); версии стеков — рядом, в versions.tsv.
 # key: флаг prepare-env (Linux --key, Windows -Key, регистр не важен) или runner-*.
 # linux / windows: размер на ОС (0 или - — нет на этой ОС); per_version: за каждую версию из списка (--python 3.9,3.12 …);
 # where: sys — системные пакеты (Linux: раздел /usr, Windows: системный диск), own — свои каталоги скрипта

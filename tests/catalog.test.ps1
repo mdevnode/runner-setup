@@ -1,0 +1,39 @@
+﻿# Проверка без сети и без прав администратора: каталог пакетов data\catalog (чтение из PowerShell, версии стеков для меню и Prepare-Env.ps1).
+# Те же значения проверяет tests/catalog.test.sh для Linux. Запуск: pwsh -NoProfile -File tests/catalog.test.ps1
+$ErrorActionPreference = 'Stop'
+$env:MENU_LANG = 'ru'
+if (-not $env:ProgramData) { $env:ProgramData = [System.IO.Path]::GetTempPath() }   # Common.ps1 строит из него путь журнала (вне Windows его нет)
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Lang.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Common.ps1')
+$script:Fail = 0
+function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
+    if ($Got -ceq $Want) { Write-Output -InputObject "ok   $Name" } else { Write-Output -InputObject "FAIL ${Name}: '$Got' != '$Want'"; $script:Fail = 1 }
+}
+$pk = @(Get-CatalogRows -Name 'packages.tsv')
+Test-Eq -Name 'packages.tsv: 6 столбцов' -Got (@($pk | Where-Object -FilterScript { $_.Count -ne 6 }).Count) -Want '0'
+Test-Eq -Name 'packages.tsv: ключи без повторов' -Got (@($pk | Group-Object -Property { $_[0] } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
+Test-Eq -Name 'нет таблицы' -Got (@(Get-CatalogRows -Name 'nope.tsv').Count) -Want '0'
+Test-Eq -Name 'размер node' -Got (Get-SizeOf -Key 'node') -Want '200'
+Test-Eq -Name 'размер node, 2 версии' -Got (Get-SizeOf -Key 'node' -Versions 2) -Want '620'
+Test-Eq -Name 'где jdks' -Got (Get-SizeWhere -Key 'jdks') -Want 'tc'
+$vs = @(Get-VersionStacks)
+Test-Eq -Name 'порядок стеков' -Got (($vs | ForEach-Object -Process { $_.Key }) -join ' ') -Want 'Pythons Node Jdks Go Dotnetall'
+Test-Eq -Name 'параметры' -Got (($vs | ForEach-Object -Process { $_.Param }) -join ' ') -Want 'Python Node Java Go Dotnet'
+Test-Eq -Name 'названия' -Got (($vs | ForEach-Object -Process { $_.Name }) -join '|') -Want 'Python|Node.js|JDK|Go|.NET'
+$by = @{}; foreach ($s in $vs) { $by[$s.Key] = $s }
+Test-Eq -Name 'python: варианты' -Got $by['Pythons'].Opts -Want '3.8 3.9 3.10 3.11 3.12 3.13 3.14'
+Test-Eq -Name 'python: отмечено' -Got $by['Pythons'].Sel -Want '3.9 3.10 3.11 3.12 3.13 3.14'
+Test-Eq -Name 'node: варианты' -Got $by['Node'].Opts -Want '18 20 22 24 26'
+Test-Eq -Name 'go: варианты' -Got $by['Go'].Opts -Want '1.23 1.24 1.25 1.26 1.27'
+Test-Eq -Name 'go: отмечено' -Got $by['Go'].Sel -Want '1.25 1.26'
+Test-Eq -Name '.NET: варианты (Windows)' -Got $by['Dotnetall'].Opts -Want '6 8 9 10 11'
+Test-Eq -Name '.NET: отмечено (Windows)' -Got $by['Dotnetall'].Sel -Want '8 9 10'
+Test-Eq -Name 'по умолчанию в меню' -Got (($vs | ForEach-Object -Process { $_.MenuDefault }) -join '|') -Want '3.12|24|17|1.26|'
+Test-Eq -Name 'предпочтительная версия' -Got (($vs | ForEach-Object -Process { $_.Pref }) -join '|') -Want '3.12|24|17||'
+Test-Eq -Name 'набор без списка' -Got (($vs | ForEach-Object -Process { $_.List }) -join '|') -Want '3.9,3.10,3.11,3.12,3.13,3.14||8,11,17,21,25||8,9,10'
+foreach ($s in $vs) {
+    foreach ($v in (@($s.Sel -split ' ') + @($s.MenuDefault) | Where-Object -FilterScript { $_ })) {
+        if (@($s.Opts -split ' ') -notcontains $v) { Write-Output -InputObject "FAIL $($s.Key): $v нет среди вариантов"; $script:Fail = 1 }
+    }
+}
+exit $script:Fail

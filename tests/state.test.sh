@@ -15,7 +15,7 @@ chk 'size_of только Windows'       "$(size_of buildtools)" 0
 chk 'size_of нет ключа'            "$(size_of nope)" 0
 chk 'size_where jdks'              "$(size_where jdks)" tc
 chk 'size_check docker'            "$(size_check docker)" docker
-bad=$(awk -F'\t' '!/^#/ && NF && NF != 6' "$RS_SIZES" | head -n1); chk 'sizes.tsv: 6 столбцов' "$bad" ''
+bad=$(awk -F'\t' '!/^#/ && NF && NF != 6' "$RS_SIZES" | head -n1); chk 'packages.tsv: 6 столбцов' "$bad" ''
 
 # место: огромная потребность — нехватка (код 1), маленькая — OK; запас 5% объёма учитывается
 space_add "$T" 1; RS_RESERVE_PCT=0 space_report >/dev/null; chk 'хватает без запаса' $? 0

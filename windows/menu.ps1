@@ -155,13 +155,13 @@ $script:Stacks = [ordered]@{
 # Подписи с «@» — ключи текстов (lang\*.lang): переводятся при запуске; остальное — названия продуктов, не переводятся
 foreach ($k in @($script:Stacks.Keys)) { if ($script:Stacks[$k].StartsWith('@')) { $script:Stacks[$k] = T $script:Stacks[$k].Substring(1) } }
 # ───────────────────────── версии: несколько рядом ─────────────────────────
-# Стеки с выбором версий: VerOpts — что можно выбрать, VerSel — отмечено, VerDef — версия по умолчанию (PATH, py.ini, JAVA_HOME).
+# Стеки с выбором версий (data\catalog\versions.tsv): VerOpts — что можно выбрать, VerSel — отмечено, VerDef — версия по умолчанию (PATH, py.ini, JAVA_HOME).
 # В Prepare-Env.ps1 уходят как -PythonVersion '3.9,3.12' -PythonDefault 3.12. Пустой VerSel — прежнее поведение стека.
-$script:VerOpts = [ordered]@{ Pythons = '3.8 3.9 3.10 3.11 3.12 3.13 3.14'; Node = '18 20 22 24 26'; Jdks = '8 11 17 21 25'; Go = '1.23 1.24 1.25 1.26 1.27'; Dotnetall = '6 8 9 10 11' }
-$script:VerSel = @{ Pythons = @('3.9', '3.10', '3.11', '3.12', '3.13', '3.14'); Node = @('22', '24', '26'); Jdks = @('8', '11', '17', '21', '25'); Go = @('1.25', '1.26'); Dotnetall = @('8', '9', '10') }
-$script:VerDef = @{ Pythons = '3.12'; Node = '24'; Jdks = '17'; Go = '1.26'; Dotnetall = '' }
-$script:VerName = @{ Pythons = 'Python'; Node = 'Node.js'; Jdks = 'JDK'; Go = 'Go'; Dotnetall = '.NET' }
-$script:VerParam = @{ Pythons = 'Python'; Node = 'Node'; Jdks = 'Java'; Go = 'Go'; Dotnetall = 'Dotnet' }
+$script:VerOpts = [ordered]@{}; $script:VerSel = @{}; $script:VerDef = @{}; $script:VerName = @{}; $script:VerParam = @{}
+foreach ($s in Get-VersionStacks) {   # data\catalog\versions.tsv
+    $script:VerOpts[$s.Key] = $s.Opts; $script:VerSel[$s.Key] = @($s.Sel -split ' '); $script:VerDef[$s.Key] = $s.MenuDefault
+    $script:VerName[$s.Key] = $s.Name; $script:VerParam[$s.Key] = $s.Param
+}
 function Test-HasVers([string]$k) { $script:VerOpts.Contains($k) }
 function Test-VerPartial([string]$k) {   # [+]: выбраны не все версии
     if (-not $script:VerOpts.Contains($k)) { return $false }

@@ -259,6 +259,7 @@ detect_arch() {
 }
 
 source "$(dirname "${BASH_SOURCE[0]}")/labels.sh"   # метки и теги раннера (правила — data/labels.tsv)
+source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"  # каталог пакетов: data/catalog/*.tsv (размеры, версии стеков)
 
 APT_UPDATED=0
 pkg_install() {
@@ -714,7 +715,7 @@ setup_runner_user() { # $1 пользователь
 #   env<TAB>ключ<TAB>файл — строка КЛЮЧ=… в файле окружения (/etc/environment или файл пользователя)
 #   block<TAB>файл       — блок «# >>> runner-setup >>> … # <<< runner-setup <<<» в ~/.profile, ~/.bashrc
 RS_STATE=${RS_STATE:-/var/lib/runner-setup}
-RS_SIZES=${RS_SIZES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/data/sizes.tsv}
+RS_SIZES=${RS_SIZES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/data/catalog/packages.tsv}
 registry_add() { # площадка пользователь каталог
   mkdir -p "$RS_STATE"; touch "$RS_STATE/runners.tsv"
   grep -qxF "$1"$'\t'"$2"$'\t'"$3" "$RS_STATE/runners.tsv" || printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$RS_STATE/runners.tsv"
@@ -822,7 +823,7 @@ space_add() {
   local m f t; read -r m f t < <(_mount_of "$1"); [[ -n $m ]] || return 0
   SPACE_NEED[$m]=$(( ${SPACE_NEED[$m]:-0} + $2 )); SPACE_FREE[$m]=$f; SPACE_TOTAL[$m]=${t:-0}
 }
-# Размер компонента из data/sizes.tsv: size_of КЛЮЧ [число_версий] → МБ (0 — нет данных)
+# Размер компонента из data/catalog/packages.tsv: size_of КЛЮЧ [число_версий] → МБ (0 — нет данных)
 size_of() {
   [[ -f $RS_SIZES ]] || { echo 0; return; }
   awk -F'\t' -v k="${1,,}" -v n="${2:-0}" '$1 == k { b = ($2 == "-" ? 0 : $2); printf "%d\n", b + n * $4; f = 1; exit } END { if (!f) print 0 }' "$RS_SIZES"
