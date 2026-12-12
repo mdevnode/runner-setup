@@ -641,7 +641,8 @@ function Write-EnvFile([string]$Path, [string[]]$Lines) {
 
 # Маркер установки (режим, контейнер, задача, площадка, учётная запись) и запись в реестре раннеров
 function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [string]$Ephemeral = '', [string]$User = '') {
-    $plat = ((Split-Path -Path $MyInvocation.ScriptName -Leaf) -replace '-Runner\.ps1$', '').ToLowerInvariant()
+    $plat = [string](Get-Variable -Name RunnerForge -Scope Script -ValueOnly -ErrorAction SilentlyContinue)   # задаёт Initialize-RunnerScript
+    if (-not $plat) { $plat = ((Split-Path -Path $MyInvocation.ScriptName -Leaf) -replace '-Runner\.ps1$', '').ToLowerInvariant() }
     if (-not $User) { $User = [string](Get-Variable -Name RunAsAccount -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
     if (-not $User) { $User = [string](Get-Variable -Name ServiceUser -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
     Set-Content -Path (Join-Path -Path $Dir -ChildPath '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral", "PLATFORM=$plat", "USER=$User")
@@ -1165,4 +1166,84 @@ function Assert-RunnerSpace([string]$Plat, [string]$Dir, [bool]$Docker, [bool]$N
     Write-Host -Object "[x] $(L 'Недостаточно места на диске для раннера. Освободите место или запустите с -NoSpaceCheck' 'Not enough disk space for the runner. Free some space or run with -NoSpaceCheck')" -ForegroundColor Red
     Send-Event err (L 'Недостаточно места на диске' 'Not enough disk space')
     exit 5
+}
+
+# ---------- общий каркас скриптов раннеров (GitHub / Gitea / GitLab-Runner.ps1) ----------
+# Начало каждого скрипта раннера. Вызывать с точкой, чтобы переменные легли в область скрипта:
+#   . Initialize-RunnerScript 'github' $PSBoundParameters
+# Читает параметры скрипта ($Action $Mode $ContainerOs $Repo $Url $Name $Dir $Folder $RunAs $ServiceUser
+# $ServicePasswordFile $AcceptLicenses) и задаёт: $ServicePassword, $RunAs, $ServiceUser (пусто, если не User), $ri (ссылка
+# -Repo или $null), $Url/$Name/$Folder из ссылки, $id (имя раннера для служб и задач), $Dir (каталог раннера),
+# $container (<площадка>-runner-<имя>), $script:RunnerForge. Проверяет права администратора и (Install) что раннера ещё нет.
+# Имена параметров функции необычные: при вызове с точкой они тоже попадают в область скрипта.
+function Initialize-RunnerScript([string]$InitForge, [Collections.IDictionary]$InitBound) {
+    $script:RunnerForge = $InitForge
+    $script:LicAuto = [bool]$AcceptLicenses
+    Assert-Admin
+    $ServicePassword = Get-ServicePassword $ServicePasswordFile
+    $RunAs = Resolve-RunAs $RunAs $ServiceUser
+    if ($RunAs -ne 'User') { $ServiceUser = '' }   # служебная и системная учётки: без пароля, каталог — в профиле текущего администратора
+    $ri = Resolve-RepoParams $Repo $InitForge $InitBound ([ref]$Url) ([ref]$Name) ([ref]$Folder)
+    if ($ri -and -not $InitBound.ContainsKey('Folder') -and -not $Dir) { $InitBound['Folder'] = $Folder }
+    if ($InitBound.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # заглавные -> строчные; повторная проверка перед использованием (install и remove)
+    if ($Action -eq 'Install') { Assert-RunnerNotExists $InitForge $Dir $Folder $ServiceUser }
+    $id = Get-RunnerId $Dir $Folder
+    $Dir = Resolve-RunnerDir $InitForge $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove') $ContainerOs
+    $container = "$InitForge-runner-$(Get-SafeName $Name)"
+}
+
+# Аргументы docker run для проброса docker.sock (только Linux-контейнеры). -GroupAdd: добавить группу root (GitHub).
+# -Missing: предупреждение, если сокет не проброшен.
+function Get-DockerSockArgs([bool]$Enabled, [bool]$Win, [switch]$GroupAdd, [string]$Missing = '') {
+    if ($Win) { if ($Enabled) { Write-Warn '-DockerSocket не применяется к Windows-контейнерам' }; return @() }
+    if ($Enabled) { return @('-v', '/var/run/docker.sock:/var/run/docker.sock') + $(if ($GroupAdd) { @('--group-add', '0') } else { @() }) }
+    if ($Missing) { Write-Warn $Missing }
+    return @()
+}
+
+# Одноразовый раннер в Docker: задача $Task (от SYSTEM) на каждое задание запускает новый контейнер (docker run --rm) с новой
+# регистрацией и без тома данных (кэша между заданиями нет). Env контейнера: $Static + "$TokenKey=<свежий токен>".
+function Install-EphemeralContainer([string]$Task, [string]$Dir, [string]$Container, [string]$Image, [string[]]$Static, [string]$TokenKey, [string[]]$Sock, [hashtable]$Secrets) {
+    Write-Step (L "Одноразовый раннер: задача $Task запускает новый контейнер на каждое задание" "Ephemeral runner: task $Task starts a new container for each job")
+    $envf = Join-Path -Path (Get-EphemeralDir $Task) -ChildPath 'run.env'
+    [void](Invoke-NativeText { & docker rm -f $Container })
+    $body = @"
+        docker rm -f $(ConvertTo-PsLiteral $Container) *> `$null
+        `$t = Get-RegTokenNow
+        [IO.File]::WriteAllLines($(ConvertTo-PsLiteral $envf), [string[]]($(ConvertTo-PsArray $Static) + "$TokenKey=`$t"))
+        try { & docker run --rm --name $(ConvertTo-PsLiteral $Container) --env-file $(ConvertTo-PsLiteral $envf) @($(ConvertTo-PsArray $Sock)) $(ConvertTo-PsLiteral $Image) }
+        finally { Remove-Item -LiteralPath $(ConvertTo-PsLiteral $envf) -Force -ErrorAction SilentlyContinue }
+"@
+    Install-EphemeralTask $Task 'System' '' '' $Dir $body $Secrets
+    Set-Marker $Dir 'docker' $Container $Task
+}
+
+# Постоянный контейнер раннера: env-файл (с токеном, доступ только администраторам) + том data + перезапуск unless-stopped
+function Start-RunnerContainer([string]$Dir, [string]$Container, [string]$Image, [string[]]$EnvLines, [string[]]$Sock = @(), [bool]$Win = $false) {
+    New-Item -ItemType Directory -Force -Path "$Dir\data" | Out-Null
+    Write-EnvFile "$Dir\.env" $EnvLines
+    [void](Invoke-NativeText { & docker rm -f $Container })
+    $run = @('run', '-d', '--name', $Container, '--restart', 'unless-stopped', '--env-file', "$Dir\.env", '-v', "$Dir\data:$(if ($Win) { 'C:\data' } else { '/data' })") + @($Sock)
+    Invoke-Docker @run $Image
+    Set-Marker $Dir 'docker' $Container
+    Write-Step "Готово: docker logs -f $Container"
+}
+
+# Remove: остановить контейнер из маркера; перед этим (если задано) выполнить в нём -Command с опциями docker exec -ExecArgs
+function Remove-RunnerContainer([string]$Dir, [string[]]$ExecArgs = @(), [string[]]$Command = @()) {
+    $c = Get-Marker $Dir 'CONTAINER'
+    if (-not (Test-DockerReady)) { Write-Warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе"; return }
+    if ($Command) { & docker exec @ExecArgs $c @Command; if ($LASTEXITCODE) { Write-Warn 'Не удалось снять регистрацию' } }
+    [void](Invoke-NativeText { & docker rm -f $c })
+}
+
+# Remove одноразового раннера: задача, её контейнер и процессы из каталога. Не одноразовый — $null,
+# иначе объект с секретами задачи (Secrets; для снятия регистрации через API, может быть $null).
+function Remove-EphemeralRunner([string]$Dir) {
+    $eu = Get-Marker $Dir 'EPHEMERAL'
+    if (-not $eu) { return $null }
+    $s = Remove-EphemeralTask $eu
+    $c = Get-Marker $Dir 'CONTAINER'; if ($c -and (Test-DockerReady)) { [void](Invoke-NativeText { & docker rm -f $c }) }
+    Stop-ProcessUnder $Dir
+    return [pscustomobject]@{ Secrets = $s }
 }

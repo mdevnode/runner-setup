@@ -40,20 +40,9 @@ param(
     [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
-$script:LicAuto = [bool]$AcceptLicenses
-Assert-Admin
-$ServicePassword = Get-ServicePassword $ServicePasswordFile
-$RunAs = Resolve-RunAs $RunAs $ServiceUser
-if ($RunAs -ne 'User') { $ServiceUser = '' }   # служебная и системная учётки: без пароля, каталог — в профиле текущего администратора
-$ri = Resolve-RepoParams $Repo 'gitlab' $PSBoundParameters ([ref]$Url) ([ref]$Name) ([ref]$Folder)
-if ($ri -and -not $PSBoundParameters.ContainsKey('Folder') -and -not $Dir) { $PSBoundParameters['Folder'] = $Folder }
-if ($PSBoundParameters.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }   # повторная проверка перед использованием (install и remove)   # заглавные -> строчные
-if ($Action -eq 'Install') { Assert-RunnerNotExists 'gitlab' $Dir $Folder $ServiceUser }
-$id = Get-RunnerId $Dir $Folder
-$Dir = Resolve-RunnerDir 'gitlab' $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove') $ContainerOs
+. Initialize-RunnerScript 'gitlab' $PSBoundParameters   # права, учётка, -Repo, каталог: $Dir, $id, $container, $ri
 $cfgDir = Join-Path -Path $Dir -ChildPath 'config'; $cfg = Join-Path -Path $cfgDir -ChildPath 'config.toml'
 $service = "gitlab-runner-$id"
-$container = "gitlab-runner-$(Get-SafeName $Name)"
 $glImage = 'gitlab/gitlab-runner:latest'
 $exe = 'C:\GitLab-Runner\gitlab-runner.exe'
 
@@ -105,24 +94,18 @@ switch ($Action) {
                 if ($Executor -ne 'shell') { throw 'Для Windows-контейнера доступен только executor shell (PowerShell внутри контейнера)' }
                 Assert-Docker 'windows'
                 Write-Step 'Собираю образ gl-runner-win (Windows-контейнер)'
-                New-Item -ItemType Directory -Force -Path "$Dir\build", "$Dir\data" | Out-Null
+                New-Item -ItemType Directory -Force -Path "$Dir\build" | Out-Null
                 Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath '..\docker\gitlab-runner-windows\*') -Destination "$Dir\build" -Force
                 $garch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Invoke-Docker build -t gl-runner-win --build-arg "ARCH=$garch" "$Dir\build"
-                Write-EnvFile "$Dir\.env" @("CI_SERVER_URL=$Url","CI_SERVER_TOKEN=$Token","RUNNER_NAME=$Name","RUNNER_TAGS=$tags")
-                [void](Invoke-NativeText { & docker rm -f $container })
-                Invoke-Docker run -d --name $container --restart unless-stopped --env-file "$Dir\.env" -v "$Dir\data:C:\data" gl-runner-win
-                Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
+                Start-RunnerContainer $Dir $container 'gl-runner-win' @("CI_SERVER_URL=$Url", "CI_SERVER_TOKEN=$Token", "RUNNER_NAME=$Name", "RUNNER_TAGS=$tags") @() $true
                 Remove-Item -Path Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
                 return
             }
             Assert-Docker 'linux'
             Invoke-Docker run --rm -e CI_SERVER_TOKEN -v "${cfgDir}:/etc/gitlab-runner" $glImage @reg
             $run = @('run','-d','--name',$container,'--restart','unless-stopped','-v',"${cfgDir}:/etc/gitlab-runner")
-            if ($Executor -eq 'docker') {
-                if ($DockerSocket) { $run += @('-v','/var/run/docker.sock:/var/run/docker.sock') }
-                else { Write-Warn 'docker.sock не проброшен (нужен -DockerSocket): executor docker не сможет запускать задания' }
-            }
+            if ($Executor -eq 'docker') { $run += Get-DockerSockArgs ([bool]$DockerSocket) $false -Missing 'docker.sock не проброшен (нужен -DockerSocket): executor docker не сможет запускать задания' }
             [void](Invoke-NativeText { & docker rm -f $container })
             Invoke-Docker @run $glImage
             Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
@@ -130,12 +113,7 @@ switch ($Action) {
     }
     'Remove' {
         if (-not (Test-Path -Path $Dir)) { throw "Каталог $Dir не найден" }
-        if ((Get-Marker $Dir 'MODE') -eq 'docker') {
-            $c = Get-Marker $Dir 'CONTAINER'
-            if (Test-DockerReady) {
-                docker exec $c gitlab-runner unregister --all-runners
-                docker rm -f $c | Out-Null
-            } else { Write-Warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе" }
+        if ((Get-Marker $Dir 'MODE') -eq 'docker') { Remove-RunnerContainer $Dir -Command @('gitlab-runner', 'unregister', '--all-runners')
         } else {
             & $exe stop --service $service; & $exe unregister --all-runners --config $cfg; & $exe uninstall --service $service
         }

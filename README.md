@@ -411,7 +411,7 @@ $env:RUNNER_TOKEN = 'XXXX'
 
 Удаление: `remove` (Linux) / `-Action Remove` (Windows), с каталогом — `--purge` / `-Purge`; всё сразу — `uninstall.sh` / `Uninstall.ps1` (см. «Удаление»). Для GitHub нужен remove-токен — или `--repo`/`--url` с личным токеном (PAT) либо входом `gh`, тогда он получается сам (адрес берётся и из файла `.runner`).
 
-Проверка разбора ссылок без сети: `bash tests/forge-parse.test.sh`. Таблица размеров, оценка места, журнал установки и поиск раннеров: `bash tests/state.test.sh`. Проверка явных вызовов в PowerShell-скриптах: `pwsh -NoProfile -File tests/ps-explicit.test.ps1`. Карта файлов, флагов и точек входа — [docs/INDEX.md](docs/INDEX.md).
+Проверка разбора ссылок без сети: `bash tests/forge-parse.test.sh`. Таблица размеров, оценка места, журнал установки и поиск раннеров: `bash tests/state.test.sh`. Проверка явных вызовов в PowerShell-скриптах: `pwsh -NoProfile -File tests/ps-explicit.test.ps1`. Общий каркас скриптов раннеров (флаги, Docker, одноразовый режим): `bash tests/runner-cli.test.sh`, `pwsh -NoProfile -File tests/runner-cli.test.ps1`. Карта файлов, флагов и точек входа — [docs/INDEX.md](docs/INDEX.md).
 
 ## Для кого ставить: все пользователи или один
 

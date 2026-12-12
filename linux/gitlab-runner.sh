@@ -17,33 +17,20 @@
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
-CMD=${1:-}; shift || true
-URL=https://gitlab.com; TOKEN=${RUNNER_TOKEN:-}; EXECUTOR=shell; IMAGE=alpine:latest; NAME=$(hostname)
-RUNNER_USER=gitlab-runner; OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native; SOCK=0; REPO=""; NAME_GIVEN=0; URL_GIVEN=0
-while [[ $# -gt 0 ]]; do case $1 in
-  --url) URL=$2; URL_GIVEN=1; shift 2 ;; --token) TOKEN=$2; shift 2 ;; --repo) REPO=$2; shift 2 ;;
+EXECUTOR=shell; IMAGE=alpine:latest
+runner_opt() { case $1 in
   --ephemeral) die "$(_l "У GitLab Runner нет одноразового режима: для чистой среды на каждое задание используйте --executor docker" "GitLab Runner has no ephemeral mode: use --executor docker for a clean environment per job")" ;;
-  --executor) EXECUTOR=$2; shift 2 ;; --image) IMAGE=$2; shift 2 ;;
-  --name) NAME=$2; NAME_GIVEN=1; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
-  --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
-  --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
-  --mode) MODE=$2; shift 2 ;; --docker-socket) SOCK=1; shift ;;
-  --purge) PURGE=1; shift ;; --local) LOCAL=1; shift ;; --no-space-check) NO_SPACE_CHECK=1; shift ;;
-  *) die "Неизвестный аргумент: $1" ;;
-esac; done
-[[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
-apply_repo gitlab
-resolve_runner_dir gitlab
+  --executor) EXECUTOR=$2; OPT_N=2 ;; --image) IMAGE=$2; OPT_N=2 ;;
+esac; }
+runner_init gitlab gitlab-runner "$@"
+URL=${URL:-https://gitlab.com}
 BIN=/usr/local/bin/gitlab-runner
 SERVICE="gitlab-runner-$RUNNER_ID"
-CONTAINER="gitlab-runner-$(sanitize "$NAME")"
 GL_IMAGE=gitlab/gitlab-runner:latest
 
 case $CMD in
   install)
-    check_exists
-    check_platform "$MODE"
-    runner_space_check gitlab
+    install_checks gitlab
     detect_arch; ensure_cmds curl git
     TAGS=$(runner_labels gitlab Linux "$MODE" ""); log_labels "$TAGS"   # обязательные теги GitLab
     TOKEN_GIVEN=${TOKEN:+1}
@@ -77,10 +64,8 @@ case $CMD in
       log "Регистрирую раннер в контейнере"
       run docker run --rm -e CI_SERVER_TOKEN -v "$RUNNER_DIR/config:/etc/gitlab-runner" "$GL_IMAGE" "${REG[@]}"
       DARGS=(-d --name "$CONTAINER" --restart unless-stopped -v "$RUNNER_DIR/config:/etc/gitlab-runner")
-      if [[ $EXECUTOR == docker ]]; then
-        if [[ $SOCK -eq 1 && -S /var/run/docker.sock ]]; then DARGS+=(-v /var/run/docker.sock:/var/run/docker.sock)
-        else warn "docker.sock не проброшен (нужен флаг --docker-socket): executor docker не сможет запускать задания"; fi
-      fi
+      SOCK_ARGS=(); [[ $EXECUTOR == docker ]] && sock_args "docker.sock не проброшен (нужен флаг --docker-socket): executor docker не сможет запускать задания"
+      DARGS+=("${SOCK_ARGS[@]}")
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
       run docker run "${DARGS[@]}" "$GL_IMAGE"
       write_marker docker "$CONTAINER"; log "Готово: docker logs -f $CONTAINER"
@@ -88,12 +73,7 @@ case $CMD in
     ;;
   remove)
     [[ -d $RUNNER_DIR ]] || die "Каталог $RUNNER_DIR не найден"
-    if [[ $(marker_get MODE) == docker ]]; then
-      C=$(marker_get CONTAINER)
-      if docker_ready; then
-        docker exec "$C" gitlab-runner unregister --all-runners || warn "Не удалось снять регистрацию"
-        docker rm -f "$C" || true
-      else warn "Docker не установлен или не запущен: контейнер $C не остановлен, регистрацию удалите вручную в веб-интерфейсе"; fi
+    if [[ $(marker_get MODE) == docker ]]; then docker_remove -- gitlab-runner unregister --all-runners
     else
       CFG=$RUNNER_DIR/config/config.toml
       "$BIN" stop --service "$SERVICE" || true
