@@ -126,31 +126,13 @@ function Read-YesNo([string]$Prompt, [bool]$Default = $false) {
     return $v -match '^[yYдД]'
 }
 
-# Чекбоксы стеков. Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
+# Чекбоксы стеков (data\catalog\stacks.tsv). Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
 # «Full package» = все остальные пункты: ввод 0 отмечает/снимает все; сам он отмечен, только когда отмечены все.
-$script:Stacks = [ordered]@{
-    BuildTools='Visual Studio Build Tools (MSVC)'; Docker='Docker Desktop'; Node='Node.js'; Go='Go'
-    Java='Temurin JDK 17 + Maven'; Dotnet='.NET SDK 8'; Rust='Rust (rustup)'; Cloud='kubectl + Helm'
-    Installers='@stack.win.installers'; Wix3='WiX Toolset 3.14'; Ruby='Ruby + DevKit'; Php='PHP + Composer'
-    Terraform='Terraform'; Aws='AWS CLI v2'; Azure='Azure CLI'; Android='Android SDK'; Ndk='@stack.ndk'
-    Chrome='Google Chrome'; Firefox='Firefox'; Webdrivers='ChromeDriver + Geckodriver'; Gh='GitHub CLI'
-    Utils='yq, shellcheck, zstd'; Llvm='Clang / LLVM'; Mingw='MSYS2 (gcc, gdb)'; Gradle='@stack.gradle'
-    Pwsh='PowerShell 7 + Pester + PSScriptAnalyzer'; Podman='Podman'; Packer='Packer'; Gcloud='Google Cloud CLI'
-    Chocolatey='Chocolatey'
-    Jdks='@stack.win.jdks'; Dotnetall='@stack.dotnetall'; Kotlin='Kotlin'; Swift='Swift'; Bazel='Bazel (Bazelisk)'
-    Haskell='@stack.win.haskell'; Julia='Julia'; R='R'; Perl='Strawberry Perl'; Miniconda='Miniconda'
-    Pipx='pipx'; Vcpkg='vcpkg'; Ant='Apache Ant'; Sbt='sbt'; Databases='@stack.win.databases'
-    Webservers='@stack.win.webservers'; Bicep='Bicep'; Azcopy='AzCopy'; Sam='AWS SAM CLI + Session Manager plugin'
-    Kind='Kind, Minikube, Kustomize'; Azdevops='@stack.azdevops'; Selenium='Selenium server'; Edge='Microsoft Edge'
-    Imagemagick='ImageMagick'; Winappdriver='WinAppDriver'; Androidextra='@stack.androidextra'
-    Npmtools='@stack.npmtools'; Fastlane='Fastlane'; Pulumi='Pulumi'
-    Nvm='nvm-windows'; Pythons='Python (py launcher), PyPy, Poetry'; Phpextras='PHPUnit'; Codeql='@stack.codeql'
-    Pwshmodules='@stack.win.pwshmodules'; Security='trivy, grype, syft, cosign, hadolint, gitleaks'
-    K8stools='k9s, argocd, flux, skaffold'; Iactools='tflint, terragrunt, terraform-docs, checkov'; Golangci='golangci-lint'
-    Buildcache='sccache, ccache'; Webtools='pnpm, Deno, Bun'; Zig='Zig'; Erlang='Erlang + Elixir'; Flutter='Flutter / Dart'
-    Playwright='@stack.playwright'; Docs='pandoc, graphviz, doxygen'; Latex='LaTeX (MiKTeX)'; Windowssdk='Windows SDK'
-    Vs='@stack.win.vs'; Sqltools='sqlcmd, SqlPackage, OLE DB, mongosh'; Cosmosdb='Azure Cosmos DB Emulator'
-    Servicefabric='Service Fabric Runtime + SDK'; Iedriver='IE Driver'; Wsl='@stack.win.wsl'
+$script:Stacks = [ordered]@{}; $script:Groups = [ordered]@{}
+foreach ($g in 'languages', 'build', 'containers', 'databases', 'android', 'browsers', 'installers', 'security', 'tools') { $script:Groups[$g] = '' }   # порядок групп
+foreach ($r in (Get-CatalogRows -Name 'stacks.tsv')) {   # пункты, подписи и группы — data\catalog\stacks.tsv
+    if ($r[0] -ne 'windows') { continue }
+    $script:Stacks[$r[1]] = $r[3]; $script:Groups[$r[2]] = ("$($script:Groups[$r[2]]) $($r[1])").Trim()
 }
 # Подписи с «@» — ключи текстов (lang\*.lang): переводятся при запуске; остальное — названия продуктов, не переводятся
 foreach ($k in @($script:Stacks.Keys)) { if ($script:Stacks[$k].StartsWith('@')) { $script:Stacks[$k] = T $script:Stacks[$k].Substring(1) } }
@@ -219,21 +201,8 @@ function Get-GroupLabel([string]$g) { T "menu.group_$g" }   # подписи г�
 # ───────────────────────── инструменты: группы ─────────────────────────
 # Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
 # «Full package» отмечен, только когда отмечены все пункты.
-$script:Groups = [ordered]@{
-    languages  = 'Node Go Java Dotnet Rust Ruby Php Jdks Dotnetall Kotlin Swift Haskell Julia R Perl Miniconda Pythons Phpextras Zig Erlang'
-    build      = 'BuildTools Vs Windowssdk Llvm Mingw Gradle Bazel Vcpkg Ant Sbt Buildcache Nvm Pipx Npmtools Webtools Chocolatey'
-    containers = 'Docker Podman Cloud Terraform Packer Aws Azure Gcloud Bicep Azcopy Sam Kind Azdevops Pulumi K8stools Iactools Servicefabric'
-    databases  = 'Databases Webservers Sqltools Cosmosdb'
-    android    = 'Android Ndk Androidextra Fastlane Flutter'
-    browsers   = 'Chrome Firefox Edge Webdrivers Selenium Playwright Iedriver Winappdriver'
-    installers = 'Installers Wix3'
-    security   = 'Security Codeql'
-    tools      = ''
-}
 $script:Sel = @{}
 function Initialize-Groups {
-    $listed = ($script:Groups.Values | ForEach-Object -Process { $_ -split ' ' }) | Where-Object -FilterScript { $_ }
-    $script:Groups['tools'] = ((@($script:Stacks.Keys) | Where-Object -FilterScript { $listed -notcontains $_ }) -join ' ')
     foreach ($k in $script:Stacks.Keys) { if (-not $script:Sel.ContainsKey($k)) { $script:Sel[$k] = $true } }   # по умолчанию отмечено всё
 }
 function Get-GroupKeys([string]$g) { @($script:Groups[$g] -split ' ' | Where-Object -FilterScript { $_ -and $script:Stacks.Contains($_) }) }

@@ -1,0 +1,171 @@
+# Дерево инструментов меню (группы и пункты), единый источник для menu-linux.sh и windows/menu.ps1.
+# Tool tree of both menus: groups and items.
+# Поля разделены табуляцией; пустые строки и строки с # пропускаются.
+# os       linux | windows: пункты у ОС свои, порядок строк внутри группы — порядок в меню
+# key      ключ пункта: флаг prepare-env (Linux --key; Windows -Key, регистр как в параметре Prepare-Env.ps1)
+# group    languages | build | containers | databases | android | browsers | installers | security | tools (порядок групп задан в меню)
+# label    подпись пункта: название продукта (не переводится) или «@ключ» из lang/*.lang
+# os	key	group	label
+linux	node	languages	Node.js (npm, corepack)
+linux	go	languages	Go
+linux	java	languages	OpenJDK 17 + Maven
+linux	dotnet	languages	.NET SDK (LTS)
+linux	rust	languages	Rust (rustup, clippy, rustfmt)
+linux	ruby	languages	Ruby
+linux	php	languages	PHP + Composer
+linux	jdks	languages	@stack.jdks
+linux	dotnetall	languages	@stack.dotnetall
+linux	kotlin	languages	Kotlin
+linux	swift	languages	@stack.swift
+linux	haskell	languages	Haskell: GHC, Cabal, Stack (ghcup)
+linux	julia	languages	Julia
+linux	r	languages	R
+linux	fortran	languages	Fortran (gfortran)
+linux	miniconda	languages	Miniconda
+linux	pythons	languages	Python (uv), PyPy, Poetry
+linux	phpextras	languages	PHPUnit, Xdebug, PCOV
+linux	zig	languages	Zig
+linux	lua	languages	Lua, LuaRocks
+linux	erlang	languages	Erlang + Elixir
+linux	clojure	languages	Clojure, Leiningen
+linux	ocaml	languages	OCaml, opam
+linux	llvm	build	Clang / LLVM
+linux	gccs	build	GCC/G++/gfortran 12, 13, 14
+linux	gradle	build	@stack.gradle
+linux	bazel	build	Bazel (Bazelisk)
+linux	vcpkg	build	vcpkg
+linux	ant	build	Apache Ant
+linux	sbt	build	sbt
+linux	buildcache	build	ccache, sccache
+linux	homebrew	build	Homebrew
+linux	nvm	build	@stack.nvm
+linux	pipx	build	pipx
+linux	npmtools	build	@stack.npmtools
+linux	webtools	build	pnpm, Deno, Bun
+linux	docker	containers	Docker Engine + compose + buildx
+linux	podman	containers	Podman, Buildah, Skopeo
+linux	cloud	containers	kubectl + Helm
+linux	terraform	containers	Terraform
+linux	packer	containers	Packer
+linux	aws	containers	AWS CLI v2
+linux	azure	containers	Azure CLI
+linux	gcloud	containers	Google Cloud CLI
+linux	bicep	containers	Bicep
+linux	azcopy	containers	AzCopy
+linux	sam	containers	AWS SAM CLI + Session Manager plugin
+linux	kind	containers	Kind, Minikube, Kustomize
+linux	azdevops	containers	@stack.azdevops
+linux	pulumi	containers	Pulumi
+linux	k8stools	containers	k9s, argocd, flux, skaffold
+linux	iactools	containers	tflint, terragrunt, terraform-docs, checkov
+linux	ansible	containers	Ansible
+linux	databases	databases	@stack.databases
+linux	webservers	databases	@stack.webservers
+linux	redis	databases	@stack.redis
+linux	mongodb	databases	@stack.mongodb
+linux	rabbitmq	databases	@stack.rabbitmq
+linux	android	android	Android SDK
+linux	ndk	android	@stack.ndk
+linux	androidextra	android	@stack.androidextra
+linux	fastlane	android	Fastlane
+linux	flutter	android	Flutter / Dart
+linux	chrome	browsers	Google Chrome
+linux	firefox	browsers	Firefox
+linux	edge	browsers	Microsoft Edge
+linux	webdrivers	browsers	ChromeDriver + Geckodriver
+linux	selenium	browsers	Selenium server
+linux	playwright	browsers	@stack.playwright
+linux	installers	installers	@stack.installers
+linux	security	security	trivy, grype, syft, cosign, hadolint, gitleaks
+linux	codeql	security	@stack.codeql
+linux	gh	tools	GitHub CLI
+linux	utils	tools	yq, shellcheck, zstd, xvfb, rpm, autotools
+linux	pwsh	tools	PowerShell 7 + Pester + PSScriptAnalyzer
+linux	imagemagick	tools	ImageMagick
+linux	pwshmodules	tools	@stack.pwshmodules
+linux	golangci	tools	golangci-lint
+linux	docs	tools	pandoc, graphviz, doxygen, protobuf, sphinx
+linux	latex	tools	LaTeX (texlive)
+windows	Node	languages	Node.js
+windows	Go	languages	Go
+windows	Java	languages	Temurin JDK 17 + Maven
+windows	Dotnet	languages	.NET SDK 8
+windows	Rust	languages	Rust (rustup)
+windows	Ruby	languages	Ruby + DevKit
+windows	Php	languages	PHP + Composer
+windows	Jdks	languages	@stack.win.jdks
+windows	Dotnetall	languages	@stack.dotnetall
+windows	Kotlin	languages	Kotlin
+windows	Swift	languages	Swift
+windows	Haskell	languages	@stack.win.haskell
+windows	Julia	languages	Julia
+windows	R	languages	R
+windows	Perl	languages	Strawberry Perl
+windows	Miniconda	languages	Miniconda
+windows	Pythons	languages	Python (py launcher), PyPy, Poetry
+windows	Phpextras	languages	PHPUnit
+windows	Zig	languages	Zig
+windows	Erlang	languages	Erlang + Elixir
+windows	BuildTools	build	Visual Studio Build Tools (MSVC)
+windows	Vs	build	@stack.win.vs
+windows	Windowssdk	build	Windows SDK
+windows	Llvm	build	Clang / LLVM
+windows	Mingw	build	MSYS2 (gcc, gdb)
+windows	Gradle	build	@stack.gradle
+windows	Bazel	build	Bazel (Bazelisk)
+windows	Vcpkg	build	vcpkg
+windows	Ant	build	Apache Ant
+windows	Sbt	build	sbt
+windows	Buildcache	build	sccache, ccache
+windows	Nvm	build	nvm-windows
+windows	Pipx	build	pipx
+windows	Npmtools	build	@stack.npmtools
+windows	Webtools	build	pnpm, Deno, Bun
+windows	Chocolatey	build	Chocolatey
+windows	Docker	containers	Docker Desktop
+windows	Podman	containers	Podman
+windows	Cloud	containers	kubectl + Helm
+windows	Terraform	containers	Terraform
+windows	Packer	containers	Packer
+windows	Aws	containers	AWS CLI v2
+windows	Azure	containers	Azure CLI
+windows	Gcloud	containers	Google Cloud CLI
+windows	Bicep	containers	Bicep
+windows	Azcopy	containers	AzCopy
+windows	Sam	containers	AWS SAM CLI + Session Manager plugin
+windows	Kind	containers	Kind, Minikube, Kustomize
+windows	Azdevops	containers	@stack.azdevops
+windows	Pulumi	containers	Pulumi
+windows	K8stools	containers	k9s, argocd, flux, skaffold
+windows	Iactools	containers	tflint, terragrunt, terraform-docs, checkov
+windows	Servicefabric	containers	Service Fabric Runtime + SDK
+windows	Databases	databases	@stack.win.databases
+windows	Webservers	databases	@stack.win.webservers
+windows	Sqltools	databases	sqlcmd, SqlPackage, OLE DB, mongosh
+windows	Cosmosdb	databases	Azure Cosmos DB Emulator
+windows	Android	android	Android SDK
+windows	Ndk	android	@stack.ndk
+windows	Androidextra	android	@stack.androidextra
+windows	Fastlane	android	Fastlane
+windows	Flutter	android	Flutter / Dart
+windows	Chrome	browsers	Google Chrome
+windows	Firefox	browsers	Firefox
+windows	Edge	browsers	Microsoft Edge
+windows	Webdrivers	browsers	ChromeDriver + Geckodriver
+windows	Selenium	browsers	Selenium server
+windows	Playwright	browsers	@stack.playwright
+windows	Iedriver	browsers	IE Driver
+windows	Winappdriver	browsers	WinAppDriver
+windows	Installers	installers	@stack.win.installers
+windows	Wix3	installers	WiX Toolset 3.14
+windows	Security	security	trivy, grype, syft, cosign, hadolint, gitleaks
+windows	Codeql	security	@stack.codeql
+windows	Gh	tools	GitHub CLI
+windows	Utils	tools	yq, shellcheck, zstd
+windows	Pwsh	tools	PowerShell 7 + Pester + PSScriptAnalyzer
+windows	Imagemagick	tools	ImageMagick
+windows	Pwshmodules	tools	@stack.win.pwshmodules
+windows	Golangci	tools	golangci-lint
+windows	Docs	tools	pandoc, graphviz, doxygen
+windows	Latex	tools	LaTeX (MiKTeX)
+windows	Wsl	tools	@stack.win.wsl

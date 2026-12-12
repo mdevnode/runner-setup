@@ -36,4 +36,18 @@ foreach ($s in $vs) {
         if (@($s.Opts -split ' ') -notcontains $v) { Write-Output -InputObject "FAIL $($s.Key): $v нет среди вариантов"; $script:Fail = 1 }
     }
 }
+
+# дерево инструментов меню (stacks.tsv): Windows-пункты, группы и подписи
+$st = @(Get-CatalogRows -Name 'stacks.tsv')
+Test-Eq -Name 'stacks.tsv: 4 столбца' -Got (@($st | Where-Object -FilterScript { $_.Count -ne 4 }).Count) -Want '0'
+Test-Eq -Name 'stacks.tsv: ОС linux|windows' -Got (@($st | Where-Object -FilterScript { $_[0] -notmatch '^(linux|windows)$' }).Count) -Want '0'
+Test-Eq -Name 'stacks.tsv: группы известны' -Got (@($st | Where-Object -FilterScript { $_[2] -notmatch '^(languages|build|containers|databases|android|browsers|installers|security|tools)$' }).Count) -Want '0'
+$win = @($st | Where-Object -FilterScript { $_[0] -eq 'windows' })
+Test-Eq -Name 'Windows: число пунктов' -Got $win.Count -Want '83'
+Test-Eq -Name 'Windows: пункты без повторов' -Got (@($win | Group-Object -Property { $_[1].ToLowerInvariant() } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
+Test-Eq -Name 'Windows: первый и последний пункт' -Got "$($win[0][1]) $($win[-1][1])" -Want 'Node Wsl'
+Test-Eq -Name 'Windows: подпись и группа BuildTools' -Got (($win | Where-Object -FilterScript { $_[1] -eq 'BuildTools' } | ForEach-Object -Process { "$($_[3]) / $($_[2])" })) -Want 'Visual Studio Build Tools (MSVC) / build'
+foreach ($s in $vs) { if (-not ($win | Where-Object -FilterScript { $_[1] -eq $s.Key })) { Write-Output -InputObject "FAIL Windows: у стека версий $($s.Key) нет пункта в меню"; $script:Fail = 1 } }
+$ru = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\lang\ru.lang'))
+foreach ($r in $win) { if ($r[3].StartsWith('@') -and $ru -notmatch "(?m)^$([regex]::Escape($r[3].Substring(1)))=") { Write-Output -InputObject "FAIL Windows: нет ключа $($r[3]) в lang/ru.lang"; $script:Fail = 1 } }
 exit $script:Fail

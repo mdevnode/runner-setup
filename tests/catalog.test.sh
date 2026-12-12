@@ -39,4 +39,32 @@ chk 'набор без списка' "${VER_LIST[pythons]}|${VER_LIST[node]}|${V
 for k in "${VER_KEYS[@]}"; do
   for v in ${VER_SEL[$k]} ${VER_DEF[$k]}; do [[ " ${VER_OPTS[$k]} " == *" $v "* ]] || { echo "FAIL $k: $v нет среди вариантов"; fail=1; }; done
 done
+
+# дерево инструментов меню (stacks.tsv): те же пункты, подписи и группы, что раньше были в menu-linux.sh и windows/menu.ps1
+bad=$(cat_rows stacks.tsv | awk -F'\t' 'NF != 4 { print $2; exit }'); chk 'stacks.tsv: 4 столбца' "$bad" ''
+bad=$(cat_rows stacks.tsv | awk -F'\t' '$1 !~ /^(linux|windows)$/ { print $2; exit }'); chk 'stacks.tsv: ОС linux|windows' "$bad" ''
+bad=$(cat_rows stacks.tsv | awk -F'\t' '$3 !~ /^(languages|build|containers|databases|android|browsers|installers|security|tools)$/ { print $2; exit }'); chk 'stacks.tsv: группы известны' "$bad" ''
+bad=$(cat_rows stacks.tsv | awk -F'\t' 'seen[$1 FS tolower($2)]++ { print $2; exit }'); chk 'stacks.tsv: пункты без повторов' "$bad" ''
+bad=$(cat_rows stacks.tsv | awk -F'\t' '$4 == "" || $4 == "@" { print $2; exit }'); chk 'stacks.tsv: подписи не пустые' "$bad" ''
+declare -A STACK_LABEL=() STACK_GROUP=()
+cat_load_stacks linux
+chk 'Linux: число пунктов' "${#STACK_KEYS[@]}" 80
+chk 'Linux: первый и последний пункт' "${STACK_KEYS[0]} ${STACK_KEYS[-1]}" 'node latex'
+chk 'Linux: подпись и группа docker' "${STACK_LABEL[docker]} / ${STACK_GROUP[docker]}" 'Docker Engine + compose + buildx / containers'
+chk 'Linux: подпись-ключ lang' "${STACK_LABEL[installers]}" '@stack.installers'
+for k in "${VER_KEYS[@]}"; do [[ -n ${STACK_GROUP[$k]:-} ]] || { echo "FAIL Linux: у стека версий $k нет пункта в меню"; fail=1; }; done
+# каждая подпись «@ключ» есть в lang/ru.lang
+for k in "${STACK_KEYS[@]}"; do
+  [[ ${STACK_LABEL[$k]} == @* ]] || continue
+  grep -q "^${STACK_LABEL[$k]#@}=" "$(dirname "$0")/../lang/ru.lang" || { echo "FAIL Linux: нет ключа ${STACK_LABEL[$k]#@} в lang/ru.lang"; fail=1; }
+done
+declare -A STACK_LABEL=() STACK_GROUP=()
+cat_load_stacks windows
+chk 'Windows: число пунктов' "${#STACK_KEYS[@]}" 83
+chk 'Windows: первый и последний пункт' "${STACK_KEYS[0]} ${STACK_KEYS[-1]}" 'Node Wsl'
+chk 'Windows: подпись и группа BuildTools' "${STACK_LABEL[BuildTools]} / ${STACK_GROUP[BuildTools]}" 'Visual Studio Build Tools (MSVC) / build'
+for k in "${STACK_KEYS[@]}"; do
+  [[ ${STACK_LABEL[$k]} == @* ]] || continue
+  grep -q "^${STACK_LABEL[$k]#@}=" "$(dirname "$0")/../lang/ru.lang" || { echo "FAIL Windows: нет ключа ${STACK_LABEL[$k]#@} в lang/ru.lang"; fail=1; }
+done
 exit $fail

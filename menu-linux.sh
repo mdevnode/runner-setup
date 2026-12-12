@@ -113,37 +113,8 @@ ask_name() {
 }
 ask_secret_opt() { read -r -s -p "${B}>${RS} $1: " REPLY; echo; }   # скрытый ввод, можно пустое
 
-STACK_KEYS=(docker node go java dotnet rust cloud installers ruby php terraform aws azure android ndk chrome firefox webdrivers gh utils llvm gradle pwsh podman packer gcloud
-  jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane pulumi
-  gccs nvm pythons phpextras codeql pwshmodules security k8stools iactools golangci buildcache webtools zig lua erlang clojure ocaml flutter playwright redis mongodb rabbitmq docs latex)
-declare -A STACK_LABEL=(
-  [docker]="Docker Engine + compose + buildx"      [node]="Node.js (npm, corepack)"        [go]="Go"
-  [java]="OpenJDK 17 + Maven"                       [dotnet]=".NET SDK (LTS)"                  [rust]="Rust (rustup, clippy, rustfmt)"
-  [cloud]="kubectl + Helm"                          [installers]="@stack.installers" [ruby]="Ruby"
-  [php]="PHP + Composer"                            [terraform]="Terraform"                    [aws]="AWS CLI v2"
-  [azure]="Azure CLI"                               [android]="Android SDK"                    [ndk]="@stack.ndk"
-  [chrome]="Google Chrome"                          [firefox]="Firefox"                        [webdrivers]="ChromeDriver + Geckodriver"
-  [gh]="GitHub CLI"                                 [utils]="yq, shellcheck, zstd, xvfb, rpm, autotools"  [llvm]="Clang / LLVM"
-  [gradle]="@stack.gradle"                  [pwsh]="PowerShell 7 + Pester + PSScriptAnalyzer"     [podman]="Podman, Buildah, Skopeo"
-  [packer]="Packer"                                 [gcloud]="Google Cloud CLI"
-  [jdks]="@stack.jdks"           [dotnetall]="@stack.dotnetall" [kotlin]="Kotlin"
-  [swift]="@stack.swift"                   [bazel]="Bazel (Bazelisk)"                 [homebrew]="Homebrew"
-  [haskell]="Haskell: GHC, Cabal, Stack (ghcup)"    [julia]="Julia"                            [r]="R"
-  [fortran]="Fortran (gfortran)"                    [miniconda]="Miniconda"                    [pipx]="pipx"
-  [vcpkg]="vcpkg"                                   [ant]="Apache Ant"                         [sbt]="sbt"
-  [databases]="@stack.databases"  [webservers]="@stack.webservers"  [ansible]="Ansible"
-  [bicep]="Bicep"                                   [azcopy]="AzCopy"                          [sam]="AWS SAM CLI + Session Manager plugin"
-  [kind]="Kind, Minikube, Kustomize"                [azdevops]="@stack.azdevops"  [selenium]="Selenium server"
-  [edge]="Microsoft Edge"                           [imagemagick]="ImageMagick"                [androidextra]="@stack.androidextra"
-  [npmtools]="@stack.npmtools"  [fastlane]="Fastlane"  [pulumi]="Pulumi"
-  [gccs]="GCC/G++/gfortran 12, 13, 14"             [nvm]="@stack.nvm"          [pythons]="Python (uv), PyPy, Poetry"
-  [phpextras]="PHPUnit, Xdebug, PCOV"               [codeql]="@stack.codeql"           [pwshmodules]="@stack.pwshmodules"
-  [security]="trivy, grype, syft, cosign, hadolint, gitleaks"  [k8stools]="k9s, argocd, flux, skaffold"  [iactools]="tflint, terragrunt, terraform-docs, checkov"
-  [golangci]="golangci-lint"                        [buildcache]="ccache, sccache"             [webtools]="pnpm, Deno, Bun"
-  [zig]="Zig"                                       [lua]="Lua, LuaRocks"                      [erlang]="Erlang + Elixir"
-  [clojure]="Clojure, Leiningen"                    [ocaml]="OCaml, opam"                      [flutter]="Flutter / Dart"
-  [playwright]="@stack.playwright"              [redis]="@stack.redis"         [mongodb]="@stack.mongodb"
-  [rabbitmq]="@stack.rabbitmq"          [docs]="pandoc, graphviz, doxygen, protobuf, sphinx"  [latex]="LaTeX (texlive)")
+declare -A STACK_LABEL=() STACK_GROUP=()
+cat_load_stacks linux   # дерево инструментов (пункты, подписи, группы) — data/catalog/stacks.tsv
 # Подписи с «@» — ключи текстов (lang/*.lang): переводятся при запуске; остальное — названия продуктов, не переводятся
 for _k in "${!STACK_LABEL[@]}"; do [[ ${STACK_LABEL[$_k]} == @* ]] && STACK_LABEL[$_k]=$(_t "${STACK_LABEL[$_k]#@}"); done; unset _k
 
@@ -217,22 +188,15 @@ ver_screen() {
 # «Full package» = все остальные пункты; он отмечен, только когда отмечены все.
 declare -A SEL=()
 GROUP_NAMES=("$(_t menu.group_languages)" "$(_t menu.group_build)" "$(_t menu.group_containers)" "$(_t menu.group_databases)" "$(_t menu.group_android)" "$(_t menu.group_browsers)" "$(_t menu.group_installers)" "$(_t menu.group_security)" "$(_t menu.group_tools)")
-declare -A GROUP_KEYS=(
-  [0]="node go java dotnet rust ruby php jdks dotnetall kotlin swift haskell julia r fortran miniconda pythons phpextras zig lua erlang clojure ocaml"
-  [1]="llvm gccs gradle bazel vcpkg ant sbt buildcache homebrew nvm pipx npmtools webtools"
-  [2]="docker podman cloud terraform packer aws azure gcloud bicep azcopy sam kind azdevops pulumi k8stools iactools ansible"
-  [3]="databases webservers redis mongodb rabbitmq"
-  [4]="android ndk androidextra fastlane flutter"
-  [5]="chrome firefox edge webdrivers selenium playwright"
-  [6]="installers"
-  [7]="security codeql"
-  [8]=""   # всё остальное попадает сюда автоматически
-)
+GROUP_IDS=(languages build containers databases android browsers installers security tools)   # порядок групп; пункты групп — STACK_GROUP из каталога
+declare -A GROUP_KEYS=()
 build_groups() {
-  local k g seen=" "
-  for g in 0 1 2 3 4 5 6 7; do seen+="${GROUP_KEYS[$g]} "; done
-  local rest=""; for k in "${STACK_KEYS[@]}"; do [[ $seen == *" $k "* ]] || rest+="$k "; done
-  GROUP_KEYS[8]=${rest% }
+  local i k
+  for i in "${!GROUP_IDS[@]}"; do
+    GROUP_KEYS[$i]=""
+    for k in "${STACK_KEYS[@]}"; do [[ ${STACK_GROUP[$k]} == "${GROUP_IDS[$i]}" ]] && GROUP_KEYS[$i]+="$k "; done
+    GROUP_KEYS[$i]=${GROUP_KEYS[$i]% }
+  done
 }
 all_selected() { local k; for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]:-0} -eq 1 ]] || return 1; done; }
 set_all() { local k; for k in "${STACK_KEYS[@]}"; do SEL[$k]=$1; done; }
