@@ -35,3 +35,24 @@ cat_load_stacks() {
     STACK_KEYS+=("$k"); STACK_LABEL[$k]=$l; STACK_GROUP[$k]=$g
   done < <(cat_rows stacks.tsv)
 }
+
+# cat_method_ids ОС КЛЮЧ СПОСОБ → пакеты (4-е поле) первой строки methods.tsv; пусто, если строки нет
+cat_method_ids() {
+  [[ -f $RS_CATALOG/methods.tsv ]] || return 1
+  awk -F'\t' -v o="$1" -v k="$2" -v m="$3" '/^[[:space:]]*#/ || !NF { next } $1 == o && $2 == k && $3 == m { print $4; exit }' "$RS_CATALOG/methods.tsv"
+}
+# pkg_mgr_group → apt | dnf (dnf и yum) | zypper | pacman | other; порядок проверки такой же, как раньше в лесенках if have …
+pkg_mgr_group() {
+  if have apt-get; then echo apt
+  elif have dnf || have yum; then echo dnf
+  elif have zypper; then echo zypper
+  elif have pacman; then echo pacman
+  else echo other; fi
+}
+# pkg_catalog КЛЮЧ: ставит пакеты шага (section КЛЮЧ) для менеджера хоста одним pkg_install. Нет строки для распознанного менеджера —
+# ничего не делает (как лесенка без else); менеджер не распознан и строки other нет — код 1 (вызывающий пишет warn).
+pkg_catalog() {
+  local g ids; g=$(pkg_mgr_group); ids=$(cat_method_ids linux "$1" "$g")
+  if [[ -n $ids ]]; then pkg_install $ids; return; fi
+  [[ $g != other ]]
+}

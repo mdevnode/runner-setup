@@ -70,13 +70,31 @@ done
 
 # способы установки (methods.tsv): id winget для шагов Prepare-Env.ps1, вызываемых как Install-Catalog 'КЛЮЧ'
 bad=$(cat_rows methods.tsv | awk -F'\t' 'NF != 6 { print $2; exit }'); chk 'methods.tsv: 6 столбцов' "$bad" ''
-bad=$(cat_rows methods.tsv | awk -F'\t' '$1 !~ /^(linux|windows)$/ || $3 !~ /^(winget)$/ { print $2; exit }'); chk 'methods.tsv: ОС и способ известны' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' '!(($1 == "windows" && $3 == "winget") || ($1 == "linux" && $3 ~ /^(apt|dnf|zypper|pacman|other)$/)) { print $2; exit }'); chk 'methods.tsv: ОС и способ известны' "$bad" ''
 bad=$(cat_rows methods.tsv | awk -F'\t' 'seen[$1 FS $2 FS $3 FS $4]++ { print $4; exit }'); chk 'methods.tsv: пакеты без повторов' "$bad" ''
-bad=$(cat_rows methods.tsv | awk -F'\t' '$4 !~ /^[A-Za-z0-9][A-Za-z0-9.+_-]*$/ { print $4; exit }'); chk 'methods.tsv: id winget' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' '$3 == "winget" && $4 !~ /^[A-Za-z0-9][A-Za-z0-9.+_-]*$/ { print $4; exit }'); chk 'methods.tsv: id winget' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux" && $4 !~ /^[A-Za-z0-9][A-Za-z0-9.+_ -]*$/ { print $2; exit }'); chk 'methods.tsv: пакеты Linux' "$bad" ''
 chk 'methods.tsv: число строк windows' "$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows"' | wc -l)" 63
 used=$(grep -o "Install-Catalog '[A-Za-z0-9]*'" "$(dirname "$0")/../windows/Prepare-Env.ps1" | sed "s/Install-Catalog '//;s/'//" | sort -u)
 have=$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows" { print $2 }' | sort -u)
 chk 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' "$(diff <(echo "$used") <(echo "$have") | wc -l)" 0
 chk 'шагов из каталога' "$(wc -l <<<"$have")" 39
 chk 'Kind: id и порядок' "$(cat_rows methods.tsv | awk -F'\t' '$2 == "Kind" { printf "%s ", $4 }')" 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize '
+
+# Linux: pkg_catalog ставит пакеты шага для менеджера хоста (так же, как прежние лесенки if have apt-get … в prepare-env.sh)
+usedl=$(grep -o 'pkg_catalog [A-Za-z0-9]*' "$(dirname "$0")/../linux/prepare-env.sh" | sed 's/pkg_catalog //' | sort -u)
+havel=$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux" { print $2 }' | sort -u)
+chk 'prepare-env.sh: вызовы pkg_catalog = ключи каталога' "$(diff <(echo "$usedl") <(echo "$havel") | wc -l)" 0
+chk 'шагов Linux из каталога' "$(wc -l <<<"$havel")" 8
+chk 'число строк linux' "$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux"' | wc -l)" 33
+pkg_install() { echo "INSTALL:$*"; }
+mgr_have() { have() { local c; for c in $MGRS; do [[ $1 == "$c" ]] && return 0; done; return 1; }; }
+MGRS="apt-get"; mgr_have; chk 'apt: Ruby'            "$(pkg_catalog RUBY)" 'INSTALL:ruby-full'
+MGRS="yum";     mgr_have; chk 'yum как dnf: Ruby'    "$(pkg_catalog RUBY)" 'INSTALL:ruby ruby-devel'
+MGRS="zypper";  mgr_have; chk 'zypper: R'            "$(pkg_catalog r)" 'INSTALL:R-base'
+MGRS="pacman";  mgr_have; chk 'pacman: Fortran'      "$(pkg_catalog fortran)" 'INSTALL:gcc-fortran'
+MGRS="apk";     mgr_have; chk 'неизвестный менеджер: BASE — набор other' "$(pkg_catalog BASE)" 'INSTALL:ca-certificates curl wget git jq zip unzip tar gzip make gcc python3'
+MGRS="apk";     mgr_have; pkg_catalog RUBY >/dev/null; chk 'неизвестный менеджер: Ruby — код 1' $? 1
+MGRS="apt-get dnf"; mgr_have; chk 'порядок менеджеров: apt раньше dnf' "$(pkg_mgr_group)" apt
+unset -f have pkg_install
 exit $fail
