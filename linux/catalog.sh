@@ -62,3 +62,33 @@ cat_download() {
   awk -F'\t' -v k="$1" -v o="$2" -v a="$3" '/^[[:space:]]*#/ || !NF { next }
     $1 == k && $3 == o && $4 == a { u = $5; gsub(/\{version\}/, $2, u); gsub(/\{arch\}/, a, u); print $2 "\t" u "\t" $6; exit }' "$RS_CATALOG/downloads.tsv"
 }
+
+# ── размеры: оценки packages.tsv + индекс sizes.tsv (его заполняет tools/refresh-sizes.sh без скачивания пакетов) ──
+RS_SIZE_IDX=${RS_SIZE_IDX:-$(dirname "${RS_SIZES:-$RS_CATALOG/packages.tsv}")/sizes.tsv}
+declare -A SZ_BASE=() SZ_PERV=() SZ_WHERE=() SZ_CHECK=() SZ_MEAS=() SZ_DL=()
+SZ_LOADED=0
+# cat_load_sizes [ОС]: SZ_BASE/SZ_PERV/SZ_WHERE/SZ_CHECK ключ → оценка из packages.tsv (МБ), SZ_MEAS ключ → установка по индексу (МБ, если есть),
+# SZ_DL «ключ|версия» → загрузка по индексу (МБ; версия «-» — без версии). Один вызов awk, без циклов bash.
+cat_load_sizes() {
+  local os=${1:-linux} out; SZ_BASE=() SZ_PERV=() SZ_WHERE=() SZ_CHECK=() SZ_MEAS=() SZ_DL=()
+  out=$(awk -F'\t' -v os="$os" -v pk="${RS_SIZES:-$RS_CATALOG/packages.tsv}" -v ix="$RS_SIZE_IDX" '
+    BEGIN {
+      c = (os == "windows") ? 3 : 2
+      while ((getline l < pk) > 0) { if (l ~ /^[[:space:]]*#/ || l == "") continue; split(l, a, "\t"); k = tolower(a[1]); b = a[c]; if (b == "-") b = 0
+        printf "SZ_BASE[%s]=%d SZ_PERV[%s]=%d SZ_WHERE[%s]=%s SZ_CHECK[%s]=%s\n", k, b, k, a[4], k, a[5], k, (a[6] == "" ? "-" : a[6]) }
+      close(pk)
+      while ((getline l < ix) > 0) { if (l ~ /^[[:space:]]*#/ || l == "") continue; split(l, a, "\t"); if (a[3] != os) continue; k = tolower(a[1])
+        if (a[5] ~ /^[0-9]+$/) printf "SZ_DL[%s|%s]=%d\n", k, a[2], a[5]
+        if (a[6] ~ /^[0-9]+$/ && a[2] == "-") printf "SZ_MEAS[%s]=%d\n", k, a[6] }
+    }' 2>/dev/null) || return 0
+  eval "${out//$'\n'/;}"; SZ_LOADED=1
+}
+cat_sz_ready() { (( SZ_LOADED )) || cat_load_sizes "${RS_OS:-linux}"; }
+# size_est КЛЮЧ → код 0, если размер — оценка (в индексе нет установленного размера ключа), иначе 1
+size_est() { cat_sz_ready; [[ -z ${SZ_MEAS[${1,,}]:-} ]]; }
+# size_dl КЛЮЧ [версия…] → загрузка, МБ (сумма по версиям); пусто, если в индексе нет размера хотя бы одной из них
+size_dl() {
+  cat_sz_ready; local k=${1,,} v t=0; shift
+  if (( $# == 0 )); then [[ -n ${SZ_DL[$k|-]:-} ]] && echo "${SZ_DL[$k|-]}"; return 0; fi
+  for v in "$@"; do [[ -n ${SZ_DL[$k|$v]:-} ]] || return 0; t=$(( t + SZ_DL[$k|$v] )); done; echo "$t"
+}

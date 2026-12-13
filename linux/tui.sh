@@ -92,9 +92,9 @@ tui_stepbar() {
   (( ${#plain} > TUI_IW )) && compact=1
   for i in "${!TUI_STEPS[@]}"; do
     if (( i + 1 == TUI_STEP )); then s="$T_B$T_G* $((i + 1)) ${TUI_STEPS[i]}$T_0"
-    elif (( compact )); then if (( i + 1 < TUI_STEP )); then s="$T_DM+ $((i + 1))$T_0"; else s="$T_DMo $((i + 1))$T_0"; fi
+    elif (( compact )); then if (( i + 1 < TUI_STEP )); then s="$T_DM+ $((i + 1))$T_0"; else s="${T_DM}o $((i + 1))$T_0"; fi
     elif (( i + 1 < TUI_STEP )); then s="$T_DM+ $((i + 1)) ${TUI_STEPS[i]}$T_0"
-    else s="$T_DMo $((i + 1)) ${TUI_STEPS[i]}$T_0"; fi
+    else s="${T_DM}o $((i + 1)) ${TUI_STEPS[i]}$T_0"; fi
     STEPBAR+=$s; (( i < n - 1 )) && STEPBAR+="$T_DM$sep$T_0"
   done
   return 0
@@ -458,7 +458,7 @@ pg_add_phase() { PG_PH+=("$1"); PG_PS+=(wait); PG_PT+=(0); return 0; }
 _pg_mark() { # $1 состояние -> MK (цветной значок)
   case $1 in
     ok|done) MK="$T_G+$T_0" ;; present) MK="$T_DM=$T_0" ;; warn) MK="$T_Y!$T_0" ;; fail) MK="$T_Rx$T_0" ;;
-    run) MK="$T_C${SPIN[$(( SECONDS_TICK % ${#SPIN[@]} ))]}$T_0" ;; *) MK="$T_DMo$T_0" ;;
+    run) MK="$T_C${SPIN[$(( SECONDS_TICK % ${#SPIN[@]} ))]}$T_0" ;; *) MK="${T_DM}o$T_0" ;;
   esac
 }
 _pg_events() { # прочитать новые события этапа
