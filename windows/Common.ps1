@@ -1154,20 +1154,26 @@ function Add-ScopedPath([string[]]$Dirs, [switch]$First, [string]$DropPattern = 
 # ---------- место на диске ----------
 $script:SpaceNeed = [ordered]@{}
 $script:ReservePct = if ($env:RS_RESERVE_PCT) { [int]$env:RS_RESERVE_PCT } else { 5 }   # на каждом диске всегда остаётся 5% объёма
-# Размеры: оценки из data\catalog\packages.tsv и индекс sizes.tsv (его заполняет tools/refresh-sizes.sh без скачивания пакетов).
+# Размеры: оценки и замеры из data\catalog\sizes.tsv (источник «-» — оценка), packages.tsv — куда ставится и проверка (его заполняет tools/refresh-sizes.sh без скачивания пакетов).
 # Таблицы читаются один раз: SizeTab — ключ → Base/Perv/Where/Check (оценка, МБ), SizeMeas — ключ → установка по индексу (МБ), SizeDl — «ключ|версия» → загрузка (МБ).
 $script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}
 function Initialize-SizeTable {
     if ($null -ne $script:SizeTab) { return }
     $script:SizeTab = @{}
     foreach ($p in (Get-CatalogRows -Name 'packages.tsv')) {
-        if ($p.Count -lt 5) { continue }
-        $b = if ($p[2] -eq '-') { 0 } else { [int]$p[2] }
-        $script:SizeTab[$p[0].ToLowerInvariant()] = @{ Base = $b; Perv = [int]$p[3]; Where = $p[4]; Check = $(if ($p.Count -ge 6) { $p[5] } else { '-' }) }
+        if ($p.Count -lt 2) { continue }
+        $script:SizeTab[$p[0].ToLowerInvariant()] = @{ Base = 0; Perv = 0; Where = $p[1]; Check = $(if ($p.Count -ge 3) { $p[2] } else { '-' }) }
     }
     foreach ($p in (Get-CatalogRows -Name 'sizes.tsv')) {
         if ($p.Count -lt 7 -or $p[2] -ne 'windows') { continue }
         $k = $p[0].ToLowerInvariant()
+        if ($p[3] -eq '-') {   # источник «-» — оценка: версия «-» — база, «*» — за каждую версию
+            if ($p[5] -match '^\d+$' -and $script:SizeTab.ContainsKey($k)) {
+                $mb = [int][Math]::Ceiling([long]$p[5] / 1024)
+                if ($p[1] -eq '-') { $script:SizeTab[$k].Base = $mb } elseif ($p[1] -eq '*') { $script:SizeTab[$k].Perv = $mb }
+            }
+            continue
+        }
         if ($p[4] -match '^\d+$') { $script:SizeDl["$k|$($p[1])"] = [int][Math]::Ceiling([long]$p[4] / 1024) }
         if ($p[5] -match '^\d+$' -and $p[1] -eq '-') { $script:SizeMeas[$k] = [int][Math]::Ceiling([long]$p[5] / 1024) }
     }

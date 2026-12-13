@@ -63,9 +63,9 @@ function Get-SizeFor([string]$Source, [string]$Os, [string]$Ref) {
 }
 function ConvertTo-Mb($Bytes) { if (-not $Bytes -or $Bytes -le 0) { return '-' }; return [string][long][Math]::Ceiling($Bytes / 1KB) }
 if (-not (Test-Path -LiteralPath $src)) { Write-Output -InputObject 'error=nosources'; exit 2 }
-$old = @{}
+$old = @{}; $est = New-Object -TypeName System.Collections.Generic.List[string]
 if (Test-Path -LiteralPath $out) {
-    foreach ($l in [IO.File]::ReadAllLines($out)) { if ($l.Trim() -and -not $l.TrimStart().StartsWith('#')) { $p = $l -split "`t"; $old["$($p[0])|$($p[2])"] = @($old["$($p[0])|$($p[2])"]) + , $l } }
+    foreach ($l in [IO.File]::ReadAllLines($out)) { if ($l.Trim() -and -not $l.TrimStart().StartsWith('#')) { $p = $l -split "`t"; if ($p[3] -eq '-') { $est.Add($l); continue }; $old["$($p[0])|$($p[2])"] = @($old["$($p[0])|$($p[2])"]) + , $l } }
 }
 try { $t = [IO.File]::OpenWrite($out); $t.Close() } catch { Write-Output -InputObject 'error=nowrite'; exit 3 }
 $head = @(([IO.File]::ReadAllLines($out)) | Where-Object -FilterScript { $_.StartsWith('#') })
@@ -85,7 +85,7 @@ foreach ($l in [IO.File]::ReadAllLines($src)) {
         if ($oldRow) { $rows.Add($oldRow) } else { $rows.Add("$key`t$ver`t$os`t$source`t-`t-`t$today") }
     }
 }
-$all_lines = @($head) + @($rows)
+$all_lines = @($head) + @($rows) + @($est)
 [IO.File]::WriteAllText($out, (($all_lines -join "`n") + "`n"), (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false))
 $have = @{}; foreach ($r in $rows) { $c = $r -split "`t"; if ($c.Count -ge 6 -and ($c[4] -ne '-' -or $c[5] -ne '-')) { $have[$c[0]] = $true } }
 $pk = Join-Path -Path (Split-Path -Path $src -Parent) -ChildPath 'packages.tsv'

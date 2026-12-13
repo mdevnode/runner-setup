@@ -10,18 +10,18 @@ function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
     if ($Got -ceq $Want) { Write-Output -InputObject "ok   $Name" } else { Write-Output -InputObject "FAIL ${Name}: '$Got' != '$Want'"; $script:Fail = 1 }
 }
 $pk = @(Get-CatalogRows -Name 'packages.tsv')
-Test-Eq -Name 'packages.tsv: 6 столбцов' -Got (@($pk | Where-Object -FilterScript { $_.Count -ne 6 }).Count) -Want '0'
+Test-Eq -Name 'packages.tsv: 3 столбца' -Got (@($pk | Where-Object -FilterScript { $_.Count -ne 3 }).Count) -Want '0'
 Test-Eq -Name 'packages.tsv: ключи без повторов' -Got (@($pk | Group-Object -Property { $_[0] } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
 $sz = @(Get-CatalogRows -Name 'sizes.tsv')
 Test-Eq -Name 'sizes.tsv: 7 столбцов' -Got (@($sz | Where-Object -FilterScript { $_.Count -ne 7 }).Count) -Want '0'
 Test-Eq -Name 'sizes.tsv: числа, ОС и дата' -Got (@($sz | Where-Object -FilterScript { $_[4] -notmatch '^(\d+|-)$' -or $_[5] -notmatch '^(\d+|-)$' -or $_[2] -notmatch '^(linux|windows)$' -or $_[6] -notmatch '^\d{4}-\d{2}-\d{2}$' }).Count) -Want '0'
-Test-Eq -Name 'sizes.tsv: строки без повторов' -Got (@($sz | Group-Object -Property { "$($_[0])|$($_[1])|$($_[2])" } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
+Test-Eq -Name 'sizes.tsv: строки без повторов' -Got (@($sz | Group-Object -Property { "$($_[0])|$($_[1])|$($_[2])|$($_[3] -eq '-')" } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
 $pkKeys = @($pk | ForEach-Object -Process { $_[0] })
 Test-Eq -Name 'sizes.tsv: ключи есть в packages.tsv' -Got (@($sz | Where-Object -FilterScript { $pkKeys -notcontains $_[0] }).Count) -Want '0'
 $ss = @(Get-CatalogRows -Name 'size-sources.tsv')
 Test-Eq -Name 'size-sources.tsv: 5 столбцов, известные источники' -Got (@($ss | Where-Object -FilterScript { $_.Count -ne 5 -or $_[3] -notmatch '^(http|node|go|hashi|k8s|gradle|npm|pypi|apt)$' }).Count) -Want '0'
 Initialize-SizeTable
-$nodeDl = @($sz | Where-Object -FilterScript { $_[0] -eq 'node' -and $_[1] -eq '22' -and $_[2] -eq 'windows' })
+$nodeDl = @($sz | Where-Object -FilterScript { $_[0] -eq 'node' -and $_[1] -eq '22' -and $_[2] -eq 'windows' -and $_[3] -ne '-' })
 Test-Eq -Name 'SizeDl: загрузка node 22 (Windows) из индекса' -Got ([string]$script:SizeDl['node|22']) -Want ([string][Math]::Ceiling([long]$nodeDl[0][4] / 1024))
 Test-Eq -Name 'SizeMeas: у node нет установленного размера в индексе' -Got ([string]$script:SizeMeas.ContainsKey('node')) -Want 'False'
 Test-Eq -Name 'нет таблицы' -Got (@(Get-CatalogRows -Name 'nope.tsv').Count) -Want '0'
