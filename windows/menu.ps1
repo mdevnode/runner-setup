@@ -203,8 +203,38 @@ function Get-GroupLabel([string]$g) { T "menu.group_$g" }   # подписи г�
 # Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
 # «Full package» отмечен, только когда отмечены все пункты.
 $script:Sel = @{}
+# Выбор инструментов хранится в отдельном файле и подхватывается при следующем запуске меню (%APPDATA%\runner-setup\tools-selection.conf).
+# Строки: «sel.Ключ=1|0», «ver.Ключ=версии через пробел», «def.Ключ=версия по умолчанию», «cache=1|0»; неизвестные ключи и версии пропускаются.
+$script:SelFile = $(if ($env:RS_SELECTION_FILE) { $env:RS_SELECTION_FILE } else { Join-Path -Path $(if ($env:APPDATA) { $env:APPDATA } else { [System.IO.Path]::GetTempPath() }) -ChildPath 'runner-setup\tools-selection.conf' })
+$script:SelLoaded = $false
+function Import-ToolsSelection {
+    if (-not (Test-Path -LiteralPath $script:SelFile)) { return }
+    foreach ($l in [IO.File]::ReadAllLines($script:SelFile)) {
+        if (-not $l.Trim() -or $l.StartsWith('#') -or $l.IndexOf('=') -lt 1) { continue }
+        $n = $l.Substring(0, $l.IndexOf('=')); $v = $l.Substring($l.IndexOf('=') + 1)
+        if ($n -eq 'cache') { $script:CacheOn = ($v -eq '1'); continue }
+        $kind = $n.Substring(0, [Math]::Max(0, $n.IndexOf('.'))); $k = $n.Substring($n.IndexOf('.') + 1)
+        if ($kind -eq 'sel' -and $script:Stacks.Contains($k)) { $script:Sel[$k] = ($v -eq '1') }
+        elseif ($kind -eq 'ver' -and (Test-HasVers $k)) { $o = @($script:VerOpts[$k] -split ' '); $script:VerSel[$k] = @($o | Where-Object -FilterScript { @($v -split ' ') -contains $_ }) }
+        elseif ($kind -eq 'def' -and (Test-HasVers $k) -and (@($script:VerOpts[$k] -split ' ') -contains $v)) { $script:VerDef[$k] = $v }
+    }
+}
+function Export-ToolsSelection {
+    try {
+        $d = Split-Path -Path $script:SelFile -Parent
+        if (-not (Test-Path -LiteralPath $d)) { $null = New-Item -Path $d -ItemType Directory -Force }
+        $o = New-Object -TypeName System.Collections.Generic.List[string]
+        $o.Add('# runner-setup: выбор инструментов в меню (читается при следующем запуске)'); $o.Add("cache=$(if ($script:CacheOn) { 1 } else { 0 })")
+        foreach ($k in $script:Stacks.Keys) {
+            $o.Add("sel.$k=$(if ($script:Sel[$k]) { 1 } else { 0 })")
+            if (Test-HasVers $k) { $o.Add("ver.$k=$(@($script:VerSel[$k]) -join ' ')"); if ($script:VerDef[$k]) { $o.Add("def.$k=$($script:VerDef[$k])") } }
+        }
+        [IO.File]::WriteAllLines($script:SelFile, $o, (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false))
+    } catch { }
+}
 function Initialize-Groups {
     foreach ($k in $script:Stacks.Keys) { if (-not $script:Sel.ContainsKey($k)) { $script:Sel[$k] = $true } }   # по умолчанию отмечено всё
+    if (-not $script:SelLoaded) { $script:SelLoaded = $true; Import-ToolsSelection }
 }
 function Get-GroupKeys([string]$g) { @($script:Groups[$g] -split ' ' | Where-Object -FilterScript { $_ -and $script:Stacks.Contains($_) }) }
 function Get-GroupState([string]$g) { $ks = Get-GroupKeys $g; $n = @($ks | Where-Object -FilterScript { $script:Sel[$_] }).Count; return @{ On = $n; Total = $ks.Count } }
@@ -580,7 +610,7 @@ function Select-ToolsTui {
 function Step-Tools {
     while ($true) {
         if ($script:Tui) { if (-not (Select-ToolsTui)) { return $false } } else { Select-Tools }
-        if (Step-Scope) { $script:EnvArgs = Get-EnvArgs; return $true }
+        if (Step-Scope) { Export-ToolsSelection; $script:EnvArgs = Get-EnvArgs; return $true }
     }
 }
 
