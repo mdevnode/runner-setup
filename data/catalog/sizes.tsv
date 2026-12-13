@@ -1,6 +1,6 @@
 # Индекс размеров пакетов (МБ, вверх) без скачивания: собирает tools/refresh-sizes.sh по data/catalog/size-sources.tsv. Менять руками не нужно.
 # Package size index (MB, rounded up), collected without downloading: tools/refresh-sizes.sh.
-# Поля через табуляцию; «-» — нет данных (размер получить не удалось — тогда меню берёт оценку из packages.tsv и помечает её «≈»).
+# Поля через табуляцию; «-» — нет данных (размер получить не удалось — тогда меню берёт оценку из packages.tsv и помечает её «~»).
 # key      пакет (как в packages.tsv)
 # version  версия, для которой взят размер (последняя на дату проверки), «-» — без версии
 # os       linux | windows

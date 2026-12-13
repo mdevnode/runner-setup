@@ -2,7 +2,8 @@
 # Обновление индекса размеров data/catalog/sizes.tsv БЕЗ скачивания пакетов: по списку источников data/catalog/size-sources.tsv.
 # Refreshes the size index without downloading packages. Запуск: bash tools/refresh-sizes.sh [--only КЛЮЧ] [--dry-run]
 # Нужны curl и jq; для источника apt — apt-get (список пакетов должен быть обновлён: apt-get update). Сетевые ошибки не прерывают работу:
-# строка, размер которой получить не удалось, остаётся пустой («-»), её ключ печатается в конце.
+# строка, размер которой получить не удалось, остаётся прежней (новой строки — пустой «-»), её ключ печатается в конце. Итог — последняя
+# строка stdout: «updated=N kept=K total=M» (меню Linux читает её); «error=nowrite» и код 3 — нет прав записи в sizes.tsv.
 #
 # Источники (столбец source в size-sources.tsv):
 #   http   ref = ссылка (или несколько через пробел — сумма). Размер загрузки — заголовок Content-Length ответа на HEAD (после переадресаций).
@@ -59,17 +60,21 @@ sz_apt()    { local l  # как на чистой системе: пустой �
                 END { printf "%d|%d|\n", D, I * 1024 }'; }
 
 [[ -f $SRC ]] || { echo "нет $SRC" >&2; exit 2; }
-tmp=$(mktemp); miss=()
+old_row() { [[ -f $OUT ]] && awk -F'\t' -v k="$1" -v v="$2" -v o="$3" '/^[[:space:]]*#/ || !NF { next } $1 == k && $3 == o && ($2 == v || v == "-") { print; exit }' "$OUT"; }
+# Не получилось — остаётся прежняя строка (с прежней датой), индекс не портится из-за пропавшей сети. Выход: «updated=N kept=K total=M» в stdout.
+if (( ! dry )); then touch "$OUT" 2>/dev/null && [[ -w $OUT ]] || { echo "error=nowrite"; exit 3; }; fi
+tmp=$(mktemp); miss=(); n_upd=0; n_kept=0; n_all=0
 {
   printf '# Индекс размеров пакетов (МБ, вверх) без скачивания: собирает tools/refresh-sizes.sh по data/catalog/size-sources.tsv. Менять руками не нужно.\n'
   printf '# Package size index (MB, rounded up), collected without downloading: tools/refresh-sizes.sh.\n'
-  printf '# Поля через табуляцию; «-» — нет данных (размер получить не удалось — тогда меню берёт оценку из packages.tsv и помечает её «≈»).\n'
+  printf '# Поля через табуляцию; «-» — нет данных (размер получить не удалось — тогда меню берёт оценку из packages.tsv и помечает её «~»).\n'
   printf '# key      пакет (как в packages.tsv)\n# version  версия, для которой взят размер (последняя на дату проверки), «-» — без версии\n# os       linux | windows\n'
   printf '# source   откуда размер (см. шапку tools/refresh-sizes.sh)\n# dl_mb    размер загрузки (архив/пакет), МБ\n# inst_mb  размер на диске после установки, МБ (есть не у всех источников)\n# date     дата проверки (UTC)\n'
   printf '# key\tversion\tos\tsource\tdl_mb\tinst_mb\tdate\n'
 } > "$tmp"
 while IFS=$'\t' read -r key ver os source ref; do
-  [[ -n $only && $key != "$only" ]] && continue
+  n_all=$((n_all + 1))
+  if [[ -n $only && $key != "$only" ]]; then o=$(old_row "$key" "$ver" "$os"); [[ -n $o ]] && printf '%s\n' "$o" >> "$tmp"; n_kept=$((n_kept + 1)); continue; fi
   r=""; OSN=$os
   case $source in
     http|node|go|hashi|k8s|gradle|npm|pypi|apt) r=$(sz_$source "$ref") || r="" ;;
@@ -77,7 +82,12 @@ while IFS=$'\t' read -r key ver os source ref; do
   esac
   IFS='|' read -r dl inst found <<<"$r"
   v=$ver; [[ $v == - && -n ${found:-} ]] && v=$found
-  [[ -z ${dl:-} && -z ${inst:-} ]] && miss+=("$key${ver/#-/ }")
+  if [[ -z ${dl:-} && -z ${inst:-} ]]; then
+    miss+=("$key${ver/#-/ }"); n_kept=$((n_kept + 1)); o=$(old_row "$key" "$v" "$os")
+    if [[ -n $o ]]; then printf '%s\n' "$o" >> "$tmp"; else printf '%s\t%s\t%s\t%s\t-\t-\t%s\n' "$key" "$v" "$os" "$source" "$today" >> "$tmp"; fi
+    continue
+  fi
+  n_upd=$((n_upd + 1))
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$key" "$v" "$os" "$source" "$(mb "${dl:-}")" "$(mb "${inst:-}")" "$today" >> "$tmp"
   printf '%-14s %-10s %-8s dl=%s inst=%s (%s)\n' "$key" "$v" "$source" "$(mb "${dl:-}")" "$(mb "${inst:-}")" "${found:-}" >&2
 done < <(awk '/^[[:space:]]*#/ || !NF { next } { print }' "$SRC")
@@ -86,4 +96,5 @@ if (( dry )); then rm -f "$tmp"; else mv "$tmp" "$OUT"; fi
 # ключи каталога, для которых в индексе нет ни одной строки с размером (меню берёт для них оценку из packages.tsv)
 nodata=$(awk -F'\t' 'FNR == NR { if (!/^#/ && NF && ($5 != "-" || $6 != "-")) have[$1] = 1; next } /^#/ || !NF || $1 ~ /^runner-/ { next } !($1 in have) { printf "%s ", $1 }' "$([[ $dry == 1 ]] && echo /dev/null || echo "$OUT")" "$CAT/packages.tsv")
 printf 'нет в индексе (оценка из packages.tsv): %s\n' "$nodata" >&2
+printf 'updated=%d kept=%d total=%d\n' "$n_upd" "$n_kept" "$n_all"
 exit 0
