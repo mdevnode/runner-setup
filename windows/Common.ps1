@@ -1156,7 +1156,7 @@ $script:SpaceNeed = [ordered]@{}
 $script:ReservePct = if ($env:RS_RESERVE_PCT) { [int]$env:RS_RESERVE_PCT } else { 5 }   # на каждом диске всегда остаётся 5% объёма
 # Размеры: оценки и замеры из data\catalog\sizes.tsv (источник «-» — оценка), packages.tsv — куда ставится и проверка (его заполняет tools/refresh-sizes.sh без скачивания пакетов).
 # Таблицы читаются один раз: SizeTab — ключ → Base/Perv/Where/Check (оценка, МБ), SizeMeas — ключ → установка по индексу (МБ), SizeDl — «ключ|версия» → загрузка (МБ).
-$script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}
+$script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}; $script:SizeInstV = @{}   # SizeInstV: «ключ|версия» → установка версии по индексу (МБ)
 function Initialize-SizeTable {
     if ($null -ne $script:SizeTab) { return }
     $script:SizeTab = @{}
@@ -1175,6 +1175,7 @@ function Initialize-SizeTable {
             continue
         }
         if ($p[4] -match '^\d+$') { $script:SizeDl["$k|$($p[1])"] = [int][Math]::Ceiling([long]$p[4] / 1024) }
+        if ($p[5] -match '^\d+$' -and $p[1] -ne '-') { $script:SizeInstV["$k|$($p[1])"] = [int][Math]::Ceiling([long]$p[5] / 1024) }
         if ($p[5] -match '^\d+$' -and $p[1] -eq '-') { $script:SizeMeas[$k] = [int][Math]::Ceiling([long]$p[5] / 1024) }
     }
 }

@@ -281,6 +281,9 @@ function Get-KeySize([string]$k) {
     $b = if ($meas) { $script:SizeMeas[$lk] } else { $t.Base }
     $r.MB = $b + $n * $t.Perv; $r.Est = ((-not $meas) -and $r.MB -gt 0)
     if ($vs.Count) {
+        $isum = 0; $iok = $true
+        foreach ($v in $vs) { if ($script:SizeInstV.ContainsKey("$lk|$v")) { $isum += $script:SizeInstV["$lk|$v"] } else { $iok = $false } }
+        if ($iok) { $r.MB = $isum; $r.Est = $false }   # размер установки у всех выбранных версий замерен
         $sum = 0; $ok = $true
         foreach ($v in $vs) { if ($script:SizeDl.ContainsKey("$lk|$v")) { $sum += $script:SizeDl["$lk|$v"] } else { $ok = $false } }
         if ($ok) { $r.Dl = $sum }
@@ -335,7 +338,7 @@ function Update-SizeIndex {
     if ($o -notmatch 'updated=(\d+) kept=(\d+) total=(\d+)( missing=(\d+))?') { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nonet); return }
     $script:SzMsg = T menu.sz_refresh_done $Matches[1] $Matches[3] $Matches[2]
     if ($Matches[5]) { $script:SzMsg += ' ' + (T menu.sz_refresh_missing $Matches[5]) }
-    $script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}; Initialize-SizeTable   # перечитать таблицы
+    $script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}; $script:SizeInstV = @{}; Initialize-SizeTable   # перечитать таблицы
 }
 function Update-ToolsInfo {   # строки над списком: подсказка + итоги; пересчитываются после каждой клавиши
     $script:TuiInfo.Clear(); Add-TuiInfo (T menu.select_groups_or_single) 'D'
@@ -552,7 +555,7 @@ function Select-ToolsTui {
             $p = $r.Split('|'); $k = $p[1]; $v = $p[2]
             $h = @{ Mark = $(if (Test-VerOn $k $v) { '        [x]' } else { '        [ ]' }); Text = "$($script:VerName[$k]) $v" }
             if ($k -ne 'Dotnetall' -and $v -eq $script:VerDef[$k]) { $h.Note = "* $(T menu.default)" }
-            $lk = $k.ToLowerInvariant(); $one = @{ MB = $(if ($script:SizeTab.ContainsKey($lk)) { $script:SizeTab[$lk].Perv } else { 0 }); Est = $true; Dl = $(if ($script:SizeDl.ContainsKey("$lk|$v")) { $script:SizeDl["$lk|$v"] } else { $null }) }
+            $lk = $k.ToLowerInvariant(); $one = @{ MB = $(if ($script:SizeInstV.ContainsKey("$lk|$v")) { $script:SizeInstV["$lk|$v"] } elseif ($script:SizeTab.ContainsKey($lk)) { $script:SizeTab[$lk].Perv } else { 0 }); Est = (-not $script:SizeInstV.ContainsKey("$lk|$v")); Dl = $(if ($script:SizeDl.ContainsKey("$lk|$v")) { $script:SizeDl["$lk|$v"] } else { $null }) }
             $sz = Format-SizeText $one; if ($sz) { $h.Note = $(if ($h.Note) { "$($h.Note) · $sz" } else { $sz }) }
             return $h
         }

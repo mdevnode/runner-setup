@@ -229,6 +229,9 @@ key_size() { # $1 ключ, $2 — число версий (по умолчан�
   KS_MB=$(( ${SZ_MEAS[$k]:-${SZ_BASE[$k]:-0}} + n * ${SZ_PERV[$k]:-0} ))
   if [[ -z ${SZ_MEAS[$k]:-} ]] && (( KS_MB > 0 )); then KS_EST=1; fi
   if (( ${#vs[@]} )); then
+    for v in "${vs[@]}"; do [[ -n ${SZ_INSTV[$k|$v]:-} ]] || { ok=0; break; }; t=$(( t + SZ_INSTV[$k|$v] )); done
+    if (( ok )); then KS_MB=$t; KS_EST=0; fi   # размер установки у всех выбранных версий замерен
+    ok=1; t=0
     for v in "${vs[@]}"; do if [[ -n ${SZ_DL[$k|$v]:-} ]]; then t=$(( t + SZ_DL[$k|$v] )); else ok=0; fi; done
     if (( ok )); then KS_DL=$t; fi
   elif ! has_vers "$k"; then KS_DL=${SZ_DL[$k|-]:-}; fi
@@ -518,7 +521,7 @@ _tools_row() {
     v:*)  k=${r#v:*:}; v=${k#*:}; k=${k%%:*}
           if ver_on "$k" "$v"; then R_MARK="        [x]"; else R_MARK="        [ ]"; fi; R_TEXT="${VER_NAME[$k]} $v"
           [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && R_NOTE="* $(_t menu.default)"
-          KS_MB=${SZ_PERV[$k]:-0}; KS_EST=1; KS_DL=${SZ_DL[$k|$v]:-}; sz=$(sz_text); [[ -n $sz ]] && R_NOTE="${R_NOTE:+$R_NOTE · }$sz" ;;
+          KS_MB=${SZ_INSTV[$k|$v]:-${SZ_PERV[$k]:-0}}; KS_EST=1; [[ -n ${SZ_INSTV[$k|$v]:-} ]] && KS_EST=0; KS_DL=${SZ_DL[$k|$v]:-}; sz=$(sz_text); [[ -n $sz ]] && R_NOTE="${R_NOTE:+$R_NOTE · }$sz" ;;
   esac
   return 0
 }

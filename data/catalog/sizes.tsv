@@ -7,23 +7,23 @@
 # os       linux | windows
 # source   откуда размер (см. шапку tools/refresh-sizes.sh)
 # dl_kb    размер загрузки (архив/пакет), КБ
-# inst_kb  размер на диске после установки, КБ (есть не у всех источников)
+# inst_kb  размер на диске после установки, КБ (apt; zip/xz-архивы — по каталогу архива, tools/archive-size.py)
 # date     дата проверки (UTC)
 # key	version	os	source	dl_kb	inst_kb	date
-node	18	linux	node	23449	-	2026-12-13
-node	20	linux	node	25557	-	2026-12-13
-node	22	linux	node	30458	-	2026-12-13
-node	24	linux	node	31575	-	2026-12-13
-node	26	linux	node	33984	-	2026-12-13
-go	1.23	linux	go	75891	-	2026-12-13
-go	1.24	linux	go	81113	-	2026-12-13
-go	1.25	linux	go	62982	-	2026-12-13
-go	1.26	linux	go	70241	-	2026-12-13
-go	1.27	linux	go	74160	-	2026-12-13
-terraform	1.17.3	linux	hashi	37396	-	2026-12-13
-packer	1.16.3	linux	hashi	33309	-	2026-12-13
-gradle	9.9.4	linux	gradle	131906	-	2026-12-13
-aws	-	linux	http	78457	-	2026-12-13
+node	18	linux	node	23449	154930	2026-12-13
+node	20	linux	node	25557	160960	2026-12-13
+node	22	linux	node	30458	196820	2026-12-13
+node	24	linux	node	31575	202350	2026-12-13
+node	26	linux	node	33984	227050	2026-12-13
+go	1.23	linux	go	75891	216107	2026-12-13
+go	1.24	linux	go	81113	230690	2026-12-13
+go	1.25	linux	go	62982	184973	2026-12-13
+go	1.26	linux	go	70241	210917	2026-12-13
+go	1.27	linux	go	74160	221968	2026-12-13
+terraform	-	linux	hashi	37396	126497	2026-12-13
+packer	-	linux	hashi	33309	101489	2026-12-13
+gradle	-	linux	gradle	131906	148550	2026-12-13
+aws	-	linux	http	78457	272434	2026-12-13
 miniconda	-	linux	http	220410	-	2026-12-13
 bicep	-	linux	http	121153	-	2026-12-13
 sam	-	linux	http	98414	-	2026-12-13
@@ -35,19 +35,19 @@ fortran	-	linux	apt	76239	251121	2026-12-13
 lua	-	linux	apt	75774	285953	2026-12-13
 erlang	-	linux	apt	224034	888312	2026-12-13
 ocaml	-	linux	apt	240796	854316	2026-12-13
-node	18	windows	node	28108	-	2026-12-13
-node	20	windows	node	29575	-	2026-12-13
-node	22	windows	node	34895	-	2026-12-13
-node	24	windows	node	36972	-	2026-12-13
-node	26	windows	node	40214	-	2026-12-13
-go	1.23	windows	go	78026	-	2026-12-13
-go	1.24	windows	go	83120	-	2026-12-13
-go	1.25	windows	go	63936	-	2026-12-13
-go	1.26	windows	go	71364	-	2026-12-13
-go	1.27	windows	go	75246	-	2026-12-13
-terraform	1.17.3	windows	hashi	37820	-	2026-12-13
-packer	1.16.3	windows	hashi	33679	-	2026-12-13
-gradle	9.9.4	windows	gradle	131906	-	2026-12-13
+node	18	windows	node	28108	79575	2026-12-13
+node	20	windows	node	29575	82098	2026-12-13
+node	22	windows	node	34895	97093	2026-12-13
+node	24	windows	node	36972	102054	2026-12-13
+node	26	windows	node	40214	110188	2026-12-13
+go	1.23	windows	go	78026	222511	2026-12-13
+go	1.24	windows	go	83120	236876	2026-12-13
+go	1.25	windows	go	63936	187815	2026-12-13
+go	1.26	windows	go	71364	214251	2026-12-13
+go	1.27	windows	go	75246	224925	2026-12-13
+terraform	-	windows	hashi	37820	129376	2026-12-13
+packer	-	windows	hashi	33679	103903	2026-12-13
+gradle	-	windows	gradle	131906	148550	2026-12-13
 aws	-	windows	http	54452	-	2026-12-13
 miniconda	-	windows	http	161658	-	2026-12-13
 bicep	-	windows	http	123700	-	2026-12-13
