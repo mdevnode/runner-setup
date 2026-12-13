@@ -292,6 +292,7 @@ function Get-KeySize([string]$k) {
 }
 function Format-SizeText($r) {   # «загр. 61 МБ · ~1.1 ГБ» (~ — оценка по каталогу; загр. — загрузка по индексу)
     if ($r.MB -le 0) { return '' }
+    if ($null -ne $r.Dl -and $r.Est) { return (T menu.sz_dl (Format-MB $r.Dl)) }   # проиндексировано (есть замер загрузки), установка не замерена: только замер, без оценки и «~»
     $o = ''; if ($null -ne $r.Dl) { $o = (T menu.sz_dl (Format-MB $r.Dl)) + ' · ' }
     if ($r.Est) { $o += '~' }
     return $o + (Format-MB $r.MB)
