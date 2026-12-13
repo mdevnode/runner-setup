@@ -721,7 +721,7 @@ setup_runner_user() { # $1 пользователь
 #   env<TAB>ключ<TAB>файл — строка КЛЮЧ=… в файле окружения (/etc/environment или файл пользователя)
 #   block<TAB>файл       — блок «# >>> runner-setup >>> … # <<< runner-setup <<<» в ~/.profile, ~/.bashrc
 RS_STATE=${RS_STATE:-/var/lib/runner-setup}
-RS_SIZES=${RS_SIZES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/data/catalog/packages.tsv}
+RS_SIZES=${RS_SIZES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/data/catalog/packages.tsv}   # оценки; индекс размеров sizes.tsv лежит рядом (RS_SIZE_IDX)
 registry_add() { # площадка пользователь каталог
   mkdir -p "$RS_STATE"; touch "$RS_STATE/runners.tsv"
   grep -qxF "$1"$'\t'"$2"$'\t'"$3" "$RS_STATE/runners.tsv" || printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$RS_STATE/runners.tsv"
@@ -829,13 +829,11 @@ space_add() {
   local m f t; read -r m f t < <(_mount_of "$1"); [[ -n $m ]] || return 0
   SPACE_NEED[$m]=$(( ${SPACE_NEED[$m]:-0} + $2 )); SPACE_FREE[$m]=$f; SPACE_TOTAL[$m]=${t:-0}
 }
-# Размер компонента из data/catalog/packages.tsv: size_of КЛЮЧ [число_версий] → МБ (0 — нет данных)
-size_of() {
-  [[ -f $RS_SIZES ]] || { echo 0; return; }
-  awk -F'\t' -v k="${1,,}" -v n="${2:-0}" '$1 == k { b = ($2 == "-" ? 0 : $2); printf "%d\n", b + n * $4; f = 1; exit } END { if (!f) print 0 }' "$RS_SIZES"
-}
-size_check() { [[ -f $RS_SIZES ]] && awk -F'\t' -v k="${1,,}" '$1 == k { print $6; exit }' "$RS_SIZES"; }
-size_where() { [[ -f $RS_SIZES ]] && awk -F'\t' -v k="${1,,}" '$1 == k { print $5; exit }' "$RS_SIZES"; }
+# Размер компонента (МБ): size_of КЛЮЧ [число_версий] → базовый размер + число_версий × размер версии; 0 — нет данных.
+# База — размер из индекса sizes.tsv (есть не у всех ключей), иначе оценка из packages.tsv. Одна реализация для prepare-env и меню (linux/catalog.sh).
+size_of() { cat_sz_ready; local k=${1,,}; [[ -n ${SZ_BASE[$k]+x} ]] || { echo 0; return; }; echo $(( ${SZ_MEAS[$k]:-${SZ_BASE[$k]}} + ${2:-0} * SZ_PERV[$k] )); }
+size_check() { cat_sz_ready; echo "${SZ_CHECK[${1,,}]:-}"; }
+size_where() { cat_sz_ready; echo "${SZ_WHERE[${1,,}]:-}"; }
 _mb() { local m=$1; if (( m >= 1024 )); then printf '%d.%d %s' $((m/1024)) $(( (m%1024)*10/1024 )) "$(_t common.gb)"; else printf '%d %s' "$m" "$(_t common.mb)"; fi; }
 SPACE_SHORT=0
 space_report() {

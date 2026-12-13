@@ -15,6 +15,20 @@ bad=$(cat_rows packages.tsv | awk -F'\t' 'seen[$1]++ { print $1; exit }'); chk '
 bad=$(cat_rows versions.tsv | awk -F'\t' 'seen[$1]++ { print $1; exit }'); chk 'versions.tsv: ключи без повторов' "$bad" ''
 bad=$(cat_rows packages.tsv | awk -F'\t' '$2 !~ /^[0-9]+$|^-$/ || $3 !~ /^[0-9]+$|^-$/ || $4 !~ /^[0-9]+$/ { print $1; exit }'); chk 'packages.tsv: размеры — числа' "$bad" ''
 bad=$(cat_rows packages.tsv | awk -F'\t' '$5 !~ /^(sys|own|tc|runner)$/ { print $1; exit }'); chk 'packages.tsv: where — sys|own|tc|runner' "$bad" ''
+# индекс размеров sizes.tsv (его пишет tools/refresh-sizes.sh) и источники
+bad=$(cat_rows sizes.tsv | awk -F'\t' 'NF != 7 { print $1; exit }'); chk 'sizes.tsv: 7 столбцов' "$bad" ''
+bad=$(cat_rows sizes.tsv | awk -F'\t' '$5 !~ /^[0-9]+$|^-$/ || $6 !~ /^[0-9]+$|^-$/ || $3 !~ /^(linux|windows)$/ || $7 !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ { print $1; exit }'); chk 'sizes.tsv: числа, ОС и дата' "$bad" ''
+bad=$(cat_rows sizes.tsv | awk -F'\t' 'seen[$1 FS $2 FS $3]++ { print $1 " " $2; exit }'); chk 'sizes.tsv: строки без повторов' "$bad" ''
+bad=$(cat_rows sizes.tsv | cut -f1 | sort -u | while read -r k; do [[ -n $(cat_get packages.tsv "$k" 1) ]] || echo "$k"; done | head -n1); chk 'sizes.tsv: ключи есть в packages.tsv' "$bad" ''
+bad=$(cat_rows size-sources.tsv | awk -F'\t' 'NF != 5 || $4 !~ /^(http|node|go|hashi|k8s|gradle|npm|pypi|apt)$/ { print $1; exit }'); chk 'size-sources.tsv: 5 столбцов, известные источники' "$bad" ''
+cat_load_sizes linux
+chk 'size_of: база из индекса (apt, ruby)' "$(size_of ruby)" "$(cat_rows sizes.tsv | awk -F'\t' '$1 == "ruby" && $3 == "linux" { print $6 }')"
+chk 'size_of: нет в индексе — оценка (node)' "$(size_of node)" 210
+chk 'size_est: ключ без индекса — оценка' "$(size_est node && echo est)" est
+chk 'size_est: ключ из индекса — не оценка' "$(size_est ruby && echo est || echo meas)" meas
+chk 'size_dl: сумма по версиям' "$(size_dl node 22 24)" "$(( $(cat_rows sizes.tsv | awk -F'\t' '$1 == "node" && $2 == 22 && $3 == "linux" { print $5 }') + $(cat_rows sizes.tsv | awk -F'\t' '$1 == "node" && $2 == 24 && $3 == "linux" { print $5 }') ))"
+chk 'size_dl: версии нет в индексе — пусто' "$(size_dl node 22 19)" ''
+chk 'size_dl: ключа нет в индексе — пусто' "$(size_dl docker)" ''
 chk 'нет таблицы' "$(cat_rows nope.tsv; echo $?)" 1
 chk 'cat_get размер node, linux' "$(cat_get packages.tsv node 2)" 210
 chk 'cat_get «-» → пусто' "$(cat_get packages.tsv base 6)" ''

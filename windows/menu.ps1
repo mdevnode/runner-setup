@@ -213,6 +213,93 @@ function Test-AllSelected { foreach ($k in $script:Stacks.Keys) { if (-not $scri
 function Get-SelectedCount { @($script:Stacks.Keys | Where-Object -FilterScript { $script:Sel[$_] }).Count }
 function Get-ToolsSummary { if (Test-AllSelected) { "Full package ($(T menu.all) $(Get-SelectedCount)) + $(T menu.base_group_2)" } else { "$(T menu.selected) $(Get-SelectedCount) / $($script:Stacks.Count) + $(T menu.base_group_2)" } }
 
+# ── размеры пунктов и место на диске (data\catalog\packages.tsv + sizes.tsv, см. Initialize-SizeTable в Common.ps1) ──
+# Get-KeySize: MB — на диске; Dl — загрузка (null — в индексе нет); Est — установка оценена по packages.tsv (метка «~»);
+# Have — инструмент уже стоит (столбец check): в сумму не входит, как в Prepare-Env.ps1.
+$script:SpDisk = @{}; $script:SpDest = @{}; $script:HaveCache = @{}
+function Get-DiskRoot([string]$Path) {
+    $r = [IO.Path]::GetPathRoot($Path); if (-not $r) { $r = $env:SystemDrive + '\' }
+    return $r.ToUpperInvariant()
+}
+function Initialize-ToolsSpace {   # один раз на шаг: куда что ставится и сколько там свободно (пока открыт выбор, это не меняется)
+    Initialize-SizeTable
+    $script:HaveCache = @{}
+    $tc = if ($env:AGENT_TOOLSDIRECTORY) { $env:AGENT_TOOLSDIRECTORY } else { 'C:\hostedtoolcache\windows' }
+    $script:SpDest = @{ sys = $env:ProgramFiles; own = $env:SystemDrive; tc = $tc; tmp = $env:TEMP }
+    foreach ($d in @($script:SpDest.Keys)) {
+        $root = Get-DiskRoot $script:SpDest[$d]; $script:SpDest[$d] = $root
+        if ($script:SpDisk.ContainsKey($root)) { continue }
+        $di = try { New-Object -TypeName IO.DriveInfo -ArgumentList $root } catch { $null }
+        $script:SpDisk[$root] = @{ Free = $(if ($di) { [int]($di.AvailableFreeSpace / 1MB) } else { 0 }); Total = $(if ($di) { [int]($di.TotalSize / 1MB) } else { 0 }) }
+    }
+}
+function Get-KeySize([string]$k) {
+    $r = @{ MB = 0; Dl = $null; Est = $false; Have = $false }
+    $lk = $k.ToLowerInvariant(); if (-not $script:SizeTab.ContainsKey($lk)) { return $r }
+    $t = $script:SizeTab[$lk]; $c = $t.Check
+    if ($c -and $c -ne '-') {
+        if (-not $script:HaveCache.ContainsKey($c)) { $script:HaveCache[$c] = [bool](Get-Command -Name $c -ErrorAction SilentlyContinue) }
+        $r.Have = $script:HaveCache[$c]
+    }
+    $vs = @(); $n = 0
+    if (Test-HasVers $k) { $vs = @($script:VerSel[$k] | Where-Object -FilterScript { $_ }); $n = $vs.Count; if (-not $n) { $n = 1; $vs = @() } }
+    $meas = $script:SizeMeas.ContainsKey($lk)
+    $b = if ($meas) { $script:SizeMeas[$lk] } else { $t.Base }
+    $r.MB = $b + $n * $t.Perv; $r.Est = ((-not $meas) -and $r.MB -gt 0)
+    if ($vs.Count) {
+        $sum = 0; $ok = $true
+        foreach ($v in $vs) { if ($script:SizeDl.ContainsKey("$lk|$v")) { $sum += $script:SizeDl["$lk|$v"] } else { $ok = $false } }
+        if ($ok) { $r.Dl = $sum }
+    } elseif (-not (Test-HasVers $k) -and $script:SizeDl.ContainsKey("$lk|-")) { $r.Dl = $script:SizeDl["$lk|-"] }
+    return $r
+}
+function Format-SizeText($r) {   # «загр. 61 МБ · ~1.1 ГБ» (~ — оценка по каталогу; загр. — загрузка по индексу)
+    if ($r.MB -le 0) { return '' }
+    $o = ''; if ($null -ne $r.Dl) { $o = (T menu.sz_dl (Format-MB $r.Dl)) + ' · ' }
+    if ($r.Est) { $o += '~' }
+    return $o + (Format-MB $r.MB)
+}
+function Get-SumText([string[]]$Keys) {   # сумма отмеченных пунктов («~12.3 ГБ»); пусто, если ничего не отмечено
+    $mb = 0; $est = $false
+    foreach ($k in $Keys) { if (-not $script:Sel[$k]) { continue }; $r = Get-KeySize $k; if ($r.Have) { continue }; $mb += $r.MB; if ($r.Est) { $est = $true } }
+    if ($mb -le 0) { return '' }
+    return $(if ($est) { '~' } else { '' }) + (Format-MB $mb)
+}
+# Итоги выбора: строки @{ C = цвет (R G D или ''); Text } — «выбрано», по строке на диск («свободно / нужно / запас»), пояснение значков
+function Get-ToolsSpaceLines {
+    $lines = New-Object -TypeName System.Collections.Generic.List[object]
+    $inst = 0; $dl = 0; $dlbad = $false; $est = $false; $tmpmb = 1024; $need = @{}
+    foreach ($k in (@('Base') + @($script:Stacks.Keys))) {
+        if ($k -ne 'Base' -and -not $script:Sel[$k]) { continue }
+        $r = Get-KeySize $k; if ($r.Have -or $r.MB -le 0) { continue }
+        $inst += $r.MB; if ($r.Est) { $est = $true }
+        if ($null -ne $r.Dl) { $dl += $r.Dl } else { $dlbad = $true }
+        $root = $script:SpDest[(Get-SizeWhere $k)]; if (-not $root) { $root = $script:SpDest['sys'] }
+        $need[$root] = [int]$need[$root] + $r.MB
+    }
+    $tr = $script:SpDest['tmp']; $need[$tr] = [int]$need[$tr] + $tmpmb   # загрузки идут во временный каталог (как в Prepare-Env.ps1)
+    $nd = Format-MB $dl; if ($dlbad) { $nd = ">=$nd" }; if ($dl -eq 0) { $nd = '?' }
+    $lines.Add(@{ C = ''; Text = (T menu.sz_total ($(if ($est) { '~' } else { '' }) + (Format-MB $inst)) $nd (Format-MB $tmpmb)) })
+    $bad = $false
+    foreach ($root in ($need.Keys | Sort-Object)) {
+        $d = $script:SpDisk[$root]; $res = [int]($d.Total * $script:ReservePct / 100); $nn = $need[$root] + $res
+        $tail = if ($nn -gt $d.Free) { $bad = $true; T menu.sz_short (Format-MB ($nn - $d.Free)) } else { T menu.sz_ok }
+        $lines.Add(@{ C = $(if ($nn -gt $d.Free) { 'R' } else { 'G' }); Text = "$(T menu.sz_mount $root (Format-MB $d.Free) (Format-MB $d.Total) (Format-MB $need[$root]) $script:ReservePct (Format-MB $res)) — $tail" })
+    }
+    $lines.Add(@{ C = 'D'; Text = (T menu.sz_legend) })
+    return $lines
+}
+function Update-ToolsInfo {   # строки над списком: подсказка + итоги; пересчитываются после каждой клавиши
+    $script:TuiInfo.Clear(); Add-TuiInfo (T menu.select_groups_or_single) 'D'
+    foreach ($l in (Get-ToolsSpaceLines)) { Add-TuiInfo $l.Text $l.C }
+}
+function Write-ToolsSpace {   # то же обычным текстом (без TUI)
+    foreach ($l in (Get-ToolsSpaceLines)) {
+        $col = switch ($l.C) { 'R' { 'Red' } 'G' { 'Green' } 'D' { 'DarkGray' } default { $null } }
+        if ($col) { Write-Host -Object "  $($l.Text)" -ForegroundColor $col } else { Write-Host -Object "  $($l.Text)" }
+    }
+}
+
 function Show-GroupScreen([string]$g) {
     $keys = Get-GroupKeys $g
     while ($true) {
@@ -227,11 +314,14 @@ function Show-GroupScreen([string]$g) {
             $line = ''
             for ($n = $i; $n -lt $i + $step -and $n -lt $keys.Count; $n++) {
                 $m = if ($script:Sel[$keys[$n]]) { 'x' } else { ' ' }
-                $line += ('  {0,2}) [{1}] ' -f ($n + 1), $m) + (Get-Fit (Get-StackLabel $keys[$n]) ($colw - 10))
+                $lbl = Get-StackLabel $keys[$n]; $ks = Get-KeySize $keys[$n]
+                $sz = if ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks }
+                if ($sz) { $lbl = (Get-Fit $lbl ($colw - 13 - $sz.Length)) + " · $sz" }   # размер всегда виден: обрезается название
+                $line += ('  {0,2}) [{1}] ' -f ($n + 1), $m) + (Get-Fit $lbl ($colw - 10))
             }
             Write-Host -Object $line
         }
-        Write-Host -Object ''; Write-Rule
+        Write-Host -Object ''; Write-ToolsSpace; Write-Rule
         Write-Hint (T menu.number_toggle_several_separated_3)
         if (@($keys | Where-Object -FilterScript { Test-HasVers $_ }).Count) { Write-Hint (T menu.vn_choose_versions_python) }
         $line = (Read-Host -Prompt ("> " + (T menu.choice))) -replace ',', ' '
@@ -244,7 +334,7 @@ function Show-GroupScreen([string]$g) {
     }
 }
 function Select-Tools {
-    Initialize-Groups
+    Initialize-Groups; Initialize-ToolsSpace
     $names = @($script:Groups.Keys); $msg = ''
     while ($true) {
         Show-Header 3 (T menu.tool_set)
@@ -254,9 +344,10 @@ function Select-Tools {
         Write-Host -Object ''
         for ($i = 0; $i -lt $names.Count; $i++) {
             $s = Get-GroupState $names[$i]
-            Write-Host -Object ("  {0,2}) [{1}] {2} ({3}/{4})" -f ($i + 1), (Get-GroupMark $names[$i]), (Get-Fit (Get-GroupLabel $names[$i]) 26), $s.On, $s.Total)
+            Write-Host -Object ("  {0,2}) [{1}] {2} ({3}/{4})" -f ($i + 1), (Get-GroupMark $names[$i]), (Get-Fit (Get-GroupLabel $names[$i]) 26), $s.On, $s.Total) -NoNewline
+            Write-Host -Object "  $(Get-SumText (Get-GroupKeys $names[$i]))" -ForegroundColor DarkGray
         }
-        Write-Host -Object ''; Write-Rule
+        Write-Host -Object ''; Write-ToolsSpace; Write-Rule
         Write-Hint (T menu.n_open_group_tn)
         if ($msg) { Write-Warn $msg; $msg = '' }
         $line = (Read-Host -Prompt ("> " + (T menu.choice))) -replace ',', ' '
@@ -385,27 +476,31 @@ function Find-ToolRow([string]$Row) { for ($i = 0; $i -lt $script:TRows.Count; $
 function Select-ToolsTui {
     Initialize-Groups
     $script:TuiStep = 3; $script:TuiTitle = T menu.tool_set
-    $script:TuiInfo.Clear(); Add-TuiInfo (T menu.select_groups_or_single) 'D'
+    Initialize-ToolsSpace; Update-ToolsInfo
     $script:TuiFoot = T menu.space_toggle_expand_d
     Update-ToolRows
     $row = { param($i)
         $r = $script:TRows[$i]
         if ($r -eq 'base') { return @{ Mark = '[x]'; MC = 'D'; Off = $true; Text = (T menu.base_group_git_jq_2); Note = (T menu.enabled_by_default) } }
-        if ($r -eq 'full') { return @{ Mark = $(if (Test-AllSelected) { '[x]' } else { '[ ]' }); Text = "Full package — $(T menu.all_groups)"; Note = "$(T menu.selected) $(Get-SelectedCount)/$($script:Stacks.Count)" } }
+        if ($r -eq 'full') { return @{ Mark = $(if (Test-AllSelected) { '[x]' } else { '[ ]' }); Text = "Full package — $(T menu.all_groups)"; Note = ("$(T menu.selected) $(Get-SelectedCount)/$($script:Stacks.Count)" + $(if (Get-SumText @($script:Stacks.Keys)) { " · $(Get-SumText @($script:Stacks.Keys))" } else { '' })) } }
         if ($r.StartsWith('g:')) {
             $g = $r.Substring(2); $s = Get-GroupState $g
             $arrow = $(if ($script:Exp[$g]) { 'v' } else { '>' })
-            return @{ Mark = "[$(Get-GroupMark $g)]"; Text = "$arrow $(Get-GroupLabel $g)"; Note = "$($s.On)/$($s.Total)" }
+            $gs = Get-SumText (Get-GroupKeys $g)
+            return @{ Mark = "[$(Get-GroupMark $g)]"; Text = "$arrow $(Get-GroupLabel $g)"; Note = "$($s.On)/$($s.Total)$(if ($gs) { " · $gs" })" }
         }
         if ($r.StartsWith('v:')) {
             $p = $r.Split('|'); $k = $p[1]; $v = $p[2]
             $h = @{ Mark = $(if (Test-VerOn $k $v) { '        [x]' } else { '        [ ]' }); Text = "$($script:VerName[$k]) $v" }
             if ($k -ne 'Dotnetall' -and $v -eq $script:VerDef[$k]) { $h.Note = "* $(T menu.default)" }
+            $lk = $k.ToLowerInvariant(); $one = @{ MB = $(if ($script:SizeTab.ContainsKey($lk)) { $script:SizeTab[$lk].Perv } else { 0 }); Est = $true; Dl = $(if ($script:SizeDl.ContainsKey("$lk|$v")) { $script:SizeDl["$lk|$v"] } else { $null }) }
+            $sz = Format-SizeText $one; if ($sz) { $h.Note = $(if ($h.Note) { "$($h.Note) · $sz" } else { $sz }) }
             return $h
         }
         $k = $r.Split('|')[1]
         $h = @{ Mark = $(if (-not $script:Sel[$k]) { '    [ ]' } elseif (Test-VerPartial $k) { '    [+]' } else { '    [x]' }); Text = $script:Stacks[$k] }
-        if (Test-HasVers $k) { $h.Text = $(if ($script:ExpK[$k]) { 'v ' } else { '> ' }) + $h.Text; $h.Note = Get-VerSummary $k }
+        if (Test-HasVers $k) { $h.Text = $(if ($script:ExpK[$k]) { 'v ' } else { '> ' }) + $h.Text + " · $(Get-VerSummary $k)" }
+        $ks = Get-KeySize $k; $h.Note = $(if ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks })
         return $h
     }
     $keys = {
@@ -439,6 +534,7 @@ function Select-ToolsTui {
                 }
             }
         }
+        Update-ToolsInfo
         return 0
     }
     $ok = Show-TuiList $row $script:TRows.Count $keys 1

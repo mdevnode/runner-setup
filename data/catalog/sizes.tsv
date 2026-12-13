@@ -1,0 +1,53 @@
+# Индекс размеров пакетов (МБ, вверх) без скачивания: собирает tools/refresh-sizes.sh по data/catalog/size-sources.tsv. Менять руками не нужно.
+# Package size index (MB, rounded up), collected without downloading: tools/refresh-sizes.sh.
+# Поля через табуляцию; «-» — нет данных (размер получить не удалось — тогда меню берёт оценку из packages.tsv и помечает её «≈»).
+# key      пакет (как в packages.tsv)
+# version  версия, для которой взят размер (последняя на дату проверки), «-» — без версии
+# os       linux | windows
+# source   откуда размер (см. шапку tools/refresh-sizes.sh)
+# dl_mb    размер загрузки (архив/пакет), МБ
+# inst_mb  размер на диске после установки, МБ (есть не у всех источников)
+# date     дата проверки (UTC)
+# key	version	os	source	dl_mb	inst_mb	date
+node	18	linux	node	23	-	2026-12-13
+node	20	linux	node	25	-	2026-12-13
+node	22	linux	node	30	-	2026-12-13
+node	24	linux	node	31	-	2026-12-13
+node	26	linux	node	34	-	2026-12-13
+go	1.23	linux	go	75	-	2026-12-13
+go	1.24	linux	go	80	-	2026-12-13
+go	1.25	linux	go	62	-	2026-12-13
+go	1.26	linux	go	69	-	2026-12-13
+go	1.27	linux	go	73	-	2026-12-13
+terraform	1.17.3	linux	hashi	37	-	2026-12-13
+packer	1.16.3	linux	hashi	33	-	2026-12-13
+gradle	9.9.4	linux	gradle	129	-	2026-12-13
+aws	-	linux	http	77	-	2026-12-13
+miniconda	-	linux	http	216	-	2026-12-13
+bicep	-	linux	http	119	-	2026-12-13
+sam	-	linux	http	97	-	2026-12-13
+base	-	linux	apt	131	481	2026-12-13
+ruby	-	linux	apt	12	64	2026-12-13
+php	-	linux	apt	6	25	2026-12-13
+r	-	linux	apt	236	830	2026-12-13
+fortran	-	linux	apt	75	246	2026-12-13
+lua	-	linux	apt	74	280	2026-12-13
+erlang	-	linux	apt	219	868	2026-12-13
+ocaml	-	linux	apt	236	835	2026-12-13
+node	18	windows	node	28	-	2026-12-13
+node	20	windows	node	29	-	2026-12-13
+node	22	windows	node	35	-	2026-12-13
+node	24	windows	node	37	-	2026-12-13
+node	26	windows	node	40	-	2026-12-13
+go	1.23	windows	go	77	-	2026-12-13
+go	1.24	windows	go	82	-	2026-12-13
+go	1.25	windows	go	63	-	2026-12-13
+go	1.26	windows	go	70	-	2026-12-13
+go	1.27	windows	go	74	-	2026-12-13
+terraform	1.17.3	windows	hashi	37	-	2026-12-13
+packer	1.16.3	windows	hashi	33	-	2026-12-13
+gradle	9.9.4	windows	gradle	129	-	2026-12-13
+aws	-	windows	http	54	-	2026-12-13
+miniconda	-	windows	http	158	-	2026-12-13
+bicep	-	windows	http	121	-	2026-12-13
+sam	-	windows	http	104	-	2026-12-13

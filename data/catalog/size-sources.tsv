@@ -1,0 +1,51 @@
+# Источники размеров без скачивания (читает tools/refresh-sizes.sh и пишет data/catalog/sizes.tsv). Sources for the size index.
+# Поля через табуляцию; пустые строки и строки с # пропускаются; «-» — пусто.
+# key      пакет (как в packages.tsv); строка описывает ВСЮ установку ключа (или одну версию из его списка), а не часть: для ключей, где
+#          скачивается несколько компонентов, из них не все доступны без скачивания, строки нет — меню берёт оценку из packages.tsv.
+# version  версия из меню (Node.js 22, Go 1.25), «-» — без версии (в sizes.tsv будет подставлена найденная последняя)
+# os       linux | windows
+# source   http | node | go | hashi | k8s | gradle | npm | pypi | apt
+# ref      параметр источника (см. шапку tools/refresh-sizes.sh)
+# key	version	os	source	ref
+node	18	linux	node	18
+node	20	linux	node	20
+node	22	linux	node	22
+node	24	linux	node	24
+node	26	linux	node	26
+go	1.23	linux	go	1.23
+go	1.24	linux	go	1.24
+go	1.25	linux	go	1.25
+go	1.26	linux	go	1.26
+go	1.27	linux	go	1.27
+terraform	-	linux	hashi	terraform
+packer	-	linux	hashi	packer
+gradle	-	linux	gradle	-
+aws	-	linux	http	https://awscli.amazonaws.com/awscli-exe-linux-x86_64.zip
+miniconda	-	linux	http	https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-x86_64.sh
+bicep	-	linux	http	https://github.com/Azure/bicep/releases/latest/download/bicep-linux-x64
+sam	-	linux	http	https://github.com/aws/aws-sam-cli/releases/latest/download/aws-sam-cli-linux-x86_64.zip https://s3.amazonaws.com/session-manager-downloads/plugin/latest/ubuntu_64bit/session-manager-plugin.deb
+base	-	linux	apt	ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz-utils rsync openssh-client build-essential make cmake ninja-build pkg-config libssl-dev python3 python3-pip python3-venv
+ruby	-	linux	apt	ruby-full
+php	-	linux	apt	php-cli php-mbstring php-xml php-curl php-zip
+r	-	linux	apt	r-base r-base-dev
+fortran	-	linux	apt	gfortran
+lua	-	linux	apt	lua5.4 luarocks
+erlang	-	linux	apt	erlang elixir
+ocaml	-	linux	apt	ocaml opam
+node	18	windows	node	18
+node	20	windows	node	20
+node	22	windows	node	22
+node	24	windows	node	24
+node	26	windows	node	26
+go	1.23	windows	go	1.23
+go	1.24	windows	go	1.24
+go	1.25	windows	go	1.25
+go	1.26	windows	go	1.26
+go	1.27	windows	go	1.27
+terraform	-	windows	hashi	terraform
+packer	-	windows	hashi	packer
+gradle	-	windows	gradle	-
+aws	-	windows	http	https://awscli.amazonaws.com/AWSCLIV2.msi
+miniconda	-	windows	http	https://repo.anaconda.com/miniconda/Miniconda3-latest-Windows-x86_64.exe
+bicep	-	windows	http	https://github.com/Azure/bicep/releases/latest/download/bicep-win-x64.exe
+sam	-	windows	http	https://github.com/aws/aws-sam-cli/releases/latest/download/AWS_SAM_CLI_64_PY3.msi https://s3.amazonaws.com/session-manager-downloads/plugin/latest/windows/SessionManagerPluginSetup.exe

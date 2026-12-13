@@ -208,8 +208,75 @@ group_mark() { group_count "$1"; if ((GN == GT)); then echo x; elif ((GN == 0));
 group_toggle() { local k mark; mark=$(group_mark "$1"); for k in ${GROUP_KEYS[$1]}; do [[ $mark == x ]] && SEL[$k]=0 || SEL[$k]=1; done; }
 selected_count() { local k n=0; for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]} -eq 1 ]] && n=$((n + 1)); done; echo $n; }
 
+# ── размеры пунктов и место на диске (data/catalog/packages.tsv + sizes.tsv, см. linux/catalog.sh) ──
+# KS_MB — на диске; KS_DL — загрузка (пусто — в индексе нет); KS_EST=1 — установка оценена по packages.tsv (метка «~»);
+# KS_HAVE=1 — инструмент уже стоит (столбец check): в сумму не входит, как в prepare-env.sh.
+declare -A SP_MOUNT=() SP_FREE=() SP_TOT=()
+tools_space_init() { # один раз на шаг: каталог размеров, куда что ставится и сколько там свободно (df не меняется, пока открыт выбор)
+  cat_load_sizes linux
+  local d m f t
+  for d in sys:/usr own:/opt tc:"${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}" docker:/var/lib/docker tmp:"${TMPDIR:-/tmp}"; do
+    read -r m f t < <(_mount_of "${d#*:}"); SP_MOUNT[${d%%:*}]=${m:-/}; SP_FREE[${m:-/}]=${f:-0}; SP_TOT[${m:-/}]=${t:-0}
+  done
+}
+key_size() { # $1 ключ, $2 — число версий (по умолчанию — отмеченные в меню)
+  local k=$1 n=${2:-} v vs=() t=0 ok=1 c=${SZ_CHECK[$1]:-}
+  KS_MB=0 KS_DL="" KS_EST=0 KS_HAVE=0
+  [[ -n $c && $c != - ]] && command -v "$c" >/dev/null 2>&1 && KS_HAVE=1
+  if [[ -z $n ]]; then n=0; if has_vers "$k"; then vs=(${VER_SEL[$k]}); n=${#vs[@]}; (( n )) || n=1; fi; fi
+  KS_MB=$(( ${SZ_MEAS[$k]:-${SZ_BASE[$k]:-0}} + n * ${SZ_PERV[$k]:-0} ))
+  if [[ -z ${SZ_MEAS[$k]:-} ]] && (( KS_MB > 0 )); then KS_EST=1; fi
+  if (( ${#vs[@]} )); then
+    for v in "${vs[@]}"; do if [[ -n ${SZ_DL[$k|$v]:-} ]]; then t=$(( t + SZ_DL[$k|$v] )); else ok=0; fi; done
+    if (( ok )); then KS_DL=$t; fi
+  elif ! has_vers "$k"; then KS_DL=${SZ_DL[$k|-]:-}; fi
+  return 0
+}
+sz_text() { # по KS_*: «загр. 61 МБ · ~1.1 ГБ» (~ — оценка по каталогу; загр. — загрузка по индексу)
+  local o=""
+  (( KS_MB > 0 )) || return 0
+  [[ -n $KS_DL ]] && o="$(_t menu.sz_dl "$(_mb "$KS_DL")") · "
+  (( KS_EST )) && o+="~"; o+=$(_mb "$KS_MB"); printf '%s' "$o"
+}
+group_size() { # $1 группа → сумма отмеченных пунктов (пусто, если ничего не отмечено)
+  local k mb=0 est=0
+  for k in ${GROUP_KEYS[$1]}; do
+    [[ ${SEL[$k]:-0} -eq 1 ]] || continue; key_size "$k"; (( KS_HAVE )) && continue
+    mb=$(( mb + KS_MB )); (( KS_EST )) && est=1
+  done
+  if (( mb > 0 )); then printf '%s%s' "$( (( est )) && echo "~")" "$(_mb "$mb")"; fi
+  return 0
+}
+# Итоги выбора: SP_LINES — «выбрано», по строке на раздел диска («свободно / нужно / запас»), пояснение значков; первая буква строки — цвет
+# (R красный, G зелёный, D серый, N обычный). SP_BAD=1, если где-то не хватает места.
+SP_LINES=() SP_BAD=0
+tools_space_lines() {
+  local k m w dl=0 dlbad=0 inst=0 est=0 tmpmb=1024 res need nd fr
+  local -A need_m=()
+  SP_LINES=() SP_BAD=0
+  for k in base "${STACK_KEYS[@]}"; do
+    [[ $k == base || ${SEL[$k]:-0} -eq 1 ]] || continue
+    key_size "$k"; (( KS_HAVE )) && continue
+    (( KS_MB > 0 )) || continue
+    inst=$(( inst + KS_MB )); (( KS_EST )) && est=1
+    if [[ -n $KS_DL ]]; then dl=$(( dl + KS_DL )); else dlbad=1; fi
+    w=${SZ_WHERE[$k]:-sys}; [[ $k == docker ]] && w=docker; [[ $w == runner ]] && w=own
+    m=${SP_MOUNT[$w]:-/}; need_m[$m]=$(( ${need_m[$m]:-0} + KS_MB ))
+  done
+  m=${SP_MOUNT[tmp]:-/}; need_m[$m]=$(( ${need_m[$m]:-0} + tmpmb ))   # загрузки идут во временный каталог (как в prepare-env.sh)
+  nd=$(_mb "$dl"); (( dlbad )) && nd=">=$nd"; (( dl == 0 )) && nd="?"
+  SP_LINES+=("N$(_t menu.sz_total "$( (( est )) && echo "~")$(_mb "$inst")" "$nd" "$(_mb "$tmpmb")")")
+  for m in "${!need_m[@]}"; do
+    res=$(( ${SP_TOT[$m]:-0} * RS_RESERVE_PCT / 100 )); need=$(( ${need_m[$m]} + res )); fr=${SP_FREE[$m]:-0}
+    if (( need > fr )); then SP_BAD=1; w="R"; nd=$(_t menu.sz_short "$(_mb $(( need - fr )))"); else w="G"; nd=$(_t menu.sz_ok); fi
+    SP_LINES+=("$w$(_t menu.sz_mount "$m" "$(_mb "$fr")" "$(_mb "${SP_TOT[$m]:-0}")" "$(_mb "${need_m[$m]}")" "$RS_RESERVE_PCT" "$(_mb "$res")") — $nd")
+  done
+  SP_LINES+=("D$(_t menu.sz_legend)")
+  return $SP_BAD
+}
+
 group_screen() { # $1 номер группы: раскрытый список
-  local g=$1 keys=(${GROUP_KEYS[$1]}) i k m n line lbl hv="" colw=$((COLS - 6)) two=0
+  local g=$1 keys=(${GROUP_KEYS[$1]}) i k m n line lbl hv="" colw=$((COLS - 6)) two=0 sz
   for k in "${keys[@]}"; do if has_vers "$k"; then hv=1; fi; done
   ((COLS >= 96)) && { two=1; colw=$(((COLS - 8) / 2)); }
   while :; do
@@ -221,11 +288,13 @@ group_screen() { # $1 номер группы: раскрытый список
       for ((n = i; n < i + 1 + two && n < ${#keys[@]}; n++)); do
         k=${keys[n]}; [[ ${SEL[$k]} -eq 1 ]] && m="${GR}x${RS}" || m=' '
         lbl=${STACK_LABEL[$k]}; has_vers "$k" && lbl+=" · $(ver_summary "$k")"
+        key_size "$k"; if (( KS_HAVE )); then sz=$(_t menu.sz_installed); else sz=$(sz_text); fi
+        [[ -n $sz ]] && lbl="$(_pad "$lbl" $((colw - 13 - ${#sz}))) · $sz"   # размер всегда виден: обрезается название
         line+="$(printf '  %2d) [%s] ' $((n + 1)) "$m")$(_pad "$lbl" $((colw - 10)))"
       done
       echo "$line"
     done
-    echo; hr
+    echo; sp_print; hr
     hint "$(_t menu.number_toggle_several_separated_3)"
     [[ -n $hv ]] && hint "$(_t menu.vn_choose_versions_python)"
     read -r -p "${B}>${RS} $(_t menu.choice): " line; line=${line//,/ }
@@ -240,9 +309,16 @@ group_screen() { # $1 номер группы: раскрытый список
   done
 }
 
+sp_print() { # итоги выбора и свободное место — обычным текстом (без TUI)
+  local l c; tools_space_lines || true
+  for l in "${SP_LINES[@]}"; do
+    case ${l:0:1} in R) c=$C_R ;; G) c=$C_G ;; D) c=$D ;; *) c="" ;; esac
+    printf '  %s%s%s\n' "$c" "${l:1}" "$RS"
+  done
+}
 choose_env() { # шаг «Инструменты»
   local g line n mark total=${#STACK_KEYS[@]} msg=""
-  build_groups
+  build_groups; tools_space_init
   [[ -z ${SEL[docker]:-} ]] && set_all 1     # по умолчанию отмечено всё (Full package)
   while :; do
     header 3 "$(_t menu.tool_set)"
@@ -251,9 +327,9 @@ choose_env() { # шаг «Инструменты»
     printf '  %s 0) [%s] Full package%s — %s  %s(%s %d/%d)%s\n\n' "$B" "$mark" "$RS" "$(_t menu.all_groups)" "$D" "$(_t menu.selected)" "$(selected_count)" "$total" "$RS"
     for g in "${!GROUP_NAMES[@]}"; do
       group_count "$g"; mark=$(group_mark "$g")
-      printf '  %2d) [%s] %s %s(%d/%d)%s\n' $((g + 1)) "$mark" "$(_pad "${GROUP_NAMES[g]}" 26)" "$D" "$GN" "$GT" "$RS"
+      printf '  %2d) [%s] %s %s(%d/%d)%s  %s%s%s\n' $((g + 1)) "$mark" "$(_pad "${GROUP_NAMES[g]}" 26)" "$D" "$GN" "$GT" "$RS" "$D" "$(group_size "$g")" "$RS"
     done
-    echo; hr
+    echo; sp_print; hr
     hint "$(_t menu.n_open_group_tn)"
     [[ -n $msg ]] && { warn "$msg"; msg=""; }
     read -r -p "${B}>${RS} $(_t menu.choice): " line; line=${line//,/ }
@@ -356,25 +432,49 @@ tools_rows() {
   TUI_N=${#TROWS[@]}
   return 0
 }
+# Итого по всем отмеченным: «~12.3 ГБ» для строки «Full package» (TT_TEXT); код 1, если считать нечего
+tools_total_text() {
+  local k mb=0 est=0
+  for k in "${STACK_KEYS[@]}"; do
+    [[ ${SEL[$k]:-0} -eq 1 ]] || continue; key_size "$k"; (( KS_HAVE )) && continue
+    mb=$(( mb + KS_MB )); (( KS_EST )) && est=1
+  done
+  (( mb > 0 )) || return 1
+  TT_TEXT="$( (( est )) && echo "~")$(_mb "$mb")"
+}
 _tools_row() {
-  local r=${TROWS[$1]} g k v
+  local r=${TROWS[$1]} g k v sz
   R_MC=$T_G
   case $r in
     base) R_MARK="[x]"; R_MC=$T_DM; R_OFF=1
           R_TEXT="$(_t menu.base_group_git_jq)"; R_NOTE="$(_t menu.enabled_by_default)" ;;
     full) if all_selected; then R_MARK="[x]"; else R_MARK="[ ]"; fi
-          R_TEXT="Full package — $(_t menu.all_groups)"; R_NOTE="$(_t menu.selected) $(selected_count)/${#STACK_KEYS[@]}" ;;
+          R_TEXT="Full package — $(_t menu.all_groups)"; R_NOTE="$(_t menu.selected) $(selected_count)/${#STACK_KEYS[@]}"
+          tools_total_text && R_NOTE+=" · $TT_TEXT" ;;
     g:*)  g=${r#g:}; group_count "$g"; R_MARK="[$(group_mark "$g")]"
-          if (( ${EXP[$g]:-0} )); then R_TEXT="v ${GROUP_NAMES[g]}"; else R_TEXT="> ${GROUP_NAMES[g]}"; fi; R_NOTE="$GN/$GT" ;;
+          if (( ${EXP[$g]:-0} )); then R_TEXT="v ${GROUP_NAMES[g]}"; else R_TEXT="> ${GROUP_NAMES[g]}"; fi; R_NOTE="$GN/$GT"
+          sz=$(group_size "$g"); [[ -n $sz ]] && R_NOTE+=" · $sz" ;;
     k:*)  k=${r##*:}; if [[ ${SEL[$k]:-0} -ne 1 ]]; then R_MARK="    [ ]"; elif ver_partial "$k"; then R_MARK="    [+]"; else R_MARK="    [x]"; fi; R_TEXT=${STACK_LABEL[$k]}
-          if has_vers "$k"; then if (( ${EXPK[$k]:-0} )); then R_TEXT="v $R_TEXT"; else R_TEXT="> $R_TEXT"; fi; R_NOTE=$(ver_summary "$k"); fi ;;
+          if has_vers "$k"; then if (( ${EXPK[$k]:-0} )); then R_TEXT="v $R_TEXT"; else R_TEXT="> $R_TEXT"; fi; R_TEXT+=" · $(ver_summary "$k")"; fi
+          key_size "$k"; if (( KS_HAVE )); then R_NOTE=$(_t menu.sz_installed); else R_NOTE=$(sz_text); fi ;;
     v:*)  k=${r#v:*:}; v=${k#*:}; k=${k%%:*}
           if ver_on "$k" "$v"; then R_MARK="        [x]"; else R_MARK="        [ ]"; fi; R_TEXT="${VER_NAME[$k]} $v"
-          [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && R_NOTE="* $(_t menu.default)" ;;
+          [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && R_NOTE="* $(_t menu.default)"
+          KS_MB=${SZ_PERV[$k]:-0}; KS_EST=1; KS_DL=${SZ_DL[$k|$v]:-}; sz=$(sz_text); [[ -n $sz ]] && R_NOTE="${R_NOTE:+$R_NOTE · }$sz" ;;
   esac
   return 0
 }
 _tools_find() { local i; for i in "${!TROWS[@]}"; do [[ ${TROWS[i]} == "$1" ]] && { CUR=$i; return 0; }; done; return 0; }
+# Строки над списком: подсказка + итоги выбора (выбрано, свободно / нужно на каждом разделе). Пересчитываются после каждой клавиши.
+tools_info() {
+  local l c
+  TUI_INFO=(); tui_info_add "$(_t menu.select_groups_or_single)" "$T_DM"
+  tools_space_lines || true
+  for l in "${SP_LINES[@]}"; do
+    case ${l:0:1} in R) c=$T_R ;; G) c=$T_G ;; D) c=$T_DM ;; *) c="" ;; esac
+    tui_info_add "${l:1}" "$c"
+  done
+}
 _tools_key() {
   local r=${TROWS[CUR]} g k v
   case $KEY in
@@ -403,6 +503,7 @@ _tools_key() {
              for g in "${!GROUP_NAMES[@]}"; do EXP[$g]=0; done; EXPK=(); tools_rows; _tools_find "$r" ;;
       esac ;;
   esac
+  tools_info
   return 0
 }
 # Шаг «Инструменты»: в TUI — дерево с чекбоксами, иначе прежний экран с номерами групп. Код 1 — назад.
@@ -411,10 +512,11 @@ step_tools() {
   [[ -z ${SEL[docker]:-} ]] && set_all 1     # по умолчанию отмечено всё (Full package)
   if (( TUI )); then
     TUI_STEP=3; TUI_TITLE="$(_t menu.tool_set)"; TUI_INFO=()
-    tui_info_add "$(_t menu.select_groups_or_single)" "$T_DM"
+    tools_space_init; tools_info
     TUI_FOOT="$(_t menu.space_toggle_expand_d)"
     tools_rows
     while :; do
+      tools_info; TUI_FOOT="$(_t menu.space_toggle_expand_d)"
       if ! tui_list _tools_row "$TUI_N" _tools_key 1; then TUI_FOOT=""; TUI_INFO=(); return 1; fi
       TUI_FOOT=""; TUI_INFO=()
       step_scope && break

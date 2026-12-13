@@ -1154,19 +1154,34 @@ function Add-ScopedPath([string[]]$Dirs, [switch]$First, [string]$DropPattern = 
 # ---------- место на диске ----------
 $script:SpaceNeed = [ordered]@{}
 $script:ReservePct = if ($env:RS_RESERVE_PCT) { [int]$env:RS_RESERVE_PCT } else { 5 }   # на каждом диске всегда остаётся 5% объёма
-# Размер компонента из data\catalog\packages.tsv (МБ): Get-SizeOf Ключ [ЧислоВерсий]
-function Get-SizeOf([string]$Key, [int]$Versions = 0) {
-    if (-not (Test-Path -LiteralPath $script:SizesFile)) { return 0 }
-    foreach ($l in Get-Content -LiteralPath $script:SizesFile -Encoding UTF8) {
-        if ($l.StartsWith('#')) { continue }
-        $p = $l -split "`t"
-        if ($p.Count -ge 5 -and $p[0] -eq $Key.ToLowerInvariant()) { $b = if ($p[2] -eq '-') { 0 } else { [int]$p[2] }; return $b + $Versions * [int]$p[3] }
+# Размеры: оценки из data\catalog\packages.tsv и индекс sizes.tsv (его заполняет tools/refresh-sizes.sh без скачивания пакетов).
+# Таблицы читаются один раз: SizeTab — ключ → Base/Perv/Where/Check (оценка, МБ), SizeMeas — ключ → установка по индексу (МБ), SizeDl — «ключ|версия» → загрузка (МБ).
+$script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}
+function Initialize-SizeTable {
+    if ($null -ne $script:SizeTab) { return }
+    $script:SizeTab = @{}
+    foreach ($p in (Get-CatalogRows -Name 'packages.tsv')) {
+        if ($p.Count -lt 5) { continue }
+        $b = if ($p[2] -eq '-') { 0 } else { [int]$p[2] }
+        $script:SizeTab[$p[0].ToLowerInvariant()] = @{ Base = $b; Perv = [int]$p[3]; Where = $p[4]; Check = $(if ($p.Count -ge 6) { $p[5] } else { '-' }) }
     }
-    return 0
+    foreach ($p in (Get-CatalogRows -Name 'sizes.tsv')) {
+        if ($p.Count -lt 7 -or $p[2] -ne 'windows') { continue }
+        $k = $p[0].ToLowerInvariant()
+        if ($p[4] -match '^\d+$') { $script:SizeDl["$k|$($p[1])"] = [int]$p[4] }
+        if ($p[5] -match '^\d+$' -and $p[1] -eq '-') { $script:SizeMeas[$k] = [int]$p[5] }
+    }
+}
+# Размер компонента (МБ): Get-SizeOf Ключ [ЧислоВерсий] = база + ЧислоВерсий × размер версии; база — из индекса, иначе оценка из packages.tsv
+function Get-SizeOf([string]$Key, [int]$Versions = 0) {
+    Initialize-SizeTable; $k = $Key.ToLowerInvariant()
+    if (-not $script:SizeTab.ContainsKey($k)) { return 0 }
+    $t = $script:SizeTab[$k]; $b = $t.Base; if ($script:SizeMeas.ContainsKey($k)) { $b = $script:SizeMeas[$k] }
+    return $b + $Versions * $t.Perv
 }
 function Get-SizeWhere([string]$Key) {
-    if (-not (Test-Path -LiteralPath $script:SizesFile)) { return 'sys' }
-    foreach ($l in Get-Content -LiteralPath $script:SizesFile -Encoding UTF8) { $p = $l -split "`t"; if ($p.Count -ge 5 -and $p[0] -eq $Key.ToLowerInvariant()) { return $p[4] } }
+    Initialize-SizeTable; $k = $Key.ToLowerInvariant()
+    if ($script:SizeTab.ContainsKey($k)) { return $script:SizeTab[$k].Where }
     return 'sys'
 }
 function Add-SpaceNeed([string]$Path, [int]$MB) {
