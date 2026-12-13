@@ -189,7 +189,7 @@
 
 ## Сверх hosted-образов
 
-Флаги, которых нет в hosted-образах: Terraform (`--terraform`), NSIS и appimagetool (`--installers`), Docker-режим раннера, GCC 12–14 и uv/Python 3.8–3.14 (`--gccs`, `--pythons`), инструменты безопасности (`--security`: trivy, grype, syft, cosign, hadolint, gitleaks), Kubernetes (`--k8stools`: k9s, argocd, flux, skaffold), IaC (`--iactools`: tflint, terragrunt, terraform-docs, checkov), `--golangci`, `--buildcache` (ccache, sccache), `--webtools` (pnpm, Deno, Bun), `--zig`, `--lua`, `--erlang` (+ Elixir), `--clojure`, `--ocaml`, `--flutter` (Flutter/Dart), `--playwright`, `--redis`, `--mongodb`, `--rabbitmq` (службы отключены), `--docs` (pandoc, graphviz, doxygen, protobuf, sphinx), `--latex`.
+Флаги, которых нет в hosted-образах: Terraform (`--terraform`), NSIS и appimagetool (`--installers`), Docker-режим раннера, GCC 12–14 и uv/Python 3.8–3.14 (`--gccs`, `--pythons`), инструменты безопасности (`--security`: trivy, grype, syft, cosign, hadolint, gitleaks), Kubernetes (`--k8stools`: k9s, argocd, flux, skaffold), IaC (`--iactools`: tflint, terragrunt, terraform-docs, checkov), `--golangci`, `--buildcache` (ccache, sccache), `--webtools` (pnpm, Deno, Bun), `--zig`, `--lua`, `--erlang` (+ Elixir), `--clojure`, `--ocaml`, `--flutter` (Flutter/Dart), `--playwright`, `--redis`, `--mongodb`, `--rabbitmq` (службы отключены; Windows: `-Redis`, `-Rabbitmq` через Chocolatey, MongoDB — в `-Databases`), `--docs` (pandoc, graphviz, doxygen, protobuf, sphinx), `--latex`.
 
 ## Что не устанавливается автоматически
 

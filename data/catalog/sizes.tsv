@@ -205,6 +205,8 @@ playwright	-	windows	-	-	1536000	2026-12-13
 redis	-	linux	-	-	30720	2026-12-13
 mongodb	-	linux	-	-	614400	2026-12-13
 rabbitmq	-	linux	-	-	204800	2026-12-13
+redis	-	windows	-	-	20480	2026-12-13
+rabbitmq	-	windows	-	-	358400	2026-12-13
 docs	-	linux	-	-	716800	2026-12-13
 docs	-	windows	-	-	512000	2026-12-13
 latex	-	linux	-	-	2560000	2026-12-13

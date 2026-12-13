@@ -76,7 +76,7 @@ for k in "${STACK_KEYS[@]}"; do
 done
 declare -A STACK_LABEL=() STACK_GROUP=()
 cat_load_stacks windows
-chk 'Windows: число пунктов' "${#STACK_KEYS[@]}" 83
+chk 'Windows: число пунктов' "${#STACK_KEYS[@]}" 85
 chk 'Windows: первый и последний пункт' "${STACK_KEYS[0]} ${STACK_KEYS[-1]}" 'Node Wsl'
 chk 'Windows: подпись и группа BuildTools' "${STACK_LABEL[BuildTools]} / ${STACK_GROUP[BuildTools]}" 'Visual Studio Build Tools (MSVC) / build'
 for k in "${STACK_KEYS[@]}"; do
