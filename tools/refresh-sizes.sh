@@ -96,5 +96,5 @@ if (( dry )); then rm -f "$tmp"; else mv "$tmp" "$OUT"; fi
 # ключи каталога, для которых в индексе нет ни одной строки с размером (меню берёт для них оценку из packages.tsv)
 nodata=$(awk -F'\t' 'FNR == NR { if (!/^#/ && NF && ($5 != "-" || $6 != "-")) have[$1] = 1; next } /^#/ || !NF || $1 ~ /^runner-/ { next } !($1 in have) { printf "%s ", $1 }' "$([[ $dry == 1 ]] && echo /dev/null || echo "$OUT")" "$CAT/packages.tsv")
 printf 'нет в индексе (оценка из packages.tsv): %s\n' "$nodata" >&2
-printf 'updated=%d kept=%d total=%d\n' "$n_upd" "$n_kept" "$n_all"
+printf 'updated=%d kept=%d total=%d missing=%d\n' "$n_upd" "$n_kept" "$n_all" "$(wc -w <<<"$nodata")"
 exit 0

@@ -87,4 +87,8 @@ foreach ($l in [IO.File]::ReadAllLines($src)) {
 }
 $all_lines = @($head) + @($rows)
 [IO.File]::WriteAllText($out, (($all_lines -join "`n") + "`n"), (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false))
-Write-Output -InputObject "updated=$upd kept=$kept total=$all"
+$have = @{}; foreach ($r in $rows) { $c = $r -split "`t"; if ($c.Count -ge 6 -and ($c[4] -ne '-' -or $c[5] -ne '-')) { $have[$c[0]] = $true } }
+$pk = Join-Path -Path (Split-Path -Path $src -Parent) -ChildPath 'packages.tsv'
+$miss = 0
+if (Test-Path -LiteralPath $pk) { foreach ($l in [IO.File]::ReadAllLines($pk)) { if (-not $l.Trim() -or $l.StartsWith('#') -or $l.StartsWith('runner-')) { continue }; if (-not $have[($l -split "`t")[0]]) { $miss++ } } }
+Write-Output -InputObject "updated=$upd kept=$kept total=$all missing=$miss"
