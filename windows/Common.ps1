@@ -1168,8 +1168,8 @@ function Initialize-SizeTable {
     foreach ($p in (Get-CatalogRows -Name 'sizes.tsv')) {
         if ($p.Count -lt 7 -or $p[2] -ne 'windows') { continue }
         $k = $p[0].ToLowerInvariant()
-        if ($p[4] -match '^\d+$') { $script:SizeDl["$k|$($p[1])"] = [int]$p[4] }
-        if ($p[5] -match '^\d+$' -and $p[1] -eq '-') { $script:SizeMeas[$k] = [int]$p[5] }
+        if ($p[4] -match '^\d+$') { $script:SizeDl["$k|$($p[1])"] = [int][Math]::Ceiling([long]$p[4] / 1024) }
+        if ($p[5] -match '^\d+$' -and $p[1] -eq '-') { $script:SizeMeas[$k] = [int][Math]::Ceiling([long]$p[5] / 1024) }
     }
 }
 # Размер компонента (МБ): Get-SizeOf Ключ [ЧислоВерсий] = база + ЧислоВерсий × размер версии; база — из индекса, иначе оценка из packages.tsv

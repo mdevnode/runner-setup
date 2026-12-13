@@ -61,7 +61,7 @@ function Get-SizeFor([string]$Source, [string]$Os, [string]$Ref) {
         default { return $null }   # apt и неизвестные — не заполняются
     }
 }
-function ConvertTo-Mb($Bytes) { if (-not $Bytes -or $Bytes -le 0) { return '-' }; return [string][long][Math]::Ceiling($Bytes / 1MB) }
+function ConvertTo-Mb($Bytes) { if (-not $Bytes -or $Bytes -le 0) { return '-' }; return [string][long][Math]::Ceiling($Bytes / 1KB) }
 if (-not (Test-Path -LiteralPath $src)) { Write-Output -InputObject 'error=nosources'; exit 2 }
 $old = @{}
 if (Test-Path -LiteralPath $out) {

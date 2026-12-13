@@ -29,7 +29,7 @@ while (( $# )); do case $1 in --only) only=$2; shift 2 ;; --dry-run) dry=1; shif
 command -v curl >/dev/null && command -v jq >/dev/null || { echo "нужны curl и jq" >&2; exit 2; }
 CURL=(curl -fsSL --max-time 40 --retry 2)
 today=$(date -u +%F)
-mb() { awk -v b="${1:-0}" 'BEGIN { if (b <= 0) { print "-"; exit } m = b / 1048576; printf "%d\n", (m == int(m)) ? m : int(m) + 1 }'; }   # байты → МБ вверх
+mb() { awk -v b="${1:-0}" 'BEGIN { if (b <= 0) { print "-"; exit } m = b / 1024; printf "%d\n", (m == int(m)) ? m : int(m) + 1 }'; }   # байты → КБ вверх
 head_size() { # ссылка → байты (Content-Length последнего ответа после переадресаций), пусто при ошибке
   curl -sIL --max-time 40 --retry 2 "$1" 2>/dev/null | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } /^HTTP/ { if ($2 != 200 && $2 !~ /^3/) n = "" } END { print n }'
 }
@@ -65,12 +65,12 @@ old_row() { [[ -f $OUT ]] && awk -F'\t' -v k="$1" -v v="$2" -v o="$3" '/^[[:spac
 if (( ! dry )); then touch "$OUT" 2>/dev/null && [[ -w $OUT ]] || { echo "error=nowrite"; exit 3; }; fi
 tmp=$(mktemp); miss=(); n_upd=0; n_kept=0; n_all=0
 {
-  printf '# Индекс размеров пакетов (МБ, вверх) без скачивания: собирает tools/refresh-sizes.sh по data/catalog/size-sources.tsv. Менять руками не нужно.\n'
-  printf '# Package size index (MB, rounded up), collected without downloading: tools/refresh-sizes.sh.\n'
+  printf '# Индекс размеров пакетов (КБ, вверх) без скачивания: собирает tools/refresh-sizes.sh по data/catalog/size-sources.tsv. Менять руками не нужно.\n'
+  printf '# Package size index (KB, rounded up), collected without downloading: tools/refresh-sizes.sh.\n'
   printf '# Поля через табуляцию; «-» — нет данных (размер получить не удалось — тогда меню берёт оценку из packages.tsv и помечает её «~»).\n'
   printf '# key      пакет (как в packages.tsv)\n# version  версия, для которой взят размер (последняя на дату проверки), «-» — без версии\n# os       linux | windows\n'
-  printf '# source   откуда размер (см. шапку tools/refresh-sizes.sh)\n# dl_mb    размер загрузки (архив/пакет), МБ\n# inst_mb  размер на диске после установки, МБ (есть не у всех источников)\n# date     дата проверки (UTC)\n'
-  printf '# key\tversion\tos\tsource\tdl_mb\tinst_mb\tdate\n'
+  printf '# source   откуда размер (см. шапку tools/refresh-sizes.sh)\n# dl_kb    размер загрузки (архив/пакет), КБ\n# inst_kb  размер на диске после установки, КБ (есть не у всех источников)\n# date     дата проверки (UTC)\n'
+  printf '# key\tversion\tos\tsource\tdl_kb\tinst_kb\tdate\n'
 } > "$tmp"
 while IFS=$'\t' read -r key ver os source ref; do
   n_all=$((n_all + 1))
