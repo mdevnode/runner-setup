@@ -334,10 +334,40 @@ sp_print() { # итоги выбора и свободное место — об
     printf '  %s%s%s\n' "$c" "${l:1}" "$RS"
   done
 }
+# ── выбор инструментов хранится в отдельном файле и подхватывается при следующем запуске меню ──
+# Строки: «sel.КЛЮЧ=1|0», «ver.КЛЮЧ=версии через пробел», «def.КЛЮЧ=версия по умолчанию», «cache=1|0». Неизвестные ключи и версии пропускаются.
+SEL_FILE=${RS_SELECTION_FILE:-$(user_home "${SUDO_USER:-root}")/.config/runner-setup/tools-selection.conf}
+sel_load() {
+  local l k v o ok n
+  [[ -f $SEL_FILE ]] || return 0
+  while IFS= read -r l; do
+    [[ -z $l || $l == \#* || $l != *=* ]] && continue
+    k=${l%%=*}; v=${l#*=}
+    case $k in
+      cache) [[ $v == [01] ]] && CACHE_ON=$v ;;
+      sel.*) k=${k#sel.}; [[ -n ${SEL[$k]+x} && $v == [01] ]] && SEL[$k]=$v ;;
+      ver.*) k=${k#ver.}; has_vers "$k" || continue
+             n=""; for o in ${VER_OPTS[$k]}; do [[ " $v " == *" $o "* ]] && n+="$o "; done; VER_SEL[$k]=${n% } ;;
+      def.*) k=${k#def.}; has_vers "$k" && [[ " ${VER_OPTS[$k]} " == *" $v "* ]] && VER_DEF[$k]=$v ;;
+    esac
+  done < "$SEL_FILE"
+  return 0
+}
+sel_save() {
+  local k d; d=$(dirname "$SEL_FILE"); mkdir -p "$d" 2>/dev/null || return 0
+  { printf '# runner-setup: выбор инструментов в меню (читается при следующем запуске)\ncache=%s\n' "$CACHE_ON"
+    for k in "${STACK_KEYS[@]}"; do
+      printf 'sel.%s=%s\n' "$k" "${SEL[$k]:-0}"
+      if has_vers "$k"; then printf 'ver.%s=%s\n' "$k" "${VER_SEL[$k]}"; [[ -n ${VER_DEF[$k]:-} ]] && printf 'def.%s=%s\n' "$k" "${VER_DEF[$k]}"; fi
+    done; } > "$SEL_FILE.tmp" 2>/dev/null && mv -f "$SEL_FILE.tmp" "$SEL_FILE" 2>/dev/null || return 0
+  [[ -n ${SUDO_USER:-} ]] && chown "$SUDO_USER" "$d" "$SEL_FILE" 2>/dev/null
+  return 0
+}
+sel_init() { [[ -z ${SEL[docker]:-} ]] && { set_all 1; sel_load; }; return 0; }   # по умолчанию отмечено всё (Full package), затем — сохранённый выбор
 choose_env() { # шаг «Инструменты»
   local g line n mark total=${#STACK_KEYS[@]} msg=""
   build_groups; tools_space_init
-  [[ -z ${SEL[docker]:-} ]] && set_all 1     # по умолчанию отмечено всё (Full package)
+  sel_init
   while :; do
     header 3 "$(_t menu.tool_set)"
     printf '  %s%s%s\n' "$B" "$(_t menu.sz_head_opts)" "$RS"
@@ -541,7 +571,7 @@ _tools_key() {
 # Шаг «Инструменты»: в TUI — дерево с чекбоксами, иначе прежний экран с номерами групп. Код 1 — назад.
 step_tools() {
   build_groups
-  [[ -z ${SEL[docker]:-} ]] && set_all 1     # по умолчанию отмечено всё (Full package)
+  sel_init
   if (( TUI )); then
     TUI_STEP=3; TUI_TITLE="$(_t menu.tool_set)"; TUI_INFO=()
     tools_space_init; tools_info
@@ -553,11 +583,11 @@ step_tools() {
       TUI_FOOT=""; TUI_INFO=()
       step_scope && break
     done
-    env_args
+    sel_save; env_args
     return 0
   fi
   while :; do choose_env || return 1; step_scope && break; done
-  env_args
+  sel_save; env_args
 }
 
 # ───────────────────────── шаги мастера ─────────────────────────
