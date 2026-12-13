@@ -171,6 +171,7 @@ tui_key() {
 #   Над списком — строки TUI_INFO. Результат: CUR; код возврата 0 (готово) или 1 (назад).
 tui_list() {
   local rowfn=$1 keyfn=$3 top=0 i bh rc ninfo line mark text tw pos
+  local -A rcache=()   # готовые строки: строки зависят только от состояния, которое меняют клавиши keyfn, поэтому кэш сбрасывается после каждого их вызова
   TUI_N=$2; CUR=${4:-0}
   tui_list_fix 1
   while :; do
@@ -181,8 +182,7 @@ tui_list() {
     (( top > 0 && TUI_N - top < bh )) && top=$(( TUI_N > bh ? TUI_N - bh : 0 ))
     BODY=("${TUI_INFO[@]}"); (( ninfo )) && BODY+=("")
     for (( i = top; i < TUI_N && i < top + bh; i++ )); do
-      R_MARK="" R_MC="" R_TEXT="" R_NOTE="" R_OFF=0 R_HEAD=0
-      $rowfn "$i"
+      _tui_row "$i"
       if (( R_HEAD )); then tui_fit "$R_TEXT" $(( TUI_IW - 2 )); BODY+=("  $T_B$T_C$FIT$T_0"); continue; fi
       mark=""; [[ -n $R_MARK ]] && mark="$R_MC$R_MARK$T_0 "
       tw=$(( TUI_IW - 2 - ${#R_MARK} - (${#R_MARK} ? 1 : 0) ))
@@ -199,22 +199,31 @@ tui_list() {
     pos=""; (( TUI_N > bh )) && pos=" · $(( CUR + 1 ))/$TUI_N"
     local f=$TUI_FOOT; TUI_FOOT="$f$pos"; TUI_CUR_ROW=0; tui_draw; TUI_FOOT=$f
     tui_key
+    # зажатая стрелка: накопившиеся в очереди нажатия обрабатываем без перерисовки, иначе консоль не успевает за повтором клавиши
+    while [[ $KEY == UP || $KEY == DOWN || $KEY == PGUP || $KEY == PGDN ]]; do
+      case $KEY in UP) tui_list_move -1 ;; DOWN) tui_list_move 1 ;; PGUP) tui_list_move $(( -bh + 1 )) ;; PGDN) tui_list_move $(( bh - 1 )) ;; esac
+      IFS= read -rs -t 0 || { KEY=NONE; break; }
+      tui_key
+    done
     case $KEY in
-      UP)   tui_list_move -1 ;;
-      DOWN) tui_list_move 1 ;;
-      PGUP) tui_list_move $(( -bh + 1 )) ;;
-      PGDN) tui_list_move $(( bh - 1 )) ;;
       HOME) CUR=0; tui_list_fix 1 ;;
       END)  CUR=$(( TUI_N - 1 )); tui_list_fix -1 ;;
       RESIZE|NONE|TIMEOUT) ;;
-      *) rc=0; $keyfn || rc=$?
+      *) rc=0; $keyfn || rc=$?; rcache=()
          (( rc == 1 )) && return 0
          (( rc == 2 )) && return 1 ;;
     esac
   done
 }
 # Курсор только на доступных строках
-tui_list_ok() { R_OFF=0 R_HEAD=0; $rowfn "$1"; (( ! R_OFF && ! R_HEAD )); }
+# Строка списка: из кэша tui_list, иначе вызов ROWFN (результат — R_MARK R_MC R_TEXT R_NOTE R_OFF R_HEAD)
+_tui_row() {
+  if [[ -n ${rcache[$1]+x} ]]; then IFS=$'\x1f' read -r R_MARK R_MC R_TEXT R_NOTE R_OFF R_HEAD <<<"${rcache[$1]}"; return 0; fi
+  R_MARK="" R_MC="" R_TEXT="" R_NOTE="" R_OFF=0 R_HEAD=0
+  $rowfn "$1"
+  rcache[$1]="$R_MARK"$'\x1f'"$R_MC"$'\x1f'"$R_TEXT"$'\x1f'"$R_NOTE"$'\x1f'"${R_OFF:-0}"$'\x1f'"${R_HEAD:-0}"
+}
+tui_list_ok() { _tui_row "$1"; (( ! R_OFF && ! R_HEAD )); }
 tui_list_fix() { # $1 — направление поиска доступной строки
   local d=$1 i=$CUR
   (( TUI_N == 0 )) && { CUR=0; return 0; }

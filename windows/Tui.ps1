@@ -257,7 +257,7 @@ function Invoke-TuiInterrupt {
 #   KeyFn    — читает $script:Key/$script:KCh/$script:Cur; возвращает 0 — продолжить, 1 — готово, 2 — назад.
 #   Над списком — строки $script:TuiInfo. Результат: $true (готово) или $false (назад); позиция — $script:Cur.
 function Show-TuiList([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [int]$Start = 0) {
-    $script:ListN = $N; $script:Cur = $Start; $script:RowFn = $RowFn
+    $script:ListN = $N; $script:Cur = $Start; $script:RowFn = $RowFn; $script:RowCache = @{}   # строки зависят только от состояния, которое меняют клавиши KeyFn: кэш сбрасывается после каждого их вызова
     Set-ListCursor 1
     $top = 0
     while ($true) {
@@ -268,7 +268,7 @@ function Show-TuiList([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [int]$S
         if ($top -gt 0 -and $script:ListN - $top -lt $bh) { $top = [Math]::Max(0, $script:ListN - $bh) }
         $script:Body.Clear(); foreach ($l in $script:TuiInfo) { $script:Body.Add($l) }; if ($ninfo) { $script:Body.Add('') }
         for ($i = $top; $i -lt $script:ListN -and $i -lt $top + $bh; $i++) {
-            $r = & $RowFn $i
+            $r = Get-ListRow $i
             if ($r.Head) { $script:Body.Add('  ' + (Cl 'C' (Get-Fit $r.Text ($script:IW - 2)))); continue }
             $mark = ''; if ($r.Mark) { $mc = 'G'; if ($r.MC) { $mc = $r.MC }; $mark = (Cl $mc $r.Mark) + ' ' }
             $tw = $script:IW - 2 - $r.Mark.Length - [int]([bool]$r.Mark)
@@ -284,23 +284,29 @@ function Show-TuiList([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [int]$S
         if ($script:ListN -gt $bh) { $script:TuiFoot = "$foot · $($script:Cur + 1)/$($script:ListN)" }
         $script:CurRow = -1; Show-TuiFrame; $script:TuiFoot = $foot
         Read-TuiKey
+        # зажатая стрелка: накопившиеся в очереди нажатия обрабатываем без перерисовки, иначе консоль не успевает за повтором клавиши
+        while ($script:Key -in 'UP', 'DOWN', 'PGUP', 'PGDN') {
+            switch ($script:Key) { 'UP' { Move-ListCursor -1 } 'DOWN' { Move-ListCursor 1 } 'PGUP' { Move-ListCursor (1 - $bh) } 'PGDN' { Move-ListCursor ($bh - 1) } }
+            if (-not [Console]::KeyAvailable) { $script:Key = 'NONE'; break }
+            Read-TuiKey
+        }
         switch ($script:Key) {
-            'UP' { Move-ListCursor -1 }
-            'DOWN' { Move-ListCursor 1 }
-            'PGUP' { Move-ListCursor (1 - $bh) }
-            'PGDN' { Move-ListCursor ($bh - 1) }
             'HOME' { $script:Cur = 0; Set-ListCursor 1 }
             'END' { $script:Cur = $script:ListN - 1; Set-ListCursor -1 }
             { $_ -in 'RESIZE', 'NONE', 'TIMEOUT' } { }
             default {
-                $rc = [int](& $KeyFn | Select-Object -Last 1)
+                $rc = [int](& $KeyFn | Select-Object -Last 1); $script:RowCache = @{}
                 if ($rc -eq 1) { return $true }
                 if ($rc -eq 2) { return $false }
             }
         }
     }
 }
-function Test-ListRow([int]$i) { $r = & $script:RowFn $i; return (-not $r.Off -and -not $r.Head) }
+function Get-ListRow([int]$i) {   # строка списка: из кэша Show-TuiList, иначе вызов RowFn
+    if (-not $script:RowCache.ContainsKey($i)) { $script:RowCache[$i] = & $script:RowFn $i }
+    return $script:RowCache[$i]
+}
+function Test-ListRow([int]$i) { $r = Get-ListRow $i; return (-not $r.Off -and -not $r.Head) }
 function Set-ListCursor([int]$Dir) {
     if ($script:ListN -le 0) { $script:Cur = 0; return }
     $i = [Math]::Min([Math]::Max($script:Cur, 0), $script:ListN - 1)
