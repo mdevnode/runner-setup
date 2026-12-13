@@ -22,7 +22,7 @@ $ss = @(Get-CatalogRows -Name 'size-sources.tsv')
 Test-Eq -Name 'size-sources.tsv: 5 столбцов, известные источники' -Got (@($ss | Where-Object -FilterScript { $_.Count -ne 5 -or $_[3] -notmatch '^(http|node|go|hashi|k8s|gradle|npm|pypi|apt)$' }).Count) -Want '0'
 Initialize-SizeTable
 $nodeDl = @($sz | Where-Object -FilterScript { $_[0] -eq 'node' -and $_[1] -eq '22' -and $_[2] -eq 'windows' })
-Test-Eq -Name 'SizeDl: загрузка node 22 (Windows) из индекса' -Got ([string]$script:SizeDl['node|22']) -Want ([string]$nodeDl[0][4])
+Test-Eq -Name 'SizeDl: загрузка node 22 (Windows) из индекса' -Got ([string]$script:SizeDl['node|22']) -Want ([string][Math]::Ceiling([long]$nodeDl[0][4] / 1024))
 Test-Eq -Name 'SizeMeas: у node нет установленного размера в индексе' -Got ([string]$script:SizeMeas.ContainsKey('node')) -Want 'False'
 Test-Eq -Name 'нет таблицы' -Got (@(Get-CatalogRows -Name 'nope.tsv').Count) -Want '0'
 Test-Eq -Name 'размер node' -Got (Get-SizeOf -Key 'node') -Want '200'

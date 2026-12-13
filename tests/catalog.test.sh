@@ -22,11 +22,11 @@ bad=$(cat_rows sizes.tsv | awk -F'\t' 'seen[$1 FS $2 FS $3]++ { print $1 " " $2;
 bad=$(cat_rows sizes.tsv | cut -f1 | sort -u | while read -r k; do [[ -n $(cat_get packages.tsv "$k" 1) ]] || echo "$k"; done | head -n1); chk 'sizes.tsv: ключи есть в packages.tsv' "$bad" ''
 bad=$(cat_rows size-sources.tsv | awk -F'\t' 'NF != 5 || $4 !~ /^(http|node|go|hashi|k8s|gradle|npm|pypi|apt)$/ { print $1; exit }'); chk 'size-sources.tsv: 5 столбцов, известные источники' "$bad" ''
 cat_load_sizes linux
-chk 'size_of: база из индекса (apt, ruby)' "$(size_of ruby)" "$(cat_rows sizes.tsv | awk -F'\t' '$1 == "ruby" && $3 == "linux" { print $6 }')"
+chk 'size_of: база из индекса (apt, ruby)' "$(size_of ruby)" "$(cat_rows sizes.tsv | awk -F'\t' '$1 == "ruby" && $3 == "linux" { print int(($6 + 1023) / 1024) }')"
 chk 'size_of: нет в индексе — оценка (node)' "$(size_of node)" 210
 chk 'size_est: ключ без индекса — оценка' "$(size_est node && echo est)" est
 chk 'size_est: ключ из индекса — не оценка' "$(size_est ruby && echo est || echo meas)" meas
-chk 'size_dl: сумма по версиям' "$(size_dl node 22 24)" "$(( $(cat_rows sizes.tsv | awk -F'\t' '$1 == "node" && $2 == 22 && $3 == "linux" { print $5 }') + $(cat_rows sizes.tsv | awk -F'\t' '$1 == "node" && $2 == 24 && $3 == "linux" { print $5 }') ))"
+chk 'size_dl: сумма по версиям' "$(size_dl node 22 24)" "$(( $(cat_rows sizes.tsv | awk -F'\t' '$1 == "node" && $2 == 22 && $3 == "linux" { print int(($5 + 1023) / 1024) }') + $(cat_rows sizes.tsv | awk -F'\t' '$1 == "node" && $2 == 24 && $3 == "linux" { print int(($5 + 1023) / 1024) }') ))"
 chk 'size_dl: версии нет в индексе — пусто' "$(size_dl node 22 19)" ''
 chk 'size_dl: ключа нет в индексе — пусто' "$(size_dl docker)" ''
 chk 'нет таблицы' "$(cat_rows nope.tsv; echo $?)" 1

@@ -78,8 +78,8 @@ cat_load_sizes() {
         printf "SZ_BASE[%s]=%d SZ_PERV[%s]=%d SZ_WHERE[%s]=%s SZ_CHECK[%s]=%s\n", k, b, k, a[4], k, a[5], k, (a[6] == "" ? "-" : a[6]) }
       close(pk)
       while ((getline l < ix) > 0) { if (l ~ /^[[:space:]]*#/ || l == "") continue; split(l, a, "\t"); if (a[3] != os) continue; k = tolower(a[1])
-        if (a[5] ~ /^[0-9]+$/) printf "SZ_DL[%s|%s]=%d\n", k, a[2], a[5]
-        if (a[6] ~ /^[0-9]+$/ && a[2] == "-") printf "SZ_MEAS[%s]=%d\n", k, a[6] }
+        if (a[5] ~ /^[0-9]+$/) printf "SZ_DL[%s|%s]=%d\n", k, a[2], int((a[5] + 1023) / 1024)
+        if (a[6] ~ /^[0-9]+$/ && a[2] == "-") printf "SZ_MEAS[%s]=%d\n", k, int((a[6] + 1023) / 1024) }
     }' 2>/dev/null) || return 0
   eval "${out//$'\n'/;}"; SZ_LOADED=1
 }
