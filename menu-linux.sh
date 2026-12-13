@@ -211,7 +211,7 @@ group_toggle() { local k mark; mark=$(group_mark "$1"); for k in ${GROUP_KEYS[$1
 selected_count() { local k n=0; for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]} -eq 1 ]] && n=$((n + 1)); done; echo $n; }
 
 # ── размеры пунктов и место на диске (data/catalog/packages.tsv + sizes.tsv, см. linux/catalog.sh) ──
-# KS_MB — на диске; KS_DL — загрузка (пусто — в индексе нет); KS_EST=1 — установка оценена по packages.tsv (метка «~»);
+# KS_MB — на диске (в итоги идёт и оценка); KS_DL — загрузка (пусто — в индексе нет); KS_EST=1 — установка оценена по packages.tsv (метка «~»);
 # KS_HAVE=1 — инструмент уже стоит (столбец check): в сумму не входит, как в prepare-env.sh.
 declare -A SP_MOUNT=() SP_FREE=() SP_TOT=()
 tools_space_init() { # один раз на шаг: каталог размеров, куда что ставится и сколько там свободно (df не меняется, пока открыт выбор)
@@ -240,6 +240,8 @@ key_size() { # $1 ключ, $2 — число версий (по умолчан�
 sz_text() { # по KS_*: «загр. 61 МБ · ~1.1 ГБ» (~ — оценка по каталогу; загр. — загрузка по индексу)
   local o=""
   (( KS_MB > 0 )) || return 0
+  # проиндексированное (есть замер загрузки) без замера установки показывает только замер — без оценки и без «~»
+  [[ -n $KS_DL ]] && (( KS_EST )) && { printf '%s' "$(_t menu.sz_dl "$(_mb "$KS_DL")")"; return 0; }
   [[ -n $KS_DL ]] && o="$(_t menu.sz_dl "$(_mb "$KS_DL")") · "
   (( KS_EST )) && o+="~"; o+=$(_mb "$KS_MB"); printf '%s' "$o"
 }
