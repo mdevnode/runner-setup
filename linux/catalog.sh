@@ -65,12 +65,12 @@ cat_download() {
 
 # ── размеры: оценки packages.tsv + индекс sizes.tsv (его заполняет tools/refresh-sizes.sh без скачивания пакетов) ──
 RS_SIZE_IDX=${RS_SIZE_IDX:-$(dirname "${RS_SIZES:-$RS_CATALOG/packages.tsv}")/sizes.tsv}
-declare -A SZ_BASE=() SZ_PERV=() SZ_WHERE=() SZ_CHECK=() SZ_MEAS=() SZ_DL=()
+declare -A SZ_BASE=() SZ_PERV=() SZ_WHERE=() SZ_CHECK=() SZ_MEAS=() SZ_DL=() SZ_INSTV=()
 SZ_LOADED=0
 # cat_load_sizes [ОС]: SZ_WHERE/SZ_CHECK ключ → из packages.tsv; SZ_BASE/SZ_PERV ключ → оценка (строки sizes.tsv с источником «-», МБ), SZ_MEAS ключ → установка по индексу (МБ, если есть),
-# SZ_DL «ключ|версия» → загрузка по индексу (МБ; версия «-» — без версии). Один вызов awk, без циклов bash.
+# SZ_INSTV «ключ|версия» → установка версии по индексу, SZ_DL «ключ|версия» → загрузка по индексу (МБ; версия «-» — без версии). Один вызов awk, без циклов bash.
 cat_load_sizes() {
-  local os=${1:-linux} out; SZ_BASE=() SZ_PERV=() SZ_WHERE=() SZ_CHECK=() SZ_MEAS=() SZ_DL=()
+  local os=${1:-linux} out; SZ_BASE=() SZ_PERV=() SZ_WHERE=() SZ_CHECK=() SZ_MEAS=() SZ_DL=() SZ_INSTV=()
   out=$(awk -F'\t' -v os="$os" -v pk="${RS_SIZES:-$RS_CATALOG/packages.tsv}" -v ix="$RS_SIZE_IDX" '
     BEGIN {
       while ((getline l < pk) > 0) { if (l ~ /^[[:space:]]*#/ || l == "") continue; split(l, a, "\t"); k = tolower(a[1])
@@ -81,6 +81,7 @@ cat_load_sizes() {
           if (a[6] ~ /^[0-9]+$/) { if (a[2] == "-") printf "SZ_BASE[%s]=%d\n", k, int((a[6] + 1023) / 1024); else if (a[2] == "*") printf "SZ_PERV[%s]=%d\n", k, int((a[6] + 1023) / 1024) }
           continue }
         if (a[5] ~ /^[0-9]+$/) printf "SZ_DL[%s|%s]=%d\n", k, a[2], int((a[5] + 1023) / 1024)
+        if (a[6] ~ /^[0-9]+$/ && a[2] != "-") printf "SZ_INSTV[%s|%s]=%d\n", k, a[2], int((a[6] + 1023) / 1024)   # установка конкретной версии
         if (a[6] ~ /^[0-9]+$/ && a[2] == "-") printf "SZ_MEAS[%s]=%d\n", k, int((a[6] + 1023) / 1024) }
     }' 2>/dev/null) || return 0
   eval "${out//$'\n'/;}"; SZ_LOADED=1

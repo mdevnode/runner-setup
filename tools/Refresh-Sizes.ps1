@@ -78,8 +78,10 @@ foreach ($l in [IO.File]::ReadAllLines($src)) {
     $r = $null
     if (-not $Only -or $key -eq $Only) { try { $r = Get-SizeFor $source $os $ref } catch { $r = $null } }
     if ($r -and ($r.Dl -or $r.Inst)) {
-        $v = $ver; if ($v -eq '-' -and $r.Ver) { $v = $r.Ver }
-        $rows.Add("$key`t$v`t$os`t$source`t$(ConvertTo-Mb $r.Dl)`t$(ConvertTo-Mb $r.Inst)`t$today"); $upd++
+        $v = $ver
+        $ins = ConvertTo-Mb $r.Inst
+        if ($ins -eq '-' -and $oldRow) { $oc = $oldRow -split "`t"; if ($oc.Count -ge 6 -and $oc[5] -match '^\d+$') { $ins = $oc[5] } }   # распакованный размер считает refresh-sizes.sh (нужен python3) — здесь прежний не затираем
+        $rows.Add("$key`t$v`t$os`t$source`t$(ConvertTo-Mb $r.Dl)`t$ins`t$today"); $upd++
     } else {
         $kept++
         if ($oldRow) { $rows.Add($oldRow) } else { $rows.Add("$key`t$ver`t$os`t$source`t-`t-`t$today") }

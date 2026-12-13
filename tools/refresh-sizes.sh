@@ -34,18 +34,20 @@ head_size() { # ссылка → байты (Content-Length последнего
   curl -sIL --max-time 40 --retry 2 "$1" 2>/dev/null | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } /^HTTP/ { if ($2 != 200 && $2 !~ /^3/) n = "" } END { print n }'
 }
 # Каждый sz_ИСТОЧНИК печатает одну строку «загрузка_байт|на_диске_байт|версия» (пустое поле — нет данных); код 1 — источник не ответил.
+# arc_inst zip|xz ССЫЛКА → размер распакованного (байты) по каталогу архива, без скачивания (tools/archive-size.py, нужен python3); пусто — нет данных
+arc_inst() { command -v python3 >/dev/null 2>&1 && python3 "$HERE/tools/archive-size.py" "$1" "$2" 2>/dev/null; return 0; }
 out3() { printf '%s|%s|%s\n' "${1:-}" "${2:-}" "${3:-}"; }
-sz_http()   { local u t=0 b; for u in $1; do b=$(head_size "$u"); [[ -n $b ]] || return 1; t=$((t + b)); done; out3 "$t"; }   # несколько ссылок — сумма
+sz_http()   { local u t=0 b; for u in $1; do b=$(head_size "$u"); [[ -n $b ]] || return 1; t=$((t + b)); done; out3 "$t" "$([[ $# -eq 1 && $1 == *.zip ]] && arc_inst zip "$1")"; }   # несколько ссылок — сумма; у одного .zip — ещё и распакованный размер
 sz_node()   { local v b f="linux-x64.tar.xz"; [[ $OSN == windows ]] && f="win-x64.zip"
               v=$("${CURL[@]}" https://nodejs.org/dist/index.json | jq -r --arg m "v$1." '[.[] | select(.version | startswith($m))][0].version') || return 1
-              [[ -n $v && $v != null ]] || return 1; b=$(head_size "https://nodejs.org/dist/$v/node-$v-$f"); [[ -n $b ]] && out3 "$b" "" "${v#v}"; }
+              [[ -n $v && $v != null ]] || return 1; b=$(head_size "https://nodejs.org/dist/$v/node-$v-$f"); [[ -n $b ]] && out3 "$b" "$(arc_inst "${f##*.}" "https://nodejs.org/dist/$v/node-$v-$f")" "${v#v}"; }
 sz_go()     { local v b t=linux-amd64; [[ $OSN == windows ]] && t=windows-amd64
               v=$("${CURL[@]}" https://proxy.golang.org/golang.org/toolchain/@v/list | grep -E "^v0\.0\.1-go$1(\.[0-9]+)?\.$t$" | sed -E "s/^v0\.0\.1-go//; s/\.$t\$//" | sort -V | tail -n1) || return 1
-              [[ -n $v ]] || return 1; b=$(head_size "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go$v.$t.zip"); [[ -n $b ]] && out3 "$b" "" "$v"; }
+              [[ -n $v ]] || return 1; b=$(head_size "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go$v.$t.zip"); [[ -n $b ]] && out3 "$b" "$(arc_inst zip "https://proxy.golang.org/golang.org/toolchain/@v/v0.0.1-go$v.$t.zip")" "$v"; }
 sz_hashi()  { local v b; v=$("${CURL[@]}" "https://releases.hashicorp.com/$1/index.json" | jq -r '.versions | keys[] | select(test("^[0-9.]+$"))' | sort -V | tail -n1) || return 1
-              [[ -n $v ]] || return 1; b=$(head_size "https://releases.hashicorp.com/$1/$v/${1}_${v}_${OSN}_amd64.zip"); [[ -n $b ]] && out3 "$b" "" "$v"; }
+              [[ -n $v ]] || return 1; b=$(head_size "https://releases.hashicorp.com/$1/$v/${1}_${v}_${OSN}_amd64.zip"); [[ -n $b ]] && out3 "$b" "$(arc_inst zip "https://releases.hashicorp.com/$1/$v/${1}_${v}_${OSN}_amd64.zip")" "$v"; }
 sz_k8s()    { local v b; v=$("${CURL[@]}" https://dl.k8s.io/release/stable.txt) || return 1; b=$(head_size "https://dl.k8s.io/release/$v/bin/linux/amd64/$1"); [[ -n $b ]] && out3 "$b" "" "${v#v}"; }
-sz_gradle() { local v b; v=$("${CURL[@]}" https://services.gradle.org/versions/current | jq -r .version) || return 1; b=$(head_size "https://services.gradle.org/distributions/gradle-$v-bin.zip"); [[ -n $b ]] && out3 "$b" "" "$v"; }
+sz_gradle() { local v b; v=$("${CURL[@]}" https://services.gradle.org/versions/current | jq -r .version) || return 1; b=$(head_size "https://services.gradle.org/distributions/gradle-$v-bin.zip"); [[ -n $b ]] && out3 "$b" "$(arc_inst zip "https://services.gradle.org/distributions/gradle-$v-bin.zip")" "$v"; }
 sz_npm()    { local j; j=$("${CURL[@]}" "https://registry.npmjs.org/$1/latest") || return 1
               out3 "$(head_size "$(jq -r .dist.tarball <<<"$j")")" "$(jq -r '.dist.unpackedSize // empty' <<<"$j")" "$(jq -r .version <<<"$j")"; }
 sz_pypi()   { local j; j=$("${CURL[@]}" "https://pypi.org/pypi/$1/json") || return 1
@@ -69,7 +71,7 @@ tmp=$(mktemp); miss=(); n_upd=0; n_kept=0; n_all=0
   printf '# Package size index (KB, rounded up), collected without downloading: tools/refresh-sizes.sh.\n'
   printf '# Поля через табуляцию. Источник «-» — оценка (не замер): меню помечает её «~». Строки-оценки скрипт не трогает и дописывает в конец; замер заменяет оценку.\n# Оценка: version «-» — база (на ОС), «*» — за каждую версию из списка (--python 3.9,3.12 …), размер — в inst_kb. Замер: «-» в поле — нет данных.\n'
   printf '# key      пакет (как в packages.tsv; там же где ставится и команда проверки)\n# version  версия, для которой взят размер (последняя на дату проверки), «-» — без версии\n# os       linux | windows\n'
-  printf '# source   откуда размер (см. шапку tools/refresh-sizes.sh)\n# dl_kb    размер загрузки (архив/пакет), КБ\n# inst_kb  размер на диске после установки, КБ (есть не у всех источников)\n# date     дата проверки (UTC)\n'
+  printf '# source   откуда размер (см. шапку tools/refresh-sizes.sh)\n# dl_kb    размер загрузки (архив/пакет), КБ\n# inst_kb  размер на диске после установки, КБ (apt; zip/xz-архивы — по каталогу архива, tools/archive-size.py)\n# date     дата проверки (UTC)\n'
   printf '# key\tversion\tos\tsource\tdl_kb\tinst_kb\tdate\n'
 } > "$tmp"
 while IFS=$'\t' read -r key ver os source ref; do
@@ -81,7 +83,7 @@ while IFS=$'\t' read -r key ver os source ref; do
     *) echo "неизвестный источник «$source» у $key" >&2 ;;
   esac
   IFS='|' read -r dl inst found <<<"$r"
-  v=$ver; [[ $v == - && -n ${found:-} ]] && v=$found
+  v=$ver   # версия строки — как в size-sources.tsv («-» — пакет без версий: меню ищет такую строку); найденная версия идёт только в журнал
   if [[ -z ${dl:-} && -z ${inst:-} ]]; then
     miss+=("$key${ver/#-/ }"); n_kept=$((n_kept + 1)); o=$(old_row "$key" "$v" "$os")
     if [[ -n $o ]]; then printf '%s\n' "$o" >> "$tmp"; else printf '%s\t%s\t%s\t%s\t-\t-\t%s\n' "$key" "$v" "$os" "$source" "$today" >> "$tmp"; fi
