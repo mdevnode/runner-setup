@@ -172,6 +172,7 @@ function Get-EnvArgs {   # аргументы Prepare-Env.ps1 по отметк�
         $p = $script:VerParam[$k]; $e["$($p)Version"] = (@($script:VerSel[$k]) -join ',')
         if ($k -ne 'Dotnetall' -and $script:VerDef[$k]) { $e["$($p)Default"] = $script:VerDef[$k] }
     }
+    if ($script:CacheOn) { $e.SavePackages = $true }
     foreach ($k in $script:ScopeArgs.Keys) { $e[$k] = $script:ScopeArgs[$k] }
     return $e
 }
@@ -217,6 +218,8 @@ function Get-ToolsSummary { if (Test-AllSelected) { "Full package ($(T menu.all)
 # Get-KeySize: MB — на диске; Dl — загрузка (null — в индексе нет); Est — установка оценена по packages.tsv (метка «~»);
 # Have — инструмент уже стоит (столбец check): в сумму не входит, как в Prepare-Env.ps1.
 $script:SpDisk = @{}; $script:SpDest = @{}; $script:HaveCache = @{}
+$script:CacheOn = $false   # галочка «Включить кэш пакетов для будущих установок» (выключена): -SavePackages и место под кэш в итогах
+$script:SzMsg = ''         # результат загрузки индекса размеров (одна строка)
 function Get-DiskRoot([string]$Path) {
     $r = [IO.Path]::GetPathRoot($Path); if (-not $r) { $r = $env:SystemDrive + '\' }
     $r = $r.ToUpperInvariant(); if (-not $r.EndsWith('\') -and -not $r.EndsWith('/')) { $r += '\' }   # «C:» и «C:\» — один диск
@@ -226,7 +229,7 @@ function Initialize-ToolsSpace {   # один раз на шаг: куда чт�
     Initialize-SizeTable
     $script:HaveCache = @{}
     $tc = if ($env:AGENT_TOOLSDIRECTORY) { $env:AGENT_TOOLSDIRECTORY } else { 'C:\hostedtoolcache\windows' }
-    $script:SpDest = @{ sys = $env:ProgramFiles; own = $env:SystemDrive; tc = $tc; tmp = $env:TEMP }
+    $script:SpDest = @{ sys = $env:ProgramFiles; own = $env:SystemDrive; tc = $tc; tmp = $env:TEMP; cache = (Get-StoreRoot) }
     foreach ($d in @($script:SpDest.Keys)) {
         $root = Get-DiskRoot $script:SpDest[$d]; $script:SpDest[$d] = $root
         if ($script:SpDisk.ContainsKey($root)) { continue }
@@ -269,26 +272,39 @@ function Get-SumText([string[]]$Keys) {   # сумма отмеченных пу
 # Итоги выбора: строки @{ C = цвет (R G D или ''); Text } — «выбрано», по строке на диск («свободно / нужно / запас»), пояснение значков
 function Get-ToolsSpaceLines {
     $lines = New-Object -TypeName System.Collections.Generic.List[object]
-    $inst = 0; $dl = 0; $dlbad = $false; $est = $false; $tmpmb = 1024; $need = @{}
+    $inst = 0; $dl = 0; $dlbad = $false; $est = $false; $tmpmb = 1024; $need = @{}; $cache = 0
     foreach ($k in (@('Base') + @($script:Stacks.Keys))) {
         if ($k -ne 'Base' -and -not $script:Sel[$k]) { continue }
         $r = Get-KeySize $k; if ($r.Have -or $r.MB -le 0) { continue }
         $inst += $r.MB; if ($r.Est) { $est = $true }
-        if ($null -ne $r.Dl) { $dl += $r.Dl } else { $dlbad = $true }
+        if ($null -ne $r.Dl) { $dl += $r.Dl; $cache += $r.Dl } else { $dlbad = $true; $cache += [int]($r.MB / 2) }   # без индекса — половина установленного (грубо)
         $root = $script:SpDest[(Get-SizeWhere $k)]; if (-not $root) { $root = $script:SpDest['sys'] }
         $need[$root] = [int]$need[$root] + $r.MB
     }
     $tr = $script:SpDest['tmp']; $need[$tr] = [int]$need[$tr] + $tmpmb   # загрузки идут во временный каталог (как в Prepare-Env.ps1)
+    if ($script:CacheOn) { $cr = $script:SpDest['cache']; $need[$cr] = [int]$need[$cr] + $cache }
     $nd = Format-MB $dl; if ($dlbad) { $nd = T menu.sz_atleast $nd }; if ($dl -eq 0) { $nd = T menu.sz_unknown }
     $lines.Add(@{ C = ''; Text = (T menu.sz_total ($(if ($est) { '~' } else { '' }) + (Format-MB $inst)) $nd (Format-MB $tmpmb)) })
+    if ($script:SzMsg) { $lines.Add(@{ C = 'D'; Text = $script:SzMsg }) }
     $bad = $false
     foreach ($root in ($need.Keys | Sort-Object)) {
         $d = $script:SpDisk[$root]; $res = [int]($d.Total * $script:ReservePct / 100); $nn = $need[$root] + $res
         $tail = if ($nn -gt $d.Free) { $bad = $true; T menu.sz_short (Format-MB ($nn - $d.Free)) } else { T menu.sz_ok }
         $lines.Add(@{ C = $(if ($nn -gt $d.Free) { 'R' } else { 'G' }); Text = "$(T menu.sz_mount $root (Format-MB $d.Free) (Format-MB $d.Total) (Format-MB $need[$root]) $script:ReservePct (Format-MB $res)) — $tail" })
     }
+    if ($script:CacheOn) { $lines.Add(@{ C = ''; Text = (T menu.sz_cache_on (Format-MB $cache) (Get-StoreRoot)) }) }
     $lines.Add(@{ C = 'D'; Text = (T menu.sz_legend) })
     return $lines
+}
+# Загрузка индекса размеров: tools\Refresh-Sizes.ps1 (только заголовки и индексы, пакеты не скачиваются); результат — одна строка SzMsg
+function Update-SizeIndex {
+    $f = Join-Path -Path (Split-Path -Path $script:WinDir -Parent) -ChildPath 'tools\Refresh-Sizes.ps1'
+    if (-not (Test-Path -LiteralPath $f)) { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nonet); return }
+    $o = @(& $f 6>$null | ForEach-Object -Process { [string]$_ }) -join ' '
+    if ($o -match 'error=nowrite') { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nowrite); return }
+    if ($o -notmatch 'updated=(\d+) kept=(\d+) total=(\d+)') { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nonet); return }
+    $script:SzMsg = T menu.sz_refresh_done $Matches[1] $Matches[3] $Matches[2]
+    $script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}; Initialize-SizeTable   # перечитать таблицы
 }
 function Update-ToolsInfo {   # строки над списком: подсказка + итоги; пересчитываются после каждой клавиши
     $script:TuiInfo.Clear(); Add-TuiInfo (T menu.select_groups_or_single) 'D'
@@ -339,6 +355,11 @@ function Select-Tools {
     $names = @($script:Groups.Keys); $msg = ''
     while ($true) {
         Show-Header 3 (T menu.tool_set)
+        Write-Host -Object "  $(T menu.sz_head_opts)" -ForegroundColor White
+        Write-Host -Object ("    c) [{0}] {1} - {2}" -f $(if ($script:CacheOn) { 'x' } else { ' ' }), (T menu.sz_cache), (T menu.sz_cache_note)) -ForegroundColor Gray
+        Write-Host -Object "    u) $(T menu.sz_refresh) - $(T menu.sz_refresh_note)" -ForegroundColor Gray
+        Write-Host -Object ''
+        Write-Host -Object "  $(T menu.sz_head_pkgs)" -ForegroundColor White
         Write-Host -Object '  [x] ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object (T menu.base_group) -NoNewline; Write-Host -Object (' — ' + (T menu.git_jq_cmake_python)) -ForegroundColor DarkGray
         $m = if (Test-AllSelected) { 'x' } else { ' ' }
         Write-Host -Object ("   0) [{0}] Full package — {3}  ({4} {1}/{2})" -f $m, (Get-SelectedCount), $script:Stacks.Count, (T menu.all_groups), (T menu.selected))
@@ -357,6 +378,8 @@ function Select-Tools {
             if ($t -eq '0') { $v = -not (Test-AllSelected); foreach ($k in $script:Stacks.Keys) { $script:Sel[$k] = $v } }
             elseif ($t -match '^[tTтТ](\d+)$' -and [int]$Matches[1] -ge 1 -and [int]$Matches[1] -le $names.Count) { Switch-Group $names[[int]$Matches[1] - 1] }
             elseif ($t -match '^\d+$' -and [int]$t -ge 1 -and [int]$t -le $names.Count) { Show-GroupScreen $names[[int]$t - 1] }
+            elseif ($t -in 'c', 'C') { $script:CacheOn = -not $script:CacheOn }
+            elseif ($t -in 'u', 'U') { Update-SizeIndex; $msg = $script:SzMsg }
             elseif ($t -in 'b', 'B') { $msg = (T menu.base_group_cannot_cleared) }
             else { $msg = "$(T menu.unknown_option): $t" }
         }
@@ -461,7 +484,7 @@ function Invoke-HelperTask([string]$Title, [string]$Code, [scriptblock]$Plain) {
 $script:Exp = @{}; $script:ExpK = @{}   # ExpK — раскрытые списки версий у стеков
 function Update-ToolRows {
     $rows = New-Object -TypeName System.Collections.Generic.List[string]
-    $rows.Add('base'); $rows.Add('full')
+    $rows.Add('hdr:opts'); $rows.Add('cache'); $rows.Add('refresh'); $rows.Add('hdr:pkgs'); $rows.Add('base'); $rows.Add('full')
     foreach ($g in $script:Groups.Keys) {
         $rows.Add("g:$g")
         if ($script:Exp[$g]) {
@@ -483,6 +506,10 @@ function Select-ToolsTui {
     $row = { param($i)
         $r = $script:TRows[$i]
         if ($r -eq 'base') { return @{ Mark = '[x]'; MC = 'D'; Off = $true; Text = (T menu.base_group_git_jq_2); Note = (T menu.enabled_by_default) } }
+        if ($r -eq 'hdr:opts') { return @{ Head = $true; Text = (T menu.sz_head_opts) } }
+        if ($r -eq 'hdr:pkgs') { return @{ Head = $true; Text = (T menu.sz_head_pkgs) } }
+        if ($r -eq 'cache') { return @{ Mark = $(if ($script:CacheOn) { '[x]' } else { '[ ]' }); Text = (T menu.sz_cache); Note = (T menu.sz_cache_note) } }
+        if ($r -eq 'refresh') { return @{ Mark = ''; Text = "> $(T menu.sz_refresh)"; Note = (T menu.sz_refresh_note) } }
         if ($r -eq 'full') { return @{ Mark = $(if (Test-AllSelected) { '[x]' } else { '[ ]' }); Text = "Full package — $(T menu.all_groups)"; Note = ("$(T menu.selected) $(Get-SelectedCount)/$($script:Stacks.Count)" + $(if (Get-SumText @($script:Stacks.Keys)) { " · $(Get-SumText @($script:Stacks.Keys))" } else { '' })) } }
         if ($r.StartsWith('g:')) {
             $g = $r.Substring(2); $s = Get-GroupState $g
@@ -507,10 +534,12 @@ function Select-ToolsTui {
     $keys = {
         $r = $script:TRows[$script:Cur]
         switch ($script:Key) {
-            'ENTER' { return 1 }
+            'ENTER' { if ($r -eq 'refresh') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex }; Update-ToolsInfo; return 0 }; return 1 }
             'ESC' { return 2 }
             'SPACE' {
-                if ($r -eq 'full') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
+                if ($r -eq 'cache') { $script:CacheOn = -not $script:CacheOn }
+                elseif ($r -eq 'refresh') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex } }
+                elseif ($r -eq 'full') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
                 elseif ($r.StartsWith('g:')) { Switch-Group $r.Substring(2) }
                 elseif ($r.StartsWith('k:')) { $k = $r.Split('|')[1]; $script:Sel[$k] = -not $script:Sel[$k] }
                 elseif ($r.StartsWith('v:')) { $p = $r.Split('|'); Switch-Version $p[1] $p[2] }
@@ -527,6 +556,8 @@ function Select-ToolsTui {
             }
             'CHAR' {
                 if ($script:KCh -in 'd', 'D', 'в', 'В', '*') { if ($r.StartsWith('v:')) { $p = $r.Split('|'); Set-DefaultVersion $p[1] $p[2] } }
+                elseif ($script:KCh -in 'c', 'C', 'с', 'С') { $script:CacheOn = -not $script:CacheOn }
+                elseif ($script:KCh -in 'u', 'U', 'г', 'Г') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex } }
                 elseif ($script:KCh -in 'a', 'A', 'ф', 'Ф') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
                 elseif ($script:KCh -in '+', '=') { foreach ($g in $script:Groups.Keys) { $script:Exp[$g] = $true }; Update-ToolRows }
                 elseif ($script:KCh -in '-', '_') {

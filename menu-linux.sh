@@ -157,6 +157,7 @@ env_args() { ENV_ARGS=(); local k
   if all_selected; then ENV_ARGS=(--full)
   else for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]} -eq 1 ]] && ENV_ARGS+=("--$k"); done; fi
   ver_args
+  (( CACHE_ON )) && ENV_ARGS+=(--save-packages)
   ENV_ARGS+=("${SCOPE_ARGS[@]}")
 }
 # Экран версий в режиме «вопрос — ответ»: номер — переключить, dN — сделать версией по умолчанию
@@ -187,6 +188,7 @@ ver_screen() {
 # Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
 # «Full package» = все остальные пункты; он отмечен, только когда отмечены все.
 declare -A SEL=()
+CACHE_ON=0   # галочка «кэш для установки раннера без интернета» (выключена): --save-packages и место под кэш в итогах
 GROUP_NAMES=("$(_t menu.group_languages)" "$(_t menu.group_build)" "$(_t menu.group_containers)" "$(_t menu.group_databases)" "$(_t menu.group_android)" "$(_t menu.group_browsers)" "$(_t menu.group_installers)" "$(_t menu.group_security)" "$(_t menu.group_tools)")
 GROUP_IDS=(languages build containers databases android browsers installers security tools)   # порядок групп; пункты групп — STACK_GROUP из каталога
 declare -A GROUP_KEYS=()
@@ -215,7 +217,7 @@ declare -A SP_MOUNT=() SP_FREE=() SP_TOT=()
 tools_space_init() { # один раз на шаг: каталог размеров, куда что ставится и сколько там свободно (df не меняется, пока открыт выбор)
   cat_load_sizes linux
   local d m f t
-  for d in sys:/usr own:/opt tc:"${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}" docker:/var/lib/docker tmp:"${TMPDIR:-/tmp}"; do
+  for d in sys:/usr own:/opt tc:"${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}" docker:/var/lib/docker tmp:"${TMPDIR:-/tmp}" cache:"$(store_root)"; do
     read -r m f t < <(_mount_of "${d#*:}"); SP_MOUNT[${d%%:*}]=${m:-/}; SP_FREE[${m:-/}]=${f:-0}; SP_TOT[${m:-/}]=${t:-0}
   done
 }
@@ -247,11 +249,21 @@ group_size() { # $1 группа → сумма отмеченных пункт�
   if (( mb > 0 )); then printf '%s%s' "$( (( est )) && echo "~")" "$(_mb "$mb")"; fi
   return 0
 }
+# Загрузка индекса размеров: tools/refresh-sizes.sh (только заголовки и индексы, пакеты не скачиваются); результат — одна строка SZ_MSG
+SZ_MSG=""
+sizes_refresh() {
+  local out n_u n_t n_k
+  if ! command -v curl >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then SZ_MSG=$(_t menu.sz_refresh_fail "curl, jq"); return 0; fi
+  out=$(bash "$DIR/../tools/refresh-sizes.sh" 2>/dev/null) || { SZ_MSG=$(_t menu.sz_refresh_fail "$([[ $out == error=nowrite ]] && _t menu.sz_refresh_nowrite || _t menu.sz_refresh_nonet)"); return 0; }
+  [[ $out =~ updated=([0-9]+)\ kept=([0-9]+)\ total=([0-9]+) ]] || { SZ_MSG=$(_t menu.sz_refresh_fail "$(_t menu.sz_refresh_nonet)"); return 0; }
+  n_u=${BASH_REMATCH[1]} n_k=${BASH_REMATCH[2]} n_t=${BASH_REMATCH[3]}
+  SZ_MSG=$(_t menu.sz_refresh_done "$n_u" "$n_t" "$n_k"); cat_load_sizes linux
+}
 # Итоги выбора: SP_LINES — «выбрано», по строке на раздел диска («свободно / нужно / запас»), пояснение значков; первая буква строки — цвет
 # (R красный, G зелёный, D серый, N обычный). SP_BAD=1, если где-то не хватает места.
 SP_LINES=() SP_BAD=0
 tools_space_lines() {
-  local k m w dl=0 dlbad=0 inst=0 est=0 tmpmb=1024 res need nd fr
+  local k m w dl=0 dlbad=0 inst=0 est=0 tmpmb=1024 res need nd fr cache=0
   local -A need_m=()
   SP_LINES=() SP_BAD=0
   for k in base "${STACK_KEYS[@]}"; do
@@ -259,18 +271,21 @@ tools_space_lines() {
     key_size "$k"; (( KS_HAVE )) && continue
     (( KS_MB > 0 )) || continue
     inst=$(( inst + KS_MB )); (( KS_EST )) && est=1
-    if [[ -n $KS_DL ]]; then dl=$(( dl + KS_DL )); else dlbad=1; fi
+    if [[ -n $KS_DL ]]; then dl=$(( dl + KS_DL )); cache=$(( cache + KS_DL )); else dlbad=1; cache=$(( cache + KS_MB / 2 )); fi   # без индекса — половина установленного (грубо)
     w=${SZ_WHERE[$k]:-sys}; [[ $k == docker ]] && w=docker; [[ $w == runner ]] && w=own
     m=${SP_MOUNT[$w]:-/}; need_m[$m]=$(( ${need_m[$m]:-0} + KS_MB ))
   done
   m=${SP_MOUNT[tmp]:-/}; need_m[$m]=$(( ${need_m[$m]:-0} + tmpmb ))   # загрузки идут во временный каталог (как в prepare-env.sh)
+  if (( CACHE_ON )); then m=${SP_MOUNT[cache]:-/}; need_m[$m]=$(( ${need_m[$m]:-0} + cache )); fi
   nd=$(_mb "$dl"); (( dlbad )) && nd=$(_t menu.sz_atleast "$nd"); (( dl == 0 )) && nd=$(_t menu.sz_unknown)
   SP_LINES+=("N$(_t menu.sz_total "$( (( est )) && echo "~")$(_mb "$inst")" "$nd" "$(_mb "$tmpmb")")")
+  [[ -n $SZ_MSG ]] && SP_LINES+=("D$SZ_MSG")
   for m in "${!need_m[@]}"; do
     res=$(( ${SP_TOT[$m]:-0} * RS_RESERVE_PCT / 100 )); need=$(( ${need_m[$m]} + res )); fr=${SP_FREE[$m]:-0}
     if (( need > fr )); then SP_BAD=1; w="R"; nd=$(_t menu.sz_short "$(_mb $(( need - fr )))"); else w="G"; nd=$(_t menu.sz_ok); fi
     SP_LINES+=("$w$(_t menu.sz_mount "$m" "$(_mb "$fr")" "$(_mb "${SP_TOT[$m]:-0}")" "$(_mb "${need_m[$m]}")" "$RS_RESERVE_PCT" "$(_mb "$res")") — $nd")
   done
+  (( CACHE_ON )) && SP_LINES+=("N$(_t menu.sz_cache_on "$(_mb "$cache")" "$(store_root)")")
   SP_LINES+=("D$(_t menu.sz_legend)")
   return $SP_BAD
 }
@@ -322,6 +337,10 @@ choose_env() { # шаг «Инструменты»
   [[ -z ${SEL[docker]:-} ]] && set_all 1     # по умолчанию отмечено всё (Full package)
   while :; do
     header 3 "$(_t menu.tool_set)"
+    printf '  %s%s%s\n' "$B" "$(_t menu.sz_head_opts)" "$RS"
+    printf '    c) [%s] %s %s— %s%s\n' "$( (( CACHE_ON )) && echo x || echo ' ')" "$(_t menu.sz_cache)" "$D" "$(_t menu.sz_cache_note)" "$RS"
+    printf '    u) %s %s— %s%s\n\n' "$(_t menu.sz_refresh)" "$D" "$(_t menu.sz_refresh_note)" "$RS"
+    printf '  %s%s%s\n' "$B" "$(_t menu.sz_head_pkgs)" "$RS"
     printf '  %s[x]%s %s%s%s — %s %s(%s)%s\n' "$D" "$RS" "$B" "$(_t menu.base_group)" "$RS" "$(_t menu.git_jq_build_tools)" "$D" "$(_t menu.enabled_by_default)" "$RS"
     all_selected && mark=x || mark=' '
     printf '  %s 0) [%s] Full package%s — %s  %s(%s %d/%d)%s\n\n' "$B" "$mark" "$RS" "$(_t menu.all_groups)" "$D" "$(_t menu.selected)" "$(selected_count)" "$total" "$RS"
@@ -338,6 +357,8 @@ choose_env() { # шаг «Инструменты»
       if [[ $n == 0 ]]; then all_selected && set_all 0 || set_all 1
       elif [[ $n =~ ^[tTтТ]([0-9]+)$ && ${BASH_REMATCH[1]} -ge 1 && ${BASH_REMATCH[1]} -le ${#GROUP_NAMES[@]} ]]; then group_toggle $((BASH_REMATCH[1] - 1))
       elif [[ $n =~ ^[0-9]+$ && $n -ge 1 && $n -le ${#GROUP_NAMES[@]} ]]; then group_screen $((n - 1))
+      elif [[ $n == c || $n == C ]]; then CACHE_ON=$(( 1 - CACHE_ON ))
+      elif [[ $n == u || $n == U ]]; then sizes_refresh; msg=$SZ_MSG
       elif [[ $n == b || $n == B ]]; then msg="$(_t menu.base_group_cannot_cleared)"
       else msg="$(_t menu.unknown_option): $n"; fi
     done
@@ -421,7 +442,7 @@ ui_confirm() {
 TROWS=(); declare -A EXP=() EXPK=()   # EXPK — раскрытые списки версий у стеков
 tools_rows() {
   local g k v
-  TROWS=(base full)
+  TROWS=(hdr:opts cache refresh hdr:pkgs base full)
   for g in "${!GROUP_NAMES[@]}"; do
     TROWS+=("g:$g")
     if (( ${EXP[$g]:-0} )); then for k in ${GROUP_KEYS[$g]}; do
@@ -448,6 +469,10 @@ _tools_row() {
   case $r in
     base) R_MARK="[x]"; R_MC=$T_DM; R_OFF=1
           R_TEXT="$(_t menu.base_group_git_jq)"; R_NOTE="$(_t menu.enabled_by_default)" ;;
+    hdr:opts) R_HEAD=1; R_TEXT=$(_t menu.sz_head_opts) ;;
+    hdr:pkgs) R_HEAD=1; R_TEXT=$(_t menu.sz_head_pkgs) ;;
+    cache) if (( CACHE_ON )); then R_MARK="[x]"; else R_MARK="[ ]"; fi; R_TEXT=$(_t menu.sz_cache); R_NOTE=$(_t menu.sz_cache_note) ;;
+    refresh) R_TEXT="> $(_t menu.sz_refresh)"; R_NOTE=$(_t menu.sz_refresh_note) ;;
     full) if all_selected; then R_MARK="[x]"; else R_MARK="[ ]"; fi
           R_TEXT="Full package — $(_t menu.all_groups)"; R_NOTE="$(_t menu.selected) $(selected_count)/${#STACK_KEYS[@]}"
           tools_total_text && R_NOTE+=" · $TT_TEXT" ;;
@@ -478,10 +503,12 @@ tools_info() {
 _tools_key() {
   local r=${TROWS[CUR]} g k v
   case $KEY in
-    ENTER) return 1 ;;
+    ENTER) if [[ $r == refresh ]]; then tui_busy "$(_t menu.sz_refresh_busy)" sizes_refresh; tools_info; return 0; fi; return 1 ;;
     ESC) return 2 ;;
     SPACE)
       case $r in
+        cache) CACHE_ON=$(( 1 - CACHE_ON )) ;;
+        refresh) tui_busy "$(_t menu.sz_refresh_busy)" sizes_refresh ;;
         full) if all_selected; then set_all 0; else set_all 1; fi ;;
         g:*) group_toggle "${r#g:}" ;;
         k:*) k=${r##*:}; SEL[$k]=$(( 1 - ${SEL[$k]:-0} )) ;;
@@ -498,6 +525,8 @@ _tools_key() {
       case $KCH in
         d|D|в|В|'*') [[ $r == v:* ]] && { k=${r#v:*:}; ver_default "${k%%:*}" "${k#*:}"; } ;;
         a|A|ф|Ф) if all_selected; then set_all 0; else set_all 1; fi ;;
+        c|C|с|С) CACHE_ON=$(( 1 - CACHE_ON )) ;;
+        u|U|г|Г) tui_busy "$(_t menu.sz_refresh_busy)" sizes_refresh ;;
         +|=) for g in "${!GROUP_NAMES[@]}"; do EXP[$g]=1; done; tools_rows ;;
         -|_) [[ $r == [kv]:* ]] && { g=${r#?:}; r="g:${g%%:*}"; }
              for g in "${!GROUP_NAMES[@]}"; do EXP[$g]=0; done; EXPK=(); tools_rows; _tools_find "$r" ;;
