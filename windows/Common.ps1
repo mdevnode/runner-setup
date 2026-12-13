@@ -23,6 +23,18 @@ function Get-Fit([string]$s, [int]$w) {
     if ($s.Length -gt $w) { $s = $(if ($w -gt $e.Length) { $s.Substring(0, $w - $e.Length) + $e } else { $s.Substring(0, $w) }) }
     return $s + (' ' * ($w - $s.Length))
 }
+# Две строки по ширине (подсказки клавиш внизу экрана): текст делится по ' · '; если он не влезает в одну строку —
+# на две части примерно поровну (по границе подсказок); что не влезло и так, обрезается (Get-Fit). Массив из двух строк.
+function Get-Fit2([string]$s, [int]$w) {
+    $parts = @($s -split ' · ')
+    if ($s.Length -le $w -or $parts.Count -lt 2) { return @((Get-Fit $s $w), (Get-Fit '' $w)) }
+    $best = 1; $bd = [int]::MaxValue
+    for ($k = 1; $k -lt $parts.Count; $k++) {   # граница после k-й подсказки: самая длинная из двух строк — как можно короче
+        $l = [Math]::Max(($parts[0..($k - 1)] -join ' · ').Length, ($parts[$k..($parts.Count - 1)] -join ' · ').Length)
+        if ($l -lt $bd) { $best = $k; $bd = $l }
+    }
+    return @((Get-Fit ($parts[0..($best - 1)] -join ' · ') $w), (Get-Fit ($parts[$best..($parts.Count - 1)] -join ' · ') $w))
+}
 # Имена токенов — единые во всех текстах (решение владельца, PR #27): Pat — RUNNER_API_TOKEN, Runner — RUNNER_TOKEN
 function Get-TokenName([ValidateSet('Pat', 'Runner')][string]$Kind) {
     if ($Kind -eq 'Pat') { return (T common.personal_access_token_pat) }
