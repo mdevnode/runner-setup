@@ -87,7 +87,7 @@
 | Zig, Lua, Erlang, Clojure, OCaml | `--zig`, `--lua`, `--erlang`, `--clojure`, `--ocaml` / `-Zig`, `-Erlang` | Zig; Lua+LuaRocks (Linux); Erlang+Elixir; Clojure+Leiningen (Linux); OCaml+opam (Linux) |
 | Flutter | `--flutter` / `-Flutter` | Flutter stable + Dart (`/opt/flutter`, `C:\flutter`) |
 | Playwright | `--playwright` / `-Playwright` | Playwright + chromium/firefox/webkit (`PLAYWRIGHT_BROWSERS_PATH`); включает Node |
-| Redis, MongoDB, RabbitMQ | `--redis`, `--mongodb`, `--rabbitmq` (только Linux) | службы отключены (MongoDB на Windows — в `-Databases`) |
+| Redis, MongoDB, RabbitMQ | `--redis`, `--mongodb`, `--rabbitmq` / Windows: `-Redis`, `-Rabbitmq` | службы отключены; Windows — через Chocolatey (`redis-64`, `rabbitmq` вместе с Erlang); MongoDB на Windows — только в `-Databases` |
 | Документация | `--docs` / `-Docs` | pandoc, graphviz, doxygen (+ protobuf, sphinx на Linux) |
 | LaTeX | `--latex` / `-Latex` | texlive (Linux) / MiKTeX (Windows) |
 | Windows SDK, Visual Studio | `-Windowssdk`, `-Vs` (только Windows) | Windows 10/11 SDK; Visual Studio 2022 Community с workload'ами (условия лицензии спрашиваются при установке) |

@@ -21,7 +21,7 @@
   -Wix3         WiX Toolset 3.14 (для старых проектов; WiX v4+ ставит -Installers)
   -Ndk          Android NDK (подразумевает -Android)
   Дополнительно (паритет с GitHub-hosted): -Jdks (JDK 8/11/17/21/25) -Dotnetall (.NET 8/9/10) -Kotlin -Swift -Bazel -Haskell (choco) -Julia -R -Perl
-    -Miniconda -Pipx -Vcpkg -Ant -Sbt -Databases (PostgreSQL, MySQL, MongoDB; службы отключены) -Webservers (nginx, Apache через choco; службы отключены)
+    -Miniconda -Pipx -Vcpkg -Ant -Sbt -Databases (PostgreSQL, MySQL, MongoDB; службы отключены) -Redis -Rabbitmq (через choco, службы отключены) -Webservers (nginx, Apache через choco; службы отключены)
     -Bicep -Azcopy -Sam (SAM CLI + Session Manager plugin) -Kind (kind, minikube, kustomize) -Azdevops -Selenium -Edge -Imagemagick -Winappdriver
     -Androidextra (эмулятор, платформы 35/36, build-tools 35/36, CMake) -Npmtools (newman, lerna, parcel, yarn) -Fastlane -Pulumi
   Третья волна: -Nvm -Pythons (uv, Python 3.10–3.14, PyPy, Poetry) -Phpextras (PHPUnit) -Codeql -Pwshmodules (Az, Graph, AWSPowerShell) -Security (trivy, grype, syft, cosign, hadolint, gitleaks)
@@ -54,7 +54,7 @@
 .EXAMPLE   .\Prepare-Env.ps1 -PythonVersion 3.8,3.10,3.12,3.13 -PythonDefault 3.12 -NodeVersion 22,24
 #>
 [CmdletBinding()]
-param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver,[switch]$Pulumi,[switch]$Nvm,[switch]$Pythons,[switch]$Phpextras,[switch]$Codeql,[switch]$Pwshmodules,[switch]$Security,[switch]$K8stools,[switch]$Iactools,[switch]$Golangci,[switch]$Buildcache,[switch]$Webtools,[switch]$Zig,[switch]$Erlang,[switch]$Flutter,[switch]$Playwright,[switch]$Docs,[switch]$Latex,[switch]$Windowssdk,[switch]$Vs,[switch]$Sqltools,[switch]$Cosmosdb,[switch]$Servicefabric,[switch]$Iedriver,[switch]$Wsl,
+param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver,[switch]$Pulumi,[switch]$Nvm,[switch]$Pythons,[switch]$Phpextras,[switch]$Codeql,[switch]$Pwshmodules,[switch]$Security,[switch]$K8stools,[switch]$Iactools,[switch]$Golangci,[switch]$Buildcache,[switch]$Webtools,[switch]$Zig,[switch]$Erlang,[switch]$Flutter,[switch]$Playwright,[switch]$Docs,[switch]$Latex,[switch]$Windowssdk,[switch]$Vs,[switch]$Sqltools,[switch]$Cosmosdb,[switch]$Servicefabric,[switch]$Iedriver,[switch]$Wsl,[switch]$Redis,[switch]$Rabbitmq,
       [string[]]$PythonVersion,[string]$PythonDefault,[string[]]$NodeVersion,[string]$NodeDefault,[string[]]$JavaVersion,[string]$JavaDefault,
       [string[]]$GoVersion,[string]$GoDefault,[string[]]$DotnetVersion,
       [ValidateSet('All','User')][string]$Scope = 'All',[string]$ScopeUser = '',[switch]$Estimate,[switch]$NoSpaceCheck,[string[]]$EstimateExtra,[switch]$AcceptLicenses,[switch]$SavePackages,[switch]$Offline,[string]$Store = '')
@@ -62,7 +62,7 @@ param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$G
 $script:LicAuto = [bool]$AcceptLicenses
 $script:StoreDir = $Store; $script:SavePkgs = [bool]$SavePackages; $script:OfflineMode = [bool]$Offline
 Assert-Admin
-if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$Ruby=$Php=$Terraform=$Aws=$Azure=$Android=$Chrome=$Firefox=$Gh=$Utils=$Llvm=$Mingw=$Gradle=$Podman=$Packer=$Gcloud=$Pwsh=$Webdrivers=$Chocolatey=$Wix3=$Ndk=$Jdks=$Dotnetall=$Kotlin=$Swift=$Bazel=$Haskell=$Julia=$R=$Perl=$Miniconda=$Pipx=$Vcpkg=$Ant=$Sbt=$Databases=$Webservers=$Bicep=$Azcopy=$Sam=$Kind=$Azdevops=$Selenium=$Edge=$Imagemagick=$Androidextra=$Npmtools=$Fastlane=$Winappdriver=$Pulumi=$Nvm=$Pythons=$Phpextras=$Codeql=$Pwshmodules=$Security=$K8stools=$Iactools=$Golangci=$Buildcache=$Webtools=$Zig=$Erlang=$Flutter=$Playwright=$Docs=$Latex=$Windowssdk=$Vs=$Sqltools=$Cosmosdb=$Servicefabric=$Iedriver=$Wsl=$true }
+if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$Ruby=$Php=$Terraform=$Aws=$Azure=$Android=$Chrome=$Firefox=$Gh=$Utils=$Llvm=$Mingw=$Gradle=$Podman=$Packer=$Gcloud=$Pwsh=$Webdrivers=$Chocolatey=$Wix3=$Ndk=$Jdks=$Dotnetall=$Kotlin=$Swift=$Bazel=$Haskell=$Julia=$R=$Perl=$Miniconda=$Pipx=$Vcpkg=$Ant=$Sbt=$Databases=$Webservers=$Bicep=$Azcopy=$Sam=$Kind=$Azdevops=$Selenium=$Edge=$Imagemagick=$Androidextra=$Npmtools=$Fastlane=$Winappdriver=$Pulumi=$Nvm=$Pythons=$Phpextras=$Codeql=$Pwshmodules=$Security=$K8stools=$Iactools=$Golangci=$Buildcache=$Webtools=$Zig=$Erlang=$Flutter=$Playwright=$Docs=$Latex=$Windowssdk=$Vs=$Sqltools=$Cosmosdb=$Servicefabric=$Iedriver=$Wsl=$Redis=$Rabbitmq=$true }
 # зависимости между флагами (до установки)
 if ($Ndk) { $Android = $true }
 if ($Androidextra) { $Android = $true }
@@ -537,6 +537,14 @@ if (Section 'Databases' 'PostgreSQL, MySQL, MongoDB') {
     Install-Pkg 'PostgreSQL.PostgreSQL.17'; Install-Pkg 'Oracle.MySQL'; if (Test-License 'mongodb') { Install-Pkg 'MongoDB.Server' '' $true }; Install-Pkg 'MongoDB.Shell'
     Disable-Svc @('postgresql*','MySQL*','MongoDB')
     Write-Step 'Службы баз данных остановлены и отключены (запуск: Set-Service ... -StartupType Manual; Start-Service ...)'
+}
+if (Section 'Redis' 'Redis (служба отключена)') {
+    Ensure-Choco; Invoke-Cmd choco install redis-64 --yes --no-progress   # порт для Windows (tporadowski); в winget официального пакета нет
+    Disable-Svc @('Redis*')
+}
+if (Section 'Rabbitmq' 'RabbitMQ (служба отключена)') {
+    Ensure-Choco; Invoke-Cmd choco install rabbitmq --yes --no-progress   # пакет choco сам ставит Erlang
+    Disable-Svc @('RabbitMQ*')
 }
 if (Section 'Webservers' 'nginx, Apache') {
     Ensure-Choco; Invoke-Cmd choco install nginx apache-httpd --yes --no-progress

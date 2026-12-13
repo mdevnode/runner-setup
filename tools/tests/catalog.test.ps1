@@ -55,7 +55,7 @@ Test-Eq -Name 'stacks.tsv: 4 столбца' -Got (@($st | Where-Object -FilterS
 Test-Eq -Name 'stacks.tsv: ОС linux|windows' -Got (@($st | Where-Object -FilterScript { $_[0] -notmatch '^(linux|windows)$' }).Count) -Want '0'
 Test-Eq -Name 'stacks.tsv: группы известны' -Got (@($st | Where-Object -FilterScript { $_[2] -notmatch '^(languages|build|containers|databases|android|browsers|installers|security|tools)$' }).Count) -Want '0'
 $win = @($st | Where-Object -FilterScript { $_[0] -eq 'windows' })
-Test-Eq -Name 'Windows: число пунктов' -Got $win.Count -Want '83'
+Test-Eq -Name 'Windows: число пунктов' -Got $win.Count -Want '85'
 Test-Eq -Name 'Windows: пункты без повторов' -Got (@($win | Group-Object -Property { $_[1].ToLowerInvariant() } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
 Test-Eq -Name 'Windows: первый и последний пункт' -Got "$($win[0][1]) $($win[-1][1])" -Want 'Node Wsl'
 Test-Eq -Name 'Windows: подпись и группа BuildTools' -Got (($win | Where-Object -FilterScript { $_[1] -eq 'BuildTools' } | ForEach-Object -Process { "$($_[3]) / $($_[2])" })) -Want 'Visual Studio Build Tools (MSVC) / build'

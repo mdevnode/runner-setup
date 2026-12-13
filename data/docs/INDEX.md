@@ -174,6 +174,14 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 
 Флаги и параметры скриптов не менялись (PR «каркас скриптов раннеров»).
 
+## Различия платформ
+
+Общие флаги, раннеры и меню совпадают; набор инструментов у ОС свой (`data/catalog/stacks.tsv`, пункты по ОС).
+
+- Только Linux: `--ansible`, `--clojure`, `--fortran`, `--gccs`, `--homebrew`, `--lua`, `--ocaml`, `--mongodb` (на Windows MongoDB входит в `-Databases`), `--docker-group` у GitHub-раннера.
+- Только Windows: `-BuildTools`, `-Chocolatey`, `-Mingw`, `-Perl`, `-Wix3`, `-Vs`, `-Windowssdk`, `-Sqltools`, `-Cosmosdb`, `-Servicefabric`, `-Iedriver`, `-Winappdriver`, `-Wsl`.
+- Redis и RabbitMQ есть на обеих ОС (Windows: `-Redis`, `-Rabbitmq`, Chocolatey `redis-64` и `rabbitmq`; id не проверены на живом хосте).
+
 ## Известные ограничения
 
 - Windows: планировщик задач не поддерживает виртуальные учётки служб (`NT SERVICE\…`), поэтому задачи (Gitea, одноразовые раннеры) работают от NETWORK SERVICE с SID задачи `NT TASK\<задача>`; если SID недоступен, права выдаются NETWORK SERVICE (с предупреждением). Docker-режим Windows — от SYSTEM (Docker Desktop требует прав администратора). Вход `gh` администратора служебной учётке не виден: одноразовому GitHub-раннеру нужен `RUNNER_API_TOKEN`.

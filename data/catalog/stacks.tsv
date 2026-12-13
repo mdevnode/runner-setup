@@ -141,6 +141,8 @@ windows	Iactools	containers	tflint, terragrunt, terraform-docs, checkov
 windows	Servicefabric	containers	Service Fabric Runtime + SDK
 windows	Databases	databases	@stack.win.databases
 windows	Webservers	databases	@stack.win.webservers
+windows	Redis	databases	@stack.redis
+windows	Rabbitmq	databases	@stack.rabbitmq
 windows	Sqltools	databases	sqlcmd, SqlPackage, OLE DB, mongosh
 windows	Cosmosdb	databases	Azure Cosmos DB Emulator
 windows	Android	android	Android SDK
