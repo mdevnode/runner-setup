@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Проверка без сети и без root: локальная папка пакетов (linux/store.sh): попадание, сохранение, плохой хеш, офлайн.
-# Ссылки file:// — сеть не нужна. bash tests/store.test.sh
+# Ссылки file:// — сеть не нужна. bash tools/tests/store.test.sh
 set -u
-source "$(dirname "$0")/../linux/common.sh" >/dev/null 2>&1
+source "$(dirname "$0")/../../linux/common.sh" >/dev/null 2>&1
 set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }

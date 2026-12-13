@@ -1,12 +1,12 @@
 ﻿# Проверка без сети и без прав администратора: общий каркас скриптов раннеров в windows\Common.ps1 —
 # Initialize-RunnerScript (параметры, -Repo, каталог), Get-DockerSockArgs, Install-EphemeralContainer (текст цикла задачи),
 # Start-RunnerContainer, Remove-RunnerContainer, Remove-EphemeralRunner. Системные действия подменены заглушками.
-# Запуск: pwsh -NoProfile -File tests/runner-cli.test.ps1
+# Запуск: pwsh -NoProfile -File tools/tests/runner-cli.test.ps1
 $ErrorActionPreference = 'Stop'
 $tmp = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "rs-test-$PID"
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 foreach ($v in 'ProgramData', 'TEMP', 'USERPROFILE', 'SystemDrive') { if (-not [Environment]::GetEnvironmentVariable($v)) { [Environment]::SetEnvironmentVariable($v, $tmp) } }
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Common.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Common.ps1')
 $script:Fail = 0
 function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
     if ($Got -ceq $Want) { Write-Output -InputObject "ok   $Name" } else { Write-Output -InputObject "FAIL ${Name}: '$Got' != '$Want'"; $script:Fail = 1 }

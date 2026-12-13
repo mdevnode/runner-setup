@@ -17,7 +17,7 @@ $script:TuiApp = 'RUNNER SETUP · Windows'
 $script:WinDirQ = $WinDir -replace "'", "''"
 
 # ───────────────────────── язык интерфейса / UI language ─────────────────────────
-# $env:MENU_LANG = КОД (ru, en … — файл lang\КОД.lang) пропускает вопрос о языке. Список языков — файлы lang\*.lang (Get-LangList).
+# $env:MENU_LANG = КОД (ru, en … — файл data\lang\КОД.lang) пропускает вопрос о языке. Список языков — файлы data\lang\*.lang (Get-LangList).
 $script:Lang = $env:MENU_LANG
 function Select-Language {
     $langs = @(Get-LangList)
@@ -134,7 +134,7 @@ foreach ($r in (Get-CatalogRows -Name 'stacks.tsv')) {   # пункты, под�
     if ($r[0] -ne 'windows') { continue }
     $script:Stacks[$r[1]] = $r[3]; $script:Groups[$r[2]] = ("$($script:Groups[$r[2]]) $($r[1])").Trim()
 }
-# Подписи с «@» — ключи текстов (lang\*.lang): переводятся при запуске; остальное — названия продуктов, не переводятся
+# Подписи с «@» — ключи текстов (data\lang\*.lang): переводятся при запуске; остальное — названия продуктов, не переводятся
 foreach ($k in @($script:Stacks.Keys)) { if ($script:Stacks[$k].StartsWith('@')) { $script:Stacks[$k] = T $script:Stacks[$k].Substring(1) } }
 # ───────────────────────── версии: несколько рядом ─────────────────────────
 # Стеки с выбором версий (data\catalog\versions.tsv): VerOpts — что можно выбрать, VerSel — отмечено, VerDef — версия по умолчанию (PATH, py.ini, JAVA_HOME).
@@ -197,7 +197,7 @@ function Show-VersionScreen([string]$k) {
         }
     }
 }
-function Get-GroupLabel([string]$g) { T "menu.group_$g" }   # подписи групп — lang\*.lang
+function Get-GroupLabel([string]$g) { T "menu.group_$g" }   # подписи групп — data\lang\*.lang
 
 # ───────────────────────── инструменты: группы ─────────────────────────
 # Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.

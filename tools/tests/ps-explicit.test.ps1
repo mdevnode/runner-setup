@@ -6,9 +6,9 @@
 #  - Get-Variable с вычисляемым именем — только с -ErrorAction: [CmdletBinding()] добавляет параметры Verbose, Debug …
 #    без переменных (так падала оценка места в Prepare-Env.ps1).
 # Позиционные аргументы у собственных функций проекта (T, L, Install-Pkg …) разрешены: у них фиксированная сигнатура.
-# Запуск (PowerShell 7 или 5.1): pwsh -NoProfile -File tests/ps-explicit.test.ps1
+# Запуск (PowerShell 7 или 5.1): pwsh -NoProfile -File tools/tests/ps-explicit.test.ps1
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Path $PSScriptRoot -Parent
+$root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
 $files = Get-ChildItem -Path $root -Recurse -Filter '*.ps1' | Where-Object -FilterScript { $_.FullName -notmatch '[\\/]\.git[\\/]' }
 # Псевдонимы Windows PowerShell 5.1, которых нет в pwsh на Linux
 $winAliases = 'ac', 'cat', 'clear', 'cp', 'cpp', 'curl', 'diff', 'echo', 'kill', 'ls', 'man', 'mount', 'mv', 'ps', 'rm', 'rmdir',

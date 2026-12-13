@@ -12,7 +12,7 @@
 # Организация (GitHub, Gitea/Forgejo) или группа (GitLab) вместо репозитория — раннер уровня организации. Признак —
 # Kind = 'org' последнего ConvertFrom-RepoRef ($script:ForgeKind) или путь без «/» (так работает и копия в одноразовой задаче).
 
-# Тексты — lang\*.lang через T (windows\Lang.ps1); копия в одноразовой задаче подключает Lang.ps1, лежащий рядом
+# Тексты — data\lang\*.lang через T (windows\Lang.ps1); копия в одноразовой задаче подключает Lang.ps1, лежащий рядом
 if (-not (Get-Command -Name T -CommandType Function -ErrorAction SilentlyContinue)) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1') }
 
 # Внешняя программа с перехватом stderr. В Windows PowerShell 5.1 при $ErrorActionPreference = 'Stop' первая строка

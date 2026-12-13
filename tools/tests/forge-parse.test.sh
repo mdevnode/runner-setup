@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Проверка разбора ссылок на репозиторий (linux/forge.sh): bash tests/forge-parse.test.sh
+# Проверка разбора ссылок на репозиторий (linux/forge.sh): bash tools/tests/forge-parse.test.sh
 # Сеть не нужна: для «безликих» адресов задаётся площадка явно.
 set -u
-source "$(dirname "$0")/../linux/forge.sh"
+source "$(dirname "$0")/../../linux/forge.sh"
 repo_probe_plat() { :; }   # без сети
 fail=0
 ok()  { # ССЫЛКА ПОДСКАЗКА ПЛОЩАДКА СЕРВЕР ПУТЬ ИМЯ [ВИД repo|org] [URL] [ВИД-ПОДСКАЗКА]

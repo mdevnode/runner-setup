@@ -1,4 +1,4 @@
-# Общие случаи для tests/labels.test.sh и tests/labels.test.ps1: обе реализации меток (linux/labels.sh, windows/Labels.ps1)
+# Общие случаи для tools/tests/labels.test.sh и tools/tests/labels.test.ps1: обе реализации меток (linux/labels.sh, windows/Labels.ps1)
 # должны давать одинаковый результат. Поля через табуляцию: название, площадка, ОС, режим, свои метки («-» — пусто), ожидание.
 # В ожидании {arch} — метка архитектуры машины, где идёт тест; {default} — метки по умолчанию площадки и ОС из data/labels.tsv.
 github native	github	Linux	native	-	self-hosted,Linux,{arch}

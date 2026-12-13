@@ -1,9 +1,9 @@
 ﻿# Проверка без сети и без прав администратора: метки и теги раннера (windows\Labels.ps1 по правилам data\labels.tsv).
-# Случаи — в tests\labels.cases.tsv, те же, что у tests/labels.test.sh. Запуск: pwsh -NoProfile -File tests/labels.test.ps1
+# Случаи — в tools\tests\labels.cases.tsv, те же, что у tools/tests/labels.test.sh. Запуск: pwsh -NoProfile -File tools/tests/labels.test.ps1
 $ErrorActionPreference = 'Stop'
 $env:MENU_LANG = 'ru'
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Lang.ps1')   # тексты T (lang\*.lang)
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Labels.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Lang.ps1')   # тексты T (data\lang\*.lang)
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Labels.ps1')
 $script:Fail = 0
 function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
     if ($Got -ceq $Want) { Write-Output -InputObject "ok   $Name" } else { Write-Output -InputObject "FAIL ${Name}: '$Got' != '$Want'"; $script:Fail = 1 }

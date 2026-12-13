@@ -5,7 +5,7 @@
 #
 # Flags — шаги Prepare-Env.ps1: «Флаг» — шаг целиком пропускается без согласия (проверяет Section), «~Флаг» — шаг есть в списке,
 # а вопрос задаёт сам код шага (Test-License), «@winget» — любой запуск Prepare-Env.ps1, «@wincontainer» — Windows-контейнеры раннера.
-# Название условий и примечание — тексты lic.win.ID.terms и lic.win.ID.note в lang/*.lang.
+# Название условий и примечание — тексты lic.win.ID.terms и lic.win.ID.note в data/lang/*.lang.
 $script:LicDb = @(Get-CatalogRows -Name 'licenses.tsv' | Where-Object -FilterScript { $_[0] -eq 'lic' -and $_[1] -eq 'windows' } | ForEach-Object -Process {
     @{ Id = $_[2]; Flags = $_[3]; Vendor = $_[4]; Url = $(if ($_[5] -eq '-') { '' } else { $_[5] }) } })   # каталог — data\catalog\licenses.tsv
 if ($null -eq $script:LicAuto) { $script:LicAuto = $false }
@@ -13,7 +13,7 @@ $script:LicAns = @{}
 $script:LicRows = New-Object -TypeName System.Collections.Generic.List[object]
 
 function Get-LicInfo([string]$Id) { $script:LicDb | Where-Object -FilterScript { $_.Id -eq $Id } | Select-Object -First 1 }
-function Get-LicTerms($Info) { T "lic.win.$($Info.Id).terms" }   # тексты — lang/*.lang
+function Get-LicTerms($Info) { T "lic.win.$($Info.Id).terms" }   # тексты — data/lang/*.lang
 function Get-LicNote($Info) { T "lic.win.$($Info.Id).note" }
 
 # Какие соглашения встретятся. $EnvArgs — аргументы Prepare-Env.ps1 (меню); без них — переменные-флаги вызывающего скрипта.
@@ -116,13 +116,13 @@ function Write-LicSummary {
 
 # ── Шаги, где нужен ваш ввод или действие (кроме согласия с лицензией) ──
 # Сами установщики ничего не спрашивают (без ввода с консоли, тихие ключи); здесь — то, что нужно сделать после них.
-# Flags — как в LicDb; «@scopeuser» — область «только пользователь». Текст — act.win.ID в lang/*.lang.
+# Flags — как в LicDb; «@scopeuser» — область «только пользователь». Текст — act.win.ID в data/lang/*.lang.
 $script:ActDb = @(Get-CatalogRows -Name 'licenses.tsv' | Where-Object -FilterScript { $_[0] -eq 'act' -and $_[1] -eq 'windows' } | ForEach-Object -Process { @{ Id = $_[2]; Flags = $_[3] } })
 # Строка в общий журнал установки с датой
 function Write-LogLine([string]$Text) {
     try { [IO.File]::AppendAllText((Get-InstallLog), ('{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $Text) + [Environment]::NewLine, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false)) } catch { }
 }
-function Get-ActText($Info) { T "act.win.$($Info.Id)" }   # тексты — lang/*.lang
+function Get-ActText($Info) { T "act.win.$($Info.Id)" }   # тексты — data/lang/*.lang
 # Какие шаги потребуют вашего действия. $EnvArgs — аргументы Prepare-Env.ps1 (меню); без них — переменные вызывающего скрипта.
 function Get-ActNeeded([hashtable]$EnvArgs = $null) {
     $scope = if ($null -ne $EnvArgs) { [string]$EnvArgs.Scope } else { [string](Get-Variable -Name Scope -ValueOnly -ErrorAction SilentlyContinue) }

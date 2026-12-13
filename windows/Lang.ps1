@@ -3,11 +3,11 @@
 #   T КЛЮЧ [ЗНАЧЕНИЕ …]  текст на языке $env:MENU_LANG (по умолчанию ru); {1}, {2} … заменяются значениями.
 #                        Нет ключа в выбранном языке — русский текст, нет и в русском — сам ключ.
 #   Get-LangList         @{ Code; Name } для каждого lang\*.lang, русский первым (меню выбора языка)
-# Каталог: $env:RS_LANG_DIR, иначе lang рядом с этим файлом (копия в %ProgramData%\runner-setup\ЗАДАЧА), иначе ..\lang.
+# Каталог: $env:RS_LANG_DIR, иначе lang рядом с этим файлом (копия в %ProgramData%\runner-setup\ЗАДАЧА), иначе ..\data\lang.
 $script:LangDir = $env:RS_LANG_DIR
 if (-not $script:LangDir) {
     $script:LangDir = Join-Path -Path $PSScriptRoot -ChildPath 'lang'
-    if (-not (Test-Path -LiteralPath $script:LangDir -PathType Container)) { $script:LangDir = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'lang' }
+    if (-not (Test-Path -LiteralPath $script:LangDir -PathType Container)) { $script:LangDir = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'data\lang' }
 }
 $script:LangText = @{}; $script:LangRu = @{}; $script:LangCur = ''
 

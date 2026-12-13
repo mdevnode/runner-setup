@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Проверка без сети и без root: каталог пакетов data/catalog (форматы таблиц, чтение из bash, версии стеков для меню и prepare-env.sh).
-# Те же значения проверяет tests/catalog.test.ps1 для Windows. bash tests/catalog.test.sh
+# Те же значения проверяет tools/tests/catalog.test.ps1 для Windows. bash tools/tests/catalog.test.sh
 set -u
-source "$(dirname "$0")/../linux/catalog.sh"
-source "$(dirname "$0")/../linux/common.sh" >/dev/null 2>&1   # LIC_DB, ACT_DB (читают каталог лицензий)
+source "$(dirname "$0")/../../linux/catalog.sh"
+source "$(dirname "$0")/../../linux/common.sh" >/dev/null 2>&1   # LIC_DB, ACT_DB (читают каталог лицензий)
 set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }
@@ -69,10 +69,10 @@ chk 'Linux: первый и последний пункт' "${STACK_KEYS[0]} ${S
 chk 'Linux: подпись и группа docker' "${STACK_LABEL[docker]} / ${STACK_GROUP[docker]}" 'Docker Engine + compose + buildx / containers'
 chk 'Linux: подпись-ключ lang' "${STACK_LABEL[installers]}" '@stack.installers'
 for k in "${VER_KEYS[@]}"; do [[ -n ${STACK_GROUP[$k]:-} ]] || { echo "FAIL Linux: у стека версий $k нет пункта в меню"; fail=1; }; done
-# каждая подпись «@ключ» есть в lang/ru.lang
+# каждая подпись «@ключ» есть в data/lang/ru.lang
 for k in "${STACK_KEYS[@]}"; do
   [[ ${STACK_LABEL[$k]} == @* ]] || continue
-  grep -q "^${STACK_LABEL[$k]#@}=" "$(dirname "$0")/../lang/ru.lang" || { echo "FAIL Linux: нет ключа ${STACK_LABEL[$k]#@} в lang/ru.lang"; fail=1; }
+  grep -q "^${STACK_LABEL[$k]#@}=" "$(dirname "$0")/../../data/lang/ru.lang" || { echo "FAIL Linux: нет ключа ${STACK_LABEL[$k]#@} в data/lang/ru.lang"; fail=1; }
 done
 declare -A STACK_LABEL=() STACK_GROUP=()
 cat_load_stacks windows
@@ -81,7 +81,7 @@ chk 'Windows: первый и последний пункт' "${STACK_KEYS[0]} $
 chk 'Windows: подпись и группа BuildTools' "${STACK_LABEL[BuildTools]} / ${STACK_GROUP[BuildTools]}" 'Visual Studio Build Tools (MSVC) / build'
 for k in "${STACK_KEYS[@]}"; do
   [[ ${STACK_LABEL[$k]} == @* ]] || continue
-  grep -q "^${STACK_LABEL[$k]#@}=" "$(dirname "$0")/../lang/ru.lang" || { echo "FAIL Windows: нет ключа ${STACK_LABEL[$k]#@} в lang/ru.lang"; fail=1; }
+  grep -q "^${STACK_LABEL[$k]#@}=" "$(dirname "$0")/../../data/lang/ru.lang" || { echo "FAIL Windows: нет ключа ${STACK_LABEL[$k]#@} в data/lang/ru.lang"; fail=1; }
 done
 
 # способы установки (methods.tsv): id winget для шагов Prepare-Env.ps1, вызываемых как Install-Catalog 'КЛЮЧ'
@@ -94,14 +94,14 @@ chk 'methods.tsv: число строк windows' "$(cat_rows methods.tsv | awk -
 chk 'methods.tsv: строк choco (запасные)' "$(cat_rows methods.tsv | awk -F'\t' '$3 == "choco"' | wc -l)" 35
 bad=$(cat_rows methods.tsv | awk -F'\t' '$3 == "choco" && !(($2 FS $7) in w) { } $3 == "winget" { w[$2 FS $7] = 1 } $3 == "choco" && !(($2 FS $7) in w) { print $7; exit }'); chk 'methods.tsv: у запасной строки есть основная (item)' "$bad" ''
 bad=$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows" && $3 == "winget" && $4 != $7 { print $4; exit }'); chk 'methods.tsv: item основной строки = её id' "$bad" ''
-used=$(grep -o "Install-Catalog '[A-Za-z0-9]*'" "$(dirname "$0")/../windows/Prepare-Env.ps1" | sed "s/Install-Catalog '//;s/'//" | sort -u)
+used=$(grep -o "Install-Catalog '[A-Za-z0-9]*'" "$(dirname "$0")/../../windows/Prepare-Env.ps1" | sed "s/Install-Catalog '//;s/'//" | sort -u)
 have=$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows" { print $2 }' | sort -u)
 chk 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' "$(diff <(echo "$used") <(echo "$have") | wc -l)" 0
 chk 'шагов из каталога' "$(wc -l <<<"$have")" 39
 chk 'Kind: id и порядок' "$(cat_rows methods.tsv | awk -F'\t' '$2 == "Kind" && $3 == "winget" { printf "%s ", $4 }')" 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize '
 
 # Linux: pkg_catalog ставит пакеты шага для менеджера хоста (так же, как прежние лесенки if have apt-get … в prepare-env.sh)
-usedl=$(grep -o 'pkg_catalog [A-Za-z0-9]*' "$(dirname "$0")/../linux/prepare-env.sh" | sed 's/pkg_catalog //' | sort -u)
+usedl=$(grep -o 'pkg_catalog [A-Za-z0-9]*' "$(dirname "$0")/../../linux/prepare-env.sh" | sed 's/pkg_catalog //' | sort -u)
 havel=$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux" { print $2 }' | sort -u)
 chk 'prepare-env.sh: вызовы pkg_catalog = ключи каталога' "$(diff <(echo "$usedl") <(echo "$havel") | wc -l)" 0
 chk 'шагов Linux из каталога' "$(wc -l <<<"$havel")" 8
