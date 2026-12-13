@@ -219,7 +219,8 @@ function Get-ToolsSummary { if (Test-AllSelected) { "Full package ($(T menu.all)
 $script:SpDisk = @{}; $script:SpDest = @{}; $script:HaveCache = @{}
 function Get-DiskRoot([string]$Path) {
     $r = [IO.Path]::GetPathRoot($Path); if (-not $r) { $r = $env:SystemDrive + '\' }
-    return $r.ToUpperInvariant()
+    $r = $r.ToUpperInvariant(); if (-not $r.EndsWith('\') -and -not $r.EndsWith('/')) { $r += '\' }   # «C:» и «C:\» — один диск
+    return $r
 }
 function Initialize-ToolsSpace {   # один раз на шаг: куда что ставится и сколько там свободно (пока открыт выбор, это не меняется)
     Initialize-SizeTable
@@ -278,7 +279,7 @@ function Get-ToolsSpaceLines {
         $need[$root] = [int]$need[$root] + $r.MB
     }
     $tr = $script:SpDest['tmp']; $need[$tr] = [int]$need[$tr] + $tmpmb   # загрузки идут во временный каталог (как в Prepare-Env.ps1)
-    $nd = Format-MB $dl; if ($dlbad) { $nd = ">=$nd" }; if ($dl -eq 0) { $nd = '?' }
+    $nd = Format-MB $dl; if ($dlbad) { $nd = T menu.sz_atleast $nd }; if ($dl -eq 0) { $nd = T menu.sz_unknown }
     $lines.Add(@{ C = ''; Text = (T menu.sz_total ($(if ($est) { '~' } else { '' }) + (Format-MB $inst)) $nd (Format-MB $tmpmb)) })
     $bad = $false
     foreach ($root in ($need.Keys | Sort-Object)) {

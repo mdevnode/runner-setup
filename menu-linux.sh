@@ -264,7 +264,7 @@ tools_space_lines() {
     m=${SP_MOUNT[$w]:-/}; need_m[$m]=$(( ${need_m[$m]:-0} + KS_MB ))
   done
   m=${SP_MOUNT[tmp]:-/}; need_m[$m]=$(( ${need_m[$m]:-0} + tmpmb ))   # загрузки идут во временный каталог (как в prepare-env.sh)
-  nd=$(_mb "$dl"); (( dlbad )) && nd=">=$nd"; (( dl == 0 )) && nd="?"
+  nd=$(_mb "$dl"); (( dlbad )) && nd=$(_t menu.sz_atleast "$nd"); (( dl == 0 )) && nd=$(_t menu.sz_unknown)
   SP_LINES+=("N$(_t menu.sz_total "$( (( est )) && echo "~")$(_mb "$inst")" "$nd" "$(_mb "$tmpmb")")")
   for m in "${!need_m[@]}"; do
     res=$(( ${SP_TOT[$m]:-0} * RS_RESERVE_PCT / 100 )); need=$(( ${need_m[$m]} + res )); fr=${SP_FREE[$m]:-0}
