@@ -4,9 +4,10 @@
 # Виджеты: Show-TuiList (список с курсором — меню, чекбоксы, дерево), Show-TuiMenu, Show-TuiForm (поля: текст, скрытый ввод,
 # имя с фильтром, флажок, выбор), Show-TuiConfirm, Show-TuiMessage и экран хода установки (Start-PgPhase / Show-PgFinish).
 # Клавиши: ^v PgUp PgDn Home End — перемещение, Enter — выбрать/готово, Esc — назад, Пробел — отметить, Tab — следующее поле.
-# Условия работы: консоль (ConsoleHost), ввод и вывод не перенаправлены, окно не меньше 60x20, RUNNER_NONINTERACTIVE и RUNNER_PLAIN не равны 1.
+# Условия работы: консоль (ConsoleHost), ввод и вывод не перенаправлены, RUNNER_NONINTERACTIVE и RUNNER_PLAIN не равны 1.
 
 $script:TuiOn = $false
+$script:MinW = 70; $script:MinH = 40   # меньше окна TUI не рассчитан: вместо экрана — просьба увеличить окно, меню продолжится само (клавиши в это время не действуют)
 $script:Mk = [char]1          # маркер цвета в строке: [char]1 + код (G Y R C D W F I S 0) — см. Set-TuiColor
 $script:TuiApp = 'RUNNER SETUP · Windows'
 $script:TuiSteps = @(); $script:TuiStep = 0; $script:TuiTitle = ''; $script:TuiFoot = ''; $script:TuiSub = ''
@@ -54,7 +55,15 @@ function Test-TuiAvailable {
     if ($Host.Name -ne 'ConsoleHost') { return $false }
     try { if ([Console]::IsInputRedirected -or [Console]::IsOutputRedirected) { return $false } } catch { return $false }
     Get-TuiSize
-    return ($script:W0 -ge 60 -and $script:H0 -ge 20)
+    return ($script:W0 -gt 0)
+}
+# Буфер консоли по высоте равен окну: колесо мыши и полоса прокрутки не уводят меню (в классической консоли; в Windows Terminal работает отдельный экран)
+function Lock-TuiBuffer {
+    try {
+        if ($null -eq $script:Buf0) { $script:Buf0 = [Console]::BufferHeight }
+        $h = [Console]::WindowHeight
+        if ([Console]::BufferHeight -ne $h) { [Console]::SetWindowPosition(0, 0); [Console]::BufferHeight = $h }
+    } catch { }
 }
 function Start-Tui {
     if ($script:TuiOn) { return }
@@ -63,6 +72,8 @@ function Start-Tui {
     if ([int]$script:Bg0 -lt 0) { $script:Bg0 = 'Black' }
     try { [Console]::TreatControlCAsInput = $true } catch { }   # Ctrl+C — обычная клавиша: меню само прерывает этап и восстанавливает экран
     try { [Console]::CursorVisible = $false } catch { }
+    if ($env:WT_SESSION) { [Console]::Write(([string][char]27) + '[?1049h'); $script:AltScreen = $true }   # Windows Terminal: отдельный экран без прокрутки
+    Lock-TuiBuffer
     Clear-Host
     $script:TuiOn = $true
     Get-TuiSize; $script:LastW = $script:W0; $script:LastH = $script:H0
@@ -74,6 +85,8 @@ function Stop-Tui {
     try { [Console]::ForegroundColor = $script:Fg0; [Console]::BackgroundColor = $script:Bg0 } catch { }
     try { [Console]::TreatControlCAsInput = $false } catch { }
     try { [Console]::CursorVisible = $true } catch { }
+    if ($script:AltScreen) { [Console]::Write(([string][char]27) + '[?1049l'); $script:AltScreen = $false }
+    try { if ($script:Buf0 -gt [Console]::WindowHeight) { [Console]::BufferHeight = $script:Buf0 } } catch { }   # прежняя высота буфера (прокрутка консоли)
     Clear-Host
 }
 
@@ -126,9 +139,9 @@ function Get-StepBar {
 function Show-TuiFrame {
     Get-TuiSize
     try { [Console]::CursorVisible = $false } catch { }
-    if ($script:W0 -lt 60 -or $script:H0 -lt 20) {
+    if ($script:W0 -lt $script:MinW -or $script:H0 -lt $script:MinH) {
         Clear-Host
-        [Console]::Write((T tui.window_too_small_at "$($script:W0)" "$($script:H0)"))
+        [Console]::Write((T tui.window_too_small_at "$($script:MinW)" "$($script:MinH)" "$($script:W0)" "$($script:H0)"))
         return
     }
     $top = 0; try { $top = [Console]::WindowTop } catch { }
@@ -220,7 +233,7 @@ function Read-TuiKey([int]$TimeoutMs = 0) {
     $sw = [Diagnostics.Stopwatch]::StartNew()
     while (-not [Console]::KeyAvailable) {
         Get-TuiSize
-        if ($script:W0 -ne $script:LastW -or $script:H0 -ne $script:LastH) { $script:LastW = $script:W0; $script:LastH = $script:H0; Clear-Host; $script:Key = 'RESIZE'; return }
+        if ($script:W0 -ne $script:LastW -or $script:H0 -ne $script:LastH) { $script:LastW = $script:W0; $script:LastH = $script:H0; Lock-TuiBuffer; Clear-Host; $script:Key = 'RESIZE'; return }
         if ($TimeoutMs -gt 0 -and $sw.ElapsedMilliseconds -ge $TimeoutMs) { $script:Key = 'TIMEOUT'; return }
         Start-Sleep -Milliseconds 40
     }
@@ -240,6 +253,7 @@ function Read-TuiKey([int]$TimeoutMs = 0) {
         }
     }
     if ($script:Key -eq 'CTRLC') { Invoke-TuiInterrupt }
+    if ($script:W0 -lt $script:MinW -or $script:H0 -lt $script:MinH) { $script:Key = 'NONE'; $script:KCh = '' }   # окно мало: на экране только просьба увеличить его
 }
 # Ctrl+C: прервать текущий этап и выйти, вернув обычный экран
 function Invoke-TuiInterrupt {

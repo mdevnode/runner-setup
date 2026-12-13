@@ -5,7 +5,7 @@
 # Виджеты: tui_list (список с курсором — меню, чекбоксы, дерево), tui_menu, tui_form (поля ввода: текст, скрытый ввод,
 # имя с фильтром, флажок, выбор из вариантов), tui_confirm, tui_msg и экран хода установки tui_progress_*.
 # Клавиши: ^v PgUp PgDn Home End — перемещение, Enter — выбрать/готово, Esc — назад, Пробел — отметить, Tab — следующее поле.
-# Условия работы: интерактивный терминал не меньше 60x20, TERM не dumb, RUNNER_NONINTERACTIVE и RUNNER_PLAIN не равны 1.
+# Условия работы: интерактивный терминал, TERM не dumb, RUNNER_NONINTERACTIVE и RUNNER_PLAIN не равны 1.
 shopt -s extglob
 
 # ── оформление ──
@@ -13,6 +13,7 @@ T_FR=$'\e[36m' T_B=$'\e[1m' T_DM=$'\e[2m' T_RV=$'\e[7m' T_G=$'\e[32m' T_Y=$'\e[3
 TUI_ON=0 TUI_APP="RUNNER SETUP" TUI_TITLE="" TUI_FOOT="" TUI_STEP=0
 TUI_STEPS=() TUI_INFO=() BODY=()
 TUI_RESIZED=0 TUI_STTY=""
+TUI_MIN_W=70 TUI_MIN_H=40   # меньше окна TUI не рассчитан: вместо экрана — просьба увеличить окно, меню продолжится само (клавиши в это время не действуют)
 TUI_CUR_ROW=0 TUI_CUR_COL=0   # где показать курсор после отрисовки (0 — скрыть)
 # Значки (SPIN, SYM_ELL, SYM_LIC) и обрезка строк (str_fit) — общие, в common.sh
 
@@ -35,8 +36,6 @@ tui_available() {
   [[ -n ${TERM:-} && $TERM != dumb ]] || return 1
   (( BASH_VERSINFO[0] >= 4 )) || return 1
   command -v stty >/dev/null 2>&1 || return 1
-  tui_size
-  (( TUI_W0 >= 60 && TUI_H0 >= 20 )) || return 1
   return 0
 }
 
@@ -44,7 +43,7 @@ tui_start() {
   (( TUI_ON )) && return 0
   TUI_STTY=$(stty -g 2>/dev/null || true)
   stty -echo -icanon min 1 time 0 2>/dev/null || true
-  printf '\e[?1049h\e[?25l\e[H\e[2J'   # отдельный экран терминала, курсор скрыт
+  printf '\e[?1049h\e[?25l\e[?1007l\e[H\e[2J'   # отдельный экран терминала (прокрутка в нём невозможна), курсор скрыт; колесо мыши не превращается в стрелки
   TUI_ON=1
   trap 'TUI_RESIZED=1' WINCH
   tui_size
@@ -54,7 +53,7 @@ tui_stop() {
   tui_busy_stop
   (( TUI_ON )) || return 0
   TUI_ON=0
-  printf '\e[0m\e[?25h\e[?1049l'
+  printf '\e[0m\e[?25h\e[?1007h\e[?1049l'
   [[ -n $TUI_STTY ]] && stty "$TUI_STTY" 2>/dev/null
   trap - WINCH
   return 0
@@ -109,8 +108,8 @@ tui_line() { # одна строка содержимого в рамке; $1 �
 tui_draw() {
   local out=$'\e[H' i app=" $TUI_APP " tag=${MENU_LANG:-ru} title foot
   tag=" ${tag^^} "
-  if (( TUI_W0 < 60 || TUI_H0 < 20 )); then
-    printf '\e[H\e[2J%s' "$(_t tui.window_too_small_at "${TUI_W0}" "${TUI_H0}")"
+  if (( TUI_W0 < TUI_MIN_W || TUI_H0 < TUI_MIN_H )); then
+    printf '\e[H\e[2J%s' "$(_t tui.window_too_small_at "$TUI_MIN_W" "$TUI_MIN_H" "${TUI_W0}" "${TUI_H0}")"
     return 0
   fi
   tui_rep ─ $(( TUI_W - 4 - ${#app} - ${#tag} )); out+="$T_FR┌─$T_0$T_B$app$T_0$T_FR$REP$T_0$T_DM$tag$T_0$T_FR─┐$T_0"$'\e[K\n'
@@ -160,6 +159,7 @@ tui_key() {
     $'\x15') KEY=CTRLU ;;
     *) KEY=CHAR; KCH=$c ;;
   esac
+  (( TUI_W0 < TUI_MIN_W || TUI_H0 < TUI_MIN_H )) && { KEY=NONE; KCH=""; }   # окно мало: на экране только просьба увеличить его, клавиши не действуют
   return 0
 }
 
