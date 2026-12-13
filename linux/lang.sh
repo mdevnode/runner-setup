@@ -4,10 +4,10 @@
 #   _t КЛЮЧ [ЗНАЧЕНИЕ …]  печатает текст на языке MENU_LANG (по умолчанию ru); {1}, {2} … заменяются значениями.
 #                         Нет ключа в выбранном языке — русский текст, нет и в русском — сам ключ.
 #   lang_list             печатает «КОД|название» для каждого lang/*.lang, русский первым (меню выбора языка)
-# Каталог: RS_LANG_DIR, иначе lang/ рядом с этим файлом (копия в /usr/local/lib/runner-setup), иначе ../lang.
+# Каталог: RS_LANG_DIR, иначе lang/ рядом с этим файлом (копия в /usr/local/lib/runner-setup), иначе ../data/lang.
 if [[ -z ${RS_LANG_DIR:-} ]]; then
   RS_LANG_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-  if [[ -d $RS_LANG_DIR/lang ]]; then RS_LANG_DIR+=/lang; else RS_LANG_DIR=$(cd "$RS_LANG_DIR/.." && pwd)/lang; fi
+  if [[ -d $RS_LANG_DIR/lang ]]; then RS_LANG_DIR+=/lang; else RS_LANG_DIR=$(cd "$RS_LANG_DIR/.." && pwd)/data/lang; fi
 fi
 declare -gA RS_TXT=() RS_TXT_RU=()
 RS_TXT_LANG=''

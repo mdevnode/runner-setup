@@ -1,7 +1,7 @@
-# Проверка разбора ссылок (windows/Forge.ps1) на тех же случаях, что tests/forge-parse.test.sh: pwsh -NoProfile -File tests/forge-parse.test.ps1
-# Сеть не нужна: для «безликих» адресов площадка задаётся явно. Случаи читаются из tests/forge-parse.test.sh (строки ok/bad).
+# Проверка разбора ссылок (windows/Forge.ps1) на тех же случаях, что tools/tests/forge-parse.test.sh: pwsh -NoProfile -File tools/tests/forge-parse.test.ps1
+# Сеть не нужна: для «безликих» адресов площадка задаётся явно. Случаи читаются из tools/tests/forge-parse.test.sh (строки ok/bad).
 $ErrorActionPreference = 'Stop'
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\windows\Forge.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Forge.ps1')
 function Get-RepoPlatByProbe([string]$Server) { return '' }   # без сети
 $fail = 0
 $lines = Get-Content -Path (Join-Path -Path $PSScriptRoot -ChildPath 'forge-parse.test.sh') -Encoding UTF8

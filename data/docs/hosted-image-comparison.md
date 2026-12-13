@@ -1,5 +1,7 @@
 ﻿# Сравнение с GitHub-hosted образами
 
+[← README](../../README.md) · [Индекс](INDEX.md)
+
 Сопоставление наших скриптов подготовки (`prepare-env.sh`, `Prepare-Env.ps1`) с образами GitHub-hosted раннеров из [actions/runner-images](https://github.com/actions/runner-images): **Ubuntu 24.04** (образ 20261129.29.1) и **Windows Server 2025** (образ 20261129.346.1). Данные взяты из их README (`images/ubuntu/Ubuntu2404-Readme.md`, `images/windows/Windows2025-Readme.md`) на 2026-12-06.
 
 Каждый инструмент hosted-образа поддерживается нашим флагом. Колонка «Флаг»: имя флага `prepare-env.sh` (Windows: тот же флаг в PowerShell-стиле, `--node` → `-Node`); **база** — ставится всегда; **ОС** — уже есть в операционной системе; **setup-\*** — версии ставят `actions/setup-*` (ставят свои копии в `_work/_tool`, заранее ничего не нужно). `--full` / `-Full` включает все флаги. Сверх hosted-образов добавлено много инструментов — см. последний раздел.

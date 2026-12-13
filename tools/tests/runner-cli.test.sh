@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Проверка без сети и без root: общий каркас скриптов раннеров в linux/common.sh — разбор флагов (runner_init),
 # проброс docker.sock (sock_args), тексты одноразовых служб (eph_token_pre, eph_docker), снятие контейнера (docker_remove).
-# Системные действия (systemd, docker, sudo) подменены заглушками. bash tests/runner-cli.test.sh
+# Системные действия (systemd, docker, sudo) подменены заглушками. bash tools/tests/runner-cli.test.sh
 set -u
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export RS_STATE=$T/state RS_LOG_DIR=$T/log
-source "$(dirname "$0")/../linux/common.sh"
+source "$(dirname "$0")/../../linux/common.sh"
 set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }

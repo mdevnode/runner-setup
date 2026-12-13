@@ -13,7 +13,7 @@
 #   forge_api_token ПЛОЩАДКА СЕРВЕР                      → печатает личный токен (PAT; RUNNER_API_TOKEN или токен входа gh) — для перерегистрации
 #   forge_delete_runner ПЛОЩАДКА СЕРВЕР ПУТЬ ИМЯ         → снять регистрацию раннера по имени (GitHub, Gitea; нужен личный токен (PAT))
 
-# Тексты — lang/*.lang через _t (linux/lang.sh); копия в одноразовой службе подключает lang.sh, лежащий рядом
+# Тексты — data/lang/*.lang через _t (linux/lang.sh); копия в одноразовой службе подключает lang.sh, лежащий рядом
 [[ $(type -t _t) == function ]] || source "$(dirname "${BASH_SOURCE[0]}")/lang.sh"
 
 # Имя раннера из пути репозитория: строчная латиница, цифры и тире (owner/My.Repo → owner-my-repo)

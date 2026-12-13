@@ -4,7 +4,7 @@
 # установка спрашивает на каждом шаге, где нужно согласие: в терминале — вопрос y/N, под меню (TUI) — окно меню
 # (через RS_ASK, см. lic_ask), без терминала — условия отклоняются и компонент пропускается.
 #
-# Каталог (data/catalog/licenses.tsv): id|флаги|производитель|ссылка; название условий и примечание — тексты lic.linux.ID.terms и lic.linux.ID.note (lang/*.lang)
+# Каталог (data/catalog/licenses.tsv): id|флаги|производитель|ссылка; название условий и примечание — тексты lic.linux.ID.terms и lic.linux.ID.note (data/lang/*.lang)
 #   флаги — шаги prepare-env.sh через пробел: «ФЛАГ» — шаг целиком пропускается без согласия (проверяет section),
 #   «~ФЛАГ» — шаг показывается в списке, а вопрос задаёт сам код шага (lic_ask), «@zypper» — если пакетный менеджер zypper.
 # Каталог — data/catalog/licenses.tsv (читает cat_rows из catalog.sh): LIC_DB — «id|флаги|производитель|ссылка»
@@ -129,7 +129,7 @@ lic_summary() {
 
 # ── Шаги, где нужен ваш ввод или действие (кроме согласия с лицензией) ──
 # Сама установка ничего не спрашивает (stdin — /dev/null, DEBIAN_FRONTEND=noninteractive, NEEDRESTART_MODE=l);
-# здесь — то, что нужно сделать до или после неё. Каталог: id|флаги (текст — act.linux.ID в lang/*.lang); флаги как в LIC_DB,
+# здесь — то, что нужно сделать до или после неё. Каталог: id|флаги (текст — act.linux.ID в data/lang/*.lang); флаги как в LIC_DB,
 # «@always» — любой запуск prepare-env.sh, «@scopeuser» — область «только пользователь».
 mapfile -t ACT_DB < <(cat_rows licenses.tsv | awk -F'\t' '$1 == "act" && $2 == "linux" { printf "%s|%s\n", $3, $4 }')   # «id|флаги»
 ACT_NEED=()

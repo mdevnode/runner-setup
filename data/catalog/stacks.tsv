@@ -4,7 +4,7 @@
 # os       linux | windows: пункты у ОС свои, порядок строк внутри группы — порядок в меню
 # key      ключ пункта: флаг prepare-env (Linux --key; Windows -Key, регистр как в параметре Prepare-Env.ps1)
 # group    languages | build | containers | databases | android | browsers | installers | security | tools (порядок групп задан в меню)
-# label    подпись пункта: название продукта (не переводится) или «@ключ» из lang/*.lang
+# label    подпись пункта: название продукта (не переводится) или «@ключ» из data/lang/*.lang
 # os	key	group	label
 linux	node	languages	Node.js (npm, corepack)
 linux	go	languages	Go

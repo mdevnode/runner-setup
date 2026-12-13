@@ -19,7 +19,7 @@ trap 'exit 130' INT   # сообщение «Прервано.» печатае�
 TUI_APP="RUNNER SETUP · Linux"
 
 # ───────────────────────── язык интерфейса / UI language ─────────────────────────
-# MENU_LANG=КОД (ru, en … — файл lang/КОД.lang) пропускает вопрос о языке. Список языков — файлы lang/*.lang (lang_list).
+# MENU_LANG=КОД (ru, en … — файл data/lang/КОД.lang) пропускает вопрос о языке. Список языков — файлы data/lang/*.lang (lang_list).
 UI_LANG=${MENU_LANG:-}
 choose_language() {
   local langs=() codes=() i l
@@ -115,7 +115,7 @@ ask_secret_opt() { read -r -s -p "${B}>${RS} $1: " REPLY; echo; }   # скрыт
 
 declare -A STACK_LABEL=() STACK_GROUP=()
 cat_load_stacks linux   # дерево инструментов (пункты, подписи, группы) — data/catalog/stacks.tsv
-# Подписи с «@» — ключи текстов (lang/*.lang): переводятся при запуске; остальное — названия продуктов, не переводятся
+# Подписи с «@» — ключи текстов (data/lang/*.lang): переводятся при запуске; остальное — названия продуктов, не переводятся
 for _k in "${!STACK_LABEL[@]}"; do [[ ${STACK_LABEL[$_k]} == @* ]] && STACK_LABEL[$_k]=$(_t "${STACK_LABEL[$_k]#@}"); done; unset _k
 
 # ───────────────────────── версии: несколько рядом ─────────────────────────

@@ -26,7 +26,7 @@ cat_load_versions() {
   done < <(cat_rows versions.tsv)
 }
 # cat_load_stacks ОС (linux|windows): заполняет STACK_KEYS (порядок строк), STACK_LABEL и STACK_GROUP (ключ → группа) из stacks.tsv.
-# Ассоциативные массивы вызывающий объявляет заранее. Подписи с «@» — ключи lang/*.lang, переводит вызывающий.
+# Ассоциативные массивы вызывающий объявляет заранее. Подписи с «@» — ключи data/lang/*.lang, переводит вызывающий.
 cat_load_stacks() {
   local os=$1 o k g l
   STACK_KEYS=()

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Проверка без сети и без root: выбор инструментов сохраняется в отдельный файл и читается обратно (sel_save / sel_load в menu-linux.sh).
-# bash tests/selection.test.sh
+# bash tools/tests/selection.test.sh
 set -u
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-ROOT=$(cd "$(dirname "$0")/.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 source "$ROOT/linux/common.sh"
 set +e
 fail=0

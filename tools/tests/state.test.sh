@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
 # Проверка без сети и без root: таблица размеров, оценка места с запасом 5%, журнал установки (снимок каталогов),
-# реестр и поиск раннеров. bash tests/state.test.sh
+# реестр и поиск раннеров. bash tools/tests/state.test.sh
 set -u
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export RS_STATE=$T/state RS_LOG_DIR=$T/log
-source "$(dirname "$0")/../linux/common.sh"
+source "$(dirname "$0")/../../linux/common.sh"
 set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }

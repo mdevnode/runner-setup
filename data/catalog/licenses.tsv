@@ -1,5 +1,5 @@
 # Лицензионные условия сторонних компаний и шаги, где нужно ваше действие: единый источник для linux/licenses.sh и windows/Licenses.ps1.
-# Third-party license terms and steps that need your action. Тексты — lang/*.lang: lic.ОС.ID.terms, lic.ОС.ID.note, act.ОС.ID.
+# Third-party license terms and steps that need your action. Тексты — data/lang/*.lang: lic.ОС.ID.terms, lic.ОС.ID.note, act.ОС.ID.
 # Поля разделены табуляцией; пустые строки и строки с # пропускаются; «-» — пусто.
 # kind     lic — условия сторонней компании | act — шаг, после которого нужно действие пользователя
 # os       linux | windows (ключи текстов: lic.linux.ID, lic.win.ID — для Windows «win»)
