@@ -299,11 +299,12 @@ function Get-ToolsSpaceLines {
 # Загрузка индекса размеров: tools\Refresh-Sizes.ps1 (только заголовки и индексы, пакеты не скачиваются); результат — одна строка SzMsg
 function Update-SizeIndex {
     $f = Join-Path -Path (Split-Path -Path $script:WinDir -Parent) -ChildPath 'tools\Refresh-Sizes.ps1'
-    if (-not (Test-Path -LiteralPath $f)) { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nonet); return }
+    if (-not (Test-Path -LiteralPath $f)) { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_noscript); return }
     $o = @(& $f 6>$null | ForEach-Object -Process { [string]$_ }) -join ' '
     if ($o -match 'error=nowrite') { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nowrite); return }
-    if ($o -notmatch 'updated=(\d+) kept=(\d+) total=(\d+)') { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nonet); return }
+    if ($o -notmatch 'updated=(\d+) kept=(\d+) total=(\d+)( missing=(\d+))?') { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nonet); return }
     $script:SzMsg = T menu.sz_refresh_done $Matches[1] $Matches[3] $Matches[2]
+    if ($Matches[5]) { $script:SzMsg += ' ' + (T menu.sz_refresh_missing $Matches[5]) }
     $script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}; Initialize-SizeTable   # перечитать таблицы
 }
 function Update-ToolsInfo {   # строки над списком: подсказка + итоги; пересчитываются после каждой клавиши
