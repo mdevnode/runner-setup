@@ -67,17 +67,19 @@ cat_download() {
 RS_SIZE_IDX=${RS_SIZE_IDX:-$(dirname "${RS_SIZES:-$RS_CATALOG/packages.tsv}")/sizes.tsv}
 declare -A SZ_BASE=() SZ_PERV=() SZ_WHERE=() SZ_CHECK=() SZ_MEAS=() SZ_DL=()
 SZ_LOADED=0
-# cat_load_sizes [ОС]: SZ_BASE/SZ_PERV/SZ_WHERE/SZ_CHECK ключ → оценка из packages.tsv (МБ), SZ_MEAS ключ → установка по индексу (МБ, если есть),
+# cat_load_sizes [ОС]: SZ_WHERE/SZ_CHECK ключ → из packages.tsv; SZ_BASE/SZ_PERV ключ → оценка (строки sizes.tsv с источником «-», МБ), SZ_MEAS ключ → установка по индексу (МБ, если есть),
 # SZ_DL «ключ|версия» → загрузка по индексу (МБ; версия «-» — без версии). Один вызов awk, без циклов bash.
 cat_load_sizes() {
   local os=${1:-linux} out; SZ_BASE=() SZ_PERV=() SZ_WHERE=() SZ_CHECK=() SZ_MEAS=() SZ_DL=()
   out=$(awk -F'\t' -v os="$os" -v pk="${RS_SIZES:-$RS_CATALOG/packages.tsv}" -v ix="$RS_SIZE_IDX" '
     BEGIN {
-      c = (os == "windows") ? 3 : 2
-      while ((getline l < pk) > 0) { if (l ~ /^[[:space:]]*#/ || l == "") continue; split(l, a, "\t"); k = tolower(a[1]); b = a[c]; if (b == "-") b = 0
-        printf "SZ_BASE[%s]=%d SZ_PERV[%s]=%d SZ_WHERE[%s]=%s SZ_CHECK[%s]=%s\n", k, b, k, a[4], k, a[5], k, (a[6] == "" ? "-" : a[6]) }
+      while ((getline l < pk) > 0) { if (l ~ /^[[:space:]]*#/ || l == "") continue; split(l, a, "\t"); k = tolower(a[1])
+        printf "SZ_BASE[%s]=0 SZ_PERV[%s]=0 SZ_WHERE[%s]=%s SZ_CHECK[%s]=%s\n", k, k, k, a[2], k, (a[3] == "" ? "-" : a[3]) }
       close(pk)
       while ((getline l < ix) > 0) { if (l ~ /^[[:space:]]*#/ || l == "") continue; split(l, a, "\t"); if (a[3] != os) continue; k = tolower(a[1])
+        if (a[4] == "-") {   # источник «-» — оценка: версия «-» — база, «*» — за каждую версию
+          if (a[6] ~ /^[0-9]+$/) { if (a[2] == "-") printf "SZ_BASE[%s]=%d\n", k, int((a[6] + 1023) / 1024); else if (a[2] == "*") printf "SZ_PERV[%s]=%d\n", k, int((a[6] + 1023) / 1024) }
+          continue }
         if (a[5] ~ /^[0-9]+$/) printf "SZ_DL[%s|%s]=%d\n", k, a[2], int((a[5] + 1023) / 1024)
         if (a[6] ~ /^[0-9]+$/ && a[2] == "-") printf "SZ_MEAS[%s]=%d\n", k, int((a[6] + 1023) / 1024) }
     }' 2>/dev/null) || return 0

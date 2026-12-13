@@ -20,7 +20,7 @@
 # Столбец os (linux | windows) выбирает файл: node-…-win-x64.zip, …windows-amd64.zip, ссылки http — как в строке.
 # winget: в манифесте winget нет поля InstallerSize (схема манифеста 1.6; в манифесте только InstallerUrl и InstallerSha256), размер — HEAD по
 #   InstallerUrl. Список версий winget-pkgs из облака недоступен (api.github.com закрыт для чужих репозиториев), поэтому пакеты winget с
-#   неизвестной заранее версией скрипт пока не заполняет: их размер — оценка из packages.tsv (см. docs/INDEX.md).
+#   неизвестной заранее версией скрипт пока не заполняет: их размер — оценка (строки sizes.tsv с источником «-», см. docs/INDEX.md).
 set -u
 HERE=$(cd "$(dirname "$0")/.." && pwd); CAT=$HERE/data/catalog
 SRC=${SIZE_SOURCES:-$CAT/size-sources.tsv}; OUT=${SIZE_OUT:-$CAT/sizes.tsv}
@@ -60,15 +60,15 @@ sz_apt()    { local l  # как на чистой системе: пустой �
                 END { printf "%d|%d|\n", D, I * 1024 }'; }
 
 [[ -f $SRC ]] || { echo "нет $SRC" >&2; exit 2; }
-old_row() { [[ -f $OUT ]] && awk -F'\t' -v k="$1" -v v="$2" -v o="$3" '/^[[:space:]]*#/ || !NF { next } $1 == k && $3 == o && ($2 == v || v == "-") { print; exit }' "$OUT"; }
+old_row() { [[ -f $OUT ]] && awk -F'\t' -v k="$1" -v v="$2" -v o="$3" '/^[[:space:]]*#/ || !NF { next } $1 == k && $3 == o && $4 != "-" && ($2 == v || v == "-") { print; exit }' "$OUT"; }
 # Не получилось — остаётся прежняя строка (с прежней датой), индекс не портится из-за пропавшей сети. Выход: «updated=N kept=K total=M» в stdout.
 if (( ! dry )); then touch "$OUT" 2>/dev/null && [[ -w $OUT ]] || { echo "error=nowrite"; exit 3; }; fi
 tmp=$(mktemp); miss=(); n_upd=0; n_kept=0; n_all=0
 {
   printf '# Индекс размеров пакетов (КБ, вверх) без скачивания: собирает tools/refresh-sizes.sh по data/catalog/size-sources.tsv. Менять руками не нужно.\n'
   printf '# Package size index (KB, rounded up), collected without downloading: tools/refresh-sizes.sh.\n'
-  printf '# Поля через табуляцию; «-» — нет данных (размер получить не удалось — тогда меню берёт оценку из packages.tsv и помечает её «~»).\n'
-  printf '# key      пакет (как в packages.tsv)\n# version  версия, для которой взят размер (последняя на дату проверки), «-» — без версии\n# os       linux | windows\n'
+  printf '# Поля через табуляцию. Источник «-» — оценка (не замер): меню помечает её «~». Строки-оценки скрипт не трогает и дописывает в конец; замер заменяет оценку.\n# Оценка: version «-» — база (на ОС), «*» — за каждую версию из списка (--python 3.9,3.12 …), размер — в inst_kb. Замер: «-» в поле — нет данных.\n'
+  printf '# key      пакет (как в packages.tsv; там же где ставится и команда проверки)\n# version  версия, для которой взят размер (последняя на дату проверки), «-» — без версии\n# os       linux | windows\n'
   printf '# source   откуда размер (см. шапку tools/refresh-sizes.sh)\n# dl_kb    размер загрузки (архив/пакет), КБ\n# inst_kb  размер на диске после установки, КБ (есть не у всех источников)\n# date     дата проверки (UTC)\n'
   printf '# key\tversion\tos\tsource\tdl_kb\tinst_kb\tdate\n'
 } > "$tmp"
@@ -91,10 +91,11 @@ while IFS=$'\t' read -r key ver os source ref; do
   printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$key" "$v" "$os" "$source" "$(mb "${dl:-}")" "$(mb "${inst:-}")" "$today" >> "$tmp"
   printf '%-14s %-10s %-8s dl=%s inst=%s (%s)\n' "$key" "$v" "$source" "$(mb "${dl:-}")" "$(mb "${inst:-}")" "${found:-}" >&2
 done < <(awk '/^[[:space:]]*#/ || !NF { next } { print }' "$SRC")
+[[ -f $OUT ]] && awk -F'\t' '/^[[:space:]]*#/ || !NF { next } $4 == "-"' "$OUT" >> "$tmp"   # оценки остаются как были
 if (( dry )); then rm -f "$tmp"; else mv "$tmp" "$OUT"; fi
 (( ${#miss[@]} )) && printf 'источник не ответил: %s\n' "${miss[*]}" >&2
-# ключи каталога, для которых в индексе нет ни одной строки с размером (меню берёт для них оценку из packages.tsv)
-nodata=$(awk -F'\t' 'FNR == NR { if (!/^#/ && NF && ($5 != "-" || $6 != "-")) have[$1] = 1; next } /^#/ || !NF || $1 ~ /^runner-/ { next } !($1 in have) { printf "%s ", $1 }' "$([[ $dry == 1 ]] && echo /dev/null || echo "$OUT")" "$CAT/packages.tsv")
-printf 'нет в индексе (оценка из packages.tsv): %s\n' "$nodata" >&2
+# ключи каталога, для которых нет ни одного замера (меню берёт оценку — строку sizes.tsv с источником «-»)
+nodata=$(awk -F'\t' 'FNR == NR { if (!/^#/ && NF && $4 != "-" && ($5 != "-" || $6 != "-")) have[$1] = 1; next } /^#/ || !NF || $1 ~ /^runner-/ { next } !($1 in have) { printf "%s ", $1 }' "$([[ $dry == 1 ]] && echo /dev/null || echo "$OUT")" "$CAT/packages.tsv")
+printf 'нет замера (оценка в sizes.tsv): %s\n' "$nodata" >&2
 printf 'updated=%d kept=%d total=%d missing=%d\n' "$n_upd" "$n_kept" "$n_all" "$(wc -w <<<"$nodata")"
 exit 0
