@@ -33,6 +33,15 @@ function Get-TokenField([ValidateSet('Auto', 'Manual')][string]$Kind) {
     if ($Kind -eq 'Auto') { return ((T common.automatic) + ': ' + (Get-TokenName -Kind Pat)) }
     return ((T common.manual) + ': ' + (Get-TokenName -Kind Runner))
 }
+function Get-RunnerTypeLabel([string]$Type) {
+    switch ($Type) { 'once' { return (T common.rtype_once) } 'auto' { return (T common.rtype_auto) } default { return (T common.rtype_persistent) } }
+}
+function Get-RunnerTypeOptions { return ((@('persistent', 'once', 'auto') | ForEach-Object -Process { Get-RunnerTypeLabel -Type $_ }) -join '/') }
+function Get-RunnerTypeKey([string]$Label) {
+    foreach ($k in @('persistent', 'once', 'auto')) { if ($Label -ceq (Get-RunnerTypeLabel -Type $k) -or $Label -ceq $k) { return $k } }
+    return 'persistent'
+}
+function Get-RunnerTypeToken([string]$Type, [string]$Kind = '') { if ($Type -eq 'auto' -or $Kind -eq 'org') { return 'pat' }; return 'runner' }
 $script:Sec = $null
 $script:SecN = 0; $script:PlanTotal = 0
 $script:SumRows = New-Object -TypeName System.Collections.Generic.List[object]
@@ -1205,11 +1214,11 @@ function Install-EphemeralContainer([string]$Task, [string]$Dir, [string]$Contai
     Set-Marker $Dir 'docker' $Container $Task
 }
 
-function Start-RunnerContainer([string]$Dir, [string]$Container, [string]$Image, [string[]]$EnvLines, [string[]]$Sock = @(), [bool]$Win = $false) {
+function Start-RunnerContainer([string]$Dir, [string]$Container, [string]$Image, [string[]]$EnvLines, [string[]]$Sock = @(), [bool]$Win = $false, [string]$Restart = 'unless-stopped') {
     New-Item -ItemType Directory -Force -Path "$Dir\data" | Out-Null
     Write-EnvFile "$Dir\.env" $EnvLines
     [void](Invoke-NativeText { & docker rm -f $Container })
-    $run = @('run', '-d', '--name', $Container, '--restart', 'unless-stopped', '--env-file', "$Dir\.env", '-v', "$Dir\data:$(if ($Win) { 'C:\data' } else { '/data' })") + @($Sock)
+    $run = @('run', '-d', '--name', $Container, '--restart', $Restart, '--env-file', "$Dir\.env", '-v', "$Dir\data:$(if ($Win) { 'C:\data' } else { '/data' })") + @($Sock)
     Invoke-Docker @run $Image
     Set-Marker $Dir 'docker' $Container
     Write-Step "Готово: docker logs -f $Container"

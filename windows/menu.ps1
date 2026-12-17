@@ -1155,6 +1155,16 @@ function Step-Place {
 }
 
 function Get-EphHint { T menu.one_job_per_registration_2 }
+function Test-RegRepoRow([int]$i) {
+    $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value)) -Kind $script:RegRepo.Kind
+    switch ($i) {
+        2 { return ($script:RegSys -eq '1' -and $script:RegOrg) }
+        3 { return ($tok -eq 'runner') }
+        4 { return ($tok -eq 'pat') }
+        5 { return $script:RegLin }
+        default { return $true }
+    }
+}
 function Step-RegisterRepo {
     $w = $script:W; $rp = $w.Repo; $old = $w.Reg; if (-not $old) { $old = @{} }
     $docker = ($w.Place.Mode -eq 'Docker')
@@ -1176,71 +1186,88 @@ function Step-RegisterRepo {
     switch ($w.Sys) {
         '1' {
             $ghn = ''; if (Invoke-TuiBusy (T menu.checking_gh_login) { Test-GhLoggedIn $rp.Server }) { $ghn = ' ' + (T menu.gh_logged_now_you) }
-            $script:UiInfo.Add((T menu.token_can_obtained_two) + $ghn)
-            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGh + ' ' + $tokHint)
-            Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access)
+            Add-FormField choice (T menu.runner_type) (Get-RunnerTypeLabel -Type ([string]$w.RegType)) -Options (Get-RunnerTypeOptions) -Hint (T menu.runner_type_hint "$(Get-TokenName -Kind Runner)" "$(Get-TokenName -Kind Pat)")
             Add-FormField text (T menu.labels_comma_separated) ([string]$old.Labels) -Hint (T menu.optional_self_hosted_os)
-            Add-FormField bool (T menu.ephemeral_one_off) ([bool]$old.Ephemeral) -Hint (Get-EphHint)
-            Add-FormField bool (T menu.pass_docker_sock) ([bool]$old.DockerSocket) -Hint $sockHint
             Add-FormField text (T menu.runner_group) ([string]$old.Group) -Hint (T menu.optional_organization_only_group)
-            $script:FormShow = { param($i) if ($i -eq 4) { return $script:RegLin }; if ($i -eq 5) { return $script:RegOrg }; return $true }
+            Add-FormField secret (Get-TokenName -Kind Runner) ([string]$env:RUNNER_TOKEN) -Required -Hint ((T menu.runner_token_where_github) + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenName -Kind Pat) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGh + ' ' + $(if ($org) { T menu.pat_or_gh_login_org } else { T menu.pat_or_gh_login }) + $ghn + ' ' + $tokHint)
+            Add-FormField bool (T menu.pass_docker_sock) ([bool]$old.DockerSocket) -Hint $sockHint
+            $script:FormShow = { param($i) Test-RegRepoRow $i }
         }
         '2' {
-            $script:UiInfo.Add((T menu.two_ways_fill_one))
+            $script:UiInfo.Add($(if ($org) { T menu.group_needs_pat } else { T menu.two_ways_fill_one }))
             $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
             $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
             Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGl + ' ' + $tokHint)
             Add-FormField secret ((Get-TokenField -Kind Manual) + ' (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access_2)
             Add-FormField choice 'Executor' $ex -Options $opts -Hint (T menu.shell_jobs_run_directly)
             Add-FormField bool (T menu.pass_docker_sock) ([bool]$old.DockerSocket) -Hint (T menu.docker_executor_container_needs)
-            $script:FormShow = { param($i) if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
+            $script:FormShow = { param($i) if ($i -eq 1) { return (-not $script:RegOrg) }; if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
         }
         '3' {
-            $script:UiInfo.Add((T menu.token_can_obtained_two))
-            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGt + ' ' + $tokHint)
-            Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access_3)
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
+            Add-FormField choice (T menu.runner_type) (Get-RunnerTypeLabel -Type ([string]$w.RegType)) -Options (Get-RunnerTypeOptions) -Hint (T menu.runner_type_hint "$(Get-TokenName -Kind Runner)" "$(Get-TokenName -Kind Pat)")
             Add-FormField text (T menu.labels) $lab -Hint (T menu.required_labels_are_added)
-            Add-FormField bool (T menu.ephemeral_one_off) ([bool]$old.Ephemeral) -Hint (Get-EphHint)
+            Add-FormField text (T menu.runner_group) ''
+            Add-FormField secret (Get-TokenName -Kind Runner) ([string]$env:RUNNER_TOKEN) -Required -Hint ((T menu.runner_token_where_gitea) + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenName -Kind Pat) ([string]$env:RUNNER_API_TOKEN) -Required -Hint ($patGt + ' ' + $tokHint)
             Add-FormField bool (T menu.pass_docker_sock) ([bool]$old.DockerSocket) -Hint $sockHint
-            $script:FormShow = { param($i) ($i -ne 4) -or $script:RegLin }
+            $script:FormShow = { param($i) Test-RegRepoRow $i }
         }
     }
     $script:RegRepo = $rp; $script:RegSys = $w.Sys
     $script:FormCheck = {
         $rp = $script:RegRepo
-        $env:RUNNER_API_TOKEN = [string]$script:Fields[0].Value; $env:RUNNER_TOKEN = [string]$script:Fields[1].Value
+        $tok = 'runner'; $focus = 0
+        if ($script:RegSys -eq '2') {
+            $env:RUNNER_API_TOKEN = [string]$script:Fields[0].Value
+            if ($rp.Kind -eq 'org') { $tok = 'pat' } else { $env:RUNNER_TOKEN = [string]$script:Fields[1].Value }
+        }
+        else {
+            $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value)) -Kind $rp.Kind
+            if ($tok -eq 'pat') { $env:RUNNER_API_TOKEN = [string]$script:Fields[4].Value; $focus = 4 } else { $env:RUNNER_TOKEN = [string]$script:Fields[3].Value; $focus = 3 }
+        }
         $busy = $(if ($rp.Kind -eq 'org') { T menu.checking_organization_access } else { T menu.checking_repository_access })
         $script:ForgeKind = $rp.Kind
         try {
+            if ($script:RegSys -ne '2' -and $tok -eq 'runner' -and -not $env:RUNNER_TOKEN) {
+                $script:FormErr = T menu.type_needs_token "$(Get-TokenName -Kind Runner)"; $script:FormFocus = $focus; return $false
+            }
             $kind = Invoke-TuiBusy $busy { Get-ForgeAuthKind $rp.Plat $rp.Server }
+            if ($tok -eq 'pat' -and $kind -eq 'reg') { $kind = '' }
             if (-not $kind) {
-                $script:FormErr = $(if ($script:RegSys -eq '1') { T menu.gh_login_gh_auth "$(Get-TokenName -Kind Pat)" "$(Get-TokenName -Kind Runner)" } else { T menu.or_needed "$(Get-TokenName -Kind Pat)" "$(Get-TokenName -Kind Runner)" })
-                $script:FormFocus = 0; return $false
+                $script:FormErr = $(if ($tok -eq 'pat' -and $rp.Kind -eq 'org' -and $script:RegSys -eq '1') { T menu.org_needs_pat_gh "$(Get-TokenName -Kind Pat)" }
+                    elseif ($tok -eq 'pat' -and $rp.Kind -eq 'org') { T menu.org_needs_pat "$(Get-TokenName -Kind Pat)" }
+                    elseif ($tok -eq 'pat' -and $script:RegSys -eq '1') { T menu.auto_type_needs_pat_gh "$(Get-TokenName -Kind Pat)" }
+                    elseif ($tok -eq 'pat') { T menu.type_needs_token "$(Get-TokenName -Kind Pat)" }
+                    elseif ($script:RegSys -eq '1') { T menu.gh_login_gh_auth "$(Get-TokenName -Kind Pat)" "$(Get-TokenName -Kind Runner)" }
+                    else { T menu.or_needed "$(Get-TokenName -Kind Pat)" "$(Get-TokenName -Kind Runner)" })
+                $script:FormFocus = $focus; return $false
             }
-            if ($script:RegSys -eq '1' -and $script:Fields[3].Value -and $kind -eq 'reg') {
-                $script:FormErr = T menu.ephemeral_github_runner_needs
-                $script:FormFocus = 0; return $false
-            }
-            if ($kind -ne 'reg') { $e = Invoke-TuiBusy $busy { Test-ForgeAccess $rp.Plat $rp.Server $rp.Path }; if ($e) { $script:FormErr = $e; $script:FormFocus = 0; return $false } }
+            if ($kind -ne 'reg') { $e = Invoke-TuiBusy $busy { Test-ForgeAccess $rp.Plat $rp.Server $rp.Path }; if ($e) { $script:FormErr = $e; $script:FormFocus = $focus; return $false } }
             return $true
         } finally { Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue }
     }
     if (-not (Invoke-Form '4' "$(if ($org) { T menu.organization_access } else { T menu.repository_access }) · $($rp.Path)")) { return $false }
     Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
-    if (Get-FieldValue 0) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 0) }
-    if (Get-FieldValue 1) { $env:RUNNER_TOKEN = [string](Get-FieldValue 1) }
     $p = @{ Repo = $rp.Url; Name = $rp.Name }
     switch ($w.Sys) {
         '2' {
+            if (Get-FieldValue 0) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 0) }
+            if ((Get-FieldValue 1) -and -not $org) { $env:RUNNER_TOKEN = [string](Get-FieldValue 1) }
             $p.Executor = [string](Get-FieldValue 2)
             if ($lin -and $p.Executor -eq 'docker' -and (Get-FieldValue 3)) { $p.DockerSocket = $true }
         }
         default {
-            if (Get-FieldValue 2) { $p.Labels = [string](Get-FieldValue 2) }
-            if (Get-FieldValue 3) { $p.Ephemeral = $true }
-            if ($lin -and (Get-FieldValue 4)) { $p.DockerSocket = $true }
-            if ($w.Sys -eq '1' -and $org -and (Get-FieldValue 5)) { $p.Group = [string](Get-FieldValue 5) }
+            $type = Get-RunnerTypeKey -Label ([string](Get-FieldValue 0))
+            if ((Get-RunnerTypeToken -Type $type -Kind $rp.Kind) -eq 'pat') { if (Get-FieldValue 4) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 4) } }
+            else { $env:RUNNER_TOKEN = [string](Get-FieldValue 3) }
+            $w.RegType = $type
+            if (Get-FieldValue 1) { $p.Labels = [string](Get-FieldValue 1) }
+            if ($type -eq 'auto') { $p.Ephemeral = $true }
+            if ($type -eq 'once') { $p.Once = $true }
+            if ($lin -and (Get-FieldValue 5)) { $p.DockerSocket = $true }
+            if ($w.Sys -eq '1' -and $org -and (Get-FieldValue 2)) { $p.Group = [string](Get-FieldValue 2) }
         }
     }
     $w.Reg = $p; $w.RegUrl = $rp.Url

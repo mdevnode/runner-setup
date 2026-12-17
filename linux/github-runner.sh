@@ -3,7 +3,7 @@
 #
 #   sudo ./github-runner.sh install (--repo OWNER/REPO|ССЫЛКА | --url https://github.com/OWNER[/REPO]) [--token TOKEN] \
 #        [--mode native|docker] [--user runner] [--dir PATH | --folder NAME] \
-#        [--name NAME] [--labels a,b] [--group G] [--ephemeral] [--docker-socket] [--docker-group]
+#        [--name NAME] [--labels a,b] [--group G] [--ephemeral | --once] [--docker-socket] [--docker-group]
 #   sudo ./github-runner.sh remove [--purge] [--local] [--token REMOVE_TOKEN] [--user ..] [--dir PATH | --folder NAME]
 #
 # --repo: ссылка или owner/repo; из неё — URL регистрации, имя раннера и папка ~/git-runner/<owner-repo>/github.
@@ -12,14 +12,15 @@
 # Токен: RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
 # --ephemeral: одно задание на регистрацию; служба systemd регистрирует раннер заново перед каждым заданием
 #   (нужен личный токен (PAT) или вход gh; в Docker-режиме каждый раз — новый контейнер). --docker-socket пробрасывает docker.sock.
+# --once: одно задание по токену self-hosted раннера, затем раннер снимается с регистрации (без повторной регистрации).
 # --user: по умолчанию отдельный пользователь runner без sudo и без группы docker (создаётся, если его нет); root и
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
-GROUP=""; EPHEMERAL=0; DOCKER_GROUP=0
+GROUP=""; EPHEMERAL=0; ONCE=0; DOCKER_GROUP=0
 runner_opt() { case $1 in
   --labels) LABELS=$2; OPT_N=2 ;; --group) GROUP=$2; OPT_N=2 ;;
-  --ephemeral) EPHEMERAL=1; OPT_N=1 ;; --docker-group) DOCKER_GROUP=1; OPT_N=1 ;;
+  --ephemeral) EPHEMERAL=1; OPT_N=1 ;; --once) EPHEMERAL=1; ONCE=1; OPT_N=1 ;; --docker-group) DOCKER_GROUP=1; OPT_N=1 ;;
 esac; }
 runner_init github runner "$@"
 EPH_UNIT="github-runner-eph-$RUNNER_ID"
@@ -37,7 +38,7 @@ case $CMD in
     [[ -n $URL ]] || die "Нужен --url или --repo"
     reg_target github
     EPH_API=""
-    if [[ $EPHEMERAL -eq 1 ]]; then
+    if [[ $EPHEMERAL -eq 1 && $ONCE -eq 0 ]]; then
       eph_require
       EPH_API=$(forge_api_token github "$T_SERVER")
       [[ -n $EPH_API ]] || warn "$(_t runner.re_registration_after_each)"
@@ -87,7 +88,7 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
       KV=("RUNNER_URL=$URL" "RUNNER_NAME=$NAME" "RUNNER_LABELS=$LABELS" "RUNNER_GROUP=$GROUP")
       if [[ -n $EPH_API ]]; then eph_docker github "gh-runner:$VER" RUNNER_TOKEN "${KV[@]}" RUNNER_EPHEMERAL=1
-      else docker_runner "gh-runner:$VER" "${KV[@]}" "RUNNER_TOKEN=$TOKEN" "RUNNER_EPHEMERAL=$EPHEMERAL"; fi
+      else RS_RESTART=$( (( EPHEMERAL )) && echo no || echo unless-stopped ) docker_runner "gh-runner:$VER" "${KV[@]}" "RUNNER_TOKEN=$TOKEN" "RUNNER_EPHEMERAL=$EPHEMERAL"; fi
     fi
     ;;
   remove)
@@ -121,5 +122,5 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
     log "$(_t runner.runner_removed)"
     runner_purge
     ;;
-  *) sed -n '2,15p' "$0"; exit 1 ;;
+  *) sed -n '2,16p' "$0"; exit 1 ;;
 esac
