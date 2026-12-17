@@ -1504,11 +1504,12 @@ function Step-Summary {
         $script:TuiFoot = T menu.v_move_enter_select
         $ok = Show-TuiMenu 'r' @(
             "r|> $(T menu.run)||",
+            "1|$(T menu.start_over)||",
             "2|$(T menu.change_user_directory)||$(if ($w.Action -in 'prepare', 'uninst', 'purge') { 'off' })",
             "3|$(T menu.change_tools)||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
             "4|$(T menu.change_token_registration)||$(if ($w.Action -in 'prepare', 'install', 'uninst', 'purge' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
             "l|$(if ($script:LicAutoMenu) { '[x]' } else { '[ ]' }) $(T menu.automatically_accept_license_terms)||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
-            "1|$(T menu.start_over)||", "0|$(T menu.cancel)||")
+            "0|$(T menu.cancel)||")
         $script:TuiInfo.Clear()
         if (-not $ok) { $script:SumChoice = 'back'; return }
         $c = $script:MenuKey
