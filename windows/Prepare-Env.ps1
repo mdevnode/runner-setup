@@ -686,12 +686,15 @@ if (Section 'Iedriver' 'IEDriverServer') {
     else { Write-Warn 'IEDriverServer не найден в релизах Selenium' }
 }
 if (Section 'Wsl' 'WSL') {
-    Write-Step 'Включаю WSL (может потребоваться перезагрузка)'
-    Invoke-Cmd dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
-    Invoke-Cmd dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
-    if (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { try { Invoke-Cmd wsl.exe --install --no-distribution } catch { Write-Warn 'wsl --install не выполнен: компоненты включены через dism, установите WSL после перезагрузки (wsl --install)' } }
-    else { Write-Warn 'wsl.exe не найден (старая сборка Windows?): компоненты включены через dism, после перезагрузки выполните wsl --install или обновите Windows' }
-    Write-Warn 'Для завершения установки WSL перезагрузите хост.'
+    if ((Test-WslInstalled) -and (Get-WslState).Version -eq '2') { Write-Step (T env.wsl_present ((Get-WslState).Version)) }   # WSL 2 уже есть: ничего не включаем
+    else {
+        Write-Step 'Включаю WSL (может потребоваться перезагрузка)'
+        Invoke-Cmd dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
+        Invoke-Cmd dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
+        if (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { try { Invoke-Cmd wsl.exe --install --no-distribution } catch { Write-Warn 'wsl --install не выполнен: компоненты включены через dism, установите WSL после перезагрузки (wsl --install)' } }
+        else { Write-Warn 'wsl.exe не найден (старая сборка Windows?): компоненты включены через dism, после перезагрузки выполните wsl --install или обновите Windows' }
+        Write-Warn 'Для завершения установки WSL перезагрузите хост.'
+    }
 }
 
 if (Section 'Installers' 'NSIS, Inno Setup, WiX (MSI/EXE)') {

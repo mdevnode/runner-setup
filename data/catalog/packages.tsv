@@ -99,7 +99,7 @@ sqltools	sys	-
 cosmosdb	sys	-
 servicefabric	sys	-
 iedriver	own	-
-wsl	sys	-
+wsl	sys	@wsl
 runner-github	runner	-
 runner-gitlab	runner	-
 runner-gitea	runner	-

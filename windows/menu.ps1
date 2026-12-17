@@ -284,7 +284,7 @@ function Get-KeySize([string]$k) {
     $lk = $k.ToLowerInvariant(); if (-not $script:SizeTab.ContainsKey($lk)) { return $r }
     $t = $script:SizeTab[$lk]; $c = $t.Check
     if ($c -and $c -ne '-') {
-        if (-not $script:HaveCache.ContainsKey($c)) { $script:HaveCache[$c] = [bool](Get-Command -Name $c -ErrorAction SilentlyContinue) }
+        if (-not $script:HaveCache.ContainsKey($c)) { $script:HaveCache[$c] = $(if ($c -eq '@wsl') { Test-WslInstalled } else { [bool](Get-Command -Name $c -ErrorAction SilentlyContinue) }) }   # @wsl — проверка по wsl --status и wsl -l -v
         $r.Have = $script:HaveCache[$c]
     }
     $vs = @(); $n = 0
@@ -583,7 +583,7 @@ function Select-ToolsTui {
         $k = $r.Split('|')[1]
         $h = @{ Mark = $(if (-not $script:Sel[$k]) { '    [ ]' } elseif (Test-VerPartial $k) { '    [+]' } else { '    [x]' }); Text = $script:Stacks[$k] }
         if (Test-HasVers $k) { $h.Text = $(if ($script:ExpK[$k]) { 'v ' } else { '> ' }) + $h.Text + " · $(Get-VerSummary $k)" }
-        $ks = Get-KeySize $k; $h.Note = $(if ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks })
+        $ks = Get-KeySize $k; $h.Note = $(if ($ks.Have -and $k -eq 'Wsl' -and (Get-WslState).Version) { T menu.wsl_installed_ver (Get-WslState).Version } elseif ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks })
         return $h
     }
     $keys = {
