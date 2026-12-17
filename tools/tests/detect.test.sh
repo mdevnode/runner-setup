@@ -191,6 +191,37 @@ check "неверный токен у репозитория: git не вызы�
 RUNNER_API_TOKEN=$MOCK_TOKEN detect_list github https://api.mock acme org https://api.mock/acme ''
 check "поле пустое: токен окружения не используется, только публичное" "$DT_TOK_STATE,$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "none,github:acme/api,"
 
+echo "== покрытие пунктов меню"
+out=$(detect_run https://git.mock/cov)
+check "характерные файлы инструментов находятся" "$(j "$out" '[.stacks[].key]|sort|join(" ")')" "android ansible ant aws azdevops azure bazel bicep clojure cloud codeql databases docker docs fastlane fortran gccs gcloud gh golangci gradle homebrew iactools java julia k8stools kind latex llvm lua miniconda mongodb ndk node npmtools nvm ocaml packer phpextras playwright podman pulumi pwsh pwshmodules r rabbitmq redis ruby sam sbt security selenium swift terraform utils vcpkg webdrivers webservers webtools"
+check "образы в compose: redis, rabbitmq, mongodb, базы (и сам docker)" "$(j "$out" '[.stacks[]|select(.source=="docker-compose.yml")|.key]|sort|join(" ")')" "databases docker mongodb rabbitmq redis"
+check "версия в имени образа не даёт «не распознано»" "$(j "$out" '.unknown|length')" 0
+# каждый пункт меню (любой ОС) есть среди правил detect.tsv или в списке detect-none.tsv, и нигде не дважды
+menu=$(awk -F'\t' '!/^#/ && NF {print tolower($2)}' "$HERE/data/catalog/stacks.tsv" | sort -u)
+rules=$(awk -F'\t' '!/^#/ && NF {print tolower($2)}' "$HERE/data/catalog/detect.tsv" | sort -u)
+none=$(awk -F'\t' '!/^#/ && NF {print tolower($1)}' "$HERE/data/catalog/detect-none.tsv" | sort -u)
+check "каждый пункт меню — в detect.tsv или detect-none.tsv" "$(comm -23 <(printf '%s\n' "$menu") <(sort -u <(printf '%s\n' "$rules" "$none")) | tr '\n' ' ')" ""
+check "правила только для существующих пунктов" "$(comm -13 <(printf '%s\n' "$menu") <(printf '%s\n' "$rules") | tr '\n' ' ')" ""
+check "пункт не одновременно с правилом и в detect-none.tsv" "$(comm -12 <(printf '%s\n' "$rules") <(printf '%s\n' "$none") | tr '\n' ' ')" ""
+check "в detect-none.tsv только пункты меню" "$(comm -13 <(printf '%s\n' "$menu") <(printf '%s\n' "$none") | tr '\n' ' ')" ""
+
+echo "== версии из каталога и новые версии"
+shopt -s nocasematch; _detect_load; shopt -u nocasematch
+miss=''
+for k in "${!DT_OPTS[@]}"; do
+  for v in ${DT_OPTS[$k]}; do
+    [[ $v == - ]] && continue
+    [[ $(_dnorm "$k" "$v.9") == "$v" ]] || miss+="$k:$v "
+  done
+done
+check "любая версия из versions.tsv (с патч-номером) распознаётся — новые версии добавляются только в каталог" "$miss" ""
+DT_UNKNOWN=(); ST_VERS=()
+_dadd_ver node 99; _dadd_ver pythons 3.99.1; _dadd_ver jdks 1.99
+check "версия вне каталога: не теряется, попадает в «не распознано»" "${DT_UNKNOWN[*]}" "node 99 pythons 3.99.1 jdks 1.99"
+check "версия вне каталога не попадает в выбор" "${ST_VERS[node]:-}${ST_VERS[pythons]:-}${ST_VERS[jdks]:-}" ""
+_dadd_ver node 99
+check "повтор не дублируется" "${#DT_UNKNOWN[@]}" 3
+
 detect_list gitlab https://gl.mock g org https://gl.mock/g "$MOCK_TOKEN"
 check "GitLab: все проекты токена, internal — приватный" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")$(printf '%s,' "${DT_LIST[@]##*$'\t'}")" "gitlab:g/p,gitlab:g/q,private,public,"
 

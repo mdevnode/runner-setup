@@ -107,6 +107,16 @@ try {
     Remove-Item -Path Env:\MOCK_SLOW, Env:\DETECT_TIMEOUT
     $r = Invoke-RepoDetect -Url 'https://git.mock/empty'; Test-Check 'пустой репозиторий: без ошибки, без стеков' "$($r.error),$(@($r.stacks).Count)" ',0'
 
+    Write-Host -Object '== покрытие пунктов меню'
+    $r = Invoke-RepoDetect -Url 'https://git.mock/cov'
+    Test-Check 'характерные файлы инструментов находятся (ключи Windows)' (($r.stacks | ForEach-Object -Process { $_.key } | Sort-Object) -join ' ') 'Android Ant Aws Azdevops Azure Bazel Bicep BuildTools Cloud Codeql Databases Docker Docs Fastlane Gcloud Gh Golangci Gradle Iactools Java Julia K8stools Kind Latex Llvm Miniconda Ndk Node Npmtools Nvm Packer Perl Phpextras Playwright Podman Pulumi Pwsh Pwshmodules R Rabbitmq Redis Ruby Sam Sbt Security Selenium Servicefabric Sqltools Swift Terraform Utils Vcpkg Webdrivers Webservers Webtools Wix3'
+    Test-Check 'образы в compose' ((@($r.stacks | Where-Object -FilterScript { $_.source -eq 'docker-compose.yml' } | ForEach-Object -Process { $_.key }) | Sort-Object) -join ' ') 'Databases Docker Rabbitmq Redis'
+    Test-Check 'версия в имени образа не даёт «не распознано»' @($r.unknown).Count 0
+    $rl = Import-DetectRules
+    $miss = @(); foreach ($k in $rl.Opts.Keys) { foreach ($v in ([string]$rl.Opts[$k] -split ' ' | Where-Object -FilterScript { $_ -and $_ -ne '-' })) { if ((ConvertTo-DetectVersion $k "$v.9" $rl.Opts) -ne $v) { $miss += "${k}:$v" } } }
+    Test-Check 'любая версия из versions.tsv распознаётся' ($miss -join ' ') ''
+    Test-Check 'версия вне каталога не распознаётся (идёт в «не распознано»)' (ConvertTo-DetectVersion 'node' '99' $rl.Opts) ''
+
     Write-Host -Object '== лимиты файлов'
     Get-ChildItem -LiteralPath $d -Filter '*.json' | Remove-Item -Force
     $env:DETECT_MAX_FILES = '1'; $r = Invoke-RepoDetect -Url 'https://git.mock/lim'; Remove-Item -Path Env:\DETECT_MAX_FILES

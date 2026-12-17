@@ -69,3 +69,19 @@ echo '{"engines":{"node":"22"}}' > "$W/package.json"
 printf 'python-version: 3.12\n' > "$W/.github/workflows/ci.yml"
 { printf '[project]\n'; head -c 3000 /dev/zero | tr '\0' '#'; printf '\nrequires-python = ">=3.9"\n'; } > "$W/pyproject.toml"; push lim
 mkrepo slow; echo '{}' > "$T/w/slow/package.json"; push slow
+
+# Репозиторий «cov»: характерные файлы инструментов (проверка покрытия правил)
+mkrepo cov
+W=$T/w/cov; mkdir -p "$W/.github/workflows" "$W/helm" "$W/ops"
+touch "$W/build.xml" "$W/WORKSPACE" "$W/build.sbt" "$W/deps.edn" "$W/Project.toml" "$W/a.lua" "$W/dune-project" "$W/m.f90" "$W/x.Rproj" "$W/Makefile.PL" "$W/a.swift" "$W/A.java" \
+  "$W/phpunit.xml" "$W/CMakeLists.txt" "$W/.clang-format" "$W/vcpkg.json" "$W/a.vcxproj" "$W/a.wxs" "$W/ServiceManifest.xml" "$W/environment.yml" "$W/.nvmrc" "$W/pnpm-lock.yaml" \
+  "$W/yarn.lock" "$W/Brewfile" "$W/a.tex" "$W/Doxyfile" "$W/.shellcheckrc" "$W/.golangci.yml" "$W/a.ps1" "$W/a.sql" "$W/Android.mk" "$W/Appfile" "$W/Containerfile" "$W/Pulumi.yaml" \
+  "$W/a.pkr.hcl" "$W/.terraform-version" "$W/.tflint.hcl" "$W/.gitleaks.toml" "$W/a.bicep" "$W/azure-pipelines.yml" "$W/azure.yaml" "$W/samconfig.toml" "$W/cdk.json" "$W/cloudbuild.yaml" \
+  "$W/helm/Chart.yaml" "$W/kustomization.yaml" "$W/skaffold.yaml" "$W/ansible.cfg" "$W/nginx.conf" "$W/codeql-config.yml" "$W/playwright.config.ts"
+printf 'apply plugin: "com.android.application"\nandroid { ndkVersion "26.1" }\n' > "$W/build.gradle"
+printf "gem 'fastlane'\n" > "$W/Gemfile"
+printf 'Import-Module Az.Accounts\n' > "$W/b.ps1"
+printf 'services:\n  a:\n    image: redis:7\n  b:\n    image: "rabbitmq:3"\n  c:\n    image: mongo:6\n  d:\n    image: postgres:16\n' > "$W/docker-compose.yml"
+printf 'jobs:\n  s:\n    steps:\n      - uses: github/codeql-action/init@v3\n' > "$W/.github/workflows/codeql.yml"
+printf '{"devDependencies":{"@playwright/test":"1","selenium-webdriver":"4","chromedriver":"1"}}\n' > "$W/package.json"
+push cov
