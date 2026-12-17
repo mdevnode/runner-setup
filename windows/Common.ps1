@@ -475,6 +475,68 @@ function Get-DockerState {
 }
 function Test-DockerReady { (Get-DockerState) -eq 'ok' }
 
+# ── состояние инструментов: установщик, затем команда (data\catalog\state.tsv, data\docs\INDEX.md «Определение состояния инструментов») ──
+# Get-ToolState КЛЮЧ → $null, если ключ не описан в state.tsv (проверка — по столбцу check), иначе объект Installed, Version, Source (installer|command),
+# Broken (установщик знает, команда не отвечает), Probe (ok|fail|'' — отвечает ли служба: docker info). Источник 1 — id winget из state.tsv
+# (winget list, а без winget — запись pkg в manifest-*.tsv); источник 2 — запуск команды (10 с) и разбор версии. Кеш на запуск; Reset-ToolState сбрасывает.
+$script:TsCache = @{}
+function Reset-ToolState { $script:TsCache = @{} }
+function Invoke-ToolCmd([string]$Exe, [string[]]$ToolArgs) {   # @{ Code; Text } — запуск не дольше 10 с, вывод целиком; Code -1 — не запустилась или зависла
+    $cmd = Get-Command -Name $Exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
+    if (-not $cmd) { return @{ Code = -1; Text = '' } }
+    try {
+        $psi = New-Object -TypeName System.Diagnostics.ProcessStartInfo -ArgumentList $cmd.Source
+        $psi.Arguments = (@($ToolArgs | ForEach-Object -Process { if ($_ -match '\s') { '"' + $_ + '"' } else { $_ } }) -join ' ')
+        $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+        $p = [System.Diagnostics.Process]::Start($psi)
+        $so = $p.StandardOutput.ReadToEndAsync(); $se = $p.StandardError.ReadToEndAsync()
+        if (-not $p.WaitForExit(10000)) { try { $p.Kill() } catch { $null = $_ }; return @{ Code = -1; Text = '' } }
+        return @{ Code = $p.ExitCode; Text = ($so.Result + "`n" + $se.Result) }
+    } catch { return @{ Code = -1; Text = '' } }
+}
+function Test-ToolInstaller([string]$Id) {   # id winget установлен: winget list, а без winget — запись pkg в журнале установок
+    if (Get-Command -Name winget -CommandType Application -ErrorAction SilentlyContinue) {
+        $r = Invoke-ToolCmd 'winget' @('list', '--id', $Id, '--exact', '--source', 'winget', '--accept-source-agreements')
+        return ($r.Code -eq 0 -and $r.Text -match [regex]::Escape($Id))
+    }
+    foreach ($f in @(Get-ChildItem -LiteralPath $script:RsState -Filter 'manifest-*.tsv' -File -ErrorAction SilentlyContinue)) {
+        if (@(Get-Content -LiteralPath $f.FullName | Where-Object -FilterScript { $_ -like "pkg`t$Id`t*" -or $_ -eq "pkg`t$Id" }).Count) { return $true }
+    }
+    return $false
+}
+function Write-ToolStateLog([string]$Text) {
+    try { Add-Content -Path (Get-InstallLog) -Value ('{0:yyyy-MM-dd HH:mm:ss} state: {1}' -f (Get-Date), $Text) -Encoding UTF8 } catch { $null = $_ }
+}
+function Get-ToolState([string]$Key) {
+    $k = $Key.ToLowerInvariant()
+    if ($script:TsCache.ContainsKey($k)) { return $script:TsCache[$k] }
+    $row = @(Get-CatalogRows -Name 'state.tsv' | Where-Object -FilterScript { $_[0] -eq $k -and $_[1] -eq 'windows' } | Select-Object -First 1)
+    if (-not $row.Count) { $script:TsCache[$k] = $null; return $null }
+    $f = @($row[0]); $ids = @(([string]$f[2]).Split(' ') | Where-Object -FilterScript { $_ -and $_ -ne '-' }); $cmd = [string]$f[3]
+    $va = @(([string]$f[4]).Split(' ') | Where-Object -FilterScript { $_ -and $_ -ne '-' }); $re = [string]$f[5]; $pa = @(([string]$f[6]).Split(' ') | Where-Object -FilterScript { $_ -and $_ -ne '-' })
+    $inst = $false; foreach ($id in $ids) { if (Test-ToolInstaller $id) { $inst = $true; break } }
+    $ver = ''; $probe = ''; $cmdok = $false
+    $r = Invoke-ToolCmd $cmd $va
+    if ($r.Code -eq 0) {
+        $cmdok = $true
+        if ($re -and $re -ne '-' -and $r.Text -match $re) { $ver = $Matches[0] }
+        if ($pa.Count) { $pr = Invoke-ToolCmd $cmd $pa; $probe = $(if ($pr.Code -eq 0) { 'ok' } else { 'fail' }) }
+    }
+    $s = [pscustomobject]@{ Installed = $false; Version = ''; Source = ''; Broken = $false; Probe = $probe }
+    if ($inst -and $cmdok) { $s.Installed = $true; $s.Source = 'installer'; $s.Version = $ver }
+    elseif ($inst) { $s.Installed = $true; $s.Source = 'installer'; $s.Broken = $true }
+    elseif ($cmdok) { $s.Installed = $true; $s.Source = 'command'; $s.Version = $ver }
+    $script:TsCache[$k] = $s
+    Write-ToolStateLog ("$k = $(if ($s.Installed) { 'стоит' } else { 'нет' }), версия $(if ($s.Version) { $s.Version } else { '?' }), источник $(if ($s.Source) { $s.Source } else { '-' })$(if ($s.Broken) { ', команда не отвечает' }), проба $(if ($s.Probe) { $s.Probe } else { '-' }), команда $cmd $($va -join ' ')")
+    return $s
+}
+function Get-ToolStateNote($State) {   # подпись для меню: «уже установлено (установщик), 27.3.1» / «установлено, но не работает (установщик)» (+ «не отвечает»)
+    $src = $(if ($State.Source -eq 'installer') { T menu.state_src_installer } else { T menu.state_src_command })
+    $t = $(if ($State.Broken) { T menu.state_broken $src } elseif ($State.Version) { T menu.state_have $src $State.Version } else { T menu.state_have_nov $src })
+    if ($State.Probe -eq 'fail') { $t += ' · ' + (T menu.state_probe_fail) }
+    return $t
+}
+
 # ── WSL ──
 # wsl.exe печатает в UTF-16 (в том числе по-русски), поэтому вывод читается в кодировке Unicode, а нули вычищаются. Признаки не зависят от языка:
 #   wsl --status → строка вида «Версия по умолчанию: 2» / «Default Version: 2» (последнее число после двоеточия);

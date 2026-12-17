@@ -95,3 +95,57 @@ size_dl() {
   if (( $# == 0 )); then [[ -n ${SZ_DL[$k|-]:-} ]] && echo "${SZ_DL[$k|-]}"; return 0; fi
   for v in "$@"; do [[ -n ${SZ_DL[$k|$v]:-} ]] || return 0; t=$(( t + SZ_DL[$k|$v] )); done; echo "$t"
 }
+
+# ── состояние инструментов: установщик, затем команда (state.tsv, data/docs/INDEX.md «Определение состояния инструментов») ──
+# tool_state КЛЮЧ → код 0, если ключ описан в state.tsv (иначе 1, проверка — по столбцу check); результат:
+#   TS_INSTALLED 0|1 · TS_VERSION (из вывода команды) · TS_SOURCE installer|command · TS_BROKEN 1 — установщик знает, а команда не отвечает ·
+#   TS_PROBE ok|fail|'' — отвечает ли служба (docker info). Источник 1 — пакеты из state.tsv и пакеты группы ключа из manifest-*.tsv (pkg_installed);
+#   источник 2 — запуск команды (10 с) и разбор версии. Результат кешируется на запуск (tool_state_reset сбрасывает), строка «state:» пишется в лог один раз.
+declare -A TS_CACHE=()
+TS_INSTALLED=0 TS_VERSION='' TS_SOURCE='' TS_BROKEN=0 TS_PROBE=''
+tool_state_reset() { TS_CACHE=(); }
+_ts_log() { # строка в общий лог установки (без секретов)
+  declare -F _log_init >/dev/null 2>&1 || return 0; _log_init
+  printf '%s state: %s\n' "$(date '+%F %T')" "$*" >> "${RS_LOG:-/dev/null}" 2>/dev/null || true
+}
+tool_state() {
+  local k=${1,,} row key os pk cmd va re pa p inst=0 cmdok=0 ver='' out f
+  if [[ -n ${TS_CACHE[$k]+x} ]]; then
+    [[ ${TS_CACHE[$k]} == - ]] && return 1
+    IFS=$'\x1f' read -r TS_INSTALLED TS_VERSION TS_SOURCE TS_BROKEN TS_PROBE <<<"${TS_CACHE[$k]}"; return 0
+  fi
+  TS_INSTALLED=0 TS_VERSION='' TS_SOURCE='' TS_BROKEN=0 TS_PROBE=''
+  row=$(cat_rows state.tsv 2>/dev/null | awk -F'\t' -v k="$k" '$1 == k && $2 == "linux" { print; exit }')
+  [[ -n $row ]] || { TS_CACHE[$k]=-; return 1; }
+  IFS=$'\t' read -r key os pk cmd va re pa <<<"$row"
+  [[ $pk == - ]] && pk=''; [[ $va == - ]] && va=''; [[ $re == - ]] && re=''; [[ $pa == - ]] && pa=''
+  # 1. установщик: пакеты из таблицы и пакеты группы ключа из журнала установок
+  local pkgs=($pk)
+  for f in "${RS_STATE:-/var/lib/runner-setup}"/manifest-*.tsv; do
+    [[ -f $f ]] || continue
+    while IFS= read -r p; do [[ -n $p ]] && pkgs+=("$p"); done < <(awk -F'\t' -v g="$k" '$1 == "pkg" && tolower($4) == g { print $2 }' "$f")
+  done
+  for p in "${pkgs[@]}"; do declare -F pkg_installed >/dev/null && pkg_installed "$p" && { inst=1; break; }; done
+  # 2. команда: код 0 и версия в выводе
+  if command -v "$cmd" >/dev/null 2>&1; then
+    out=$(timeout 10 "$cmd" $va 2>&1) && cmdok=1
+    if (( cmdok )) && [[ -n $re ]]; then ver=$(grep -oE "$re" <<<"$out" | head -n1); fi
+    if (( cmdok )) && [[ -n $pa ]]; then if timeout 10 "$cmd" $pa >/dev/null 2>&1; then TS_PROBE=ok; else TS_PROBE=fail; fi; fi
+  fi
+  if (( inst && cmdok )); then TS_INSTALLED=1 TS_SOURCE=installer TS_VERSION=$ver
+  elif (( inst )); then TS_INSTALLED=1 TS_SOURCE=installer TS_BROKEN=1
+  elif (( cmdok )); then TS_INSTALLED=1 TS_SOURCE=command TS_VERSION=$ver; fi
+  TS_CACHE[$k]=$TS_INSTALLED$'\x1f'$TS_VERSION$'\x1f'$TS_SOURCE$'\x1f'$TS_BROKEN$'\x1f'$TS_PROBE
+  _ts_log "$k = $( ((TS_INSTALLED)) && echo стоит || echo нет ), версия ${TS_VERSION:-?}, источник ${TS_SOURCE:--}$( ((TS_BROKEN)) && echo ', команда не отвечает' ), проба ${TS_PROBE:--}, команда $cmd ${va}"
+  return 0
+}
+# Подпись состояния для меню: «уже установлено (установщик), 27.3.1» / «установлено, но не работает (установщик)» (+ «не отвечает»)
+ts_note() {
+  local src t
+  src=$([[ $TS_SOURCE == installer ]] && _t menu.state_src_installer || _t menu.state_src_command)
+  if (( TS_BROKEN )); then t=$(_t menu.state_broken "$src")
+  elif [[ -n $TS_VERSION ]]; then t=$(_t menu.state_have "$src" "$TS_VERSION")
+  else t=$(_t menu.state_have_nov "$src"); fi
+  [[ $TS_PROBE == fail ]] && t+=" · $(_t menu.state_probe_fail)"
+  printf '%s' "$t"
+}

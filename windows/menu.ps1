@@ -280,10 +280,12 @@ function Initialize-ToolsSpace {   # один раз на шаг: куда чт�
     }
 }
 function Get-KeySize([string]$k) {
-    $r = @{ MB = 0; Dl = $null; Est = $false; Have = $false }
+    $r = @{ MB = 0; Dl = $null; Est = $false; Have = $false; Note = '' }
     $lk = $k.ToLowerInvariant(); if (-not $script:SizeTab.ContainsKey($lk)) { return $r }
     $t = $script:SizeTab[$lk]; $c = $t.Check
-    if ($c -and $c -ne '-') {
+    $ts = Get-ToolState $k   # установщик, затем команда (state.tsv); $null — ключ не описан, проверка по столбцу check
+    if ($ts) { $r.Have = $ts.Installed; $r.Note = $(if ($ts.Installed) { Get-ToolStateNote $ts } else { '' }) }
+    elseif ($c -and $c -ne '-') {
         if (-not $script:HaveCache.ContainsKey($c)) { $script:HaveCache[$c] = $(if ($c -eq '@wsl') { Test-WslInstalled } else { [bool](Get-Command -Name $c -ErrorAction SilentlyContinue) }) }   # @wsl — проверка по wsl --status и wsl -l -v
         $r.Have = $script:HaveCache[$c]
     }
@@ -380,7 +382,7 @@ function Show-GroupScreen([string]$g) {
             for ($n = $i; $n -lt $i + $step -and $n -lt $keys.Count; $n++) {
                 $m = if ($script:Sel[$keys[$n]]) { 'x' } else { ' ' }
                 $lbl = Get-StackLabel $keys[$n]; $ks = Get-KeySize $keys[$n]
-                $sz = if ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks }
+                $sz = if ($ks.Have -and $ks.Note) { $ks.Note } elseif ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks }
                 if ($sz) { $lbl = (Get-Fit $lbl ($colw - 13 - $sz.Length)) + " · $sz" }   # размер всегда виден: обрезается название
                 $line += ('  {0,2}) [{1}] ' -f ($n + 1), $m) + (Get-Fit $lbl ($colw - 10))
             }
@@ -583,7 +585,7 @@ function Select-ToolsTui {
         $k = $r.Split('|')[1]
         $h = @{ Mark = $(if (-not $script:Sel[$k]) { '    [ ]' } elseif (Test-VerPartial $k) { '    [+]' } else { '    [x]' }); Text = $script:Stacks[$k] }
         if (Test-HasVers $k) { $h.Text = $(if ($script:ExpK[$k]) { 'v ' } else { '> ' }) + $h.Text + " · $(Get-VerSummary $k)" }
-        $ks = Get-KeySize $k; $h.Note = $(if ($ks.Have -and $k -eq 'Wsl' -and (Get-WslState).Version) { T menu.wsl_installed_ver (Get-WslState).Version } elseif ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks })
+        $ks = Get-KeySize $k; $h.Note = $(if ($ks.Have -and $k -eq 'Wsl' -and (Get-WslState).Version) { T menu.wsl_installed_ver (Get-WslState).Version } elseif ($ks.Have -and $ks.Note) { $ks.Note } elseif ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks })
         return $h
     }
     $keys = {

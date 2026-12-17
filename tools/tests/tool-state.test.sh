@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Проверка определения состояния инструментов (linux/catalog.sh: tool_state, ts_note): установщик, затем команда, источник и версия.
+# Без сети и root: пакетный менеджер и команды подменены заглушками. bash tools/tests/tool-state.test.sh
+set -u
+ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+export MENU_LANG=ru RS_STATE=$T/state RS_LOG_DIR=$T/log RS_LOG=
+mkdir -p "$RS_STATE" "$T/bin"
+source "$ROOT/linux/common.sh"
+set +e
+fail=0
+chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: «$2» != «$3»"; fail=1; fi; }
+PKGS=''
+pkg_installed() { [[ " $PKGS " == *" $1 "* ]]; }   # заглушка пакетного менеджера
+mkdock() { # режим: ok | down | broken
+  case $1 in
+    ok)   printf '#!/bin/sh\n[ "$1" = "--version" ] && echo "Docker version 27.3.1, build ce12230"; exit 0\n' ;;
+    down) printf '#!/bin/sh\n[ "$1" = "--version" ] && { echo "Docker version 27.3.1, build ce12230"; exit 0; }\nexit 1\n' ;;
+    broken) printf '#!/bin/sh\necho oops >&2; exit 127\n' ;;
+  esac > "$T/bin/docker"; chmod +x "$T/bin/docker"
+}
+# PATH только из заглушек и нужных утилит: настоящий docker хоста не мешает
+mkdir -p "$T/sys"; for c in awk grep head tr sed cat date mkdir timeout sh dirname printf rm chmod env; do for d in /usr/bin /bin; do [[ -x $d/$c ]] && { ln -sf "$d/$c" "$T/sys/$c"; break; }; done; done
+export PATH="$T/bin:$T/sys"
+run() { tool_state_reset; tool_state "$1"; }
+
+echo "== ключ не описан в state.tsv"
+run base; chk "base: код 1 (проверка по столбцу check)" "$?" 1
+
+echo "== ничего нет"
+PKGS=''; rm -f "$T/bin/docker"; run docker
+chk "нет пакета и команды: не установлен" "$TS_INSTALLED" 0
+
+echo "== только команда"
+mkdock ok; PKGS=''; run docker
+chk "команда без пакета: установлен, источник command" "$TS_INSTALLED,$TS_SOURCE" "1,command"
+chk "версия из вывода команды" "$TS_VERSION" "27.3.1"
+chk "docker info отвечает" "$TS_PROBE" ok
+
+echo "== установщик и команда"
+PKGS='docker-ce'; run docker
+chk "пакет и команда: источник installer, версия из команды" "$TS_INSTALLED,$TS_SOURCE,$TS_VERSION,$TS_BROKEN" "1,installer,27.3.1,0"
+chk "подпись: уже установлено (установщик), 27.3.1" "$(ts_note)" "уже установлено (установщик), 27.3.1"
+
+echo "== служба не отвечает"
+mkdock down; run docker
+chk "команда есть, docker info — нет: проба fail" "$TS_PROBE" fail
+chk "подпись с «не отвечает»" "$(ts_note)" "уже установлено (установщик), 27.3.1 · не отвечает"
+
+echo "== установщик знает, команда не работает"
+mkdock broken; run docker
+chk "установлен, но не работает" "$TS_INSTALLED,$TS_BROKEN,$TS_SOURCE" "1,1,installer"
+chk "подпись: установлено, но не работает" "$(ts_note)" "установлено, но не работает (установщик)"
+
+echo "== пакет из журнала установок (группа ключа)"
+rm -f "$T/bin/docker"; PKGS='my-docker-pkg'
+printf 'pkg\tmy-docker-pkg\t\tDOCKER\n' > "$RS_STATE/manifest-all.tsv"
+run docker
+chk "пакет из manifest с группой DOCKER найден" "$TS_INSTALLED,$TS_SOURCE,$TS_BROKEN" "1,installer,1"
+
+echo "== строка state: в логе"
+RS_LOG=$T/log/test.log; mkdir -p "$T/log"; : > "$RS_LOG"; export RS_LOG
+mkdock ok; PKGS='docker-ce'; run docker
+chk "в лог записана одна строка state: docker" "$(grep -c 'state: docker = стоит' "$RS_LOG")" 1
+tool_state docker; chk "повторный запрос берётся из кеша (строка не дублируется)" "$(grep -c 'state: docker' "$RS_LOG")" 1
+exit $fail

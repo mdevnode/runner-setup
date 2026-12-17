@@ -204,7 +204,8 @@ space_plan() {
     [[ -n ${seen[$k]:-} ]] && continue; seen[$k]=1
     flag_on "$k" || continue
     # уже установленное в оценку не входит: инструмент найден (столбец check) или версия уже в кэше инструментов
-    f=$(size_check "$k"); [[ -n $f && $f != - ]] && have "$f" && continue
+    if tool_state "$k"; then (( TS_INSTALLED )) && continue   # установщик, затем команда (state.tsv)
+    else f=$(size_check "$k"); [[ -n $f && $f != - ]] && have "$f" && continue; fi
     n=0
     for v in $(vlist "$k"); do
       case $k in node) compgen -G "$TOOLCACHE/node/$v.*/$TCA.complete" >/dev/null && continue ;;
