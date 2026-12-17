@@ -1120,7 +1120,7 @@ function Step-RegisterRepo {
         '1' {
             $ghn = ''; if (Invoke-TuiBusy (T menu.checking_gh_login) { Test-GhLoggedIn $rp.Server }) { $ghn = ' ' + (T menu.gh_logged_now_you) }
             $script:UiInfo.Add((T menu.token_can_obtained_two) + $ghn)
-            Add-FormField secret (Get-TokenField -Kind Auto) $(if ($env:RUNNER_API_TOKEN) { [string]$env:RUNNER_API_TOKEN } else { [string]$w.DtToken }) -Hint ($patGh + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGh + ' ' + $tokHint)
             Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access)
             Add-FormField text (T menu.labels_comma_separated) ([string]$old.Labels) -Hint (T menu.optional_self_hosted_os)
             Add-FormField bool (T menu.ephemeral_one_off) ([bool]$old.Ephemeral) -Hint (Get-EphHint)
@@ -1132,7 +1132,7 @@ function Step-RegisterRepo {
             $script:UiInfo.Add((T menu.two_ways_fill_one))
             $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
             $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
-            Add-FormField secret (Get-TokenField -Kind Auto) $(if ($env:RUNNER_API_TOKEN) { [string]$env:RUNNER_API_TOKEN } else { [string]$w.DtToken }) -Hint ($patGl + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGl + ' ' + $tokHint)
             Add-FormField secret ((Get-TokenField -Kind Manual) + ' (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access_2)
             Add-FormField choice 'Executor' $ex -Options $opts -Hint (T menu.shell_jobs_run_directly)
             Add-FormField bool (T menu.pass_docker_sock) ([bool]$old.DockerSocket) -Hint (T menu.docker_executor_container_needs)
@@ -1140,7 +1140,7 @@ function Step-RegisterRepo {
         }
         '3' {
             $script:UiInfo.Add((T menu.token_can_obtained_two))
-            Add-FormField secret (Get-TokenField -Kind Auto) $(if ($env:RUNNER_API_TOKEN) { [string]$env:RUNNER_API_TOKEN } else { [string]$w.DtToken }) -Hint ($patGt + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGt + ' ' + $tokHint)
             Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access_3)
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
             Add-FormField text (T menu.labels) $lab -Hint (T menu.required_labels_are_added)
