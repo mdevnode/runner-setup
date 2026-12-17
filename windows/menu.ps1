@@ -626,12 +626,20 @@ function Step-Detect {
         $script:UiInfo.Add((T detect.menu_info (Get-RepoTargetDesc $rp)))
         Add-FormField secret (T detect.token) ([string]$w.DtToken) -Hint (T detect.token_hint)
         $script:FormBtn = T detect.check
+        $script:FormCheck = {   # токен введён — должен пройти проверку, иначе список не показывается, причина под полем; пустое поле — только публичные
+            $tk = [string]$script:Fields[0].Value
+            if (-not $tk) { return $true }
+            $t = Test-DetectToken $rp.Plat $rp.Server $tk
+            if ($t.Ok) { return $true }
+            $script:FormErr = T detect.token_bad ([string]$t.Code); $script:FormFocus = 0; return $false
+        }
         if (-not (Invoke-Form '=3' (T detect.title))) { return }
         $w.DtToken = [string](Get-FieldValue 0)
         $list = @(Invoke-TuiBusy (T detect.checking) { Get-DetectList -Plat $rp.Plat -Server $rp.Server -Path $rp.Path -Kind $rp.Kind -Url $rp.Url -Token $w.DtToken })
         $items = @(); for ($i = 0; $i -lt $list.Count; $i++) { $items += "$($i + 1)|$($list[$i].Name)||" }
-        if (-not $list.Count) { $items += "0|$(T detect.nothing_found)||" }
+        if (-not $list.Count) { $items += "0|$(switch ($script:DtListErr) { 'auth' { T detect.no_access } 'net' { T detect.no_network } default { T detect.nothing_found } })||" }
         $items += "b|$(T detect.back)||"
+        foreach ($d in $script:DtDiag) { $script:UiInfo.Add($d) }   # что ответил сервер (без токена): можно сверить самому
         if (-not (Invoke-Menu '=3' (T detect.repos) '1' $items)) { continue }
         if ($script:MenuKey -in 'b', '0') { continue }
         $pick = $list[[int]$script:MenuKey - 1]
@@ -659,10 +667,16 @@ function Step-Repo {
         Add-FormField text (T menu.repository_or_organization_link) ([string]$w.RepoRef) -Required -Hint 'https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG'
         Add-FormField choice (T menu.service) $(if ($w.RepoHint) { $w.RepoHint } else { 'auto' }) -Options 'auto/github/gitlab/gitea' -Hint (T menu.auto_from_link_short)
         Add-FormField bool (T menu.organization) ([bool]$w.RepoOrg) -Hint (T menu.organization_gitlab_group_runner)
+        # Галочка «Организация» не показывается сразу: тип определяется по ссылке; неоднозначна только ссылка GitLab вида группа/проект
+        $script:AmbigFor = $(if ($w.RepoOrg) { [string]$w.RepoRef } else { '' })
+        $script:FormShow = { param($i) ($i -ne 2) -or ([string]$script:Fields[0].Value -eq $script:AmbigFor) }
         $script:FormCheck = {
             $r = ConvertFrom-RepoRef ([string]$script:Fields[0].Value) ([string]$script:Fields[1].Value) $(if ($script:Fields[2].Value) { 'org' } else { '' })
-            if ($r.Ok) { return $true }
-            $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false
+            if (-not $r.Ok) { $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false }
+            if ($r.Plat -eq 'gitlab' -and $r.Kind -eq 'repo' -and ([string]$script:Fields[0].Value) -notlike '*/groups/*' -and [string]$script:Fields[0].Value -ne $script:AmbigFor) {
+                $script:AmbigFor = [string]$script:Fields[0].Value; $script:FormErr = T menu.org_ambiguous; $script:FormFocus = 2; return $false
+            }
+            return $true
         }
         if (-not (Invoke-Form '1' (T menu.repository_or_organization))) { return $false }
         $w.RepoRef = [string](Get-FieldValue 0); $w.RepoHint = [string](Get-FieldValue 1); $w.RepoOrg = [bool](Get-FieldValue 2)
@@ -1119,7 +1133,7 @@ function Step-RegisterRepo {
         '1' {
             $ghn = ''; if (Invoke-TuiBusy (T menu.checking_gh_login) { Test-GhLoggedIn $rp.Server }) { $ghn = ' ' + (T menu.gh_logged_now_you) }
             $script:UiInfo.Add((T menu.token_can_obtained_two) + $ghn)
-            Add-FormField secret (Get-TokenField -Kind Auto) $(if ($env:RUNNER_API_TOKEN) { [string]$env:RUNNER_API_TOKEN } else { [string]$w.DtToken }) -Hint ($patGh + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGh + ' ' + $tokHint)
             Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access)
             Add-FormField text (T menu.labels_comma_separated) ([string]$old.Labels) -Hint (T menu.optional_self_hosted_os)
             Add-FormField bool (T menu.ephemeral_one_off) ([bool]$old.Ephemeral) -Hint (Get-EphHint)
@@ -1131,7 +1145,7 @@ function Step-RegisterRepo {
             $script:UiInfo.Add((T menu.two_ways_fill_one))
             $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
             $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
-            Add-FormField secret (Get-TokenField -Kind Auto) $(if ($env:RUNNER_API_TOKEN) { [string]$env:RUNNER_API_TOKEN } else { [string]$w.DtToken }) -Hint ($patGl + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGl + ' ' + $tokHint)
             Add-FormField secret ((Get-TokenField -Kind Manual) + ' (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access_2)
             Add-FormField choice 'Executor' $ex -Options $opts -Hint (T menu.shell_jobs_run_directly)
             Add-FormField bool (T menu.pass_docker_sock) ([bool]$old.DockerSocket) -Hint (T menu.docker_executor_container_needs)
@@ -1139,7 +1153,7 @@ function Step-RegisterRepo {
         }
         '3' {
             $script:UiInfo.Add((T menu.token_can_obtained_two))
-            Add-FormField secret (Get-TokenField -Kind Auto) $(if ($env:RUNNER_API_TOKEN) { [string]$env:RUNNER_API_TOKEN } else { [string]$w.DtToken }) -Hint ($patGt + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGt + ' ' + $tokHint)
             Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access_3)
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
             Add-FormField text (T menu.labels) $lab -Hint (T menu.required_labels_are_added)

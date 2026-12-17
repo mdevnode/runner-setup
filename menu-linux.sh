@@ -585,20 +585,31 @@ _tools_key() {
 # Определение стека по ссылке на репозиторий (как «индекс размеров», но выбор автоматический): отдельное меню — токен и кнопка «Проверить»,
 # ниже список доступных репозиториев «сервис:автор/репозиторий» (для публичной ссылки без токена — сама ссылка; ничего нет — ошибка «ничего не найдено»).
 # Выбранный репозиторий индексируется, результат заменяет выбор (detect_apply), итог — одна строка DT_MSG.
+# «Проверить»: пустое поле — дальше ищутся только публичные репозитории; токен введён — он должен пройти проверку, иначе список не показывается,
+# а причина выводится под полем токена.
+_chk_detect_token() {
+  [[ -n ${FV[0]} ]] || return 0
+  if detect_token_check "$RP_PLAT" "$RP_SERVER" "${FV[0]}"; then return 0; fi
+  FORM_ERR=$(_t detect.token_bad "$DT_TOK_CODE"); FORM_FOCUS=0; return 1
+}
 step_detect() {
   local items i key
   while :; do
     form_reset
     UI_INFO=("$(_t detect.menu_info "$(repo_target_desc)")")
     form_add secret "$(_t detect.token)" "$DT_TOKEN" 0 "$(_t detect.token_hint)"
-    FORM_BTN=$(_t detect.check)
+    FORM_BTN=$(_t detect.check); FORM_CHECK=_chk_detect_token
     ui_form "=3" "$(_t detect.title)" || return 1
     DT_TOKEN=${FV[0]}; FV=()
     tui_busy "$(_t detect.checking)" detect_list "$RP_PLAT" "$RP_SERVER" "$RP_PATH" "$RP_KIND" "$RP_URL" "$DT_TOKEN"
     items=()
     for i in "${!DT_LIST[@]}"; do items+=("$((i + 1))|${DT_LIST[i]%%$'\t'*}||"); done
-    (( ${#DT_LIST[@]} )) || items+=("0|$(_t detect.nothing_found)||")
+    if (( ! ${#DT_LIST[@]} )); then
+      case $DT_LIST_ERR in token) items+=("0|$(_t detect.token_bad "$DT_TOK_CODE")||") ;; auth) items+=("0|$(_t detect.no_access)||") ;; net) items+=("0|$(_t detect.no_network)||") ;; *) items+=("0|$(_t detect.nothing_found)||") ;; esac
+    fi
     items+=("b|$(_t detect.back)||")
+    UI_INFO=(); [[ $DT_TOK_STATE == ok ]] && UI_INFO+=("$(_t detect.token_ok "${DT_TOK_USER:-?}")")
+    UI_INFO+=("${DT_DIAG[@]}")   # что ответил сервер (без токена): можно сверить самому
     ui_menu "=3" "$(_t detect.repos)" 1 "${items[@]}" || continue
     key=$MENU_KEY
     [[ $key == b || $key == 0 ]] && continue
@@ -631,15 +642,25 @@ step_tools() {
 # ───────────────────────── шаги мастера ─────────────────────────
 # Путь «по ссылке»: ссылка на репозиторий или организацию (owner/repo, ORG) -> площадка, сервер, имя раннера, папка.
 # Выход: REPO (однозначная ссылка RP_URL — её получает скрипт раннера), REPO_MODE=1, SYS, RP_* (RP_KIND repo|org).
-_chk_repo() { repo_parse "${FV[0]}" "${FV[1]}" "$( (( ${FV[2]:-0} )) && echo org)" && return 0; FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; }
+# Галочка «Организация» не показывается сразу: тип определяется по ссылке (один сегмент, /orgs/ORG, /groups/ГРУППА — организация). Неоднозначна
+# только ссылка GitLab вида группа/проект (подгруппа или проект): при «Продолжить» поле появляется и спрашивает, второй «Продолжить» принимает выбор.
+REPO_AMBIG_FOR=''
+_repo_show() { [[ $1 != 2 ]] || [[ ${FV[0]} == "$REPO_AMBIG_FOR" ]]; }
+_chk_repo() {
+  if ! repo_parse "${FV[0]}" "${FV[1]}" "$( (( ${FV[2]:-0} )) && echo org)"; then FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; fi
+  if [[ $RP_PLAT == gitlab && $RP_KIND == repo && ${FV[0]} != */groups/* && ${FV[0]} != "$REPO_AMBIG_FOR" ]]; then
+    REPO_AMBIG_FOR=${FV[0]}; FORM_ERR=$(_t menu.org_ambiguous); FORM_FOCUS=2; return 1
+  fi
+  return 0
+}
 step_repo() { # код 1 — назад
   while :; do
-    form_reset
+    form_reset; REPO_AMBIG_FOR=''; (( REPO_ORG )) && REPO_AMBIG_FOR=${REPO_IN:-}
     form_add text "$(_t menu.repository_or_organization_link)" "${REPO_IN:-}" 1 \
       "https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG"
     form_add choice "$(_t menu.service)" "${REPO_HINT:-auto}" 0 "$(_t menu.auto_from_link_short)" "auto/github/gitlab/gitea"
     form_add bool "$(_t menu.organization)" "${REPO_ORG:-0}" 0 "$(_t menu.organization_gitlab_group_runner)"
-    FORM_CHECK=_chk_repo
+    FORM_CHECK=_chk_repo FORM_SHOW=_repo_show
     ui_form 1 "$(_t menu.repository_or_organization)" || return 1
     REPO_IN=${FV[0]}; REPO_HINT=${FV[1]}; REPO_ORG=${FV[2]:-0}; FV=()
     repo_parse "$REPO_IN" "$REPO_HINT" "$( (( REPO_ORG )) && echo org)" || continue
@@ -1089,20 +1110,20 @@ step_register_repo() {
   case $SYS in
     1) ghn=""; tui_busy "$(_t menu.checking_gh_login)" gh_logged_in "$RP_SERVER" && ghn=" $(_t menu.gh_logged_now_you)"
        UI_INFO=("$(_t menu.token_can_obtained_two)$ghn")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-$DT_TOKEN}" 0 "$pat_gh $tok_hint"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gh $tok_hint"
        form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t menu.only_without_personal_access)"
        form_add text "$(_t menu.labels_comma_separated)" "${R_LABELS:-}" 0 "$(_t menu.optional_self_hosted_os)"
        form_add bool "$(_t menu.ephemeral_one_off)" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t menu.pass_docker_sock)" "${R_SOCK:-0}" 0 "$sock_hint"
        form_add text "$(_t menu.runner_group)" "${R_GROUP:-}" 0 "$(_t menu.optional_organization_only_group)" ;;
     2) UI_INFO=("$(_t menu.two_ways_fill_one)")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-$DT_TOKEN}" 0 "$pat_gl $tok_hint"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gl $tok_hint"
        form_add secret "$(tok_field manual) (glrt-...)" "${RUNNER_TOKEN:-}" 0 "$(_t menu.only_without_personal_access_2)"
        form_add choice "Executor" "${R_EXEC:-shell}" 0 "$(_t menu.shell_jobs_host_docker)" "shell/docker"
        form_add text "$(_t menu.default_docker_image)" "${R_IMAGE:-alpine:latest}" 0 ""
        form_add bool "$(_t menu.pass_docker_sock)" "${R_SOCK:-0}" 0 "$(_t menu.docker_executor_container_needs)" ;;
     3) UI_INFO=("$(_t menu.token_can_obtained_two)")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-$DT_TOKEN}" 0 "$pat_gt $tok_hint"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gt $tok_hint"
        form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t menu.only_without_personal_access_3)"
        form_add text "$(_t menu.labels)" "${R_LABELS:-}" 0 "$(_t menu.optional_required_labels_are) ubuntu-latest:docker://node:20-bookworm"
        form_add bool "$(_t menu.ephemeral_one_off)" "${R_EPH:-0}" 0 "$(eph_hint)"
