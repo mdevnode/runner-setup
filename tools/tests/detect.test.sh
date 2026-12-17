@@ -191,6 +191,14 @@ check "неверный токен у репозитория: git не вызы�
 RUNNER_API_TOKEN=$MOCK_TOKEN detect_list github https://api.mock acme org https://api.mock/acme ''
 check "поле пустое: токен окружения не используется, только публичное" "$DT_TOK_STATE,$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "none,github:acme/api,"
 
+echo "== причина ошибки человеческим языком"
+unset RUNNER_API_TOKEN
+out=$(detect_run https://git.mock/priv)
+check "закрытый без токена: код access и последняя строка git в detail" "$(j "$out" .error),$(j "$out" '.detail|test("could not read Username")')" "access,true"
+check "в сообщении: причина и что сделать, строка git" "$(detect_report "$out" | grep -c 'нужен личный токен (PAT).*git: fatal')" 1
+check "в detail нет токена" "$(printf '%s' "$out" | grep -c "$MOCK_TOKEN")" 0
+check "git сообщает «denied to» — это access" "$(_dclass 'remote: Permission to a/b.git denied to c.')" access
+
 echo "== покрытие пунктов меню"
 out=$(detect_run https://git.mock/cov)
 check "характерные файлы инструментов находятся" "$(j "$out" '[.stacks[].key]|sort|join(" ")')" "android ansible ant aws azdevops azure bazel bicep clojure cloud codeql databases docker docs fastlane fortran gccs gcloud gh golangci gradle homebrew iactools java julia k8stools kind latex llvm lua miniconda mongodb ndk node npmtools nvm ocaml packer phpextras playwright podman pulumi pwsh pwshmodules r rabbitmq redis ruby sam sbt security selenium swift terraform utils vcpkg webdrivers webservers webtools"

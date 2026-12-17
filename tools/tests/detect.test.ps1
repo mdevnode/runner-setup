@@ -201,6 +201,14 @@ try {
     Invoke-DetectApplyMany -Urls @('https://git.mock/plain')
     Test-Check 'ни один не прочитался: сообщение об ошибке' ($script:DtMsg -like 'Индексация не удалась*') $true
 
+    Write-Host -Object '== причина ошибки человеческим языком'
+    $env:MENU_LANG = 'ru'; Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue
+    $r = Invoke-RepoDetect -Url 'https://git.mock/priv'
+    Test-Check 'закрытый без токена: access и последняя строка git' "$($r.error),$($r.detail -match 'could not read Username')" 'access,True'
+    Test-Check 'сообщение: причина и строка git' ((Get-DetectReport $r) -match 'нужен личный токен \(PAT\).*git: fatal') $true
+    Test-Check 'в detail нет токена' (($r | ConvertTo-Json -Depth 5) -notmatch $env:MOCK_TOKEN) $true
+    Test-Check 'git: «denied to» — это access' (Get-DetectErrorClass 'remote: Permission to a/b.git denied to c.') 'access'
+
     Write-Host -Object '== итоговое сообщение'
     $env:MENU_LANG = 'ru'
     Invoke-DetectApply -Url 'https://git.mock/pub'
