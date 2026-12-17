@@ -8,7 +8,7 @@
 # os	key	group	label
 linux	node	languages	Node.js (npm, corepack)
 linux	go	languages	Go
-linux	java	languages	OpenJDK 17 + Maven
+linux	java	languages	@stack.java
 linux	dotnet	languages	.NET SDK (LTS)
 linux	rust	languages	Rust (rustup, clippy, rustfmt)
 linux	ruby	languages	Ruby
@@ -88,7 +88,7 @@ linux	docs	tools	pandoc, graphviz, doxygen, protobuf, sphinx
 linux	latex	tools	LaTeX (texlive)
 windows	Node	languages	Node.js
 windows	Go	languages	Go
-windows	Java	languages	Temurin JDK 17 + Maven
+windows	Java	languages	@stack.win.java
 windows	Dotnet	languages	.NET SDK 8
 windows	Rust	languages	Rust (rustup)
 windows	Ruby	languages	Ruby + DevKit
