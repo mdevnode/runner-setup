@@ -1121,7 +1121,7 @@ function Step-Place {
                 $s = 2
             }
             2 {
-                $profile_ = if ($r.ServiceUser -and $r.RunAs -eq 'User') { Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
+                $profile_ = if ($r.ServiceUser -and $r.RunAs -eq 'User') { Get-AccountHome $r.ServiceUser } else { $env:USERPROFILE }
                 $rp = $w.Repo; $sub = Get-DockerSubText $r
                 if ($rp -and $w.Action -eq 'install' -and -not $w.DirChosen) {
                     $w.DirChosen = $true; $r.Remove('Dir'); $r.Folder = $rp.Name; $w.DirDesc = "$profile_\git-runner\$($rp.Name)\$($w.Plat)$sub"
