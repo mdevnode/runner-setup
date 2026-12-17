@@ -31,3 +31,32 @@ bicep	windows	Microsoft.Bicep	bicep	--version	[0-9]+(\.[0-9]+)+	-
 azcopy	windows	Microsoft.Azure.AZCopy.10	azcopy	--version	[0-9]+(\.[0-9]+)+	-
 sam	windows	Amazon.SAM-CLI	sam	--version	[0-9]+(\.[0-9]+)+	-
 pulumi	windows	Pulumi.Pulumi	pulumi	version	[0-9]+(\.[0-9]+)+	-
+java	linux	openjdk-17-jdk java-17-openjdk-devel	javac	-version	[0-9]+(\.[0-9]+)+	-
+dotnet	linux	-	dotnet	--version	[0-9]+(\.[0-9]+)+	-
+rust	linux	-	rustc	--version	[0-9]+(\.[0-9]+)+	-
+ruby	linux	ruby ruby-full	ruby	--version	[0-9]+(\.[0-9]+)+	-
+php	linux	php php-cli	php	--version	[0-9]+(\.[0-9]+)+	-
+kotlin	linux	-	kotlinc	-version	[0-9]+(\.[0-9]+)+	-
+swift	linux	-	swift	--version	[0-9]+(\.[0-9]+)+	-
+julia	linux	-	julia	--version	[0-9]+(\.[0-9]+)+	-
+r	linux	r-base R-core	Rscript	--version	[0-9]+(\.[0-9]+)+	-
+lua	linux	lua5.4 lua5.3 lua	lua	-v	[0-9]+(\.[0-9]+)+	-
+erlang	linux	erlang	erl	-version	[0-9]+(\.[0-9]+)+	-
+clojure	linux	-	clojure	--version	[0-9]+(\.[0-9]+)+	-
+ocaml	linux	ocaml	ocaml	-version	[0-9]+(\.[0-9]+)+	-
+zig	linux	-	zig	version	[0-9]+(\.[0-9]+)+	-
+haskell	linux	-	ghc	--numeric-version	[0-9]+(\.[0-9]+)+	-
+perl	linux	perl	perl	-v	[0-9]+(\.[0-9]+)+	-
+fortran	linux	gfortran	gfortran	--version	[0-9]+(\.[0-9]+)+	-
+java	windows	EclipseAdoptium.Temurin.17.JDK	javac	-version	[0-9]+(\.[0-9]+)+	-
+dotnet	windows	-	dotnet	--version	[0-9]+(\.[0-9]+)+	-
+rust	windows	-	rustc	--version	[0-9]+(\.[0-9]+)+	-
+ruby	windows	RubyInstallerTeam.RubyWithDevKit.3.3	ruby	--version	[0-9]+(\.[0-9]+)+	-
+php	windows	PHP.PHP.8.3	php	--version	[0-9]+(\.[0-9]+)+	-
+kotlin	windows	-	kotlinc	-version	[0-9]+(\.[0-9]+)+	-
+swift	windows	Swift.Toolchain	swift	--version	[0-9]+(\.[0-9]+)+	-
+julia	windows	Julialang.Julia	julia	--version	[0-9]+(\.[0-9]+)+	-
+r	windows	RProject.R	Rscript	--version	[0-9]+(\.[0-9]+)+	-
+zig	windows	zig.zig	zig	version	[0-9]+(\.[0-9]+)+	-
+haskell	windows	-	ghc	--numeric-version	[0-9]+(\.[0-9]+)+	-
+perl	windows	StrawberryPerl.StrawberryPerl	perl	-v	[0-9]+(\.[0-9]+)+	-
