@@ -274,9 +274,13 @@ function Invoke-TuiInterrupt {
 function Show-TuiList([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [int]$Start = 0) {
     $sv = @{ N = $script:ListN; Cur = $script:Cur; Fn = $script:RowFn }
     try { return (Show-TuiListCore $RowFn $N $KeyFn $Start) }
-    finally { $script:ListN = $sv.N; $script:Cur = $sv.Cur; $script:RowFn = $sv.Fn; $script:RowCache = @{} }
+    finally {
+        $script:ListEndCur = $script:Cur   # строка, на которой список закрыт: вызывающий читает её, а не $script:Cur (он уже возвращён внешнему списку)
+        $script:ListN = $sv.N; $script:Cur = $sv.Cur; $script:RowFn = $sv.Fn; $script:RowCache = @{}
+    }
 }
 function Show-TuiListCore([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [int]$Start = 0) {
+    if ($Start -lt 0 -or $Start -ge $N) { $Start = 0 }
     $script:ListN = $N; $script:Cur = $Start; $script:RowFn = $RowFn; $script:RowCache = @{}   # строки зависят только от состояния, которое меняют клавиши KeyFn: кэш сбрасывается после каждого их вызова
     Set-ListCursor 1
     $top = 0
@@ -341,6 +345,13 @@ function Move-ListCursor([int]$Step) {
 }
 
 # ── меню ──
+# Ключ пункта меню по номеру строки; $null — номер вне списка (пустой список, курсор не задан)
+function Get-MenuItemKey([string[]]$Items, $Index) {
+    if ($null -eq $Index) { return $null }
+    $n = @($Items).Count
+    if ($n -eq 0 -or [int]$Index -lt 0 -or [int]$Index -ge $n) { return $null }
+    return ([string]@($Items)[[int]$Index]).Split('|')[0]
+}
 # Show-TuiMenu ПО_УМОЛЧАНИЮ @("ключ|текст|пояснение|off", ...) -> $script:MenuKey; $false — Esc (назад).
 # Пункты с «off» не показываются; цифра/буква на клавиатуре сразу выбирает пункт с этим ключом.
 function Show-TuiMenu([string]$Default, [string[]]$Items) {
@@ -360,7 +371,10 @@ function Show-TuiMenu([string]$Default, [string[]]$Items) {
     }
     $ok = Show-TuiList $row $script:MenuItems.Count $keys $start
     $script:TuiFoot = ''
-    if ($ok) { $script:MenuKey = $script:MenuItems[$script:Cur].Split('|')[0] }
+    if ($ok) {
+        $script:MenuKey = Get-MenuItemKey $script:MenuItems $script:ListEndCur
+        if ($null -eq $script:MenuKey) { return $false }   # список пуст или курсор вне списка: выбирать нечего
+    }
     return $ok
 }
 # Да/нет. $true — да

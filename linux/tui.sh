@@ -264,7 +264,7 @@ tui_menu() {
   for i in "$@"; do [[ $i == *'|off' ]] || MENU_ITEMS+=("$i"); done   # недоступные пункты не показываем
   for i in "${!MENU_ITEMS[@]}"; do k=${MENU_ITEMS[i]%%|*}; [[ $k == "$def" ]] && start=$i; done
   [[ -z $TUI_FOOT ]] && TUI_FOOT="$(_t tui.v_move_enter_next)"
-  if tui_list _menu_row ${#MENU_ITEMS[@]} _menu_key "$start"; then MENU_KEY=${MENU_ITEMS[CUR]%%|*}; TUI_FOOT=""; return 0; fi
+  if tui_list _menu_row ${#MENU_ITEMS[@]} _menu_key "$start" && (( CUR >= 0 && CUR < ${#MENU_ITEMS[@]} )); then MENU_KEY=${MENU_ITEMS[CUR]%%|*}; TUI_FOOT=""; return 0; fi
   TUI_FOOT=""; return 1
 }
 
