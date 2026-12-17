@@ -1073,7 +1073,7 @@ step_user() { # код 1 — назад
     unset RUNNER_USER_PASSWORD; USER_KIND=service; NEW_GROUPS=""; NEW_SUDO=none; DOCKER_GROUP=0
     UI_INFO=("$(_t menu.docker_socket_access_sudo)")
     items=("1|$(_t menu.service_user): $svc|$(_t menu.no_sudo_no_docker)|")
-    [[ $cur != root ]] && items+=("2|$(_t menu.current_user): $cur|$(_t menu.not_recommended_jobs_see)|")
+    items+=("2|$(_t menu.current_user): $cur|$(_t menu.not_recommended_jobs_see)|$([[ $cur == root ]] && echo off)")   # номер 2 остаётся на месте, у root пункт недоступен (ниже есть «Суперпользователь»)
     items+=("3|$(_t menu.choose_existing_user)||"
       "4|$(_t menu.create_new_user_with)||$([[ $ACTION == install ]] || echo off)"
       "5|$(_t menu.superuser): root|$(_t menu.full_access_host_not)|")
@@ -1082,7 +1082,8 @@ step_user() { # код 1 — назад
       1) RUSER=$svc; USER_KIND=service
          if id "$svc" >/dev/null 2>&1; then warn_user_groups "$svc" || continue; fi
          ask_docker_group; return 0 ;;
-      2) RUSER=$cur; USER_KIND=current
+      2) [[ $cur == root ]] && continue   # пункт недоступен у root
+         RUSER=$cur; USER_KIND=current
          warn_user_groups "$cur" || continue
          [[ $ACTION == install ]] && { ask_user_password "$RUSER" || continue; }
          return 0 ;;
@@ -1424,11 +1425,12 @@ step_summary() {
     TUI_STEP=5; TUI_TITLE="$(_t menu.review_settings)"
     TUI_FOOT="$(_t menu.v_move_enter_select)"
     if ! tui_menu r "r|> $(_t menu.run)||" \
+         "1|$(_t menu.start_over)||" \
          "2|$(_t menu.change_user_directory)||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
          "3|$(_t menu.change_tools)||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
          "4|$(_t menu.change_token_registration)||$([[ $ACTION == prepare || $ACTION == install || $ACTION == uninst || $ACTION == purge || ( $ACTION == remove && $SYS != 1 ) ]] && echo off)" \
          "l|$( (( MENU_LIC_AUTO )) && echo '[x]' || echo '[ ]') $(_t menu.automatically_accept_license_terms)||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
-         "1|$(_t menu.start_over)||" "0|$(_t menu.cancel)||"; then TUI_INFO=(); SUM_CHOICE=back; return 0; fi
+         "0|$(_t menu.cancel)||"; then TUI_INFO=(); SUM_CHOICE=back; return 0; fi
     TUI_INFO=()
   else
     header 5 "$(_t menu.review_settings)"
