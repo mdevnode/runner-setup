@@ -422,14 +422,14 @@ function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$
     $names = @()
     if ($Kind -ne 'org') {
         $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
-        if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote без токена: ok'); $names += "$Path`tpublic" }
+        if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote без токена: ok'); $names += "$Path`tcurrent" }
         else {
             $script:DtDiag.Add('git ls-remote без токена: нет доступа')
             if (-not $Token) { $script:DtListErr = 'auth'; return }
             $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$Token"))
             $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base (($Server -replace '^([A-Za-z]+://[^/]+).*$', '$1') + '/')
             # ссылка закрыта и с токеном недоступна — остальные репозитории токена всё равно показываются
-            if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote с токеном: ok'); $names += "$Path`tprivate" }
+            if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote с токеном: ok'); $names += "$Path`tcurrent" }
             else { $script:DtDiag.Add('git ls-remote с токеном: нет доступа') }
         }
     }

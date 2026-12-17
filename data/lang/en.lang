@@ -125,6 +125,7 @@ detect.token_bad=The token failed the check (HTTP {1}): check the token and its 
 detect.token_hint=input is hidden; an empty field searches public repositories only; a read-only PAT used for indexing only, never for the runner (a different token is obtained there). Fine-grained: Metadata and Contents - Read-only on the repositories (for an organization its owner approves the token); classic: repo (private) or public_repo
 detect.token_ok=The token passed the check: {1}
 detect.unknown=Not recognized: {1}.
+detect.vis_current=current repository
 detect.vis_private=private
 detect.vis_public=public
 env.already_tool_cache=already in the tool cache

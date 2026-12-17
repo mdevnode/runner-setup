@@ -605,7 +605,7 @@ step_detect() {
     items=()
     for i in "${!DT_LIST[@]}"; do
       vis=${DT_LIST[i]##*$'\t'}
-      items+=("$((i + 1))|${DT_LIST[i]%%$'\t'*}  [$([[ $vis == private ]] && _t detect.vis_private || _t detect.vis_public)]||")
+      items+=("$((i + 1))|${DT_LIST[i]%%$'\t'*}  [$(case $vis in current) _t detect.vis_current ;; private) _t detect.vis_private ;; *) _t detect.vis_public ;; esac)]||")
     done
     if (( ! ${#DT_LIST[@]} )); then
       case $DT_LIST_ERR in token) items+=("0|$(_t detect.token_bad "$DT_TOK_CODE")||") ;; auth) items+=("0|$(_t detect.no_access)||") ;; net) items+=("0|$(_t detect.no_network)||") ;; *) items+=("0|$(_t detect.nothing_found)||") ;; esac

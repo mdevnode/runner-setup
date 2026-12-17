@@ -330,7 +330,7 @@ detect_apply() { # ссылка [токен] — выбор меняется т�
 # Репозиторий: сама ссылка, если она читается (публичная — без токена, приватная — с токеном; git ls-remote). Организация или группа:
 # её репозитории через API площадки (токен — из stdin curl, не из командной строки; для публичной организации токен не нужен).
 # С токеном дополнительно читаются ВСЕ репозитории, доступные по нему (GitHub и Gitea /user/repos, GitLab /projects?membership=true), без фильтра по владельцу;
-# каждый пункт помечен видимостью: private (закрытый или internal) или public, приватные идут первыми. DT_LIST — «пункт<TAB>ссылка<TAB>видимость».
+# ссылка на репозиторий — отдельный пункт current («текущий репозиторий») и первая в списке; остальные помечены видимостью: private (закрытый или internal) или public, приватные идут первыми. DT_LIST — «пункт<TAB>ссылка<TAB>видимость».
 # Страницы читаются, пока они не пусты (до 5, то есть не больше 500 репозиториев на запрос).
 # Диагностика без токена: DT_DIAG — по строке на запрос («GET адрес без параметров: HTTP код, N»), DT_LIST_ERR — auth (401/403), net (нет ответа) или none.
 DT_LIST=() DT_DIAG=() DT_LIST_ERR=none DT_TOK_STATE=none DL_TOK='' DL_BODY='' DL_CODE=000
@@ -387,13 +387,13 @@ detect_list() {
   DG_END=$(( SECONDS + 30 )); DG_HDR=''; DG_DIR=''; DG_BASE=${srv%%://*}://${srv#*://}/
   if [[ $kind != org ]]; then
     command -v git >/dev/null 2>&1 || return 0
-    if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote без токена: ok"); DL_NAMES=$path$'\tpublic'
+    if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote без токена: ok"); DL_NAMES=$path$'\tcurrent'
     else
       DT_DIAG+=("git ls-remote без токена: нет доступа")
       if [[ -z $DL_TOK ]]; then DT_LIST_ERR=auth; return 0; fi
       DG_HDR="Authorization: Basic $(printf 'x-access-token:%s' "$DL_TOK" | base64 -w0)"
       # ссылка закрыта и с токеном недоступна — остальные репозитории токена всё равно показываются
-      if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote с токеном: ok"); DL_NAMES=$path$'\tprivate'
+      if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote с токеном: ok"); DL_NAMES=$path$'\tcurrent'
       else DT_DIAG+=("git ls-remote с токеном: нет доступа"); fi
     fi
     if [[ -z $DL_TOK ]]; then _dl_finish "$plat" "$srv"; return 0; fi

@@ -132,11 +132,11 @@ try {
     }
     $l = @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'pub' -Kind 'repo' -Url 'https://git.mock/pub')
     Test-Check 'публичная ссылка без токена: один пункт' ($l.Name -join ',') 'github:pub'
-    Test-Check 'публичная ссылка: помечена публичной' ($l[0].Vis) 'public'
+    Test-Check 'публичная ссылка: текущий репозиторий' ($l[0].Vis) 'current'
     Test-Check 'приватная без токена: ничего не найдено' @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'priv' -Kind 'repo' -Url 'https://git.mock/priv').Count 0
     $l = @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'priv' -Kind 'repo' -Url 'https://git.mock/priv' -Token $env:MOCK_TOKEN)
-    Test-Check 'приватная с токеном: её пункт и все доступные по токену, приватные первыми' ($l.Name -join ',') 'github:acme/mine,github:priv,github:other/x'
-    Test-Check 'видимость пунктов' ($l.Vis -join ',') 'private,private,public'
+    Test-Check 'приватная с токеном: её пункт и все доступные по токену, приватные первыми' ($l.Name -join ',') 'github:priv,github:acme/mine,github:other/x'
+    Test-Check 'видимость пунктов' ($l.Vis -join ',') 'current,private,public'
     $l = @(Get-DetectList -Plat 'github' -Server 'https://api.mock' -Path 'acme' -Kind 'org' -Url 'https://api.mock/acme' -Token $env:MOCK_TOKEN)
     Test-Check 'организация с токеном: приватные, затем публичные' "$($l.Name -join ',')|$($l.Vis -join ',')" 'github:acme/mine,github:acme/web,github:acme/api,github:other/x|private,private,public,public'
     Test-Check 'нет такого репозитория: ссылка пропущена, остальные репозитории токена показаны' @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'nope' -Kind 'repo' -Url 'https://git.mock/nope' -Token $env:MOCK_TOKEN).Count 2

@@ -153,11 +153,12 @@ EOC
 chmod +x "$T/bin/curl"
 detect_list github https://git.mock pub repo https://git.mock/pub ''
 check "публичная ссылка без токена: один пункт" "${DT_LIST[*]%%$'\t'*}" "github:pub"
+check "публичная ссылка: текущий репозиторий" "${DT_LIST[0]##*$'\t'}" "current"
 detect_list github https://git.mock priv repo https://git.mock/priv ''
 check "приватная без токена: ничего не найдено" "${#DT_LIST[@]}" 0
 detect_list github https://git.mock priv repo https://git.mock/priv "$MOCK_TOKEN"
-check "приватная с токеном: её пункт и все доступные по токену, приватные первыми" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/mine,github:priv,github:other/x,"
-check "видимость пунктов" "$(printf '%s,' "${DT_LIST[@]##*$'\t'}")" "private,private,public,"
+check "ссылка на репозиторий — первым пунктом «текущий», затем приватные и публичные" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:priv,github:acme/mine,github:other/x,"
+check "видимость пунктов" "$(printf '%s,' "${DT_LIST[@]##*$'\t'}")" "current,private,public,"
 detect_list github https://git.mock nope repo https://git.mock/nope "$MOCK_TOKEN"
 check "нет такого репозитория: ссылка пропущена, остальные репозитории токена показаны" "${#DT_LIST[@]},$DT_LIST_ERR" "2,none"
 detect_list github https://api.mock acme org https://api.mock/acme ''
