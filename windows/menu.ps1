@@ -442,19 +442,28 @@ function Invoke-Menu([string]$Step, [string]$Title, [string]$Default, [string[]]
         $script:TuiInfo.Clear(); return $ok
     }
     Show-PlainHead $Step $Title
-    $valid = @()
-    foreach ($it in $Items) {
-        $p = $it.Split('|')
-        if ($p.Count -gt 3 -and $p[3] -eq 'off') { continue }
-        if ($p[0] -eq '-') { Write-Host -Object $p[1] -ForegroundColor White; continue }
-        $valid += $p[0]
-        $note = ''; if ($p.Count -gt 2 -and $p[2]) { $note = " ($($p[2]))" }
-        Write-Host -Object "  $($p[0])) $($p[1])$note"
-    }
+    Write-PlainMenu $Default $Items
     if (-not $Step.StartsWith('=')) { Write-Host -Object ''; Write-Rule }
+    Read-PlainMenu
+    return $true
+}
+function Write-PlainMenu([string]$Default, [string[]]$Items) {
+    $script:PmItems = @($Items | Where-Object -FilterScript { $_ -notlike '*|off' })
+    $script:PmDisp = Get-MenuNumbers $script:PmItems
+    $script:PmDef = ''
+    for ($i = 0; $i -lt $script:PmItems.Count; $i++) {
+        $p = $script:PmItems[$i].Split('|')
+        if ($p[0] -eq '-') { Write-Host -Object $p[1] -ForegroundColor White; continue }
+        if ($Default -and $p[0] -eq $Default) { $script:PmDef = $script:PmDisp[$i] }
+        $note = ''; if ($p.Count -gt 2 -and $p[2]) { $note = " ($($p[2]))" }
+        Write-Host -Object "  $($script:PmDisp[$i])) $($p[1])$note"
+    }
+}
+function Read-PlainMenu {
     while ($true) {
-        if ($Default) { $c = Read-Value (T menu.choice) $Default } else { $c = Read-Value (T menu.choice) -Required }
-        if ($valid -contains $c) { $script:MenuKey = $c; return $true }
+        if ($script:PmDef) { $c = Read-Value (T menu.choice) $script:PmDef } else { $c = Read-Value (T menu.choice) -Required }
+        $i = Get-MenuDispIndex $script:PmDisp ([string]$c)
+        if ($i -ge 0) { $script:MenuKey = $script:PmItems[$i].Split('|')[0]; return }
         Write-Warn "$(T menu.unknown_option): $c"
     }
 }
@@ -1439,19 +1448,20 @@ function Invoke-PgAsk([string]$Id) {
 function Step-Summary {
     $w = $script:W
     $rows = Get-SummaryRows
+    $items = @(
+        "r|> $(T menu.run)||",
+        "1|$(T menu.start_over)||",
+        "2|$(T menu.change_user_directory)||$(if ($w.Action -in 'prepare', 'uninst', 'purge') { 'off' })",
+        "3|$(T menu.change_tools)||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
+        "4|$(T menu.change_token_registration)||$(if ($w.Action -in 'prepare', 'install', 'uninst', 'purge' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
+        "l|$(if ($script:LicAutoMenu) { '[x]' } else { '[ ]' }) $(T menu.automatically_accept_license_terms)||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
+        "0|$(T menu.cancel)||")
     if ($script:Tui) {
         $script:TuiInfo.Clear()
         foreach ($r in $rows) { $script:TuiInfo.Add((Cl 'D' (Get-Fit $r[0] 14)) + ' ' + (Get-Fit ([string]$r[1]) ($script:IW - 15)).TrimEnd()) }
         $script:TuiStep = 5; $script:TuiTitle = T menu.review_settings
         $script:TuiFoot = T menu.v_move_enter_select
-        $ok = Show-TuiMenu 'r' @(
-            "r|> $(T menu.run)||",
-            "1|$(T menu.start_over)||",
-            "2|$(T menu.change_user_directory)||$(if ($w.Action -in 'prepare', 'uninst', 'purge') { 'off' })",
-            "3|$(T menu.change_tools)||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
-            "4|$(T menu.change_token_registration)||$(if ($w.Action -in 'prepare', 'install', 'uninst', 'purge' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
-            "l|$(if ($script:LicAutoMenu) { '[x]' } else { '[ ]' }) $(T menu.automatically_accept_license_terms)||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
-            "0|$(T menu.cancel)||")
+        $ok = Show-TuiMenu 'r' $items
         $script:TuiInfo.Clear()
         if (-not $ok) { $script:SumChoice = 'back'; return }
         $c = $script:MenuKey
@@ -1459,10 +1469,9 @@ function Step-Summary {
         Show-Header 5 (T menu.review_settings)
         foreach ($r in $rows) { Write-Row $r[0] ([string]$r[1]) }
         Write-Host -Object ''; Write-Rule
-        Write-Hint (T menu.enter_run_2_user_2)
-        if ($w.Action -ne 'remove') { Write-Hint "$(T menu.l_automatically_accept_license): $(if ($script:LicAutoMenu) { T menu.on } else { T menu.off })" }
-        $c = Read-Value (T menu.choice) (T menu.run_2)
-        if ($c -match '^(запустить|run|y|Y|д|Д)$') { $c = 'r' }
+        Write-PlainMenu 'r' $items
+        Read-PlainMenu
+        $c = $script:MenuKey
     }
     $script:SumChoice = switch ($c) {
         'r' { 'run' } '0' { 'cancel' } '1' { 'restart' }

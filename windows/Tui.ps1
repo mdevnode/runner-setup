@@ -317,18 +317,35 @@ function Get-MenuItemKey([string[]]$Items, $Index) {
     if ($n -eq 0 -or [int]$Index -lt 0 -or [int]$Index -ge $n) { return $null }
     return ([string]@($Items)[[int]$Index]).Split('|')[0]
 }
+function Get-MenuNumbers([string[]]$Items) {
+    $n = 0
+    $disp = New-Object -TypeName System.Collections.Generic.List[string]
+    foreach ($it in @($Items)) {
+        $k = ([string]$it).Split('|')[0]
+        if ($k -match '^[1-9][0-9]*$') { $n++; $disp.Add([string]$n) } else { $disp.Add($k) }
+    }
+    return ,[string[]]$disp.ToArray()
+}
+function Get-MenuDispIndex([string[]]$Disp, [string]$Value) {
+    for ($i = 0; $i -lt @($Disp).Count; $i++) { if ($Disp[$i] -ne '-' -and $Disp[$i] -eq $Value) { return $i } }
+    return -1
+}
 function Show-TuiMenu([string]$Default, [string[]]$Items) {
     $script:MenuItems = @($Items | Where-Object -FilterScript { $_ -notlike '*|off' })
+    $script:MenuDisp = Get-MenuNumbers $script:MenuItems
     $start = 0
     for ($i = 0; $i -lt $script:MenuItems.Count; $i++) { if ($script:MenuItems[$i].Split('|')[0] -eq $Default) { $start = $i } }
     if (-not $script:TuiFoot) { $script:TuiFoot = T tui.v_move_enter_next }
     $row = { param($i) $p = $script:MenuItems[$i].Split('|'); $k = $p[0]
-        @{ Mark = $(if ($k -ne '-') { "$k)" } else { '' }); MC = 'D'; Text = $p[1]; Note = $(if ($p.Count -gt 2) { $p[2] } else { '' }); Head = ($k -eq '-') } }
+        @{ Mark = $(if ($k -ne '-') { "$($script:MenuDisp[$i]))" } else { '' }); MC = 'D'; Text = $p[1]; Note = $(if ($p.Count -gt 2) { $p[2] } else { '' }); Head = ($k -eq '-') } }
     $keys = {
         switch ($script:Key) {
             'ENTER' { return 1 }
             'ESC' { return 2 }
-            'CHAR' { for ($i = 0; $i -lt $script:MenuItems.Count; $i++) { if ($script:MenuItems[$i].Split('|')[0] -eq $script:KCh) { $script:Cur = $i; return 1 } } }
+            'CHAR' {
+                $i = Get-MenuDispIndex $script:MenuDisp $script:KCh
+                if ($i -ge 0) { $script:Cur = $i; return 1 }
+            }
         }
         return 0
     }
