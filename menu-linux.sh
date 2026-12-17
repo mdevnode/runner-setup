@@ -593,7 +593,7 @@ _chk_detect_token() {
   FORM_ERR=$(_t detect.token_bad "$DT_TOK_CODE"); FORM_FOCUS=0; return 1
 }
 step_detect() {
-  local items i key
+  local items i key vis url
   while :; do
     form_reset
     UI_INFO=("$(_t detect.menu_info "$(repo_target_desc)")")
@@ -603,7 +603,10 @@ step_detect() {
     DT_TOKEN=${FV[0]}; FV=()
     tui_busy "$(_t detect.checking)" detect_list "$RP_PLAT" "$RP_SERVER" "$RP_PATH" "$RP_KIND" "$RP_URL" "$DT_TOKEN"
     items=()
-    for i in "${!DT_LIST[@]}"; do items+=("$((i + 1))|${DT_LIST[i]%%$'\t'*}||"); done
+    for i in "${!DT_LIST[@]}"; do
+      vis=${DT_LIST[i]##*$'\t'}
+      items+=("$((i + 1))|${DT_LIST[i]%%$'\t'*}  [$(case $vis in current) _t detect.vis_current ;; private) _t detect.vis_private ;; *) _t detect.vis_public ;; esac)]||")
+    done
     if (( ! ${#DT_LIST[@]} )); then
       case $DT_LIST_ERR in token) items+=("0|$(_t detect.token_bad "$DT_TOK_CODE")||") ;; auth) items+=("0|$(_t detect.no_access)||") ;; net) items+=("0|$(_t detect.no_network)||") ;; *) items+=("0|$(_t detect.nothing_found)||") ;; esac
     fi
@@ -613,7 +616,8 @@ step_detect() {
     ui_menu "=3" "$(_t detect.repos)" 1 "${items[@]}" || continue
     key=$MENU_KEY
     [[ $key == b || $key == 0 ]] && continue
-    tui_busy "$(_t detect.busy)" detect_apply "${DT_LIST[key-1]#*$'\t'}" "$DT_TOKEN"
+    url=${DT_LIST[key-1]#*$'\t'}; url=${url%%$'\t'*}
+    tui_busy "$(_t detect.busy)" detect_apply "$url" "$DT_TOKEN"
     return 0
   done
 }

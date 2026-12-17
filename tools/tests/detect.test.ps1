@@ -124,12 +124,23 @@ try {
     Test-Check 'старше 90 дней удалена, свежая осталась' "$(Test-Path -LiteralPath (Join-Path -Path $d -ChildPath 'old.json')),$(Test-Path -LiteralPath (Join-Path -Path $d -ChildPath 'fresh.json'))" 'False,True'
 
     Write-Host -Object '== список репозиториев для меню'
+    # HTTP к платформе подменён: проверка токена проходит, API отдаёт приватные и публичные репозитории
+    function Test-DetectToken([string]$Plat, [string]$Server, [string]$Token) { [pscustomobject]@{ Ok = ($Token -eq $env:MOCK_TOKEN); Code = 401; User = 'me' } }
+    function Get-DetectPages([string]$Url, [string]$Token, [string]$Owner = '') {
+        if ($Url -like '*/user/repos*') { return @("acme/mine`tprivate", "other/x`tpublic") }
+        if ($Url -like '*/orgs/acme/repos*') { return @("acme/api`tpublic", "acme/web`tprivate") }
+    }
     $l = @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'pub' -Kind 'repo' -Url 'https://git.mock/pub')
     Test-Check 'публичная ссылка без токена: один пункт' ($l.Name -join ',') 'github:pub'
+    Test-Check 'публичная ссылка: текущий репозиторий' ($l[0].Vis) 'current'
     Test-Check 'приватная без токена: ничего не найдено' @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'priv' -Kind 'repo' -Url 'https://git.mock/priv').Count 0
     $l = @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'priv' -Kind 'repo' -Url 'https://git.mock/priv' -Token $env:MOCK_TOKEN)
-    Test-Check 'приватная с токеном: пункт найден' ($l.Name -join ',') 'github:priv'
-    Test-Check 'нет такого репозитория: ничего не найдено' @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'nope' -Kind 'repo' -Url 'https://git.mock/nope' -Token $env:MOCK_TOKEN).Count 0
+    Test-Check 'приватная с токеном: её пункт и все доступные по токену, приватные первыми' ($l.Name -join ',') 'github:priv,github:acme/mine,github:other/x'
+    Test-Check 'видимость пунктов' ($l.Vis -join ',') 'current,private,public'
+    $l = @(Get-DetectList -Plat 'github' -Server 'https://api.mock' -Path 'acme' -Kind 'org' -Url 'https://api.mock/acme' -Token $env:MOCK_TOKEN)
+    Test-Check 'организация с токеном: приватные, затем публичные' "$($l.Name -join ',')|$($l.Vis -join ',')" 'github:acme/mine,github:acme/web,github:acme/api,github:other/x|private,private,public,public'
+    Test-Check 'нет такого репозитория: ссылка пропущена, остальные репозитории токена показаны' @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'nope' -Kind 'repo' -Url 'https://git.mock/nope' -Token $env:MOCK_TOKEN).Count 2
+    Test-Check 'неверный токен: пусто, признак token' "$(@(Get-DetectList -Plat 'github' -Server 'https://api.mock' -Path 'acme' -Kind 'org' -Url 'https://api.mock/acme' -Token 'wrong').Count),$script:DtListErr" '0,token'
 
     Write-Host -Object '== замена выбора меню'
     $script:Stacks = [ordered]@{ Node = 'Node'; Pythons = 'Py'; Jdks = 'JDK'; Go = 'Go'; Docker = 'Docker'; Rust = 'Rust'; Ruby = 'Ruby'; Dotnetall = 'Net' }

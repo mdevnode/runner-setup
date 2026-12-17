@@ -141,9 +141,10 @@ tok=no; [[ $cfg == *"Bearer $MOCK_TOKEN"* ]] && tok=yes
 code=200; body='[]'
 case $url in
   *page=[2-5]*) ;;
-  */orgs/acme/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/api"},{"full_name":"acme/web"}]'; else body='[{"full_name":"acme/api"}]'; fi ;;
+  */orgs/acme/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/api","private":false},{"full_name":"acme/web","private":true}]'; else body='[{"full_name":"acme/api","private":false}]'; fi ;;
   */user) if [[ $tok == yes ]]; then body='{"login":"me"}'; else code=401; body='{}'; fi ;;
-  */user/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/mine","owner":{"login":"Acme"}},{"full_name":"other/x","owner":{"login":"other"}}]'; else code=401; body='{"message":"Requires authentication"}'; fi ;;
+  */user/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/mine","private":true,"owner":{"login":"Acme"}},{"full_name":"other/x","private":false,"owner":{"login":"other"}}]'; else code=401; body='{"message":"Requires authentication"}'; fi ;;
+  */api/v4/projects*) if [[ $tok == yes ]]; then body='[{"path_with_namespace":"g/p","visibility":"internal"},{"path_with_namespace":"g/q","visibility":"public"}]'; else code=401; fi ;;
   */orgs/locked/repos*) code=403; body='{"message":"Forbidden"}' ;;
   */orgs/*|*/users/*) code=404; body='{"message":"Not Found"}' ;;
 esac
@@ -152,21 +153,26 @@ EOC
 chmod +x "$T/bin/curl"
 detect_list github https://git.mock pub repo https://git.mock/pub ''
 check "публичная ссылка без токена: один пункт" "${DT_LIST[*]%%$'\t'*}" "github:pub"
+check "публичная ссылка: текущий репозиторий" "${DT_LIST[0]##*$'\t'}" "current"
 detect_list github https://git.mock priv repo https://git.mock/priv ''
 check "приватная без токена: ничего не найдено" "${#DT_LIST[@]}" 0
 detect_list github https://git.mock priv repo https://git.mock/priv "$MOCK_TOKEN"
-check "приватная с токеном: пункт найден" "${DT_LIST[0]%%$'\t'*}" "github:priv"
+check "ссылка на репозиторий — первым пунктом «текущий», затем приватные и публичные" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:priv,github:acme/mine,github:other/x,"
+check "видимость пунктов" "$(printf '%s,' "${DT_LIST[@]##*$'\t'}")" "current,private,public,"
 detect_list github https://git.mock nope repo https://git.mock/nope "$MOCK_TOKEN"
-check "нет такого репозитория: ничего не найдено" "${#DT_LIST[@]}" 0
+check "нет такого репозитория: ссылка пропущена, остальные репозитории токена показаны" "${#DT_LIST[@]},$DT_LIST_ERR" "2,none"
 detect_list github https://api.mock acme org https://api.mock/acme ''
 check "организация без токена: только публичные" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/api,"
 detect_list github https://api.mock acme org https://api.mock/acme "$MOCK_TOKEN"
-check "организация с токеном: закрытые и репозитории аккаунта владельца (чужие отфильтрованы)" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/api,github:acme/mine,github:acme/web,"
-check "ссылка на репозиторий в списке" "${DT_LIST[0]#*$'\t'}" "https://api.mock/acme/api"
+check "организация с токеном: все доступные по токену, приватные первыми, затем публичные" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/mine,github:acme/web,github:acme/api,github:other/x,"
+check "видимость: сначала приватные" "$(printf '%s,' "${DT_LIST[@]##*$'\t'}")" "private,private,public,public,"
+check "организация без токена: пометка публичный" "$(detect_list github https://api.mock acme org https://api.mock/acme ''; printf '%s' "${DT_LIST[0]##*$'\t'}")" "public"
+detect_list github https://api.mock acme org https://api.mock/acme "$MOCK_TOKEN"
+check "ссылка на репозиторий в списке" "$(printf '%s' "${DT_LIST[0]#*$'\t'}" | cut -f1)" "https://api.mock/acme/mine"
 check "диагностика без токена: есть коды HTTP" "$(printf '%s\n' "${DT_DIAG[@]}" | grep -c 'HTTP 200')" 5
 check "диагностика не содержит токен" "$(printf '%s\n' "${DT_DIAG[@]}" | grep -c "$MOCK_TOKEN")" 0
 detect_list github https://api.mock locked org https://api.mock/locked "$MOCK_TOKEN"
-check "403: пусто и признак auth" "${#DT_LIST[@]},$DT_LIST_ERR" "0,auth"
+check "403 у организации: репозитории токена всё равно показаны" "${#DT_LIST[@]},$DT_LIST_ERR" "2,none"
 check "403: код виден в диагностике" "$(printf '%s\n' "${DT_DIAG[@]}" | grep -c 'orgs/locked/repos page=1: HTTP 403')" 1
 detect_list github https://api.mock other org https://api.mock/other ''
 check "ничего нет (404): пусто, не auth" "${#DT_LIST[@]},$DT_LIST_ERR" "0,none"
@@ -184,6 +190,9 @@ detect_list github https://git.mock pub repo https://git.mock/pub wrong
 check "неверный токен у репозитория: git не вызывался" "$(grep -c '^ls-remote' "$MOCK_LOG")" 0
 RUNNER_API_TOKEN=$MOCK_TOKEN detect_list github https://api.mock acme org https://api.mock/acme ''
 check "поле пустое: токен окружения не используется, только публичное" "$DT_TOK_STATE,$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "none,github:acme/api,"
+
+detect_list gitlab https://gl.mock g org https://gl.mock/g "$MOCK_TOKEN"
+check "GitLab: все проекты токена, internal — приватный" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")$(printf '%s,' "${DT_LIST[@]##*$'\t'}")" "gitlab:g/p,gitlab:g/q,private,public,"
 
 echo "== замена выбора меню"
 declare -A SEL=() VER_OPTS=() VER_SEL=() VER_DEF=()
