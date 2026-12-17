@@ -475,11 +475,51 @@ function Get-DockerState {
 }
 function Test-DockerReady { (Get-DockerState) -eq 'ok' }
 
-# WSL: wsl.exe есть и компонент WSL включён (wsl --status возвращает 0)
-function Test-WslInstalled {
-    if (-not (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue)) { return $false }
-    try { [void](Invoke-NativeText { & wsl.exe --status }); return ($LASTEXITCODE -eq 0) } catch { return $false }
+# ── WSL ──
+# wsl.exe печатает в UTF-16 (в том числе по-русски), поэтому вывод читается в кодировке Unicode, а нули вычищаются. Признаки не зависят от языка:
+#   wsl --status → строка вида «Версия по умолчанию: 2» / «Default Version: 2» (последнее число после двоеточия);
+#   wsl -l -v    → строки «* Ubuntu   Running   2»: имя, состояние и версия 1 или 2 (заголовок без цифры в конце пропускается).
+# WSL считается установленным, если есть дистрибутивы или `wsl --status` вернул 0 и назвал версию по умолчанию (наличие самой команды wsl.exe ничего не значит:
+# заглушка есть и без компонента).
+function Get-WslDefaultVersion([string]$Text) {   # «2» / «1» / '' — по тексту wsl --status
+    foreach ($l in ($Text -split "`r?`n")) { if ($l -match ':\s*([12])\s*$') { return $Matches[1] } }
+    return ''
 }
+function Get-WslDistros([string]$Text) {   # объекты Name, State, Version, Default — по тексту wsl -l -v
+    $out = @()
+    foreach ($l in ($Text -split "`r?`n")) {
+        if ($l -match '^\s*(\*?)\s*(\S.*?)\s{2,}(\S+)\s+([12])\s*$') { $out += [pscustomobject]@{ Name = $Matches[2]; State = $Matches[3]; Version = $Matches[4]; Default = ($Matches[1] -eq '*') } }
+    }
+    return $out
+}
+function Invoke-WslText([string[]]$WslArgs) {   # @{ Code; Text } — вывод wsl.exe в виде обычного текста
+    $old = $null
+    try { $old = [Console]::OutputEncoding; [Console]::OutputEncoding = [Text.Encoding]::Unicode } catch { $old = $null }
+    try {
+        $lines = @(Invoke-NativeText { & wsl.exe @WslArgs })
+        $code = $LASTEXITCODE
+    } catch { return @{ Code = 1; Text = '' } }
+    finally { if ($old) { try { [Console]::OutputEncoding = $old } catch { $null = $_ } } }
+    return @{ Code = $code; Text = ((($lines -join "`n") -replace "`0", '')) }
+}
+$script:WslState = $null
+function Get-WslState([switch]$Refresh) {   # @{ Installed; Version; Distros } — Version: версия по умолчанию или старшая у дистрибутивов
+    if ($script:WslState -and -not $Refresh) { return $script:WslState }
+    $s = @{ Installed = $false; Version = ''; Distros = @() }
+    if (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) {
+        $st = Invoke-WslText @('--status')
+        $lv = Invoke-WslText @('--list', '--verbose')
+        $s.Distros = @(Get-WslDistros $lv.Text)
+        $dv = $(if ($st.Code -eq 0) { Get-WslDefaultVersion $st.Text } else { '' })
+        if ($s.Distros.Count -or $dv) {
+            $s.Installed = $true
+            $s.Version = $(if ($dv) { $dv } else { [string](@($s.Distros | ForEach-Object -Process { [int]$_.Version } | Measure-Object -Maximum).Maximum) })
+        }
+    }
+    $script:WslState = $s
+    return $s
+}
+function Test-WslInstalled { return [bool](Get-WslState).Installed }
 
 # ОС контейнеров, с которыми сейчас работает Docker: linux | windows
 function Get-DockerOs { try { ((& docker info --format '{{.OSType}}') | Select-Object -First 1).Trim() } catch { '' } }
@@ -591,6 +631,7 @@ function Install-Wsl {
             Invoke-Cmd dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
         }
     } catch { Write-Warn "Автоматическая установка WSL не удалась ($($_.Exception.Message)). $script:WslInstallHint"; return $false }
+    $script:WslState = $null
     Write-Warn 'WSL включён. Перезагрузите хост, затем при необходимости установите дистрибутив: wsl --install --distribution Ubuntu.'
     return $true
 }
