@@ -11,7 +11,7 @@ $cat = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'data
 $src = Join-Path -Path $cat -ChildPath 'size-sources.tsv'; $out = Join-Path -Path $cat -ChildPath 'sizes.tsv'
 $today = (Get-Date).ToUniversalTime().ToString('yyyy-MM-dd')
 try { [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12 } catch { $null = $_ }
-function Get-HeadSize([string]$Url) {   # байты (Content-Length после переадресаций) или $null
+function Get-HeadSize([string]$Url) {
     try {
         $r = Invoke-WebRequest -Uri $Url -Method Head -UseBasicParsing -TimeoutSec 40
         $v = @($r.Headers['Content-Length'])[0]; if ($v) { return [long]$v }
@@ -19,12 +19,11 @@ function Get-HeadSize([string]$Url) {   # байты (Content-Length после 
     return $null
 }
 function Get-Json([string]$Url) { Invoke-RestMethod -Uri $Url -UseBasicParsing -TimeoutSec 40 }
-# Каждый источник выдаёт @{ Dl = байты; Inst = байты; Ver = версия } или $null
 function Get-SizeFor([string]$Source, [string]$Os, [string]$Ref) {
     switch ($Source) {
         'http' { $t = [long]0; foreach ($u in ($Ref -split ' ')) { $b = Get-HeadSize $u; if ($null -eq $b) { return $null }; $t += $b }; return @{ Dl = $t } }
         'node' {
-            $v = $null   # index.json — массив; Windows PowerShell 5.1 отдаёт его одним объектом, поэтому обходим оба уровня
+            $v = $null
             foreach ($e in @(Get-Json 'https://nodejs.org/dist/index.json')) { foreach ($x in @($e)) { if (-not $v -and ([string]$x.version).StartsWith("v$Ref.")) { $v = [string]$x.version } } }
             if (-not $v) { return $null }
             $f = if ($Os -eq 'windows') { "node-$v-win-x64.zip" } else { "node-$v-linux-x64.tar.xz" }
@@ -58,7 +57,7 @@ function Get-SizeFor([string]$Source, [string]$Os, [string]$Ref) {
             $f = @($j.urls | Where-Object -FilterScript { $_.packagetype -eq 'bdist_wheel' }) + @($j.urls) | Select-Object -First 1
             return @{ Dl = $f.size; Ver = $j.info.version }
         }
-        default { return $null }   # apt и неизвестные — не заполняются
+        default { return $null }
     }
 }
 function ConvertTo-Mb($Bytes) { if (-not $Bytes -or $Bytes -le 0) { return '-' }; return [string][long][Math]::Ceiling($Bytes / 1KB) }
@@ -80,7 +79,7 @@ foreach ($l in [IO.File]::ReadAllLines($src)) {
     if ($r -and ($r.Dl -or $r.Inst)) {
         $v = $ver
         $ins = ConvertTo-Mb $r.Inst
-        if ($ins -eq '-' -and $oldRow) { $oc = $oldRow -split "`t"; if ($oc.Count -ge 6 -and $oc[5] -match '^\d+$') { $ins = $oc[5] } }   # распакованный размер считает refresh-sizes.sh (нужен python3) — здесь прежний не затираем
+        if ($ins -eq '-' -and $oldRow) { $oc = $oldRow -split "`t"; if ($oc.Count -ge 6 -and $oc[5] -match '^\d+$') { $ins = $oc[5] } }
         $rows.Add("$key`t$v`t$os`t$source`t$(ConvertTo-Mb $r.Dl)`t$ins`t$today"); $upd++
     } else {
         $kept++

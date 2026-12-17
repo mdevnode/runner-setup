@@ -1,8 +1,4 @@
-﻿# Проверка детектора стека репозитория (windows/Detect.ps1) на тех же репозиториях и тех же случаях, что tools/tests/detect.test.sh:
-#   pwsh -NoProfile -File tools/tests/detect.test.ps1
-# Сеть не нужна: заготовку (локальные bare-репозитории и обёртку над git) создаёт tools/tests/detect.fixture.sh, поэтому нужны bash и git
-# (в Windows они есть в составе Git for Windows). Нет bash или git — проверка пропускается.
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
 if (-not (Get-Command -Name bash -ErrorAction SilentlyContinue) -or -not (Get-Command -Name git -ErrorAction SilentlyContinue)) { Write-Host -Object 'SKIP нужны bash и git'; exit 0 }
 . (Join-Path -Path $root -ChildPath 'windows\Detect.ps1')
@@ -136,7 +132,6 @@ try {
     Test-Check 'старше 90 дней удалена, свежая осталась' "$(Test-Path -LiteralPath (Join-Path -Path $d -ChildPath 'old.json')),$(Test-Path -LiteralPath (Join-Path -Path $d -ChildPath 'fresh.json'))" 'False,True'
 
     Write-Host -Object '== список репозиториев для меню'
-    # HTTP к платформе подменён: проверка токена проходит, API отдаёт приватные и публичные репозитории
     function Test-DetectToken([string]$Plat, [string]$Server, [string]$Token) { [pscustomobject]@{ Ok = ($Token -eq $env:MOCK_TOKEN); Code = 401; User = 'me' } }
     function Get-DetectPages([string]$Url, [string]$Token, [string]$Owner = '') {
         if ($Url -like '*/user/repos*') { return @("acme/mine`tprivate`torg", "other/x`tpublic`tuser") }

@@ -47,18 +47,14 @@
 #       (без флага: 3.12 / 24 / 17 / новейшая из списка; --python-default system — не трогать python/python3 системы)
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
-# Рабочий каталог для загрузок: непредсказуемое имя вместо фиксированных путей в /tmp (защита от подмены файлов под root)
-TMPD=$(mktemp -d); chmod 755 "$TMPD"; trap 'rm -rf "$TMPD"; summary' EXIT   # итоговая таблица — и при ошибке
+TMPD=$(mktemp -d); chmod 755 "$TMPD"; trap 'rm -rf "$TMPD"; summary' EXIT
 
 DOCKER=0 NODE=0 GO=0 JAVA=0 DOTNET=0 RUST=0 CLOUD=0 INSTALLERS=0
 RUBY=0 PHP=0 TERRAFORM=0 AWS=0 AZURE=0 ANDROID=0 CHROME=0 FIREFOX=0
 GH=0 UTILS=0 LLVM=0 GRADLE=0 PWSH=0 WEBDRIVERS=0 PODMAN=0 PACKER=0 GCLOUD=0 NDK=0
 NEW_FLAGS="jdks dotnetall kotlin swift bazel homebrew haskell julia r fortran miniconda pipx vcpkg ant sbt databases webservers ansible bicep azcopy sam kind azdevops selenium edge imagemagick androidextra npmtools fastlane pulumi gccs nvm pythons phpextras codeql pwshmodules security k8stools iactools golangci buildcache webtools zig lua erlang clojure ocaml flutter playwright redis mongodb rabbitmq docs latex"
 declare -A ON=()
-# Версии: VERS[ключ]="3.9,3.12", DEFV[ключ]=версия по умолчанию. Ключи — стеки, у которых есть выбор версий.
 declare -A VERS=() DEFV=()
-# Алиасы флагов (--python/--pythons → pythons), списки по умолчанию (для --pythons/--jdks/--dotnetall без списка) и предпочтительная
-# версия «по умолчанию» — из data/catalog/versions.tsv
 declare -A VER_ALIAS=() DEF_LIST=() DEF_PREF=() VER_FLAG=() VER_OPTS=() VER_SEL=() VER_DEF=() VER_NAME=() VER_PREF=() VER_LIST=()
 cat_load_versions
 for _k in "${VER_KEYS[@]}"; do
@@ -72,22 +68,21 @@ SCOPE=all SCOPE_USER=${SUDO_USER:-} ESTIMATE=0 NO_SPACE_CHECK=0 EST_EXTRA=()
 ARGV=("$@"); i=0
 while (( i < ${#ARGV[@]} )); do
   a=${ARGV[i]}; i=$((i+1)); val=""; hasval=0
-  case $a in   # область установки и проверка места
+  case $a in
     --scope=*) SCOPE=${a#*=}; continue ;;
     --scope) SCOPE=${ARGV[i]:-}; i=$((i+1)); continue ;;
     --scope-user=*) SCOPE_USER=${a#*=}; SCOPE=user; continue ;;
     --scope-user) SCOPE_USER=${ARGV[i]:-}; i=$((i+1)); SCOPE=user; continue ;;
     --estimate) ESTIMATE=1; continue ;;
-    --save-packages) KEEP_PKGS=1; continue ;;   # локальная папка пакетов (linux/store.sh)
+    --save-packages) KEEP_PKGS=1; continue ;;
     --offline) OFFLINE=1; continue ;;
     --store=*) STORE_DIR=${a#*=}; continue ;;
     --store) STORE_DIR=${ARGV[i]:-}; i=$((i+1)); continue ;;
     --no-space-check) NO_SPACE_CHECK=1; continue ;;
-    --estimate-extra) EST_EXTRA+=("${ARGV[i]:-}"); i=$((i+1)); continue ;;   # ПУТЬ:МБ — добавить к оценке (меню: раннер)
+    --estimate-extra) EST_EXTRA+=("${ARGV[i]:-}"); i=$((i+1)); continue ;;
   esac
   if [[ $a == --*=* ]]; then val=${a#*=}; a=${a%%=*}; hasval=1
   else n=${a#--}; n=${n%-default}
-    # значение — следующим аргументом, если это список версий (или system для --python-default)
     if [[ $a == --* && -n ${VER_ALIAS[$n]:-} && ( ${ARGV[i]:-} =~ $VER_RE || ( $a == *-default && ${ARGV[i]:-} == system ) ) ]]; then val=${ARGV[i]}; i=$((i+1)); hasval=1; fi
   fi
   n=${a#--}
@@ -116,14 +111,13 @@ while (( i < ${#ARGV[@]} )); do
   --gh) GH=1 ;; --utils) UTILS=1 ;; --llvm) LLVM=1 ;; --gradle) GRADLE=1 ;; --pwsh) PWSH=1 ;;
   --webdrivers) WEBDRIVERS=1 ;; --podman) PODMAN=1 ;; --packer) PACKER=1 ;; --gcloud) GCLOUD=1 ;; --ndk) NDK=1 ;;
   --accept-licenses) LIC_AUTO=1 ;;
-  --python) ;;  # python входит в базовый набор; со списком версий — см. выше
+  --python) ;;
   -h|--help) sed -n '2,/^DIR=/p' "$0" | sed '$d'; exit 0 ;;
   --*) n=${a#--}
        if [[ " $NEW_FLAGS " == *" $n "* ]]; then ON[$n]=1; else die "Неизвестный аргумент: $a"; fi ;;
   *) die "Неизвестный аргумент: $a" ;;
   esac
 done
-# зависимости между флагами
 on() { [[ ${ON[$1]:-0} -eq 1 ]]; }
 on npmtools && NODE=1
 on fastlane && RUBY=1
@@ -133,11 +127,10 @@ on pwshmodules && PWSH=1
 on playwright && NODE=1
 on nvm && NODE=1
 on androidextra && ANDROID=1
-[[ $GRADLE -eq 1 ]] && JAVA=1     # Gradle требует JDK
-[[ $NDK -eq 1 ]] && ANDROID=1    # NDK ставится через sdkmanager
-# версии: списки по умолчанию, сортировка, версия по умолчанию (входит в список)
+[[ $GRADLE -eq 1 ]] && JAVA=1
+[[ $NDK -eq 1 ]] && ANDROID=1
 for b in pythons jdks dotnetall; do on $b && [[ -z ${VERS[$b]:-} ]] && VERS[$b]=${DEF_LIST[$b]}; done
-[[ -n ${VERS[dotnetall]:-} ]] && DOTNET=0     # SDK из списка ставит шаг dotnetall
+[[ -n ${VERS[dotnetall]:-} ]] && DOTNET=0
 for b in "${!VERS[@]}"; do
   d=${DEFV[$b]:-}
   [[ -n $d && $d != system ]] && VERS[$b]+=",$d"
@@ -148,8 +141,8 @@ for b in "${!VERS[@]}"; do
   fi
   DEFV[$b]=$d
 done
-vlist() { local v=${VERS[$1]:-}; printf '%s' "${v//,/ }"; }   # список версий через пробел
-vtitle() { # подпись шага: «3.9 3.10 … (по умолчанию 3.12)»
+vlist() { local v=${VERS[$1]:-}; printf '%s' "${v//,/ }"; }
+vtitle() {
   local t; t=$(vlist "$1")
   [[ $1 != dotnetall && -n ${DEFV[$1]:-} ]] && t+=" ($(_t env.default) ${DEFV[$1]})"
   printf '%s' "$t"
@@ -157,16 +150,11 @@ vtitle() { # подпись шага: «3.9 3.10 … (по умолчанию 3.
 detect_arch
 have() { command -v "$1" >/dev/null 2>&1; }
 
-# ── область установки: для всех пользователей (--scope all) или для одного (--scope user [--scope-user ИМЯ]) ──
-# all:  /usr/local, /opt, /etc/profile.d, /etc/environment, кэш /opt/hostedtoolcache (как раньше).
-# user: ~/.local (bin, opt, share), ~/.config/runner-setup/{profile.d,environment}, кэш ~/.local/opt/hostedtoolcache;
-#       подключаются блоком в ~/.profile и ~/.bashrc, для раннеров — в .env (toolcache_env). Пакеты apt/dnf/… и службы
-#       (Docker, базы данных) ставятся в систему при любой области: пакетный менеджер общий для машины.
 case $SCOPE in
   all) PREFIX=/usr/local OPT=/opt SHAREP=/usr/share PROFILED=/etc/profile.d ENVF=/etc/environment SCOPE_TAG=all ;;
   user)
     [[ -n $SCOPE_USER && $SCOPE_USER != root ]] || die "$(_t env.scope_user_name_user)"
-    if (( ESTIMATE )) && ! id "$SCOPE_USER" >/dev/null 2>&1; then SH=/home/$SCOPE_USER   # пользователь будет создан меню
+    if (( ESTIMATE )) && ! id "$SCOPE_USER" >/dev/null 2>&1; then SH=/home/$SCOPE_USER
     else
     id "$SCOPE_USER" >/dev/null 2>&1 || die "$(_t env.user_not_found): $SCOPE_USER"
     SH=$(user_home "$SCOPE_USER"); fi
@@ -176,7 +164,6 @@ case $SCOPE in
   *) die "--scope: all $(_t env.or) user" ;;
 esac
 BIN=$PREFIX/bin
-# Блок в ~/.profile и ~/.bashrc пользователя: PATH, profile.d и переменные из файла окружения
 scope_user_hook() {
   local f b='# >>> runner-setup >>>' e='# <<< runner-setup <<<'
   for f in "$SH/.profile" "$SH/.bashrc"; do
@@ -189,22 +176,20 @@ scope_user_hook() {
     chown "$SCOPE_USER": "$f"; manifest_add block "$f"
   done
 }
-scope_finish() { # в конце (и при ошибке): журнал новых путей, владелец файлов пользователя
+scope_finish() {
   snap_done
   if [[ $SCOPE == user ]]; then
     chown -R "$SCOPE_USER": "$SH/.local" "$SH/.config/runner-setup" 2>/dev/null || true
   fi
 }
 
-# ── оценка места: размеры из data/catalog/packages.tsv по включённым шагам, по разделам дисков ──
 space_plan() {
   local k n w mb dest f v
   local -A seen=()
   for k in base docker node go java dotnet rust cloud installers ruby php terraform aws azure android chrome firefox gh utils llvm gradle pwsh webdrivers podman packer gcloud ndk $NEW_FLAGS; do
     [[ -n ${seen[$k]:-} ]] && continue; seen[$k]=1
     flag_on "$k" || continue
-    # уже установленное в оценку не входит: инструмент найден (столбец check) или версия уже в кэше инструментов
-    if tool_state "$k"; then (( TS_INSTALLED )) && continue   # установщик, затем команда (state.tsv)
+    if tool_state "$k"; then (( TS_INSTALLED )) && continue
     else f=$(size_check "$k"); [[ -n $f && $f != - ]] && have "$f" && continue; fi
     n=0
     for v in $(vlist "$k"); do
@@ -219,18 +204,15 @@ space_plan() {
     [[ $k == docker ]] && dest=/var/lib/docker
     space_add "$dest" "$mb"
   done
-  space_add "${TMPDIR:-/tmp}" 1024   # загрузки во временный каталог
+  space_add "${TMPDIR:-/tmp}" 1024
   for f in "${EST_EXTRA[@]}"; do space_add "${f%:*}" "${f##*:}"; done
 }
 
-# ── кэш инструментов раннера (tool cache) ──
-# Раскладка как у GitHub-hosted: $TOOLCACHE/<Инструмент>/<версия>/<arch> + файл <arch>.complete.
-# setup-python/node/java/go сначала ищут версию здесь и только потом скачивают.
 TOOLCACHE=${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}
-[[ $SCOPE == user ]] && TOOLCACHE=$OPT/hostedtoolcache   # у пользователя — свой кэш (AGENT_TOOLSDIRECTORY из /etc/environment не берём)
+[[ $SCOPE == user ]] && TOOLCACHE=$OPT/hostedtoolcache
 case $ARCH_GH in x64) TCA=x64 ;; arm64) TCA=arm64 ;; *) TCA=arm ;; esac
 TC_READY=0
-tc_init() { # каталог и переменные окружения (раннер читает их при старте; github-runner.sh пишет их и в .env)
+tc_init() {
   (( TC_READY )) && return 0; TC_READY=1
   mkdir -p "$TOOLCACHE"; chmod 755 "$TOOLCACHE"
   printf 'export AGENT_TOOLSDIRECTORY=%s\nexport RUNNER_TOOL_CACHE=%s\n' "$TOOLCACHE" "$TOOLCACHE" > $PROFILED/toolcache.sh
@@ -238,14 +220,13 @@ tc_init() { # каталог и переменные окружения (ран�
     sed -i "/^$k=/d" $ENVF 2>/dev/null || true; echo "$k=$TOOLCACHE" >> $ENVF; manifest_add env "$k" "$ENVF"
   done
 }
-tc_has() { [[ -f $TOOLCACHE/$1/$2/$TCA.complete ]]; }   # tc_has Инструмент версия
-tc_put() { # tc_put Инструмент версия КАТАЛОГ [copy|move|link] — положить готовый каталог в кэш
+tc_has() { [[ -f $TOOLCACHE/$1/$2/$TCA.complete ]]; }
+tc_put() {
   local dst=$TOOLCACHE/$1/$2/$TCA
   tc_init; rm -rf "$dst" "$dst.complete"; mkdir -p "$(dirname "$dst")"
   case ${4:-move} in copy) cp -a "$3" "$dst" ;; link) ln -sfn "$3" "$dst" ;; *) mv "$3" "$dst" ;; esac
   touch "$dst.complete"; log "$(_t env.tool_cache): $1 $2 -> $dst"
 }
-# uv — закреплённая версия с проверкой SHA-256 (версия, ссылка и хеши — data/catalog/downloads.tsv, сверены с релизом astral-sh/uv)
 install_uv() {
   have uv && return 0
   local a v u h; a=$(uname -m)
@@ -256,11 +237,11 @@ install_uv() {
   tar -xzf "$TMPD/uv.tar.gz" -C "$TMPD"; install -m 0755 "$TMPD/$t/uv" "$TMPD/$t/uvx" $PREFIX/bin/; rm -rf "${TMPD:?}/$t" "${TMPD:?}/uv.tar.gz"
 }
 NODE_INDEX='[]'
-node_resolve() { # 22 -> v22.x.y (последний выпуск major-версии); NODE_INDEX загружается заранее
-  if (( OFFLINE )); then local v; v=$(store_version node "$1"); [[ -n $v ]] && echo "v$v"; return 0; fi   # без сети — из index.tsv
+node_resolve() {
+  if (( OFFLINE )); then local v; v=$(store_version node "$1"); [[ -n $v ]] && echo "v$v"; return 0; fi
   jq -r --arg m "v$1." '[.[]|select(.version|startswith($m))][0].version // empty' <<<"$NODE_INDEX"
 }
-node_fetch() { # node_fetch vX.Y.Z КАТАЛОГ — скачать, проверить SHA-256, распаковать
+node_fetch() {
   local NA; case $ARCH_GH in x64) NA=x64 ;; arm64) NA=arm64 ;; *) NA=armv7l ;; esac
   local f="node-$1-linux-$NA.tar.xz"
   local sha=""; (( OFFLINE )) || sha=$(sums_lookup "https://nodejs.org/dist/$1/SHASUMS256.txt" "$f")
@@ -268,11 +249,11 @@ node_fetch() { # node_fetch vX.Y.Z КАТАЛОГ — скачать, прове
   mkdir -p "$2"; tar -xJ -C "$2" --strip-components=1 -f "$TMPD/$f"; rm -f "$TMPD/$f"
 }
 GO_JSON='[]'
-go_resolve() { # 1.26 -> go1.26.x (последний патч; «1.26.3» — точная версия); GO_JSON загружается заранее
+go_resolve() {
   if (( OFFLINE )); then local v; v=$(store_version go "$1"); [[ -n $v ]] && echo "go$v"; return 0; fi
   jq -r --arg v "go$1" '[.[]|select(.stable and (.version==$v or (.version|startswith($v+"."))))][0].version // empty' <<<"$GO_JSON"
 }
-go_fetch() { # go_fetch go1.X.Y КАТАЛОГ (содержимое архивного каталога go/)
+go_fetch() {
   local f="$1.linux-$ARCH_GO.tar.gz"
   local sha=""; (( OFFLINE )) || sha=$(jq -r --arg f "$f" '.[].files[]|select(.filename==$f)|.sha256' <<<"$GO_JSON" | head -n1)
   fetch_pkg go "${1#go}" "https://go.dev/dl/$f" "$TMPD/$f" "$sha" || return 1
@@ -296,7 +277,7 @@ if [[ $SCOPE == user ]]; then
   log "$(_t env.install_scope_user_only) $SCOPE_USER ($PREFIX)"
   warn "$(scope_machine_text)"
   _log_init; printf '%s SCOPE user %s: %s\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$SCOPE_USER" "$(scope_machine_text)" >> "$RS_LOG"
-  [[ -d $SH/.config/runner-setup ]] || manifest_add path "$SH/.config/runner-setup"   # весь каталог — наш
+  [[ -d $SH/.config/runner-setup ]] || manifest_add path "$SH/.config/runner-setup"
   sudo -u "$SCOPE_USER" mkdir -p "$BIN" "$OPT" "$SHAREP" "$PROFILED"; sudo -u "$SCOPE_USER" touch "$ENVF"; scope_user_hook
   export PATH="$BIN:$PATH"
 else log "$(_t env.install_scope_all_users)"; fi
@@ -304,7 +285,7 @@ lic_banner
 act_banner
 plan_init "$0"
 section BASE "$(_t env.base_set)"
-pkg_catalog BASE   # пакеты по менеджеру хоста — data/catalog/methods.tsv
+pkg_catalog BASE
 run git lfs install --system || warn "git lfs install не удалось"
 
 if section DOCKER "Docker" && ! present docker; then
@@ -314,13 +295,12 @@ fi
 
 if section NODE "Node.js $([[ -n ${VERS[node]:-} ]] && vtitle node || echo LTS)"; then
   if [[ -n ${VERS[node]:-} ]]; then
-    (( OFFLINE )) || NODE_INDEX=$(curl -fsSL https://nodejs.org/dist/index.json) || NODE_INDEX='[]'   # один раз: node_resolve вызывается в $(...)
+    (( OFFLINE )) || NODE_INDEX=$(curl -fsSL https://nodejs.org/dist/index.json) || NODE_INDEX='[]'
     for v in $(vlist node); do
       NV=$(node_resolve "$v"); [[ -n $NV ]] || { warn "Node.js $v: $(_t env.version_not_found_nodejs)"; continue; }
       tc_has node "${NV#v}" && { log "Node.js $NV: $(_t env.already_tool_cache)"; continue; }
       rm -rf "$TMPD/node-x"; node_fetch "$NV" "$TMPD/node-x" && tc_put node "${NV#v}" "$TMPD/node-x" && { [[ $v == *.* ]] || tc_prune node "${NV#v}" "$v"; } || warn "Node.js $NV $(_t env.failed_install)"
     done
-    # версия по умолчанию — в $PREFIX (как раньше), если там другая major-версия или Node нет
     NV=$(node_resolve "${DEFV[node]}")
     if [[ -n $NV ]] && [[ $(node -v 2>/dev/null | cut -d. -f1) != "v${DEFV[node]}" ]]; then
       log "$(_t env.default_node_js): $NV"
@@ -337,7 +317,7 @@ fi
 
 if section GO "Go ${VERS[go]:+$(vtitle go)}"; then
   if [[ -n ${VERS[go]:-} ]]; then
-    (( OFFLINE )) || GO_JSON=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all') || GO_JSON='[]'   # один раз: нужен и для SHA-256 в go_fetch
+    (( OFFLINE )) || GO_JSON=$(curl -fsSL 'https://go.dev/dl/?mode=json&include=all') || GO_JSON='[]'
     for v in $(vlist go); do
       GV=$(go_resolve "$v"); [[ -n $GV ]] || { warn "Go $v: $(_t env.version_not_found_go)"; continue; }
       tc_has go "${GV#go}" && { log "Go $GV: $(_t env.already_tool_cache)"; continue; }
@@ -359,7 +339,7 @@ if section GO "Go ${VERS[go]:+$(vtitle go)}"; then
 fi
 
 if section JAVA "$([[ -n ${VERS[jdks]:-} ]] && echo Maven || echo 'OpenJDK 17 + Maven')"; then
-  if [[ -n ${VERS[jdks]:-} ]]; then { have mvn && present mvn; } || pkg_install maven   # JDK — на шаге jdks (Temurin)
+  if [[ -n ${VERS[jdks]:-} ]]; then { have mvn && present mvn; } || pkg_install maven
   elif present java; then :
   elif have apt-get; then pkg_install openjdk-17-jdk maven
   elif have dnf || have yum; then pkg_install java-17-openjdk-devel maven
@@ -425,8 +405,6 @@ if section AZURE "Azure CLI" && ! present az; then
   fi
 fi
 
-# sdkmanager: только после согласия пользователя (lic_ask android) принять лицензии (ответы «y» из файла на stdin), затем ставить пакеты. После ответов — конец ввода,
-# поэтому новый вопрос не ждёт клавиатуру; тайм-аут и «нет вывода 15 мин» снимают зависший sdkmanager/java.
 sdkm_install() {
   local s=$OPT/android-sdk/cmdline-tools/latest/bin/sdkmanager y=$TMPD/sdkmanager-yes
   lic_ask android || { warn "$(_t env.android_license_terms_not)"; return 1; }
@@ -445,7 +423,6 @@ if section ANDROID "Android SDK (command-line tools, platform-tools, build-tools
       unzip -oq $TMPD/cmdline-tools.zip -d "$ANDROID_HOME/cmdline-tools"; rm -f $TMPD/cmdline-tools.zip
       rm -rf "$ANDROID_HOME/cmdline-tools/latest"; mv "$ANDROID_HOME/cmdline-tools/cmdline-tools" "$ANDROID_HOME/cmdline-tools/latest"
     fi
-    # пакеты ставятся и при повторном запуске: прошлый запуск мог прерваться после распаковки cmdline-tools
     sdkm_install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
     printf 'export ANDROID_HOME=%s\nexport ANDROID_SDK_ROOT=%s\nexport PATH="$PATH:%s/cmdline-tools/latest/bin:%s/platform-tools"\n' \
       "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" > $PROFILED/android-sdk.sh
@@ -511,7 +488,7 @@ fi
 
 if section LLVM "Clang / LLVM (clang-format, clang-tidy, lld)" && ! present clang; then
   if have apt-get; then pkg_install clang clang-format clang-tidy lld llvm
-    for v in 16 17 18; do pkg_install clang-$v clang-format-$v clang-tidy-$v || true; done   # доп. версии, если есть в дистрибутиве
+    for v in 16 17 18; do pkg_install clang-$v clang-format-$v clang-tidy-$v || true; done
   elif have dnf || have yum; then pkg_install clang clang-tools-extra lld llvm
   elif have zypper; then pkg_install clang clang-tools lld llvm
   elif have pacman; then pkg_install clang lld llvm
@@ -572,9 +549,8 @@ if section WEBDRIVERS "ChromeDriver и Geckodriver"; then
   printf 'export CHROMEWEBDRIVER=%s\nexport GECKOWEBDRIVER=%s\n' "$BIN" "$BIN" > $PROFILED/webdrivers.sh
 fi
 
-# ---------- дополнительные стеки (паритет с GitHub-hosted образами) ----------
 ensure_jdk() { have java || { warn "JDK не найден — ставлю OpenJDK 17"; if have apt-get; then pkg_install openjdk-17-jdk; else pkg_install java-17-openjdk-devel; fi; }; }
-dl_gh_asset() { # repo, шаблон имени (grep -E) -> URL последнего релиза
+dl_gh_asset() {
   curl -fsSL "https://api.github.com/repos/$1/releases/latest" | jq -r --arg re "$2" '.assets[]|select(.name|test($re))|.browser_download_url' | head -n1
 }
 svc_off() { have systemctl && systemctl disable --now "$@" >/dev/null 2>&1 || true; }
@@ -594,7 +570,6 @@ if section jdks "Temurin JDK $(vtitle jdks)"; then
         rm -rf "$d"; mkdir -p "$d"; tar -xz -C "$d" --strip-components=1 -f "$TMPD/jdk.tar.gz"; rm -f "$TMPD/jdk.tar.gz"
       fi
       echo "export JAVA_HOME_${v}_${JS}=$d" >> $PROFILED/java-homes.sh
-      # версия для кэша: 17.0.13+11 → 17.0.13-11, 1.8.0_432-b06 → 8.0.432-6 (как у setup-java)
       JR=$(sed -n 's/^JAVA_RUNTIME_VERSION="\(.*\)"/\1/p' "$d/release" 2>/dev/null); JR=${JR%-LTS}
       if [[ $JR =~ ^1\.8\.0_([0-9]+)-b0*([0-9]+) ]]; then JR="8.0.${BASH_REMATCH[1]}-${BASH_REMATCH[2]}"
       elif [[ $JR =~ ^([0-9][0-9.]*)\+([0-9]+) ]]; then m=${BASH_REMATCH[1]}; [[ $m == *.* ]] || m="$m.0.0"; JR="$m-${BASH_REMATCH[2]}"
@@ -791,8 +766,7 @@ if section fastlane "Fastlane" && ! present fastlane; then
   have gem && run gem install fastlane --no-document || warn "gem не найден"
 fi
 
-# ---------- третья волна: остальное из hosted-образов и инструменты сверх них ----------
-gh_install() { # имя репозиторий regex-имени-ассета: скачать бинарник из последнего релиза GitHub в $PREFIX/bin
+gh_install() {
   local name=$1 repo=$2 re=$3 url tmp f
   have "$name" && return 0
   url=$(dl_gh_asset "$repo" "$re"); [[ -n $url ]] || { warn "$name: подходящий релиз не найден ($repo)"; return 0; }
@@ -802,7 +776,7 @@ gh_install() { # имя репозиторий regex-имени-ассета: с
   if [[ -n $f ]]; then install -m 0755 "$f" "$PREFIX/bin/$name"; else warn "$name: бинарник не найден в архиве"; fi
   rm -rf "$tmp"
 }
-AX=$(uname -m)   # x86_64 | aarch64
+AX=$(uname -m)
 
 if section gccs "Дополнительные версии GCC/G++/gfortran (12, 13, 14)"; then
   if have apt-get; then for v in 12 13 14; do pkg_install "gcc-$v" "g++-$v" "gfortran-$v" || warn "GCC $v недоступен в этом дистрибутиве"; done
@@ -825,7 +799,6 @@ if section pythons "Python $(vtitle pythons) (uv), PyPy, Poetry"; then
       run uv python install "$v" || { warn "Python $v $(_t env.failed_install)"; continue; }
       PX=$(uv python find --managed-python "$v" 2>/dev/null) || { warn "Python $v: $(_t env.not_found_after_install)"; continue; }
       PX=$(readlink -f "$PX"); PR=$(dirname "$(dirname "$PX")"); PF=$("$PX" -c 'import platform; print(platform.python_version())')
-      # копия в кэш инструментов без пометки EXTERNALLY-MANAGED: в задачах pip install работает как на GitHub-hosted
       if ! tc_has Python "$PF"; then
         tc_put Python "$PF" "$PR" copy
         rm -f "$TOOLCACHE/Python/$PF/$TCA"/lib/python*/EXTERNALLY-MANAGED

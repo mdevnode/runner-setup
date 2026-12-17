@@ -65,10 +65,8 @@ function Get-Manifests {
         $f.FullName
     }
 }
-# Выбран ли пункт (без -Only — выбрано всё); -Only из меню может прийти одной строкой через запятую
 $script:OnlySet = @($Only | ForEach-Object -Process { ([string]$_).Split(',') } | Where-Object -FilterScript { $_ })
 function Test-Picked([string]$Key) { return (-not $script:OnlySet.Count -or $script:OnlySet -contains $Key) }
-# Журналы -> упорядоченный словарь «тип`tполе`tполе» -> @{ T; A; B; Groups }, подписи групп — $script:MfTitle
 $script:MfTitle = @{}
 function Get-ManifestItems {
     $items = [ordered]@{}
@@ -91,17 +89,14 @@ function Get-GroupTitle([string]$G) {
     if ($script:MfTitle.ContainsKey($G)) { return $script:MfTitle[$G] }
     return $G
 }
-# Удалять запись, только если выбраны все шаги, за которыми она записана (общий пакет нужен невыбранному)
 function Test-ItemPicked($It) { foreach ($g in $It.Groups) { if (-not (Test-Picked "tool:$g")) { return $false } }; return $true }
 
-# Удаляем только внутри известных мест и никогда сами системные каталоги
 function Test-SafePath([string]$Path) {
     if ($Path -match '^[A-Za-z]:\\?$') { return $false }
     if ($Path -match '^[A-Za-z]:\\(Windows|Users|ProgramData|Program Files|Program Files \(x86\)|Recovery|System Volume Information)\\?$') { return $false }
     if ($Path -match '^[A-Za-z]:\\Users\\[^\\]+\\?$') { return $false }
     return $true
 }
-# Значение PATH или переменной в области из журнала: Machine, User (текущий) или SID
 function Edit-EnvTarget([string]$Target, [string]$Name, [scriptblock]$Change) {
     $script:ScopeTarget = $Target
     $old = Get-ScopedEnv $Name
@@ -163,7 +158,7 @@ switch ($Action) {
     }
     'All' {
         $rs = @(if (-not $KeepRunners -and -not $Scope) { Get-InstalledRunners | Where-Object -FilterScript { Test-Picked "runner:$($_.Dir)" } })
-        $pkgs = New-Object -TypeName System.Collections.Generic.List[string]; $pkgMethod = @{}   # id -> способ из журнала (пусто — winget)
+        $pkgs = New-Object -TypeName System.Collections.Generic.List[string]; $pkgMethod = @{}
         $paths = New-Object -TypeName System.Collections.Generic.List[string]
         $envs = New-Object -TypeName System.Collections.Generic.List[object]
         $pes = New-Object -TypeName System.Collections.Generic.List[object]
@@ -178,7 +173,7 @@ switch ($Action) {
             }
         }
         if ($KeepPackages) { $pkgs.Clear() }
-        $paths = @($paths | Sort-Object -Property Length -Descending)   # глубже — раньше
+        $paths = @($paths | Sort-Object -Property Length -Descending)
         $own = @()
         if (-not $Scope) {
             if (Test-Picked 'own') { $own = @(Get-ChildItem -LiteralPath (Join-Path -Path $env:ProgramData -ChildPath 'runner-setup') -Force -ErrorAction SilentlyContinue | ForEach-Object -Process { $_.FullName }) }
@@ -201,7 +196,7 @@ switch ($Action) {
         $fails = 0
         foreach ($r in $rs) { if (-not (Remove-OneRunner $r $true)) { $fails++ } }
         foreach ($id in $pkgs) {
-            $r = switch ($pkgMethod[$id]) {   # тем способом, которым поставлено (журнал установки)
+            $r = switch ($pkgMethod[$id]) {
                 'choco' { Invoke-Logged 'choco' @('uninstall', $id, '--yes', '--no-progress') }
                 'scoop' { Invoke-Logged 'scoop' @('uninstall', $id) }
                 default { Invoke-Logged 'winget' (@('uninstall', '--id', $id, '--exact', '--silent') + (Get-WingetCommonArgs)) }
@@ -222,7 +217,6 @@ switch ($Action) {
         foreach ($p in $own) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
         if ($Scope -and -not $script:OnlySet.Count) { foreach ($f in @(Get-Manifests)) { Remove-Item -LiteralPath $f -Force } }
         elseif ($script:OnlySet.Count) {
-            # удалённое — из журналов; то, что удалить не вышло (путь остался), остаётся в журнале
             foreach ($f in @(Get-Manifests)) {
                 if (-not (Test-Path -LiteralPath $f)) { continue }
                 $keep = foreach ($l in Get-Content -LiteralPath $f) {

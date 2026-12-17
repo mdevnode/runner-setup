@@ -13,11 +13,6 @@
 # --ephemeral: одно задание на регистрацию; служба systemd регистрирует раннер заново перед каждым заданием
 #   (нужен личный токен (PAT) или вход gh; в Docker-режиме каждый раз — новый контейнер). --docker-socket пробрасывает docker.sock.
 # --user: по умолчанию отдельный пользователь runner без sudo и без группы docker (создаётся, если его нет); root и
-#   пользователи из групп sudo/docker работают, но с предупреждением (полный доступ к хосту).
-# --docker-group (нативный режим): добавить пользователя в группу docker — нужно для заданий с container:/services: и
-#   docker-actions, но доступ к docker-сокету равен root на хосте. По умолчанию выключено.
-# remove --purge: удалить и каталог раннера; --local: без remove-токена только остановить и удалить службу локально
-#   (регистрацию тогда удалите в Settings → Actions → Runners).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
@@ -29,9 +24,6 @@ esac; }
 runner_init github runner "$@"
 EPH_UNIT="github-runner-eph-$RUNNER_ID"
 
-# Выполнить команду от имени пользователя раннера в $RUNNER_DIR. Аргументы передаются как есть (без eval),
-# токен — только через окружение ACTIONS_RUNNER_INPUT_TOKEN, чтобы не попадать в ps и журнал sudo.
-# От root config.sh/run.sh работают только с RUNNER_ALLOW_RUNASROOT=1 (раннер от root — с предупреждением check_user_rights).
 [[ $RUNNER_USER == root ]] && export RUNNER_ALLOW_RUNASROOT=1
 run_as() { sudo -u "$RUNNER_USER" -H --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN,RUNNER_ALLOW_RUNASROOT bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$@"; }
 latest_ver() {
@@ -51,12 +43,11 @@ case $CMD in
       [[ -n $EPH_API ]] || warn "$(_t runner.re_registration_after_each)"
     fi
     detect_arch; ensure_cmds curl tar jq
-    LABELS=$(runner_labels github Linux "$MODE" "$LABELS"); log_labels "$LABELS"   # обязательные метки + свои
+    LABELS=$(runner_labels github Linux "$MODE" "$LABELS"); log_labels "$LABELS"
     [[ -n $EPH_API ]] || ensure_token github
     setup_runner_user "$RUNNER_USER"
     prepare_dir
     log "Каталог раннера: $RUNNER_DIR (пользователь $RUNNER_USER, режим $MODE${EPH_API:+, ephemeral})"
-    # Секреты одноразовой службы: личный токен (PAT; свежий токен self-hosted раннера берётся перед каждым запуском)
     EPH_KV=("RUNNER_API_TOKEN=$EPH_API" "T_SERVER=$T_SERVER" "T_PATH=$T_PATH" "R_NAME=$NAME")
     if [[ $MODE == native ]]; then
       if (( DOCKER_GROUP )); then grant_docker "$RUNNER_USER" "--docker-group"
@@ -71,7 +62,7 @@ case $CMD in
       [[ -n $LABELS ]] && ARGS+=(--labels "$LABELS"); [[ -n $GROUP ]] && ARGS+=(--runnergroup "$GROUP")
       [[ $EPHEMERAL -eq 1 ]] && ARGS+=(--ephemeral)
       if [[ -n $EPH_API ]]; then
-        toolcache_env "$RUNNER_DIR/.env"   # run.sh читает .env: кэш инструментов для setup-*
+        toolcache_env "$RUNNER_DIR/.env"
         eph_native github "cd $(printf '%q' "$RUNNER_DIR")${RUNNER_ALLOW_RUNASROOT:+
 export RUNNER_ALLOW_RUNASROOT=1}
 ACTIONS_RUNNER_INPUT_TOKEN=\$(<.reg-token); rm -f .reg-token; export ACTIONS_RUNNER_INPUT_TOKEN
@@ -102,12 +93,11 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
   remove)
     [[ -d $RUNNER_DIR ]] || die "Каталог $RUNNER_DIR не найден"
     if eph_teardown; then
-      # Одноразовый: снять текущую (ожидающую задание) регистрацию через API
       if forge_delete_runner github "${T_SERVER:-}" "${T_PATH:-}" "${R_NAME:-$NAME}"; then log "$(_t runner.registration_removed)"
       else warn "$(_t runner.could_not_remove_registration)"; fi
     else
-      if [[ -z $TOKEN ]]; then   # remove-токен: задан или через API / gh
-        if [[ -z $URL && -f $RUNNER_DIR/.runner ]]; then   # адрес и имя — из регистрации раннера
+      if [[ -z $TOKEN ]]; then
+        if [[ -z $URL && -f $RUNNER_DIR/.runner ]]; then
           URL=$(sed '1s/^\xEF\xBB\xBF//' "$RUNNER_DIR/.runner" | jq -r '.gitHubUrl // empty' 2>/dev/null) || URL=''
           (( NAME_GIVEN )) || NAME=$(sed '1s/^\xEF\xBB\xBF//' "$RUNNER_DIR/.runner" | jq -r '.agentName // empty' 2>/dev/null) || true
           [[ -n $NAME ]] || NAME=$(hostname)

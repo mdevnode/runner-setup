@@ -1,5 +1,3 @@
-# Образ GitHub Actions self-hosted runner для Windows-контейнеров (Docker Desktop в режиме Windows containers).
-# Сборка: docker build --build-arg RUNNER_VERSION=2.xxx.x --build-arg ARCH=x64 -t gh-runner-win docker/github-runner-windows
 FROM mcr.microsoft.com/windows/servercore:ltsc2022
 ARG RUNNER_VERSION
 ARG ARCH=x64

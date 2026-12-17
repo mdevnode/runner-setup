@@ -1,11 +1,4 @@
-﻿# Локальная папка пакетов Windows (подключается из Common.ps1): установщики winget, choco и scoop с меткой «чем поставлено».
-#   -SavePackages  после успешной установки скачать установщик пакета в папку и дописать строку в index.tsv
-#   -Offline       не ходить в сеть: ставить только из папки (хеш из index.tsv сверяется); нет файла — следующий способ шага или отказ
-#   -Store ПАПКА   своя папка (общая для машины, флешка, сетевой диск); по умолчанию %LOCALAPPDATA%\runner-setup\packages пользователя
-# Раскладка: <папка>\<способ>\<id>\<версия>\файлы; index.tsv: способ id версия файл(относительный) sha256 байты дата (UTC).
-# Способ (winget | choco | scoop), id пакета и версия записываются у каждого сохранённого пакета.
-# Установка из файла без сети НЕ проверена на реальном хосте (в облачной среде нет Windows): первая проверка — на машине владельца.
-$script:StoreDir = ''
+﻿$script:StoreDir = ''
 $script:SavePkgs = $false
 $script:OfflineMode = $false
 
@@ -19,7 +12,6 @@ function Get-StoreIndexRows {
     if (-not (Test-Path -LiteralPath $ix)) { return }
     foreach ($l in [System.IO.File]::ReadAllLines($ix)) { if ($l.Trim() -and -not $l.StartsWith('#')) { , @($l -split "`t") } }
 }
-# Последняя запись пакета (способ + id): массив полей или $null
 function Get-StoreEntry([string]$Installer, [string]$Id) {
     $hit = $null
     foreach ($r in (Get-StoreIndexRows)) { if ($r.Count -ge 7 -and $r[0] -eq $Installer -and $r[1] -ceq $Id) { $hit = $r } }
@@ -28,7 +20,6 @@ function Get-StoreEntry([string]$Installer, [string]$Id) {
 function Get-FileSha256([string]$Path) {
     return (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash.ToLowerInvariant()
 }
-# Добавляет файлы (абсолютные пути внутри папки пакета) в index.tsv
 function Add-StoreIndex([string]$Installer, [string]$Id, [string]$Version, [string[]]$Files) {
     $root = Get-StoreRoot
     New-Item -ItemType Directory -Path $root -Force | Out-Null
@@ -39,7 +30,6 @@ function Add-StoreIndex([string]$Installer, [string]$Id, [string]$Version, [stri
         Add-Content -LiteralPath $ix -Value $line -Encoding UTF8
     }
 }
-# Файлы пакета из папки с проверкой хеша: массив путей; пусто — записи нет, файла нет или хеш не совпал (сообщение выведено)
 function Get-StoreFiles([string]$Installer, [string]$Id) {
     $root = Get-StoreRoot
     $last = Get-StoreEntry -Installer $Installer -Id $Id
@@ -55,7 +45,6 @@ function Get-StoreFiles([string]$Installer, [string]$Id) {
     return $out
 }
 
-# Разбор манифеста winget (.yaml рядом с установщиком): тип, тихие ключи, версия. Простой разбор строк, не полный YAML.
 function Read-WingetYaml([string]$Path) {
     $o = @{ Type = ''; Silent = ''; Progress = ''; Version = '' }
     foreach ($l in [System.IO.File]::ReadAllLines($Path)) {
@@ -67,7 +56,6 @@ function Read-WingetYaml([string]$Path) {
     }
     return $o
 }
-# Команда тихой установки из файла: @{ Exe; Args } или $null (zip, portable и т. п. из папки не ставятся)
 function Get-FileInstallCommand([string]$File, [string]$Type, [string]$Silent, [string]$Override = '') {
     $ext = [System.IO.Path]::GetExtension($File).ToLowerInvariant()
     if ($Type -eq 'msi' -or $ext -eq '.msi') {
@@ -91,7 +79,6 @@ function Get-FileInstallCommand([string]$File, [string]$Type, [string]$Silent, [
     return @{ Exe = $File; Args = @($a -split ' ') }
 }
 
-# Установка winget-пакета из папки (офлайн). $true — поставлено.
 function Install-FromStoreWinget([string]$Id, [string]$Override) {
     $files = @(Get-StoreFiles -Installer 'winget' -Id $Id)
     if (-not $files.Count) { Write-Warn (T env.offline_missing "$Id (winget)" (Get-StoreRoot)); return $false }
@@ -112,9 +99,8 @@ function Install-FromStoreWinget([string]$Id, [string]$Override) {
 function Install-FromStoreChoco([string]$Id) {
     $files = @(Get-StoreFiles -Installer 'choco' -Id $Id)
     if (-not $files.Count) { Write-Warn (T env.offline_missing "$Id (choco)" (Get-StoreRoot)); return $false }
-    if (-not (Get-Command -Name choco -ErrorAction SilentlyContinue)) { Write-Warn (T env.offline_no_tool 'choco'); return $false }   # офлайн Chocolatey не скачивается
+    if (-not (Get-Command -Name choco -ErrorAction SilentlyContinue)) { Write-Warn (T env.offline_no_tool 'choco'); return $false }
     Write-Step (T env.installing "$Id (choco, $(T env.from_store))")
-    # источник — папка с .nupkg; зависимости пакета из папки не берутся (--ignore-dependencies): их надо сохранить отдельно
     $res = Invoke-Logged 'choco' @('install', $Id, '--yes', '--no-progress', '--source', (Split-Path -Path $files[0] -Parent), '--ignore-dependencies')
     $ok = @(0, 1641, 3010) -contains $res.Code
     Write-CmdResult $(if ($ok) { 'ok' } else { 'fail' }) $res
@@ -131,7 +117,7 @@ function Install-FromStoreScoop([string]$Id) {
     if (-not $files.Count -or -not (Get-Command -Name scoop -ErrorAction SilentlyContinue)) { Write-Warn (T env.offline_missing "$Id (scoop)" (Get-StoreRoot)); return $false }
     $cd = Get-ScoopCacheDir
     New-Item -ItemType Directory -Path $cd -Force | Out-Null
-    foreach ($f in $files) { Copy-Item -LiteralPath $f -Destination $cd -Force }   # scoop берёт файл из кэша по имени и хешу, без скачивания
+    foreach ($f in $files) { Copy-Item -LiteralPath $f -Destination $cd -Force }
     Write-Step (T env.installing "$Id (scoop, $(T env.from_store))")
     $res = Invoke-Logged 'scoop' @('install', $Id)
     $ok = ($res.Code -eq 0); Write-CmdResult $(if ($ok) { 'ok' } else { 'fail' }) $res
@@ -139,7 +125,6 @@ function Install-FromStoreScoop([string]$Id) {
     return $ok
 }
 
-# Сохранение (онлайн, после успешной установки): $true — сохранено. Ошибка не мешает установке.
 function Save-PackageToStore([string]$Installer, [string]$Id) {
     if (-not $script:SavePkgs) { return $false }
     $root = Get-StoreRoot
@@ -156,10 +141,9 @@ function Save-PackageToStore([string]$Installer, [string]$Id) {
                 if ($y.Count) { $ver = (Read-WingetYaml -Path $y[0].FullName).Version }
             }
             'choco' {
-                # choco download — платная функция Chocolatey for Business: берём .nupkg с репозитория напрямую
                 $u = "https://community.chocolatey.org/api/v2/package/$Id"
                 $resp = Invoke-WebRequest -Uri $u -OutFile (Join-Path -Path $tmp -ChildPath 'pkg.nupkg') -PassThru -UseBasicParsing
-                $nm = [System.IO.Path]::GetFileName($resp.BaseResponse.ResponseUri.AbsolutePath)   # id.версия.nupkg
+                $nm = [System.IO.Path]::GetFileName($resp.BaseResponse.ResponseUri.AbsolutePath)
                 if (-not $nm -or $nm -eq 'pkg.nupkg') { $nm = "$Id.nupkg" }
                 Move-Item -LiteralPath (Join-Path -Path $tmp -ChildPath 'pkg.nupkg') -Destination (Join-Path -Path $tmp -ChildPath $nm) -Force
                 if ($nm -match ('^' + [regex]::Escape($Id) + '\.(\d.*)\.nupkg$')) { $ver = $Matches[1] }
@@ -168,7 +152,7 @@ function Save-PackageToStore([string]$Installer, [string]$Id) {
                 $r = Invoke-Logged 'scoop' @('download', $Id)
                 if ($r.Code -ne 0) { Write-Warn (T env.store_save_failed $Id); return $false }
                 $cd = Get-ScoopCacheDir
-                foreach ($f in @(Get-ChildItem -LiteralPath $cd -File -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.Name -like "$Id#*" })) {   # имя: приложение#версия#хеш-ссылки.расш
+                foreach ($f in @(Get-ChildItem -LiteralPath $cd -File -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.Name -like "$Id#*" })) {
                     Copy-Item -LiteralPath $f.FullName -Destination $tmp -Force
                     if (-not $ver) { $ver = ($f.Name -split '#')[1] }
                 }
@@ -192,7 +176,6 @@ function Save-PackageToStore([string]$Installer, [string]$Id) {
     }
 }
 
-# Самая новая версия пакета из index.tsv: $Prefix или $Prefix.* (офлайн-замена индексов nodejs.org и go.dev); '' — нет
 function Resolve-StoreVersion([string]$Installer, [string]$Id, [string]$Prefix) {
     $best = ''; $bestKey = $null
     foreach ($r in (Get-StoreIndexRows)) {
@@ -204,7 +187,6 @@ function Resolve-StoreVersion([string]$Installer, [string]$Id, [string]$Prefix) 
     }
     return $best
 }
-# Архив (zip Node.js, Go) из папки: путь к файлу с проверенным хешем или '' (сообщение выведено)
 function Get-ArchiveFromStore([string]$Id, [string]$Version) {
     $root = Get-StoreRoot
     foreach ($r in (Get-StoreIndexRows)) {
@@ -217,7 +199,6 @@ function Get-ArchiveFromStore([string]$Id, [string]$Version) {
     Write-Warn (T env.offline_missing "$Id $Version" $root)
     return ''
 }
-# Сохранить скачанный и проверенный архив в папку (только с -SavePackages)
 function Save-ArchiveToStore([string]$Id, [string]$Version, [string]$Zip) {
     if (-not $script:SavePkgs) { return }
     $dest = Join-Path -Path (Get-StoreRoot) -ChildPath "archive\$Id\$Version"
@@ -226,7 +207,6 @@ function Save-ArchiveToStore([string]$Id, [string]$Version, [string]$Zip) {
     Add-StoreIndex -Installer 'archive' -Id $Id -Version $Version -Files @((Join-Path -Path $dest -ChildPath (Split-Path -Path $Zip -Leaf)))
     Write-Step (T env.store_saved "$dest")
 }
-# Удалить из кэша инструментов старые патчи линии ($Line: 22 → 22.*, 1.26 → 1.26.*), кроме новой версии; зовётся только после успешной установки новой
 function Remove-OldPatches([string]$Cache, [string]$Tool, [string]$New, [string]$Line) {
     $td = Join-Path -Path $Cache -ChildPath $Tool
     if (-not (Test-Path -LiteralPath $td)) { return }

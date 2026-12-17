@@ -1,9 +1,4 @@
 #!/usr/bin/env bash
-# Заготовка для проверок детектора (detect.test.sh, detect.test.ps1): локальные bare-репозитории вместо сервера и обёртка над git.
-# Использование: source detect.fixture.sh КАТАЛОГ (задаёт окружение) или bash detect.fixture.sh КАТАЛОГ (только создаёт репозитории).
-# Репозитории по ссылке https://git.mock/ИМЯ: pub (публичный), priv (нужен токен), plain (сервер без частичного клона), empty, lim, slow.
-# Обёртка bin/git подменяет ссылку на локальный репозиторий и эмулирует: приватность (без заголовка Authorization — отказ), MOCK_OFFLINE=1 (нет сети),
-# MOCK_SLOW=1 (fetch зависает на 10 с); все вызовы пишет в git.log (подкоманда, AUTH=ok|none, аргументы; GITSIZE — размер .git после fetch).
 T=$1
 REAL_GIT=$(command -v git); export REAL_GIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
@@ -11,7 +6,6 @@ SRV=$T/srv; mkdir -p "$SRV" "$T/bin"; export MOCK_SRV=$SRV MOCK_LOG=$T/git.log; 
 export RS_DETECT_CACHE=$T/cache
 export MOCK_TOKEN='ghp_SECRET_TOKEN_123'
 
-# Обёртка над git: https://git.mock/ИМЯ → локальный bare-репозиторий; приватные (MOCK_PRIVATE) требуют заголовок Authorization
 cat > "$T/bin/git" <<'EOF'
 #!/usr/bin/env bash
 args=() sub='' url=''
@@ -37,7 +31,7 @@ exit $rc
 EOF
 chmod +x "$T/bin/git"
 
-mkrepo() { # имя [filter=1|0]: рабочая копия $T/w/ИМЯ и bare $SRV/ИМЯ.git
+mkrepo() {
   local n=$1 f=${2:-1}
   "$REAL_GIT" init -q -b main "$T/w/$n" && "$REAL_GIT" init -q --bare -b main "$SRV/$n.git"
   [[ $f == 1 ]] && "$REAL_GIT" -C "$SRV/$n.git" config uploadpack.allowFilter true
@@ -46,7 +40,6 @@ mkrepo() { # имя [filter=1|0]: рабочая копия $T/w/ИМЯ и bare 
 }
 push() { "$REAL_GIT" -C "$T/w/$1" add -A && "$REAL_GIT" -C "$T/w/$1" commit -q -m "${2:-c}" && "$REAL_GIT" -C "$T/w/$1" push -q origin main; }
 
-# Проект: Node (engines), Python-матрица в workflow, Go (версии вне каталога), Docker, Maven + Java 1.8, Rust
 mkrepo pub
 W=$T/w/pub; mkdir -p "$W/.github/workflows" "$W/svc/api" "$W/docs"
 echo '{"name":"x","engines":{"node":">=20"}}' > "$W/package.json"
@@ -58,7 +51,6 @@ echo '[package]' > "$W/Cargo.toml"
 head -c 100000 /dev/urandom | base64 > "$W/docs/big.txt"
 push pub
 
-# Приватный репозиторий (нужен токен), пустой и без частичного клона
 mkrepo priv; echo '{"engines":{"node":"22"}}' > "$T/w/priv/package.json"; printf 'go 1.25\n' > "$T/w/priv/go.mod"; push priv
 mkrepo plain 0; echo '{"engines":{"node":"22"}}' > "$T/w/plain/package.json"; push plain
 "$REAL_GIT" init -q --bare -b main "$SRV/empty.git"
@@ -68,13 +60,11 @@ mkrepo lim; W=$T/w/lim; mkdir -p "$W/.github/workflows"
 echo '{"engines":{"node":"22"}}' > "$W/package.json"
 printf 'python-version: 3.12\n' > "$W/.github/workflows/ci.yml"
 { printf '[project]\n'; head -c 3000 /dev/zero | tr '\0' '#'; printf '\nrequires-python = ">=3.9"\n'; } > "$W/pyproject.toml"; push lim
-# Репозиторий в формате SHA-256 («sha256»): временный sha1-репозиторий на нём падает с «mismatched algorithms»
 "$REAL_GIT" init -q -b main --object-format=sha256 "$T/w/sha256" && "$REAL_GIT" init -q --bare -b main --object-format=sha256 "$SRV/sha256.git"
 "$REAL_GIT" -C "$SRV/sha256.git" config uploadpack.allowFilter true; "$REAL_GIT" -C "$SRV/sha256.git" config uploadpack.allowAnySHA1InWant true
 "$REAL_GIT" -C "$T/w/sha256" remote add origin "$SRV/sha256.git"; echo '{"engines":{"node":"22"}}' > "$T/w/sha256/package.json"; push sha256
 mkrepo slow; echo '{}' > "$T/w/slow/package.json"; push slow
 
-# Репозиторий «cov»: характерные файлы инструментов (проверка покрытия правил)
 mkrepo cov
 W=$T/w/cov; mkdir -p "$W/.github/workflows" "$W/helm" "$W/ops"
 touch "$W/build.xml" "$W/WORKSPACE" "$W/build.sbt" "$W/deps.edn" "$W/Project.toml" "$W/a.lua" "$W/dune-project" "$W/m.f90" "$W/x.Rproj" "$W/Makefile.PL" "$W/a.swift" "$W/A.java" \

@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Проверка без сети и без root: ошибка индексации по токену остаётся на форме (FORM_ERR0), «Инструменты» открываются только после успеха или по Esc.
-# bash tools/tests/detect-error.test.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 export MENU_LANG=ru RS_LOG=
@@ -8,7 +6,7 @@ source "$ROOT/linux/common.sh"
 set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: «$2» != «$3»"; fail=1; fi; }
-eval "$(sed -n '/^_step_detect_run()/,/^# Шаг «Инструменты»/p' "$ROOT/menu-linux.sh" | sed '$d')"
+eval "$(sed -n '/^_step_detect_run()/,/^step_tools()/p' "$ROOT/menu-linux.sh" | sed '$d')"
 TUI=0 DT_TOKEN='' RP_PLAT=github RP_SERVER=github.com RP_PATH=o/r RP_KIND=repo RP_URL=https://github.com/o/r
 FL=() FV=() DT_SUMMARY=() DT_LIST=() DT_LIST_ERR=none DT_JSON='' FORM_ERR0=''
 form_reset() { FL=(); FV=(); }; form_add() { FV[0]=''; }; repo_target_desc() { echo o/r; }

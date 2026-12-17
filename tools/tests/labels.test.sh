@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Проверка без сети и без root: метки и теги раннера (linux/labels.sh по правилам data/labels.tsv).
-# Случаи — в tools/tests/labels.cases.tsv (те же проверяет tools/tests/labels.test.ps1 для Windows). bash tools/tests/labels.test.sh
 set -u
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export RS_STATE=$T/state RS_LOG_DIR=$T/log

@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Проверка без сети: в коде меню и скриптов (кроме комментариев) и в текстах data/lang/*.lang нет значков, которые часть консолей показывает как «?»:
-# многоточие, параграф, галочки, точки, стрелки-треугольники, звёзды и кадры braille. Нужные значки — общие:
-# SYM_ELL / SYM_LIC / SPIN в linux/common.sh и $script:Sym в windows/Common.ps1. bash tools/tests/ascii-ui.test.sh
 set -u
 export LC_ALL=C.UTF-8
 cd "$(dirname "$0")/../.."

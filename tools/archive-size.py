@@ -1,7 +1,4 @@
 #!/usr/bin/env python3
-# Размер распакованного содержимого архива без скачивания самого архива (читаются только конец файла и каталог записей, HTTP Range).
-#   python3 tools/archive-size.py zip|xz URL   -> печатает байты и код 0; нет данных — код 1.
-# zip: сумма «uncompressed size» из центрального каталога; xz: сумма из индекса потока (для .tar.xz — размер tar).
 import struct, sys, urllib.request
 
 def rng(url, a, b=None):
@@ -16,7 +13,7 @@ def zip_size(url):
     i = t.rfind(b'PK\x05\x06')
     if i < 0: return None
     ent, cs, co = struct.unpack('<HII', t[i + 10:i + 20])
-    if ent == 0xFFFF or cs == 0xFFFFFFFF or co == 0xFFFFFFFF: return None   # zip64 — не разбираем
+    if ent == 0xFFFF or cs == 0xFFFFFFFF or co == 0xFFFFFFFF: return None
     cd = rng(url, co, co + cs - 1); p = 0; tot = 0
     for _ in range(ent):
         if cd[p:p + 4] != b'PK\x01\x02': return None

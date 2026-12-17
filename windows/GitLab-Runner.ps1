@@ -31,16 +31,16 @@ param(
     [string]$Dir = '',
     [string]$Folder = '',
     [string]$ServiceUser = '',
-    [ValidateSet('','Virtual','System','User')][string]$RunAs = '',   # от чьего имени раннер: служебная учётка (по умолчанию) | SYSTEM | -ServiceUser
+    [ValidateSet('','Virtual','System','User')][string]$RunAs = '',
     [string]$ServicePasswordFile = '',
     [switch]$DockerSocket,
-    [switch]$AcceptLicenses,   # принимать условия лицензий (Docker Desktop, базовые образы Windows-контейнеров) без вопроса
+    [switch]$AcceptLicenses,
     [switch]$Purge,
     [switch]$Local,
     [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
-. Initialize-RunnerScript 'gitlab' $PSBoundParameters   # права, учётка, -Repo, каталог: $Dir, $id, $container, $ri
+. Initialize-RunnerScript 'gitlab' $PSBoundParameters
 $cfgDir = Join-Path -Path $Dir -ChildPath 'config'; $cfg = Join-Path -Path $cfgDir -ChildPath 'config.toml'
 $service = "gitlab-runner-$id"
 $glImage = 'gitlab/gitlab-runner:latest'
@@ -50,22 +50,22 @@ switch ($Action) {
     'Install' {
         Assert-RunnerSpace 'gitlab' $Dir ($Mode -eq 'Docker') ([bool]$NoSpaceCheck)
         if ($Mode -ne 'Docker') { Write-RunAs $RunAs $ServiceUser; Assert-ServiceAccount $ServiceUser $ServicePassword }
-        $tags = Get-RunnerLabels -Forge 'gitlab' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode; Write-RunnerLabels $tags   # обязательные теги GitLab
+        $tags = Get-RunnerLabels -Forge 'gitlab' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode; Write-RunnerLabels $tags
         $tokenGiven = [bool]$Token
-        $env:RS_GITLAB_TAGS = $tags   # раннер, созданный через API, сразу получает теги (tag_list)
+        $env:RS_GITLAB_TAGS = $tags
         try { $Token = Resolve-RegToken $Token 'gitlab' (Get-RegTarget 'gitlab' $ri $Url) $Name } finally { Remove-Item -Path Env:\RS_GITLAB_TAGS -ErrorAction SilentlyContinue }
         New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"
         if (-not $Image) { $Image = if ($Mode -eq 'Docker') { 'alpine:latest' } else { 'mcr.microsoft.com/windows/servercore:ltsc2022' } }
-        $env:CI_SERVER_TOKEN = $Token   # токен — через окружение, а не аргументом командной строки
+        $env:CI_SERVER_TOKEN = $Token
         $reg = @('register','--non-interactive','--url',$Url,'--executor',$Executor,'--description',$Name)
         if ($Executor -eq 'shell' -and $Mode -eq 'Native') { $reg += @('--shell','powershell') }
         if ($Executor -like 'docker*') { $reg += @('--docker-image',$Image) }
-        $reg += Get-GitLabTagArgs -Token $Token -Tags $tags   # старый токен регистрации: теги и задания без тегов
+        $reg += Get-GitLabTagArgs -Token $Token -Tags $tags
         if ($Token.StartsWith('glrt-') -and $tokenGiven) { Write-Warn "$(T runner.glrt_token_was_created): $tags" }
         if ($Mode -eq 'Native') {
             if ($Executor -eq 'docker') { throw 'Для нативного режима используйте executor shell или docker-windows' }
-            if ($Executor -eq 'docker-windows') { Assert-WinContainerLicense; Assert-Docker }   # нужен Docker Desktop в режиме Windows-контейнеров; без него — executor shell
+            if ($Executor -eq 'docker-windows') { Assert-WinContainerLicense; Assert-Docker }
             if (-not (Test-Path -Path $exe)) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
                 $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
@@ -78,7 +78,6 @@ switch ($Action) {
             if ($ServiceUser) { $inst += @('--user',$ServiceUser); if ($ServicePassword) { $inst += @('--password',$ServicePassword) } }
             & $exe @inst;               if ($LASTEXITCODE) { Write-Warn 'Служба уже установлена' }
             if ($RunAs -eq 'Virtual') {
-                # служба ставится от LocalSystem и переводится на виртуальную учётку NT SERVICE\<служба>
                 Set-ServiceAccount -Service $service -Account "NT SERVICE\$service" -Full @($Dir) -Read @((Split-Path -Path $exe))
                 [void](Invoke-NativeText { & $exe stop --service $service })
                 if ($Executor -eq 'docker-windows') {

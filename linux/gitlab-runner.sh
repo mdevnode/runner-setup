@@ -10,10 +10,6 @@
 # В нём хранятся config/config.toml и (в нативном режиме) каталог сборок.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
 # Токен (glrt-...) можно передать через RUNNER_TOKEN; в регистрацию он уходит через окружение (CI_SERVER_TOKEN), а не аргументом.
-# --repo: ссылка или group/project; из неё — сервер, имя и папка ~/git-runner/<group-project>/gitlab. Без токена раннер
-#   создаётся через API (RUNNER_API_TOKEN: личный токен (PAT) со scope create_runner, роль Maintainer) и получает свой токен self-hosted раннера (glrt-...).
-# Одноразового режима у GitLab Runner нет: чистую среду на каждое задание даёт executor docker (новый контейнер на задание).
-# --docker-socket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (даёт контейнеру права root на хосте; по умолчанию выключено).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
@@ -32,17 +28,17 @@ case $CMD in
   install)
     install_checks gitlab
     detect_arch; ensure_cmds curl git
-    TAGS=$(runner_labels gitlab Linux "$MODE" ""); log_labels "$TAGS"   # обязательные теги GitLab
+    TAGS=$(runner_labels gitlab Linux "$MODE" ""); log_labels "$TAGS"
     TOKEN_GIVEN=${TOKEN:+1}
-    RS_GITLAB_TAGS=$TAGS ensure_token gitlab   # раннер, созданный через API, сразу получает теги (tag_list)
+    RS_GITLAB_TAGS=$TAGS ensure_token gitlab
     setup_runner_user "$RUNNER_USER"
     prepare_dir; sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/config"
     log "Каталог раннера: $RUNNER_DIR (пользователь $RUNNER_USER, режим $MODE)"
-    export CI_SERVER_TOKEN=$TOKEN   # токен — через окружение, чтобы не светился в списке процессов
+    export CI_SERVER_TOKEN=$TOKEN
     REG=(register --non-interactive --url "$URL" --executor "$EXECUTOR" --description "$NAME")
     [[ $EXECUTOR == docker ]] && REG+=(--docker-image "$IMAGE")
-    gitlab_tag_args "$TOKEN" "$TAGS"; REG+=("${TAG_ARGS[@]}")   # старый токен регистрации: теги и задания без тегов
-    if [[ $TOKEN == glrt-* && -n $TOKEN_GIVEN ]]; then   # токен glrt-… создан в веб-интерфейсе: теги задаются только там
+    gitlab_tag_args "$TOKEN" "$TAGS"; REG+=("${TAG_ARGS[@]}")
+    if [[ $TOKEN == glrt-* && -n $TOKEN_GIVEN ]]; then
       warn "$(_t runner.glrt_token_was_created): $TAGS"
     fi
     if [[ $MODE == native ]]; then

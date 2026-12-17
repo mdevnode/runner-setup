@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Проверка без сети и без root: общий каркас скриптов раннеров в linux/common.sh — разбор флагов (runner_init),
-# проброс docker.sock (sock_args), тексты одноразовых служб (eph_token_pre, eph_docker), снятие контейнера (docker_remove).
-# Системные действия (systemd, docker, sudo) подменены заглушками. bash tools/tests/runner-cli.test.sh
 set -u
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export RS_STATE=$T/state RS_LOG_DIR=$T/log
@@ -12,7 +9,6 @@ chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$
 user_home() { echo "$T/home"; }
 hostname() { echo host1; }
 
-# --- runner_init: общие флаги, свои флаги площадки, --repo ---
 unset -f runner_opt
 runner_init gitea act_runner install --url https://g.example --name r1 --folder My-Run --mode docker --docker-socket --purge
 chk 'CMD'                 "$CMD" install
@@ -35,11 +31,9 @@ out=$(runner_init gitlab gitlab-runner install --labels a 2>&1); chk 'чужой
 out=$(runner_init gitlab gitlab-runner install --mode vm 2>&1); chk 'неверный --mode' "$?" 1
 out=$(runner_init gitlab gitlab-runner install --folder 'Плохое имя' 2>&1); chk 'недопустимая папка' "$?" 2
 
-# --- sock_args ---
 SOCK=0; sock_args --group-add; chk 'без --docker-socket — пусто' "${#SOCK_ARGS[@]}" 0
 out=$(SOCK=0; sock_args 'нет сокета' 2>&1); chk 'предупреждение без сокета' "$([[ $out == *'нет сокета'* ]] && echo 1)" 1
 
-# --- одноразовые службы: тексты PRE / тела ---
 RUNNER_DIR="$T/run dir"; RUNNER_USER=runner; CONTAINER=gitea-runner-r1; EPH_UNIT=act_runner-eph-x; SOCK_ARGS=()
 pre=$(eph_token_pre gitea .runner _work)
 bash -n <<<"$pre"; chk 'eph_token_pre — корректный bash' $? 0
@@ -52,14 +46,12 @@ eph_docker gitea img:1 GITEA_RUNNER_REGISTRATION_TOKEN 'GITEA_RUNNER_NAME=r 1' G
 mapfile -d '' -t E < "$T/eph"
 chk 'eph_docker: служба от root' "${E[0]}/${E[1]}" act_runner-eph-x/
 bash -n <<<"${E[3]}"; chk 'eph_docker: PRE — корректный bash' $? 0
-# PRE пишет env-файл: статичные пары + свежий токен
 ( forge_reg_token() { echo NEWTOKEN; }; docker() { :; }; T_SERVER= T_PATH= R_NAME=; mkdir -p "$RUNNER_DIR"; eval "${E[3]}" )
 chk 'eph_docker: env-файл' "$(tr '\n' '|' < "$RUNNER_DIR/.env")" 'GITEA_RUNNER_NAME=r 1|GITEA_RUNNER_EPHEMERAL=1|GITEA_RUNNER_REGISTRATION_TOKEN=NEWTOKEN|'
 chk 'eph_docker: запуск контейнера' "${E[4]}" "exec docker run --rm --name gitea-runner-r1 --env-file $(printf '%q' "$RUNNER_DIR/.env") img:1 "
 chk 'eph_docker: секреты службы' "${E[5]}" RUNNER_TOKEN=s
 chk 'eph_docker: маркер' "$(cat "$T/marker")" 'docker gitea-runner-r1 act_runner-eph-x'
 
-# --- docker_remove: команда в контейнере с опциями docker exec, затем docker rm ---
 marker_get() { echo cont1; }
 docker_ready() { return 0; }
 docker() { echo "docker $*" >> "$T/docker"; }

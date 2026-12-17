@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Проверка без сети и без root: локальная папка пакетов (linux/store.sh): попадание, сохранение, плохой хеш, офлайн.
-# Ссылки file:// — сеть не нужна. bash tools/tests/store.test.sh
 set -u
 source "$(dirname "$0")/../../linux/common.sh" >/dev/null 2>&1
 set +e
@@ -9,7 +7,7 @@ chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$
 T=$(mktemp -d); trap 'command rm -rf -- "$T"' EXIT
 printf 'payload' > "$T/src.tgz"; H=$(sha256sum "$T/src.tgz" | cut -d' ' -f1)
 STORE_DIR="$T/store"; LOG_FILE=/dev/null
-run() { "$@"; }                      # без журнала команд
+run() { "$@"; }
 curl() { local o= a; while [[ $# -gt 0 ]]; do [[ $1 == -o ]] && { o=$2; shift; }; a=$1; shift; done; cp -f -- "${a#file://}" "$o"; }
 sha256_check() { local g; g=$(sha256sum "$1" | cut -d' ' -f1); [[ -z ${2:-} || ${g,,} == "${2,,}" ]]; }
 
@@ -34,7 +32,6 @@ chk 'store_version: самая новая 1.x' "$(printf 'demo\t1.0\tdemo/a\th\t
 chk 'store_version: нет такой' "$(store_version demo 2)" ''
 chk 'store_version: точная' "$(store_version demo 1.9.0)" 1.9.0
 
-# офлайн-версия по индексу и удаление старых патчей
 STORE_DIR="$T/store2"; mkdir -p "$STORE_DIR"
 printf 'node\t22.1.0\tnode/a\tx\t1\td\tu\nnode\t22.10.2\tnode/b\ty\t1\td\tu\nnode\t24.0.0\tnode/c\tz\t1\td\tu\ngo\t1.26.3\tgo/a\tx\t1\td\tu\ngo\t1.26\tgo/b\tx\t1\td\tu\n' > "$STORE_DIR/index.tsv"
 chk 'store_version: новейший патч major' "$(store_version node 22)" 22.10.2

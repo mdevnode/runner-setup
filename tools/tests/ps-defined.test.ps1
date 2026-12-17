@@ -1,7 +1,3 @@
-# Проверка, что каждая вызываемая в windows\*.ps1 функция проекта определена: разбор кода (AST), без запуска.
-# Команды вида Глагол-Существительное, которых нет ни среди функций проекта, ни среди командлетов PowerShell, считаются потерянными
-# (так пропала New-UserProfile при переносе текстов). Командлеты и функции Windows, которых нет в pwsh на Linux, перечислены в $winOnly (новое имя вне списка — признак потерянной функции).
-#   pwsh -NoProfile -File tools/tests/ps-defined.test.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
 $files = @(Get-ChildItem -LiteralPath (Join-Path -Path $root -ChildPath 'windows') -Filter '*.ps1' -File)
@@ -16,7 +12,6 @@ foreach ($f in $files) {
         if ($nm -and $nm -match '^[A-Z][A-Za-z]+-[A-Za-z][A-Za-z0-9]*$' -and -not $calls.ContainsKey($nm)) { $calls[$nm] = "$($f.Name):$($c.Extent.StartLineNumber)" }
     }
 }
-# Командлеты и функции Windows (модули NetSecurity, ScheduledTasks, LocalAccounts, Appx, DISM, BitsTransfer… недоступны в pwsh на Linux)
 $winOnly = @('Add-LocalGroupMember', 'Get-Acl', 'Get-CimInstance', 'Get-LocalGroup', 'Get-LocalGroupMember', 'Get-LocalUser', 'Get-Service', 'New-LocalUser', 'New-ScheduledTaskAction',
     'New-ScheduledTaskPrincipal', 'New-ScheduledTaskSettingsSet', 'New-ScheduledTaskTrigger', 'Register-ScheduledTask', 'Set-Acl', 'Set-Service', 'Start-ScheduledTask',
     'Start-Service', 'Stop-ScheduledTask', 'Stop-Service', 'Unregister-ScheduledTask')

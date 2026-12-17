@@ -31,17 +31,17 @@ param(
     [string]$Dir = '',
     [string]$Folder = '',
     [string]$ServiceUser = '',
-    [ValidateSet('','Virtual','System','User')][string]$RunAs = '',   # от чьего имени раннер: служебная учётка (по умолчанию) | SYSTEM | -ServiceUser
+    [ValidateSet('','Virtual','System','User')][string]$RunAs = '',
     [string]$ServicePasswordFile = '',
     [switch]$Ephemeral,
     [switch]$DockerSocket,
-    [switch]$AcceptLicenses,   # принимать условия лицензий (Docker Desktop, базовые образы Windows-контейнеров) без вопроса
+    [switch]$AcceptLicenses,
     [switch]$Purge,
     [switch]$Local,
     [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
-. Initialize-RunnerScript 'github' $PSBoundParameters   # права, учётка, -Repo, каталог: $Dir, $id, $container, $ri
+. Initialize-RunnerScript 'github' $PSBoundParameters
 $task = "github-runner-eph-$id"
 
 switch ($Action) {
@@ -59,7 +59,7 @@ switch ($Action) {
         $sec = @{ RUNNER_API_TOKEN = $api; T_PLAT = 'github'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode$(if ($api) { ', ephemeral' }))"
-        $Labels = Get-RunnerLabels -Forge 'github' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode -User $Labels; Write-RunnerLabels $Labels   # обязательные метки + свои
+        $Labels = Get-RunnerLabels -Forge 'github' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode -User $Labels; Write-RunnerLabels $Labels
         $ver = Get-LatestGitHubTag 'actions/runner'
         if ($Mode -eq 'Native') {
             if (-not (Test-Path -Path "$Dir\config.cmd")) {
@@ -72,7 +72,6 @@ switch ($Action) {
             $base += @('--labels',$Labels)
             if ($Group)     { $base += @('--runnergroup',$Group) }
             if ($api) {
-                # Одноразовый: задача планировщика от учётной записи раннера (-RunAs) — регистрация перед каждым заданием
                 Write-Step (T runner.ephemeral_runner_task_registers "$task")
                 $body = @"
         Remove-Item -Path _work, .runner, .credentials, .credentials_rsaparams -Recurse -Force -ErrorAction SilentlyContinue
@@ -85,23 +84,21 @@ switch ($Action) {
                 Set-Marker $Dir 'native' '' $task
             } else {
                 $cfg = $base + @('--runasservice')
-                if ($RunAs -eq 'User') { $cfg += @('--windowslogonaccount',$ServiceUser) }   # иначе config.cmd ставит службу от NETWORK SERVICE, затем — своя учётка
+                if ($RunAs -eq 'User') { $cfg += @('--windowslogonaccount',$ServiceUser) }
                 if ($Ephemeral) { $cfg += '--ephemeral' }
                 Write-Step 'Регистрирую раннер и устанавливаю службу'
                 Push-Location -Path $Dir
-                # Токен и пароль — через окружение (ACTIONS_RUNNER_INPUT_*), а не аргументами: так они не видны в списке процессов
                 $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
                 if ($ServiceUser -and $ServicePassword) { $env:ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD = $ServicePassword }
                 try { & .\config.cmd @cfg; if ($LASTEXITCODE) { throw "config.cmd завершился с кодом $LASTEXITCODE" } }
                 finally { Pop-Location; Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN, Env:\ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD -ErrorAction SilentlyContinue }
                 if ($RunAs -ne 'User') {
-                    # имя службы config.cmd пишет в .service; служба переходит на NT SERVICE\<служба> или LocalSystem
                     $sf = Join-Path -Path $Dir -ChildPath '.service'
                     $svc = $(if (Test-Path -LiteralPath $sf) { (Get-Content -LiteralPath $sf -TotalCount 1).Trim() } else { @(Get-CimInstance -ClassName Win32_Service | Where-Object -FilterScript { $_.PathName -like "*$Dir\*" })[0].Name })
                     if (-not $svc) { throw (T runner.runner_service_not_found) }
                     $acct = $(if ($RunAs -eq 'System') { 'LocalSystem' } else { "NT SERVICE\$svc" })
                     Set-ServiceAccount -Service $svc -Account $acct -Full @($Dir)
-                    if ($RunAs -eq 'Virtual') { [void](Invoke-NativeText { & icacls.exe $Dir /remove 'NT AUTHORITY\NETWORK SERVICE' /T /C }) }   # права, выданные config.cmd, больше не нужны
+                    if ($RunAs -eq 'Virtual') { [void](Invoke-NativeText { & icacls.exe $Dir /remove 'NT AUTHORITY\NETWORK SERVICE' /T /C }) }
                 }
                 Set-Marker $Dir 'native'
                 Get-Service -Name 'actions.runner.*' | Format-Table -Property Name, Status
@@ -126,7 +123,6 @@ switch ($Action) {
         if (-not (Test-Path -Path $Dir)) { throw "Каталог $Dir не найден" }
         $eph = Remove-EphemeralRunner $Dir
         if ($eph) {
-            # Одноразовый: задача и контейнер остановлены; снять текущую (ожидающую задание) регистрацию через API
             $s = $eph.Secrets; $ok = $false
             if ($s -and $s.RUNNER_API_TOKEN) {
                 $env:RUNNER_API_TOKEN = $s.RUNNER_API_TOKEN
@@ -138,9 +134,9 @@ switch ($Action) {
             Remove-RunnerDir $Dir ([bool]$Purge)
             return
         }
-        if (-not $Token) {   # remove-токен: задан или через API / gh
+        if (-not $Token) {
             $rf = Join-Path -Path $Dir -ChildPath '.runner'
-            if (-not $Url -and (Test-Path -LiteralPath $rf)) {   # адрес и имя — из регистрации раннера
+            if (-not $Url -and (Test-Path -LiteralPath $rf)) {
                 try { $rj = Get-Content -LiteralPath $rf -Raw -Encoding UTF8 | ConvertFrom-Json; $Url = $rj.gitHubUrl; if (-not $PSBoundParameters.ContainsKey('Name') -and $rj.agentName) { $Name = $rj.agentName } } catch { }
             }
             $tg = Get-RegTarget 'github' $ri $Url

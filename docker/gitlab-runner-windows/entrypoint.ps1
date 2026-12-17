@@ -1,7 +1,3 @@
-# Переменные: CI_SERVER_URL, CI_SERVER_TOKEN (glrt-... или старый токен регистрации), [RUNNER_NAME],
-# [RUNNER_TAGS] — готовый список тегов от windows\GitLab-Runner.ps1 (правила — data\labels.tsv). Старый токен получает
-# теги при регистрации вместе с --run-untagged; glrt-токен теги не принимает (они заданы при создании раннера в GitLab).
-# Конфигурация хранится в C:\data\config.toml.
 $ErrorActionPreference = 'Stop'
 $cfg = 'C:\data\config.toml'
 $exe = 'C:\gitlab-runner\gitlab-runner.exe'

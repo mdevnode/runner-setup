@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Создание пользователя для раннера с нужными правами.
-# Использование: sudo ./create-user.sh --user NAME [--groups docker,...] [--sudo none|password|nopasswd] [--password-file FILE]
-# Пароль — через переменную RUNNER_USER_PASSWORD или файл 0600 (не аргументом).
 source "$(dirname "${BASH_SOURCE[0]}")/common.sh"
 require_root
 U=""; GROUPS_CSV=""; SUDO_MODE=none; OPT_PASSWORD_FILE=""

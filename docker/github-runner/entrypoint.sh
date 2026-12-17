@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Переменные: RUNNER_URL, RUNNER_TOKEN, RUNNER_NAME, [RUNNER_LABELS], [RUNNER_GROUP], [RUNNER_EPHEMERAL=1]
-# Конфигурация раннера сохраняется в /data, чтобы переживать перезапуск контейнера.
 set -euo pipefail
 cd /actions-runner
 FILES=(.runner .credentials .credentials_rsaparams)

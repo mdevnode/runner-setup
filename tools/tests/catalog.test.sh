@@ -1,14 +1,11 @@
 #!/usr/bin/env bash
-# Проверка без сети и без root: каталог пакетов data/catalog (форматы таблиц, чтение из bash, версии стеков для меню и prepare-env.sh).
-# Те же значения проверяет tools/tests/catalog.test.ps1 для Windows. bash tools/tests/catalog.test.sh
 set -u
 source "$(dirname "$0")/../../linux/catalog.sh"
-source "$(dirname "$0")/../../linux/common.sh" >/dev/null 2>&1   # LIC_DB, ACT_DB (читают каталог лицензий)
+source "$(dirname "$0")/../../linux/common.sh" >/dev/null 2>&1
 set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }
 
-# форматы: столбцы
 bad=$(cat_rows packages.tsv | awk -F'\t' 'NF != 3 { print $1; exit }'); chk 'packages.tsv: 3 столбца' "$bad" ''
 bad=$(cat_rows versions.tsv | awk -F'\t' 'NF != 12 { print $1; exit }'); chk 'versions.tsv: 12 столбцов' "$bad" ''
 bad=$(cat_rows packages.tsv | awk -F'\t' 'seen[$1]++ { print $1; exit }'); chk 'packages.tsv: ключи без повторов' "$bad" ''
@@ -17,7 +14,6 @@ bad=$(cat_rows state.tsv | awk -F'\t' 'NF != 7 { print $1; exit }'); chk 'state.
 bad=$(cat_rows state.tsv | awk -F'\t' 'seen[$1 FS $2]++ || $2 !~ /^(linux|windows)$/ { print $1 " " $2; exit }'); chk 'state.tsv: ОС linux|windows, ключ и ОС без повторов' "$bad" ''
 bad=$(cat_rows state.tsv | awk -F'\t' 'NR == FNR { k[$1] = 1; next } !($1 in k) { print $1; exit }' <(cat_rows packages.tsv) -); chk 'state.tsv: каждый ключ есть в packages.tsv' "$bad" ''
 bad=$(cat_rows packages.tsv | awk -F'\t' '$2 !~ /^(sys|own|tc|runner)$/ { print $1; exit }'); chk 'packages.tsv: where — sys|own|tc|runner' "$bad" ''
-# индекс размеров sizes.tsv (его пишет tools/refresh-sizes.sh) и источники
 bad=$(cat_rows sizes.tsv | awk -F'\t' '$4 == "-" && ($2 !~ /^(-|\*)$/ || $5 != "-" || $6 !~ /^[0-9]+$/) { print $1; exit }'); chk 'sizes.tsv: оценка — источник «-», версия «-» или «*», размер в inst_kb' "$bad" ''
 bad=$(cat_rows sizes.tsv | awk -F'\t' 'NF != 7 { print $1; exit }'); chk 'sizes.tsv: 7 столбцов' "$bad" ''
 bad=$(cat_rows sizes.tsv | awk -F'\t' '$5 !~ /^[0-9]+$|^-$/ || $6 !~ /^[0-9]+$|^-$/ || $3 !~ /^(linux|windows)$/ || $7 !~ /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/ { print $1; exit }'); chk 'sizes.tsv: числа, ОС и дата' "$bad" ''
@@ -36,7 +32,6 @@ chk 'нет таблицы' "$(cat_rows nope.tsv; echo $?)" 1
 chk 'cat_get где node' "$(cat_get packages.tsv node 2)" tc
 chk 'cat_get «-» → пусто' "$(cat_get packages.tsv base 3)" ''
 
-# версии стеков: значения, которые раньше были зашиты в menu-linux.sh и prepare-env.sh
 declare -A VER_FLAG=() VER_OPTS=() VER_SEL=() VER_DEF=() VER_NAME=() VER_PREF=() VER_LIST=()
 cat_load_versions
 chk 'порядок стеков' "${VER_KEYS[*]}" 'pythons node jdks go dotnetall'
@@ -54,12 +49,10 @@ chk '.NET: отмечено (Linux)' "${VER_SEL[dotnetall]}" '8.0 9.0 10.0'
 chk 'по умолчанию в меню' "${VER_DEF[pythons]}|${VER_DEF[node]}|${VER_DEF[jdks]}|${VER_DEF[go]}|${VER_DEF[dotnetall]}" '3.12|24|17|1.26|'
 chk 'предпочтительная версия prepare-env' "${VER_PREF[pythons]}|${VER_PREF[node]}|${VER_PREF[jdks]}|${VER_PREF[go]}|${VER_PREF[dotnetall]}" '3.12|24|17||'
 chk 'набор без списка' "${VER_LIST[pythons]}|${VER_LIST[node]}|${VER_LIST[jdks]}|${VER_LIST[dotnetall]}" '3.9,3.10,3.11,3.12,3.13,3.14||8,11,17,21,25|8.0,9.0,10.0'
-# отмеченное и умолчание входят в варианты
 for k in "${VER_KEYS[@]}"; do
   for v in ${VER_SEL[$k]} ${VER_DEF[$k]}; do [[ " ${VER_OPTS[$k]} " == *" $v "* ]] || { echo "FAIL $k: $v нет среди вариантов"; fail=1; }; done
 done
 
-# дерево инструментов меню (stacks.tsv): те же пункты, подписи и группы, что раньше были в menu-linux.sh и windows/menu.ps1
 bad=$(cat_rows stacks.tsv | awk -F'\t' 'NF != 4 { print $2; exit }'); chk 'stacks.tsv: 4 столбца' "$bad" ''
 bad=$(cat_rows stacks.tsv | awk -F'\t' '$1 !~ /^(linux|windows)$/ { print $2; exit }'); chk 'stacks.tsv: ОС linux|windows' "$bad" ''
 bad=$(cat_rows stacks.tsv | awk -F'\t' '$3 !~ /^(languages|build|containers|databases|android|browsers|installers|security|tools)$/ { print $2; exit }'); chk 'stacks.tsv: группы известны' "$bad" ''
@@ -72,7 +65,6 @@ chk 'Linux: первый и последний пункт' "${STACK_KEYS[0]} ${S
 chk 'Linux: подпись и группа docker' "${STACK_LABEL[docker]} / ${STACK_GROUP[docker]}" 'Docker Engine + compose + buildx / containers'
 chk 'Linux: подпись-ключ lang' "${STACK_LABEL[installers]}" '@stack.installers'
 for k in "${VER_KEYS[@]}"; do [[ -n ${STACK_GROUP[$k]:-} ]] || { echo "FAIL Linux: у стека версий $k нет пункта в меню"; fail=1; }; done
-# каждая подпись «@ключ» есть в data/lang/ru.lang
 for k in "${STACK_KEYS[@]}"; do
   [[ ${STACK_LABEL[$k]} == @* ]] || continue
   grep -q "^${STACK_LABEL[$k]#@}=" "$(dirname "$0")/../../data/lang/ru.lang" || { echo "FAIL Linux: нет ключа ${STACK_LABEL[$k]#@} в data/lang/ru.lang"; fail=1; }
@@ -87,7 +79,6 @@ for k in "${STACK_KEYS[@]}"; do
   grep -q "^${STACK_LABEL[$k]#@}=" "$(dirname "$0")/../../data/lang/ru.lang" || { echo "FAIL Windows: нет ключа ${STACK_LABEL[$k]#@} в data/lang/ru.lang"; fail=1; }
 done
 
-# способы установки (methods.tsv): id winget для шагов Prepare-Env.ps1, вызываемых как Install-Catalog 'КЛЮЧ'
 bad=$(cat_rows methods.tsv | awk -F'\t' 'NF != 7 { print $2; exit }'); chk 'methods.tsv: 7 столбцов' "$bad" ''
 bad=$(cat_rows methods.tsv | awk -F'\t' '!(($1 == "windows" && $3 ~ /^(winget|choco|scoop)$/) || ($1 == "linux" && $3 ~ /^(apt|dnf|zypper|pacman|other)$/)) { print $2; exit }'); chk 'methods.tsv: ОС и способ известны' "$bad" ''
 bad=$(cat_rows methods.tsv | awk -F'\t' 'seen[$1 FS $2 FS $3 FS $4]++ { print $4; exit }'); chk 'methods.tsv: пакеты без повторов' "$bad" ''
@@ -103,7 +94,6 @@ chk 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога
 chk 'шагов из каталога' "$(wc -l <<<"$have")" 39
 chk 'Kind: id и порядок' "$(cat_rows methods.tsv | awk -F'\t' '$2 == "Kind" && $3 == "winget" { printf "%s ", $4 }')" 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize '
 
-# Linux: pkg_catalog ставит пакеты шага для менеджера хоста (так же, как прежние лесенки if have apt-get … в prepare-env.sh)
 usedl=$(grep -o 'pkg_catalog [A-Za-z0-9]*' "$(dirname "$0")/../../linux/prepare-env.sh" | sed 's/pkg_catalog //' | sort -u)
 havel=$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux" { print $2 }' | sort -u)
 chk 'prepare-env.sh: вызовы pkg_catalog = ключи каталога' "$(diff <(echo "$usedl") <(echo "$havel") | wc -l)" 0
@@ -120,7 +110,6 @@ MGRS="apk";     mgr_have; pkg_catalog RUBY >/dev/null; chk 'неизвестны
 MGRS="apt-get dnf"; mgr_have; chk 'порядок менеджеров: apt раньше dnf' "$(pkg_mgr_group)" apt
 unset -f have pkg_install
 
-# лицензии и действия (licenses.tsv): те же записи, что раньше были в LIC_DB/ACT_DB и $script:LicDb/ActDb
 bad=$(cat_rows licenses.tsv | awk -F'\t' 'NF != 6 { print $3; exit }'); chk 'licenses.tsv: 6 столбцов' "$bad" ''
 bad=$(cat_rows licenses.tsv | awk -F'\t' '$1 !~ /^(lic|act)$/ || $2 !~ /^(linux|windows)$/ { print $3; exit }'); chk 'licenses.tsv: kind и ОС известны' "$bad" ''
 bad=$(cat_rows licenses.tsv | awk -F'\t' 'seen[$1 FS $2 FS $3]++ { print $3; exit }'); chk 'licenses.tsv: записи без повторов' "$bad" ''
@@ -130,7 +119,6 @@ chk 'LIC_DB: формат zypper' "$(printf '%s\n' "${LIC_DB[@]}" | grep '^zyppe
 chk 'ACT_DB: действия Linux' "${ACT_DB[*]}" 'docker|DOCKER scopeuser|@scopeuser'
 chk 'licenses.tsv: число строк' "$(cat_rows licenses.tsv | wc -l)" 25
 
-# закреплённые загрузки (downloads.tsv): uv с хешами из прежнего кода prepare-env.sh
 bad=$(cat_rows downloads.tsv | awk -F'\t' 'NF != 6 || $6 !~ /^[0-9a-f]{64}$/ || $5 !~ /^https:\/\// { print $1; exit }'); chk 'downloads.tsv: 6 столбцов, https, SHA-256' "$bad" ''
 chk 'cat_download uv x86_64' "$(cat_download uv linux x86_64)" $'0.11.32\thttps://github.com/astral-sh/uv/releases/download/0.11.32/uv-x86_64-unknown-linux-gnu.tar.gz\taab924fd522efd06f1c5f3b93a243864fc453132c94b2dc49f1371b528a4b967'
 chk 'cat_download uv aarch64 (хеш)' "$(cat_download uv linux aarch64 | cut -f3)" 4d4fa08d95b06642e5800df6a22bd71455f23f988269e18da2847971d8c0bf31

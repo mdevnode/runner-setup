@@ -1,5 +1,3 @@
-# Образ Gitea/Forgejo act_runner для Windows-контейнеров (официального нет).
-# Сборка: docker build --build-arg ACT_VERSION=0.2.x --build-arg ARCH=amd64 -t gitea-runner-win docker/gitea-runner-windows
 FROM mcr.microsoft.com/windows/servercore:ltsc2022
 ARG ACT_VERSION
 ARG ARCH=amd64
