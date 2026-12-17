@@ -542,7 +542,32 @@ function Invoke-WslText([string[]]$WslArgs) {
         $code = $LASTEXITCODE
     } catch { return @{ Code = 1; Text = '' } }
     finally { if ($old) { try { [Console]::OutputEncoding = $old } catch { $null = $_ } } }
-    return @{ Code = $code; Text = ((($lines -join "`n") -replace "`0", '')) }
+    return @{ Code = $code; Text = ((($lines -join "`n") -replace "[`0\uFEFF]", '')) }
+}
+function ConvertTo-WslName([string]$Text) {
+    return (($Text -replace '[\p{Cc}\p{Cf}\uFEFF]', '').Trim())
+}
+function Get-WslDistroNames([string]$ListText, [string]$QuietText) {
+    $names = @(Get-WslDistros $ListText | ForEach-Object -Process { ConvertTo-WslName $_.Name })
+    if (-not $names.Count) { $names = @(($QuietText -split "`r?`n") | ForEach-Object -Process { ConvertTo-WslName $_ } | Where-Object -FilterScript { $_ -match '^[\w.-]+$' }) }
+    return @($names | Where-Object -FilterScript { $_ -and $_ -notmatch '^docker-desktop' } | Select-Object -Unique)
+}
+function Find-WslDistros {
+    $lv = Invoke-WslText @('--list', '--verbose')
+    $q = $(if (@(Get-WslDistros $lv.Text).Count) { @{ Text = '' } } else { Invoke-WslText @('--list', '--quiet') })
+    $script:WslState = $null
+    return @(Get-WslDistroNames $lv.Text $q.Text)
+}
+function Test-WslDistro([string]$Name) {
+    $r = Invoke-WslText @('--distribution', $Name, '--user', 'root', '--', 'true')
+    return @{ Ok = ($r.Code -eq 0); Text = ((($r.Text -split "`r?`n") | ForEach-Object -Process { $_.Trim() } | Where-Object -FilterScript { $_ }) -join ' ') }
+}
+function Format-WslDistroError([string]$Name, [string[]]$Found, [string]$WslText) {
+    $list = $(if ($Found.Count) { ($Found | ForEach-Object -Process { "'$_'" }) -join ', ' } else { T menu.wsl_distro_none_found })
+    $lines = @((T menu.wsl_distro_not_found $Name), (T menu.wsl_distros_found $list))
+    if ($WslText) { $lines += (T menu.wsl_said $WslText) }
+    $lines += (T menu.wsl_distro_per_user "$env:USERDOMAIN\$env:USERNAME")
+    return ($lines -join "`n")
 }
 $script:WslState = $null
 function Get-WslState([switch]$Refresh) {
