@@ -480,8 +480,9 @@ function Test-DockerReady { (Get-DockerState) -eq 'ok' }
 # Broken (установщик знает, команда не отвечает), Probe (ok|fail|'' — отвечает ли служба: docker info). Источник 1 — id winget из state.tsv
 # (winget list, а без winget — запись pkg в manifest-*.tsv); источник 2 — запуск команды (10 с) и разбор версии. Кеш на запуск; Reset-ToolState сбрасывает.
 $script:TsCache = @{}
-function Reset-ToolState { $script:TsCache = @{} }
-function Invoke-ToolCmd([string]$Exe, [string[]]$ToolArgs) {   # @{ Code; Text } — запуск не дольше 10 с, вывод целиком; Code -1 — не запустилась или зависла
+$script:WingetList = $null   # вывод одного «winget list» на весь выбор: по вызову на пакет это секунды на каждый пункт
+function Reset-ToolState { $script:TsCache = @{}; $script:WingetList = $null; $script:KsMemo = @{} }
+function Invoke-ToolCmd([string]$Exe, [string[]]$ToolArgs, [int]$TimeoutMs = 10000) {   # @{ Code; Text } — запуск не дольше 10 с, вывод целиком; Code -1 — не запустилась или зависла
     $cmd = Get-Command -Name $Exe -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
     if (-not $cmd) { return @{ Code = -1; Text = '' } }
     try {
@@ -490,14 +491,17 @@ function Invoke-ToolCmd([string]$Exe, [string[]]$ToolArgs) {   # @{ Code; Text }
         $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true; $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
         $p = [System.Diagnostics.Process]::Start($psi)
         $so = $p.StandardOutput.ReadToEndAsync(); $se = $p.StandardError.ReadToEndAsync()
-        if (-not $p.WaitForExit(10000)) { try { $p.Kill() } catch { $null = $_ }; return @{ Code = -1; Text = '' } }
+        if (-not $p.WaitForExit($TimeoutMs)) { try { $p.Kill() } catch { $null = $_ }; return @{ Code = -1; Text = '' } }
         return @{ Code = $p.ExitCode; Text = ($so.Result + "`n" + $se.Result) }
     } catch { return @{ Code = -1; Text = '' } }
 }
 function Test-ToolInstaller([string]$Id) {   # id winget установлен: winget list, а без winget — запись pkg в журнале установок
     if (Get-Command -Name winget -CommandType Application -ErrorAction SilentlyContinue) {
-        $r = Invoke-ToolCmd 'winget' @('list', '--id', $Id, '--exact', '--source', 'winget', '--accept-source-agreements')
-        return ($r.Code -eq 0 -and $r.Text -match [regex]::Escape($Id))
+        if ($null -eq $script:WingetList) {
+            $r = Invoke-ToolCmd 'winget' @('list', '--source', 'winget', '--accept-source-agreements') 40000
+            $script:WingetList = $(if ($r.Code -eq 0) { [string]$r.Text } else { '' })
+        }
+        return ($script:WingetList -match ('(?m)(^|\s)' + [regex]::Escape($Id) + '(\s|$)'))
     }
     foreach ($f in @(Get-ChildItem -LiteralPath $script:RsState -Filter 'manifest-*.tsv' -File -ErrorAction SilentlyContinue)) {
         if (@(Get-Content -LiteralPath $f.FullName | Where-Object -FilterScript { $_ -like "pkg`t$Id`t*" -or $_ -eq "pkg`t$Id" }).Count) { return $true }

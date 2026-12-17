@@ -79,7 +79,6 @@ header() { # $1 номер шага (0 — без индикатора), $2 за
 }
 hint() { printf '%s%s%s\n' "$D" "$*" "$RS"; }
 hr() { printf '%s%s%s\n' "$D" "$(rep ─ $((COLS)))" "$RS"; }
-pause() { [[ -t 0 ]] && read -r -s -n1 -p "${D}$(_t menu.press_any_key)$SYM_ELL${RS}" _ && echo; return 0; }
 
 ask() { # ask "Вопрос" [значение_по_умолчанию] -> REPLY
   local p=$1 d=${2:-}
@@ -216,13 +215,22 @@ selected_count() { local k n=0; for k in "${STACK_KEYS[@]}"; do [[ ${SEL[$k]} -e
 # KS_HAVE=1 — инструмент уже стоит (столбец check): в сумму не входит, как в prepare-env.sh.
 declare -A SP_MOUNT=() SP_FREE=() SP_TOT=()
 tools_space_init() { # один раз на шаг: каталог размеров, куда что ставится и сколько там свободно (df не меняется, пока открыт выбор)
-  cat_load_sizes linux
+  cat_load_sizes linux; KS_MEMO=()
+  tui_busy "$(_t menu.state_checking)" tools_state_warm "${STACK_KEYS[@]}"   # состояние всех пунктов — один раз и параллельно, строки меню берут его из кеша
   local d m f t
   for d in sys:/usr own:/opt tc:"${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}" docker:/var/lib/docker tmp:"${TMPDIR:-/tmp}" cache:"$(store_root)"; do
     read -r m f t < <(_mount_of "${d#*:}"); SP_MOUNT[${d%%:*}]=${m:-/}; SP_FREE[${m:-/}]=${f:-0}; SP_TOT[${m:-/}]=${t:-0}
   done
 }
-key_size() { # $1 ключ, $2 — число версий (по умолчанию — отмеченные в меню)
+declare -A KS_MEMO=()
+key_size() { # $1 ключ, $2 — число версий (по умолчанию — отмеченные в меню); результат помнится, пока не изменится выбор версий или каталог размеров
+  local mk="$1|${2:-}|${VER_SEL[$1]:-}"
+  if [[ -n ${KS_MEMO[$mk]+x} ]]; then IFS=$'\x1f' read -r KS_MB KS_DL KS_EST KS_HAVE KS_NOTE <<<"${KS_MEMO[$mk]}"; return 0; fi
+  _key_size "$@"
+  KS_MEMO[$mk]=$KS_MB$'\x1f'$KS_DL$'\x1f'$KS_EST$'\x1f'$KS_HAVE$'\x1f'$KS_NOTE
+  return 0
+}
+_key_size() {
   local k=$1 n=${2:-} v vs=() t=0 ok=1 c=${SZ_CHECK[$1]:-}
   KS_MB=0 KS_DL="" KS_EST=0 KS_HAVE=0
   KS_NOTE=''
@@ -268,7 +276,7 @@ sizes_refresh() {
   n_u=${BASH_REMATCH[1]} n_k=${BASH_REMATCH[2]} n_t=${BASH_REMATCH[3]}
   SZ_MSG=$(_t menu.sz_refresh_done "$n_u" "$n_t" "$n_k")
   [[ -n ${BASH_REMATCH[5]:-} ]] && SZ_MSG+=" $(_t menu.sz_refresh_missing "${BASH_REMATCH[5]}")"
-  cat_load_sizes linux
+  cat_load_sizes linux; KS_MEMO=()
 }
 # Итоги выбора: SP_LINES — «выбрано», по строке на раздел диска («свободно / нужно / запас»), пояснение значков; первая буква строки — цвет
 # (R красный, G зелёный, D серый, N обычный). SP_BAD=1, если где-то не хватает места.
@@ -607,7 +615,7 @@ _tools_key() {
 # а причина выводится под полем токена.
 _chk_detect_token() {
   [[ -n ${FV[0]} ]] || return 0
-  if detect_token_check "$RP_PLAT" "$RP_SERVER" "${FV[0]}"; then return 0; fi
+  if tui_busy "$(_t menu.checking_access)" detect_token_check "$RP_PLAT" "$RP_SERVER" "${FV[0]}"; then return 0; fi
   FORM_ERR=$(_t detect.token_bad); FORM_FOCUS=0; return 1
 }
 # Список доступных репозиториев: группы «Приватные» и «Публичные» (сразу раскрыты, как группы в «Инструментах») под отдельным нераскрываемым первым пунктом «Текущий репозиторий: автор/репозиторий»,
@@ -1191,7 +1199,7 @@ _check_repo_access() {
     FORM_ERR=$(_t menu.ephemeral_github_runner_needs)
     FORM_FOCUS=0; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1
   fi
-  if [[ $kind != reg ]] && ! forge_check "$RP_PLAT" "$RP_SERVER" "$RP_PATH"; then FORM_ERR=$RP_ERR; FORM_FOCUS=0; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1; fi
+  if [[ $kind != reg ]] && ! tui_busy "$(_t menu.checking_access)" forge_check "$RP_PLAT" "$RP_SERVER" "$RP_PATH"; then FORM_ERR=$RP_ERR; FORM_FOCUS=0; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1; fi
   unset RUNNER_API_TOKEN RUNNER_TOKEN
   return 0
 }

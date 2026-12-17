@@ -269,7 +269,8 @@ function Get-DiskRoot([string]$Path) {
 }
 function Initialize-ToolsSpace {   # один раз на шаг: куда что ставится и сколько там свободно (пока открыт выбор, это не меняется)
     Initialize-SizeTable
-    $script:HaveCache = @{}
+    $script:HaveCache = @{}; $script:KsMemo = @{}
+    Invoke-TuiBusy (T menu.state_checking) { foreach ($sk in @($script:SizeTab.Keys)) { $null = Get-ToolState $sk } }   # состояние всех пунктов — один раз, строки меню берут его из кеша
     $tc = if ($env:AGENT_TOOLSDIRECTORY) { $env:AGENT_TOOLSDIRECTORY } else { 'C:\hostedtoolcache\windows' }
     $script:SpDest = @{ sys = $env:ProgramFiles; own = $env:SystemDrive; tc = $tc; tmp = $env:TEMP; cache = (Get-StoreRoot) }
     foreach ($d in @($script:SpDest.Keys)) {
@@ -279,7 +280,15 @@ function Initialize-ToolsSpace {   # один раз на шаг: куда чт�
         $script:SpDisk[$root] = @{ Free = $(if ($di) { [int]($di.AvailableFreeSpace / 1MB) } else { 0 }); Total = $(if ($di) { [int]($di.TotalSize / 1MB) } else { 0 }) }
     }
 }
-function Get-KeySize([string]$k) {
+$script:KsMemo = @{}
+function Get-KeySize([string]$k) {   # результат помнится, пока не изменится выбор версий или таблица размеров (Initialize-ToolsSpace, Reset-ToolState)
+    $mk = "$k|$(@($script:VerSel[$k]) -join ' ')"
+    if ($script:KsMemo.ContainsKey($mk)) { return $script:KsMemo[$mk] }
+    $r = Get-KeySizeRaw $k
+    $script:KsMemo[$mk] = $r
+    return $r
+}
+function Get-KeySizeRaw([string]$k) {
     $r = @{ MB = 0; Dl = $null; Est = $false; Have = $false; Note = '' }
     $lk = $k.ToLowerInvariant(); if (-not $script:SizeTab.ContainsKey($lk)) { return $r }
     $t = $script:SizeTab[$lk]; $c = $t.Check
@@ -354,7 +363,7 @@ function Update-SizeIndex {
     if ($o -notmatch 'updated=(\d+) kept=(\d+) total=(\d+)( missing=(\d+))?') { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nonet); return }
     $script:SzMsg = T menu.sz_refresh_done $Matches[1] $Matches[3] $Matches[2]
     if ($Matches[5]) { $script:SzMsg += ' ' + (T menu.sz_refresh_missing $Matches[5]) }
-    $script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}; $script:SizeInstV = @{}; Initialize-SizeTable   # перечитать таблицы
+    $script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}; $script:SizeInstV = @{}; $script:KsMemo = @{}; Initialize-SizeTable   # перечитать таблицы
 }
 function Update-ToolsInfo {   # строки над списком: подсказка + итоги; пересчитываются после каждой клавиши
     $script:TuiInfo.Clear(); Add-TuiInfo (T menu.select_groups_or_single) 'D'
@@ -668,7 +677,7 @@ function Step-Detect {
         $script:FormCheck = {   # токен введён — должен пройти проверку, иначе список не показывается, причина под полем; пустое поле — только публичные
             $tk = [string]$script:Fields[0].Value
             if (-not $tk) { return $true }
-            $t = Test-DetectToken $rp.Plat $rp.Server $tk
+            $t = Invoke-TuiBusy (T menu.checking_access) { Test-DetectToken $rp.Plat $rp.Server $tk }
             if ($t.Ok) { return $true }
             $script:FormErr = T detect.token_bad; $script:FormFocus = 0; return $false
         }
@@ -1402,22 +1411,6 @@ function Step-RemoveToken {
     return $true
 }
 
-# Откуда возьмётся токен self-hosted раннера (для сводки; сами токены не показываются)
-function Get-TokenDesc {
-    $w = $script:W; $eph = [bool]$w.Reg.Ephemeral
-    if ($env:RUNNER_API_TOKEN) {
-        $t = T menu.automatic_via_api_personal "$($env:RUNNER_API_TOKEN.Length)"
-        if ($eph) { $t += T menu.kept_programdata_runner_setup }
-        return $t
-    }
-    if ($env:RUNNER_TOKEN) { return (T menu.manual_token_entered_chars "$($env:RUNNER_TOKEN.Length)") }
-    if ($w.Repo -and $w.Sys -eq '1') {
-        $t = T menu.automatic_via_gh_logged
-        if ($eph) { $t += T menu.gh_login_token_kept_2 }
-        return $t
-    }
-    return (T menu.not_set)
-}
 # Строки сводки
 function Get-SummaryRows {
     $w = $script:W; $names = @{ '1' = 'GitHub Actions'; '2' = 'GitLab Runner'; '3' = 'Gitea / Forgejo' }

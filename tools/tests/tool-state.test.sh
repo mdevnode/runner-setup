@@ -20,7 +20,7 @@ mkdock() { # режим: ok | down | broken
   esac > "$T/bin/docker"; chmod +x "$T/bin/docker"
 }
 # PATH только из заглушек и нужных утилит: настоящий docker хоста не мешает
-mkdir -p "$T/sys"; for c in awk grep head tr sed cat date mkdir timeout sh dirname printf rm chmod env; do for d in /usr/bin /bin; do [[ -x $d/$c ]] && { ln -sf "$d/$c" "$T/sys/$c"; break; }; done; done
+mkdir -p "$T/sys"; for c in awk grep head tr sed cat date mkdir timeout sh dirname printf rm chmod env sleep mktemp; do for d in /usr/bin /bin; do [[ -x $d/$c ]] && { ln -sf "$d/$c" "$T/sys/$c"; break; }; done; done
 export PATH="$T/bin:$T/sys"
 run() { tool_state_reset; tool_state "$1"; }
 
@@ -109,4 +109,20 @@ run webservers; chk "nginx -v (stderr): 1.24.0" "$TS_VERSION" "1.24.0"
 run chrome;     chk "google-chrome --version: 126.0.6478.55" "$TS_VERSION" "126.0.6478.55"
 run databases;  chk "psql --version: 16.2" "$TS_VERSION" "16.2"
 run pipx;       chk "pipx нет: не установлен" "$TS_INSTALLED" 0
+echo "== полный выбор: проверка состояния параллельно и один раз (замер времени)"
+for c in gradle ant bazel golangci-lint latex magick clang redis-server rabbitmqctl conda psql nginx; do printf '#!/bin/sh\nsleep 0.3\necho "v 1.2.3"\n' > "$T/bin/$c"; chmod +x "$T/bin/$c"; done
+KEYS=(gradle ant bazel golangci latex imagemagick llvm redis rabbitmq miniconda databases webservers)
+tool_state_reset; PKGS=''
+t0=$(date +%s%N); tool_state_warm "${KEYS[@]}"; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+chk "12 команд по 0.3 с проверены параллельно быстрее 2.5 с (последовательно ~3.6 с): ${ms} мс" "$(( ms < 2500 ))" 1
+t0=$(date +%s%N); for k in "${KEYS[@]}"; do tool_state "$k"; done; ms=$(( ($(date +%s%N) - t0) / 1000000 ))
+chk "повторный проход по всем пунктам — из кеша, быстрее 0.3 с: ${ms} мс" "$(( ms < 300 ))" 1
+tool_state gradle; chk "результат прогрева виден в кеше (версия 1.2.3)" "$TS_VERSION" "1.2.3"
+eval "$(sed -n '/^declare -A KS_MEMO/,/^_key_size()/p' "$ROOT/menu-linux.sh" | sed '$d')"
+CALLS=0; _key_size() { CALLS=$((CALLS + 1)); KS_MB=5 KS_DL='' KS_EST=0 KS_HAVE=1 KS_NOTE=note; }
+declare -A VER_SEL=([node]="20 22")
+key_size node; key_size node; key_size node
+chk "key_size пересчитывается один раз, пока выбор версий не менялся" "$CALLS,$KS_MB,$KS_NOTE" "1,5,note"
+VER_SEL[node]="22"; key_size node
+chk "смена выбора версий пересчитывает пункт" "$CALLS" 2
 exit $fail

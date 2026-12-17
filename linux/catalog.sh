@@ -101,9 +101,23 @@ size_dl() {
 #   TS_INSTALLED 0|1 · TS_VERSION (из вывода команды) · TS_SOURCE installer|command · TS_BROKEN 1 — установщик знает, а команда не отвечает ·
 #   TS_PROBE ok|fail|'' — отвечает ли служба (docker info). Источник 1 — пакеты из state.tsv и пакеты группы ключа из manifest-*.tsv (pkg_installed);
 #   источник 2 — запуск команды (10 с) и разбор версии. Результат кешируется на запуск (tool_state_reset сбрасывает), строка «state:» пишется в лог один раз.
-declare -A TS_CACHE=()
+declare -A TS_CACHE=() KS_MEMO=()
 TS_INSTALLED=0 TS_VERSION='' TS_SOURCE='' TS_BROKEN=0 TS_PROBE=''
-tool_state_reset() { TS_CACHE=(); }
+tool_state_reset() { TS_CACHE=(); KS_MEMO=(); }
+# tool_state_warm КЛЮЧ... — проверить все ключи сразу, до 8 параллельных проверок (запуск `--version` у JVM и Python занимает десятые доли секунды, последовательно это секунды);
+# результаты попадают в тот же кеш, строки «state:» пишутся в лог из каждой проверки.
+tool_state_warm() {
+  local k d n=0 f; d=$(mktemp -d 2>/dev/null) || return 0
+  for k in "$@"; do
+    k=${k,,}; [[ -n ${TS_CACHE[$k]+x} ]] && continue
+    ( tool_state "$k" >/dev/null; printf '%s' "${TS_CACHE[$k]:--}" > "$d/$k" ) &
+    (( ++n % 8 )) || wait -n 2>/dev/null || true
+  done
+  wait
+  for f in "$d"/*; do [[ -f $f ]] && TS_CACHE[${f##*/}]=$(cat "$f"); done
+  rm -rf "$d"
+  return 0
+}
 _ts_log() { # строка в общий лог установки (без секретов)
   declare -F _log_init >/dev/null 2>&1 || return 0; _log_init
   printf '%s state: %s\n' "$(date '+%F %T')" "$*" >> "${RS_LOG:-/dev/null}" 2>/dev/null || true
@@ -128,9 +142,9 @@ tool_state() {
   for p in "${pkgs[@]}"; do declare -F pkg_installed >/dev/null && pkg_installed "$p" && { inst=1; break; }; done
   # 2. команда: код 0 и версия в выводе
   if command -v "$cmd" >/dev/null 2>&1; then
-    out=$(timeout 10 "$cmd" $va 2>&1) && cmdok=1
+    out=$(timeout 10 "$cmd" $va 2>&1 </dev/null) && cmdok=1
     if (( cmdok )) && [[ -n $re ]]; then ver=$(grep -oE "$re" <<<"$out" | head -n1); fi
-    if (( cmdok )) && [[ -n $pa ]]; then if timeout 10 "$cmd" $pa >/dev/null 2>&1; then TS_PROBE=ok; else TS_PROBE=fail; fi; fi
+    if (( cmdok )) && [[ -n $pa ]]; then if timeout 10 "$cmd" $pa >/dev/null 2>&1 </dev/null; then TS_PROBE=ok; else TS_PROBE=fail; fi; fi
   fi
   if (( inst && cmdok )); then TS_INSTALLED=1 TS_SOURCE=installer TS_VERSION=$ver
   elif (( inst )); then TS_INSTALLED=1 TS_SOURCE=installer TS_BROKEN=1
