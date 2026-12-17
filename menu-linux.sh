@@ -723,7 +723,7 @@ step_tools() {
 # Галочка «Организация» не показывается сразу: тип определяется по ссылке (один сегмент, /orgs/ORG, /groups/ГРУППА — организация). Неоднозначна
 # только ссылка GitLab вида группа/проект (подгруппа или проект): при «Продолжить» поле появляется и спрашивает, второй «Продолжить» принимает выбор.
 REPO_AMBIG_FOR=''
-_repo_show() { [[ $1 != 2 ]] || [[ ${FV[0]} == "$REPO_AMBIG_FOR" ]]; }
+_repo_show() { [[ $1 != 2 ]] || [[ -n $REPO_AMBIG_FOR && ${FV[0]} == "$REPO_AMBIG_FOR" ]]; }
 _chk_repo() {
   if ! repo_parse "${FV[0]}" "${FV[1]}" "$( (( ${FV[2]:-0} )) && echo org)"; then FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; fi
   if [[ $RP_PLAT == gitlab && $RP_KIND == repo && ${FV[0]} != */groups/* && ${FV[0]} != "$REPO_AMBIG_FOR" ]]; then
