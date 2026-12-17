@@ -142,6 +142,7 @@ code=200; body='[]'
 case $url in
   *page=[2-5]*) ;;
   */orgs/acme/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/api"},{"full_name":"acme/web"}]'; else body='[{"full_name":"acme/api"}]'; fi ;;
+  */user) if [[ $tok == yes ]]; then body='{"login":"me"}'; else code=401; body='{}'; fi ;;
   */user/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/mine","owner":{"login":"Acme"}},{"full_name":"other/x","owner":{"login":"other"}}]'; else code=401; body='{"message":"Requires authentication"}'; fi ;;
   */orgs/locked/repos*) code=403; body='{"message":"Forbidden"}' ;;
   */orgs/*|*/users/*) code=404; body='{"message":"Not Found"}' ;;
@@ -162,7 +163,7 @@ check "организация без токена: только публичны
 detect_list github https://api.mock acme org https://api.mock/acme "$MOCK_TOKEN"
 check "организация с токеном: закрытые и репозитории аккаунта владельца (чужие отфильтрованы)" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/api,github:acme/mine,github:acme/web,"
 check "ссылка на репозиторий в списке" "${DT_LIST[0]#*$'\t'}" "https://api.mock/acme/api"
-check "диагностика без токена: есть коды HTTP" "$(printf '%s\n' "${DT_DIAG[@]}" | grep -c 'HTTP 200')" 4
+check "диагностика без токена: есть коды HTTP" "$(printf '%s\n' "${DT_DIAG[@]}" | grep -c 'HTTP 200')" 5
 check "диагностика не содержит токен" "$(printf '%s\n' "${DT_DIAG[@]}" | grep -c "$MOCK_TOKEN")" 0
 detect_list github https://api.mock locked org https://api.mock/locked "$MOCK_TOKEN"
 check "403: пусто и признак auth" "${#DT_LIST[@]},$DT_LIST_ERR" "0,auth"
@@ -172,6 +173,17 @@ check "ничего нет (404): пусто, не auth" "${#DT_LIST[@]},$DT_LIS
 detect_list github https://git.mock priv repo https://git.mock/priv ''
 check "приватный репозиторий без токена: признак auth" "${#DT_LIST[@]},$DT_LIST_ERR" "0,auth"
 check "токен API не в командной строке curl" "$(grep -c "$MOCK_TOKEN" "$MOCK_LOG" | awk '{print ($1>0)?"in-argv":"clean"}')" clean
+
+detect_list github https://api.mock acme org https://api.mock/acme "$MOCK_TOKEN"
+check "токен принят: проверка и имя" "$DT_TOK_STATE,$DT_TOK_USER" "ok,me"
+RC=$(grep -c 'CURL=' "$MOCK_LOG")
+detect_list github https://api.mock acme org https://api.mock/acme wrong
+check "токен не прошёл проверку: пусто, признак token, публичный поиск не запускался" "${#DT_LIST[@]},$DT_LIST_ERR,$DT_TOK_STATE,$DT_TOK_CODE,$(( $(grep -c 'CURL=' "$MOCK_LOG") - RC ))" "0,token,bad,401,1"
+: > "$MOCK_LOG"
+detect_list github https://git.mock pub repo https://git.mock/pub wrong
+check "неверный токен у репозитория: git не вызывался" "$(grep -c '^ls-remote' "$MOCK_LOG")" 0
+RUNNER_API_TOKEN=$MOCK_TOKEN detect_list github https://api.mock acme org https://api.mock/acme ''
+check "поле пустое: токен окружения не используется, только публичное" "$DT_TOK_STATE,$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "none,github:acme/api,"
 
 echo "== замена выбора меню"
 declare -A SEL=() VER_OPTS=() VER_SEL=() VER_DEF=()

@@ -332,7 +332,7 @@ detect_apply() { # ссылка [токен] — выбор меняется т�
 # С токеном GitHub и Gitea дополнительно читают /user/repos (репозитории аккаунта, в том числе закрытые) и оставляют принадлежащие этому владельцу:
 # ссылка на личный аккаунт без этого показала бы только публичные. Страницы читаются, пока они не пусты (до 5).
 # Диагностика без токена: DT_DIAG — по строке на запрос («GET адрес без параметров: HTTP код, N»), DT_LIST_ERR — auth (401/403), net (нет ответа) или none.
-DT_LIST=() DT_DIAG=() DT_LIST_ERR=none DL_TOK='' DL_BODY='' DL_CODE=000
+DT_LIST=() DT_DIAG=() DT_LIST_ERR=none DT_TOK_STATE=none DL_TOK='' DL_BODY='' DL_CODE=000
 _dl_get() { # URL → DL_BODY, DL_CODE (токен — из DL_TOK через stdin curl)
   local f; f=$(mktemp) || { DL_CODE=000; DL_BODY=''; return; }
   if [[ -n $DL_TOK ]]; then
@@ -357,12 +357,33 @@ _dl_pages() { # URL [владелец-для-фильтра] → имена в D
     DL_NAMES+=$'\n'"$n"
   done
 }
+# Проверка токена («Проверить»): запрос текущего пользователя. 0 — токен принят (DT_TOK_USER — имя), иначе DT_TOK_CODE — код HTTP (000 — нет ответа).
+DT_TOK_USER='' DT_TOK_CODE=000
+detect_token_check() { # ПЛОЩАДКА СЕРВЕР ТОКЕН
+  local u
+  case $1 in
+    github) u=$([[ ${2#*://} == github.com ]] && echo https://api.github.com/user || echo "$2/api/v3/user") ;;
+    gitlab) u="$2/api/v4/user" ;;
+    *) u="$2/api/v1/user" ;;
+  esac
+  DT_TOK_USER=''; DL_TOK=$3
+  command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { DT_TOK_CODE=000; return 1; }
+  _dl_get "$u"; DT_TOK_CODE=$DL_CODE
+  [[ $DL_CODE == 200 ]] || return 1
+  DT_TOK_USER=$(jq -r '.login // .username // empty' <<<"$DL_BODY" 2>/dev/null)
+  return 0
+}
+# Поле токена пустое — ищется только публичное (git ls-remote без токена, API без токена). Токен введён — он сначала проверяется;
+# не прошёл проверку — ничего не ищется (публичный поиск не запускается), DT_LIST_ERR=token.
 detect_list() {
   local plat=$1 srv=$2 path=$3 kind=$4 url=$5 b out n names
-  DL_TOK=${6:-${RUNNER_API_TOKEN:-}}; DL_NAMES=''
-  DT_LIST=() DT_DIAG=() DT_LIST_ERR=none
+  DL_TOK=${6:-}; DL_NAMES=''
+  DT_LIST=() DT_DIAG=() DT_LIST_ERR=none DT_TOK_STATE=none
+  if [[ -n $DL_TOK ]]; then
+    if detect_token_check "$plat" "$srv" "$DL_TOK"; then DT_TOK_STATE=ok; DT_DIAG+=("token: yes, проверка: HTTP 200 (${DT_TOK_USER:-?})")
+    else DT_TOK_STATE=bad; DT_LIST_ERR=token; DT_DIAG+=("token: yes, проверка: HTTP $DT_TOK_CODE"); return 0; fi
+  else DT_DIAG+=("token: no (поиск только публичных)"); fi
   DG_END=$(( SECONDS + 30 )); DG_HDR=''; DG_DIR=''; DG_BASE=${srv%%://*}://${srv#*://}/
-  DT_DIAG+=("token: $([[ -n $DL_TOK ]] && echo yes || echo no)")
   if [[ $kind != org ]]; then
     command -v git >/dev/null 2>&1 || return 0
     if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote без токена: ok")

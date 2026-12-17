@@ -367,7 +367,7 @@ function Invoke-DetectApply([string]$Url, [string]$Token = '') {
 # её репозитории через API площадки (токен только в заголовке запроса; для публичной организации токен не нужен).
 # С токеном GitHub и Gitea дополнительно читают /user/repos (репозитории аккаунта, в том числе закрытые) и оставляют принадлежащие этому владельцу.
 # Страницы читаются, пока они не пусты (до 5). Диагностика без токена: $script:DtDiag (по строке на запрос), $script:DtListErr — auth (401/403), net или none.
-$script:DtDiag = New-Object -TypeName System.Collections.Generic.List[string]; $script:DtListErr = 'none'
+$script:DtDiag = New-Object -TypeName System.Collections.Generic.List[string]; $script:DtListErr = 'none'; $script:DtTokCode = 0
 function Get-DetectPages([string]$Url, [string]$Token, [string]$Owner = '') {   # имена репозиториев со всех страниц
     $h = @{ Accept = 'application/json'; 'User-Agent' = 'runner-setup' }
     if ($Token) { $h['Authorization'] = "Bearer $Token" }
@@ -392,11 +392,30 @@ function Get-DetectPages([string]$Url, [string]$Token, [string]$Owner = '') {   
         $names
     }
 }
+# Проверка токена («Проверить»): запрос текущего пользователя. Возвращает Ok, Code (HTTP; 0 — нет ответа), User.
+function Test-DetectToken([string]$Plat, [string]$Server, [string]$Token) {
+    $u = switch ($Plat) {
+        'github' { $(if ($Server -match '^https?://github\.com$') { 'https://api.github.com/user' } else { "$Server/api/v3/user" }) }
+        'gitlab' { "$Server/api/v4/user" }
+        default { "$Server/api/v1/user" }
+    }
+    $r = @{ Ok = $false; Code = 0; User = '' }
+    try {
+        $w = Invoke-WebRequest -UseBasicParsing -Uri $u -Headers @{ Accept = 'application/json'; 'User-Agent' = 'runner-setup'; Authorization = "Bearer $Token" } -TimeoutSec 20 -Method Get
+        $r.Code = [int]$w.StatusCode; $j = ConvertFrom-Json -InputObject ([string]$w.Content)
+        $r.Ok = ($r.Code -eq 200); $r.User = [string]$(if ($j.login) { $j.login } else { $j.username })
+    } catch { if ($_.Exception.Response) { $r.Code = [int]$_.Exception.Response.StatusCode } }
+    return $r
+}
+# Поле токена пустое — ищется только публичное; токен введён — он сначала проверяется, не прошёл — ничего не ищется ($script:DtListErr = 'token').
 function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$Kind, [string]$Url, [string]$Token = '') {
     $script:DetDeadline = [DateTime]::UtcNow.AddSeconds(30)
     $script:DtDiag.Clear(); $script:DtListErr = 'none'
-    if (-not $Token) { $Token = [string]$env:RUNNER_API_TOKEN }
-    $script:DtDiag.Add("token: $(if ($Token) { 'yes' } else { 'no' })")
+    if ($Token) {
+        $t = Test-DetectToken $Plat $Server $Token
+        if (-not $t.Ok) { $script:DtDiag.Add("token: yes, проверка: HTTP $($t.Code)"); $script:DtListErr = 'token'; $script:DtTokCode = $t.Code; return }
+        $script:DtDiag.Add("token: yes, проверка: HTTP 200 ($($t.User))")
+    } else { $script:DtDiag.Add('token: no (поиск только публичных)') }
     if ($Kind -ne 'org') {
         $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
         if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote без токена: ok'); return [pscustomobject]@{ Name = "${Plat}:$Path"; Url = $Url } }

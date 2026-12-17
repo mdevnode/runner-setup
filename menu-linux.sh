@@ -585,23 +585,31 @@ _tools_key() {
 # Определение стека по ссылке на репозиторий (как «индекс размеров», но выбор автоматический): отдельное меню — токен и кнопка «Проверить»,
 # ниже список доступных репозиториев «сервис:автор/репозиторий» (для публичной ссылки без токена — сама ссылка; ничего нет — ошибка «ничего не найдено»).
 # Выбранный репозиторий индексируется, результат заменяет выбор (detect_apply), итог — одна строка DT_MSG.
+# «Проверить»: пустое поле — дальше ищутся только публичные репозитории; токен введён — он должен пройти проверку, иначе список не показывается,
+# а причина выводится под полем токена.
+_chk_detect_token() {
+  [[ -n ${FV[0]} ]] || return 0
+  if detect_token_check "$RP_PLAT" "$RP_SERVER" "${FV[0]}"; then return 0; fi
+  FORM_ERR=$(_t detect.token_bad "$DT_TOK_CODE"); FORM_FOCUS=0; return 1
+}
 step_detect() {
   local items i key
   while :; do
     form_reset
     UI_INFO=("$(_t detect.menu_info "$(repo_target_desc)")")
     form_add secret "$(_t detect.token)" "$DT_TOKEN" 0 "$(_t detect.token_hint)"
-    FORM_BTN=$(_t detect.check)
+    FORM_BTN=$(_t detect.check); FORM_CHECK=_chk_detect_token
     ui_form "=3" "$(_t detect.title)" || return 1
     DT_TOKEN=${FV[0]}; FV=()
     tui_busy "$(_t detect.checking)" detect_list "$RP_PLAT" "$RP_SERVER" "$RP_PATH" "$RP_KIND" "$RP_URL" "$DT_TOKEN"
     items=()
     for i in "${!DT_LIST[@]}"; do items+=("$((i + 1))|${DT_LIST[i]%%$'\t'*}||"); done
     if (( ! ${#DT_LIST[@]} )); then
-      case $DT_LIST_ERR in auth) items+=("0|$(_t detect.no_access)||") ;; net) items+=("0|$(_t detect.no_network)||") ;; *) items+=("0|$(_t detect.nothing_found)||") ;; esac
+      case $DT_LIST_ERR in token) items+=("0|$(_t detect.token_bad "$DT_TOK_CODE")||") ;; auth) items+=("0|$(_t detect.no_access)||") ;; net) items+=("0|$(_t detect.no_network)||") ;; *) items+=("0|$(_t detect.nothing_found)||") ;; esac
     fi
     items+=("b|$(_t detect.back)||")
-    UI_INFO=("${DT_DIAG[@]}")   # что ответил сервер (без токена): можно сверить самому
+    UI_INFO=(); [[ $DT_TOK_STATE == ok ]] && UI_INFO+=("$(_t detect.token_ok "${DT_TOK_USER:-?}")")
+    UI_INFO+=("${DT_DIAG[@]}")   # что ответил сервер (без токена): можно сверить самому
     ui_menu "=3" "$(_t detect.repos)" 1 "${items[@]}" || continue
     key=$MENU_KEY
     [[ $key == b || $key == 0 ]] && continue

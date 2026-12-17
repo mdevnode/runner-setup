@@ -626,6 +626,13 @@ function Step-Detect {
         $script:UiInfo.Add((T detect.menu_info (Get-RepoTargetDesc $rp)))
         Add-FormField secret (T detect.token) ([string]$w.DtToken) -Hint (T detect.token_hint)
         $script:FormBtn = T detect.check
+        $script:FormCheck = {   # токен введён — должен пройти проверку, иначе список не показывается, причина под полем; пустое поле — только публичные
+            $tk = [string]$script:Fields[0].Value
+            if (-not $tk) { return $true }
+            $t = Test-DetectToken $rp.Plat $rp.Server $tk
+            if ($t.Ok) { return $true }
+            $script:FormErr = T detect.token_bad ([string]$t.Code); $script:FormFocus = 0; return $false
+        }
         if (-not (Invoke-Form '=3' (T detect.title))) { return }
         $w.DtToken = [string](Get-FieldValue 0)
         $list = @(Invoke-TuiBusy (T detect.checking) { Get-DetectList -Plat $rp.Plat -Server $rp.Server -Path $rp.Path -Kind $rp.Kind -Url $rp.Url -Token $w.DtToken })
