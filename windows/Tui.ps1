@@ -475,14 +475,35 @@ function Show-TuiForm([string]$Title) {
 
 $script:PgPhases = New-Object -TypeName System.Collections.Generic.List[object]
 $script:PgLogs = New-Object -TypeName System.Collections.Generic.List[string]
-$script:PgOutFiles = New-Object -TypeName System.Collections.Generic.List[string]
+$script:PgOut = ''
 $script:PgProc = $null; $script:PgFull = $false; $script:Tick = 0
 function Initialize-Pg([string[]]$Titles) {
-    $script:PgPhases.Clear(); $script:PgLogs.Clear(); $script:PgOutFiles.Clear(); $script:PgFull = $false
+    $script:PgPhases.Clear(); $script:PgLogs.Clear(); $script:PgFull = $false; $script:PgN = 0
     foreach ($t in $Titles) { Add-PgPhase $t }
     $script:PgDir = Join-Path -Path $env:TEMP -ChildPath 'runner-setup'; New-Item -ItemType Directory -Force -Path $script:PgDir | Out-Null
     $script:PgStamp = '{0:yyyyMMdd-HHmmss}' -f (Get-Date)
+    $script:PgOut = Join-Path -Path $script:PgDir -ChildPath "menu-$($script:PgStamp).out"
 }
+function ConvertFrom-PgCliXml([string]$Xml) {
+    foreach ($m in [regex]::Matches($Xml, '<S S="(?:Error|Warning)">(.*?)</S>', 'Singleline')) {
+        $t = [Net.WebUtility]::HtmlDecode($m.Groups[1].Value)
+        $t = [regex]::Replace($t, '_x([0-9A-Fa-f]{4})_', { param($x) [string][char][Convert]::ToInt32($x.Groups[1].Value, 16) })
+        $t.TrimEnd()
+    }
+}
+function ConvertTo-PgPlainLines([string]$Text) {
+    $Text = $Text.TrimStart([char]0xFEFF) -replace '\x1b\[[0-9;?]*[A-Za-z]', ''
+    $cli = $Text.IndexOf('#< CLIXML')
+    $tail = ''
+    if ($cli -ge 0) { $tail = $Text.Substring($cli); $Text = $Text.Substring(0, $cli) }
+    if ($Text -eq '') { $parts = @() } else { $parts = $Text -split "`n" }
+    foreach ($l in $parts) {
+        $seg = @($l.Split("`r") | Where-Object -FilterScript { $_ -ne '' })
+        if ($seg.Count) { $seg[-1].TrimEnd() } else { '' }
+    }
+    if ($tail) { foreach ($b in ($tail -split '#< CLIXML')) { foreach ($l in (ConvertFrom-PgCliXml $b)) { foreach ($x in ($l -split "`r?`n")) { $x.TrimEnd() } } } }
+}
+function Test-PgCliXmlLine([string]$Line) { return ($Line.StartsWith('#< CLIXML') -or $Line.StartsWith('<Objs ')) }
 function Add-PgPhase([string]$Title) { $script:PgPhases.Add([pscustomobject]@{ Title = $Title; State = 'wait'; Seconds = 0 }) }
 function Get-PgMark([string]$State) {
     switch ($State) {
@@ -532,7 +553,7 @@ function Read-PgOutput {
             $text = $src.Rest + [string]::new($chars)
             $parts = $text -split "`n"
             for ($i = 0; $i -lt $parts.Count - 1; $i++) {
-                foreach ($seg in ($parts[$i].TrimStart([char]0xFEFF) -replace '\x1b\[[0-9;?]*[A-Za-z]', '').Split("`r")) { if ($seg.Trim()) { $script:PgLines.Add($seg.TrimEnd()) } }
+                foreach ($seg in ($parts[$i].TrimStart([char]0xFEFF) -replace '\x1b\[[0-9;?]*[A-Za-z]', '').Split("`r")) { if ($seg.Trim() -and -not (Test-PgCliXmlLine $seg)) { $script:PgLines.Add($seg.TrimEnd()) } }
             }
             $src.Rest = $parts[$parts.Count - 1]
         }
@@ -588,9 +609,8 @@ function ConvertTo-PsArgs([hashtable]$H) {
 }
 function Start-PgPhase([int]$Index, [string]$Body) {
     $ph = $script:PgPhases[$Index]
-    $n = $script:PgOutFiles.Count + 1
-    $out = Join-Path -Path $script:PgDir -ChildPath ("menu-$($script:PgStamp)-$n.out"); $err = "$out.err"
-    $script:PgOutFiles.Add($out)
+    $script:PgN++; $n = $script:PgN
+    $out = Join-Path -Path $script:PgDir -ChildPath ("menu-$($script:PgStamp)-$n.part"); $err = "$out.err"
     $in = Join-Path -Path $script:PgDir -ChildPath ("menu-$($script:PgStamp)-$n.in"); [IO.File]::WriteAllText($in, '')
     $script:PgEv = Join-Path -Path $script:PgDir -ChildPath ("events-$($script:PgStamp)-$n.tsv"); [IO.File]::WriteAllText($script:PgEv, '')
     $script:PgEvN = 0; $script:PgRows = New-Object -TypeName System.Collections.Generic.List[object]; $script:PgLines = New-Object -TypeName System.Collections.Generic.List[string]
@@ -605,7 +625,10 @@ try { [Console]::OutputEncoding = New-Object -TypeName Text.UTF8Encoding -Argume
 try {
 $Body
 } catch {
-    Write-Host -Object ('[x] ' + `$_.Exception.Message)
+    `$at = ''; `$ii = `$_.InvocationInfo
+    if (`$ii -and `$ii.ScriptName) { `$at = ' (' + (Split-Path -Path `$ii.ScriptName -Leaf) + ':' + `$ii.ScriptLineNumber + ')' }
+    Write-Host -Object ('[x] ' + `$_.Exception.Message + `$at)
+    if (`$env:RS_LOG) { try { [IO.File]::AppendAllText(`$env:RS_LOG, ((Get-Date -Format 'yyyy-MM-dd HH:mm:ss') + ' ERROR: ' + `$_.Exception.Message + `$at + [Environment]::NewLine), (New-Object -TypeName Text.UTF8Encoding -ArgumentList `$false)) } catch { } }
     try { [IO.File]::AppendAllText(`$env:RS_EVENTS, ('err' + [char]9 + (`$_.Exception.Message -replace '[\t\r\n]', ' ') + [char]10), (New-Object -TypeName Text.UTF8Encoding -ArgumentList `$false)) } catch { }
     `$code = 1
 }
@@ -646,7 +669,7 @@ exit `$code
     Start-Sleep -Milliseconds 100
     Read-PgEvents; Read-PgOutput
     foreach ($src in $script:PgReaders) { if ($src.Stream) { $src.Stream.Dispose() } }
-    try { $e = [IO.File]::ReadAllText($err); if ($e.Trim()) { [IO.File]::AppendAllText($out, $e) }; Remove-Item -LiteralPath $err -ErrorAction SilentlyContinue } catch { }
+    Save-PgOutput $ph.Title $out $err
     Remove-Item -LiteralPath $script:PgEv, $in -ErrorAction SilentlyContinue
     Remove-Item -LiteralPath $askDir -Recurse -Force -ErrorAction SilentlyContinue
     $ph.Seconds = $sw.Elapsed.TotalSeconds
@@ -655,20 +678,54 @@ exit `$code
     $script:TuiFoot = ''
     return ($code -eq 0)
 }
+function Save-PgOutput([string]$Title, [string]$Part, [string]$Err) {
+    $lines = New-Object -TypeName System.Collections.Generic.List[string]
+    if ($script:PgPhases.Count -gt 1 -or (Test-Path -LiteralPath $script:PgOut)) { $lines.Add("== $Title ==") }
+    foreach ($f in $Part, $Err) {
+        if (-not (Test-Path -LiteralPath $f)) { continue }
+        try { foreach ($l in (ConvertTo-PgPlainLines ([IO.File]::ReadAllText($f, [Text.Encoding]::UTF8)))) { $lines.Add($l) } } catch { }
+        Remove-Item -LiteralPath $f -ErrorAction SilentlyContinue
+    }
+    while ($lines.Count -and $lines[$lines.Count - 1] -eq '') { $lines.RemoveAt($lines.Count - 1) }
+    try { [IO.File]::AppendAllLines($script:PgOut, [string[]]$lines, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false)) } catch { }
+}
 function Stop-PgChild {
     if ($script:PgProc -and -not $script:PgProc.HasExited) { [void](Invoke-NativeText { & taskkill.exe /PID $script:PgProc.Id /T /F }) }
 }
+function Get-PgFinishLines([string]$Message) {
+    $lines = New-Object -TypeName System.Collections.Generic.List[string]
+    foreach ($ph in $script:PgPhases) {
+        $s = switch ($ph.State) { 'fail' { T tui.failed } 'warn' { T tui.with_warnings } 'ok' { T tui.done } default { T tui.not_run } }
+        $lines.Add((Get-PgMark $ph.State) + ' ' + (Get-Fit $ph.Title ($script:IW - 30)) + ' ' + (Cl 'D' "$s · $(Format-PgDur $ph.Seconds)"))
+    }
+    $lines.Add('')
+    if ($script:PgLogs.Count) { $lines.Add((T tui.detailed_command_log)); foreach ($l in $script:PgLogs) { $lines.Add('  ' + (Cl 'D' $l)) } }
+    $lines.Add((T tui.screen_output)); $lines.Add('  ' + (Cl 'D' $script:PgOut))
+    if ($Message) { $lines.Add(''); foreach ($l in (Split-Words $Message ($script:IW - 2))) { $lines.Add((Cl 'Y' $l)) } }
+    return ,$lines
+}
+function Open-PgLogFolder {
+    try { Start-Process -FilePath 'explorer.exe' -ArgumentList $script:PgDir; return $true } catch { return $false }
+}
 function Show-PgFinish([string]$Title, [string]$Message = '', [string]$Foot = '') {
+    if (@($script:PgPhases | Where-Object -FilterScript { $_.State -eq 'fail' }).Count) {
+        $note = ''
+        while ($true) {
+            $script:TuiTitle = $Title; $script:TuiInfo.Clear()
+            foreach ($l in (Get-PgFinishLines $Message)) { $script:TuiInfo.Add($l) }
+            if ($note) { $script:TuiInfo.Add(''); $script:TuiInfo.Add((Cl 'G' $note)) }
+            $script:TuiFoot = ''
+            $ok = Show-TuiMenu '1' @("1|$(T tui.back_to_main_menu)||", "2|$(T menu.open_log_folder)|$($script:PgDir)|", "l|$(T tui.show_screen_output)||")
+            $script:TuiInfo.Clear()
+            if (-not $ok -or $script:MenuKey -eq '1') { $script:PgFinishKey = 'ESC'; break }
+            if ($script:MenuKey -eq '2') { $note = $(if (Open-PgLogFolder) { "$($script:PgDir) — $(T menu.opened_explorer)" } else { $script:PgDir }) }
+            if ($script:MenuKey -eq 'l') { Show-PgOutput }
+        }
+        return
+    }
     while ($true) {
         $script:TuiTitle = $Title; $script:Body.Clear()
-        foreach ($ph in $script:PgPhases) {
-            $s = switch ($ph.State) { 'fail' { T tui.failed } 'warn' { T tui.with_warnings } 'ok' { T tui.done } default { T tui.not_run } }
-            $script:Body.Add((Get-PgMark $ph.State) + ' ' + (Get-Fit $ph.Title ($script:IW - 30)) + ' ' + (Cl 'D' "$s · $(Format-PgDur $ph.Seconds)"))
-        }
-        $script:Body.Add('')
-        if ($script:PgLogs.Count) { $script:Body.Add((T tui.detailed_command_log)); foreach ($l in $script:PgLogs) { $script:Body.Add('  ' + (Cl 'D' $l)) } }
-        $script:Body.Add((T tui.screen_output)); foreach ($l in $script:PgOutFiles) { $script:Body.Add('  ' + (Cl 'D' $l)) }
-        if ($Message) { $script:Body.Add(''); foreach ($l in (Split-Words $Message ($script:IW - 2))) { $script:Body.Add((Cl 'Y' $l)) } }
+        foreach ($l in (Get-PgFinishLines $Message)) { $script:Body.Add($l) }
         $script:TuiFoot = if ($Foot) { $Foot } else { T tui.enter_continue_l_show }
         $script:CurRow = -1; Show-TuiFrame; Read-TuiKey
         if ($script:Key -in 'ENTER', 'ESC') { $script:PgFinishKey = $script:Key; break }
@@ -677,7 +734,7 @@ function Show-PgFinish([string]$Title, [string]$Message = '', [string]$Foot = ''
 }
 function Show-PgOutput {
     $all = New-Object -TypeName System.Collections.Generic.List[string]
-    foreach ($f in $script:PgOutFiles) { try { foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) { $all.Add($l) } } catch { } }
+    try { foreach ($l in [IO.File]::ReadAllLines($script:PgOut, [Text.Encoding]::UTF8)) { $all.Add($l) } } catch { }
     $top = [Math]::Max(0, $all.Count - $script:BH)
     $script:TuiTitle = T tui.install_output
     $script:TuiFoot = T tui.v_pgup_pgdn_home
@@ -701,11 +758,9 @@ function Write-PgSummary {
         switch ($ph.State) { 'ok' { $t = '[OK]'; $c = 'Green' } 'warn' { $t = '[!] '; $c = 'Yellow' } 'fail' { $t = '[!!]'; $c = 'Red' } default { $t = '[ ] '; $c = 'DarkGray' } }
         Write-Host -Object '  ' -NoNewline; Write-Host -Object $t -ForegroundColor $c -NoNewline; Write-Host -Object " $($ph.Title) " -NoNewline; Write-Host -Object "($(Format-PgDur $ph.Seconds))" -ForegroundColor DarkGray
     }
-    foreach ($f in $script:PgOutFiles) {
-        $on = $false
-        $head = T common.summary
-        try { foreach ($l in [IO.File]::ReadAllLines($f, [Text.Encoding]::UTF8)) { if ($l.Contains($head)) { $on = $true }; if ($on) { Write-Host -Object "  $l" } } } catch { }
-    }
+    $on = $false
+    $head = T common.summary
+    try { foreach ($l in [IO.File]::ReadAllLines($script:PgOut, [Text.Encoding]::UTF8)) { if ($l -match '^== .* ==$') { $on = $false }; if ($l.Contains($head)) { $on = $true }; if ($on) { Write-Host -Object "  $l" } } } catch { }
     foreach ($l in $script:PgLogs) { Write-Host -Object "  $(T tui.command_log) $l" -ForegroundColor DarkGray }
-    foreach ($l in $script:PgOutFiles) { Write-Host -Object "  $(T tui.screen_output) $l" -ForegroundColor DarkGray }
+    Write-Host -Object "  $(T tui.screen_output) $($script:PgOut)" -ForegroundColor DarkGray
 }

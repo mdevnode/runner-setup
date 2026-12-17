@@ -581,10 +581,10 @@ if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher
         if (-not $pdir) { Write-Warn "Python $v`: $(T env.not_found_after_install)"; continue }
         if ($pdir.StartsWith($env:LOCALAPPDATA)) { Write-Warn "Python $v $(T env.installed_current_user_only): $pdir" }
         $exe = Join-Path -Path $pdir -ChildPath 'python.exe'
-        $full = ([string](& $exe -c 'import platform; print(platform.python_version())' | Select-Object -First 1)).Trim()
-        if ($full -and -not (Test-ToolCache 'Python' $full)) { Add-ToolCache 'Python' $full $pdir 'link' }
+        $pyVer = ([string](& $exe -c 'import platform; print(platform.python_version())' | Select-Object -First 1)).Trim()
+        if ($pyVer -and -not (Test-ToolCache 'Python' $pyVer)) { Add-ToolCache 'Python' $pyVer $pdir 'link' }
         if ($v -eq $PyDef) {
-            Write-Step "$(T env.default_python): $full (PATH, py.ini, PY_PYTHON)"
+            Write-Step "$(T env.default_python): $pyVer (PATH, py.ini, PY_PYTHON)"
             Set-MachinePathFirst @($pdir, (Join-Path -Path $pdir -ChildPath 'Scripts')) '\\Python3\d+(\\Scripts)?\\?$'
             Set-Content -LiteralPath (Join-Path -Path $env:WINDIR -ChildPath 'py.ini') -Value "[defaults]`r`npython=$v" -Encoding ASCII
             Set-ScopedEnv 'PY_PYTHON' $v
@@ -677,10 +677,10 @@ if (Section 'Installers' 'NSIS, Inno Setup, WiX (MSI/EXE)') {
     Install-Pkg 'NSIS.NSIS'
     Install-Pkg 'JRSoftware.InnoSetup'
     Install-Pkg 'Microsoft.DotNet.SDK.8'
-    $dotnet = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet\dotnet.exe'
+    $dotnetExe = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet\dotnet.exe'
     $wixDir = Join-Path -Path $env:ProgramFiles -ChildPath 'WiX-CLI'
     Write-Step 'Устанавливаю WiX Toolset (wix)'
-    if (Test-Path -Path (Join-Path -Path $wixDir -ChildPath 'wix.exe')) { Invoke-Cmd $dotnet tool update wix --tool-path $wixDir } else { Invoke-Cmd $dotnet tool install wix --tool-path $wixDir }
+    if (Test-Path -Path (Join-Path -Path $wixDir -ChildPath 'wix.exe')) { Invoke-Cmd $dotnetExe tool update wix --tool-path $wixDir } else { Invoke-Cmd $dotnetExe tool install wix --tool-path $wixDir }
     Add-ScopedPath -Dirs $wixDir
 }
 
