@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Проверка определения состояния инструментов (linux/catalog.sh: tool_state, ts_note): установщик, затем команда, источник и версия.
-# Без сети и root: пакетный менеджер и команды подменены заглушками. bash tools/tests/tool-state.test.sh
 set -u
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
@@ -11,15 +9,14 @@ set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: «$2» != «$3»"; fail=1; fi; }
 PKGS=''
-pkg_installed() { [[ " $PKGS " == *" $1 "* ]]; }   # заглушка пакетного менеджера
-mkdock() { # режим: ok | down | broken
+pkg_installed() { [[ " $PKGS " == *" $1 "* ]]; }
+mkdock() {
   case $1 in
     ok)   printf '#!/bin/sh\n[ "$1" = "--version" ] && echo "Docker version 27.3.1, build ce12230"; exit 0\n' ;;
     down) printf '#!/bin/sh\n[ "$1" = "--version" ] && { echo "Docker version 27.3.1, build ce12230"; exit 0; }\nexit 1\n' ;;
     broken) printf '#!/bin/sh\necho oops >&2; exit 127\n' ;;
   esac > "$T/bin/docker"; chmod +x "$T/bin/docker"
 }
-# PATH только из заглушек и нужных утилит: настоящий docker хоста не мешает
 mkdir -p "$T/sys"; for c in awk grep head tr sed cat date mkdir timeout sh dirname printf rm chmod env sleep mktemp; do for d in /usr/bin /bin; do [[ -x $d/$c ]] && { ln -sf "$d/$c" "$T/sys/$c"; break; }; done; done
 export PATH="$T/bin:$T/sys"
 run() { tool_state_reset; tool_state "$1"; }

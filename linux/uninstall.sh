@@ -36,13 +36,11 @@ esac; done
 
 RUNNERS=()
 load_runners() { mapfile -t RUNNERS < <(runners_scan); }
-# Подтверждение: в терминале — вопрос (по умолчанию «нет»), без терминала — только с --yes
 confirm() {
   (( YES )) && return 0
   [[ -t 0 ]] || die "$(_t uninst.no_terminal_confirm_add)"
   local a; read -r -p "$1 [y/N] " a; [[ ${a,,} == y || ${a,,} == yes || ${a,,} == д || ${a,,} == да ]]
 }
-# Удалить один раннер: «площадка|пользователь|каталог|аргументы|режим»
 remove_runner() {
   local plat user base args mode a=()
   IFS='|' read -r plat user base args mode <<<"$1"
@@ -53,9 +51,7 @@ remove_runner() {
   "$DIR/$plat-runner.sh" remove "${a[@]}"
 }
 
-# Пути из журналов: что удалять. Каталоги-корни (~/.local/bin, /usr/local/share …) только освобождаются (rmdir, если пусты).
 is_root_dir() { case ${1##*/} in bin|opt|share|lib|include|.local|.config|keyrings|sources.list.d|yum.repos.d|profile.d) return 0 ;; esac; return 1; }
-# Защита: удаляем только внутри известных мест
 safe_path() {
   case $1 in
     /usr/local/*|/opt/*|/etc/profile.d/*|/usr/share/*|/etc/apt/sources.list.d/*|/etc/apt/keyrings/*|/etc/yum.repos.d/*) return 0 ;;
@@ -74,9 +70,7 @@ manifests() {
     printf '%s\n' "$f"
   done
 }
-# Выбран ли пункт (без --only — выбрано всё)
 picked() { (( ${#ONLY[@]} == 0 )) && return 0; local k; for k in "${ONLY[@]}"; do [[ $k == "$1" ]] && return 0; done; return 1; }
-# Журналы -> MF_ITEMS (строки «тип<TAB>поле<TAB>поле»), MF_GROUPS[строка] — группы через пробел, MF_TITLE[группа]
 declare -A MF_GROUPS=() MF_TITLE=()
 MF_ITEMS=()
 load_manifests() {
@@ -99,7 +93,6 @@ group_title() {
     *) printf '%s' "${MF_TITLE[$1]:-$1}" ;;
   esac
 }
-# Удалять запись журнала, только если выбраны все шаги, за которыми она записана (общий пакет нужен невыбранному)
 item_picked() { local g; for g in ${MF_GROUPS[$1]}; do picked "tool:$g" || return 1; done; return 0; }
 
 pkg_remove() {
@@ -165,7 +158,7 @@ case $CMD in
   all)
     load_runners
     (( KEEP_RUN )) && RUNNERS=()
-    [[ -n $F_SCOPE ]] && RUNNERS=()   # область задана — только инструменты этой области
+    [[ -n $F_SCOPE ]] && RUNNERS=()
     SEL=(); for r in "${RUNNERS[@]}"; do IFS='|' read -r _ _ base _ _ <<<"$r"; picked "runner:$base" && SEL+=("$r"); done; RUNNERS=("${SEL[@]}")
     PKGS=() PATHS=() ENVS=() BLOCKS=() SKIPPED=0
     load_manifests
@@ -174,9 +167,8 @@ case $CMD in
       IFS=$'\x1f' read -r t a b <<<"${k//$'\t'/$'\x1f'}"
       case $t in pkg) PKGS+=("$a") ;; path) PATHS+=("$a") ;; env) ENVS+=("$a"$'\t'"$b") ;; block) BLOCKS+=("$a") ;; esac
     done
-    # пакеты, которые сейчас нужны другим (уже удалены или стали зависимостями), apt пропустит сам
     (( KEEP_PKG )) && PKGS=()
-    mapfile -t PATHS < <(printf '%s\n' "${PATHS[@]}" | awk 'NF' | sort -u -r)   # глубже — раньше
+    mapfile -t PATHS < <(printf '%s\n' "${PATHS[@]}" | awk 'NF' | sort -u -r)
     OWN=()
     [[ -z $F_SCOPE ]] && picked own && for p in "$EPH_ETC" "$EPH_LIB" "$RS_STATE" /etc/profile.d/toolcache.sh; do [[ -e $p ]] && OWN+=("$p"); done
     [[ -z $F_SCOPE ]] && (( ! KEEP_LOGS )) && picked logs && [[ -d $RS_LOG_DIR ]] && OWN+=("$RS_LOG_DIR")
@@ -205,12 +197,10 @@ case $CMD in
       pkg_owned "$p" && { warn "$(_t uninst.skipped_now_owned_by): $p"; continue; }
       if [[ -d $p && ! -L $p ]] && is_root_dir "$p"; then rmdir -- "$p" 2>/dev/null || true; else rm -rf -- "$p"; fi
     done
-    # висячие ссылки в каталогах bin на удалённое
     for b in /usr/local/bin /home/*/.local/bin /root/.local/bin; do [[ -d $b ]] && find "$b" -maxdepth 1 -xtype l -delete 2>/dev/null; done
     for e in "${ENVS[@]}"; do k=${e%%$'\t'*}; f=${e#*$'\t'}; [[ -f $f ]] && sed -i "/^$k=/d" "$f"; done
     for f in "${BLOCKS[@]}"; do [[ -f $f ]] && sed -i '/^# >>> runner-setup >>>$/,/^# <<< runner-setup <<<$/d' "$f"; done
     for p in "${OWN[@]}"; do rm -rf -- "$p"; done
-    # файлы журналов выбранной области (если удалено всё); при выборе пунктов — убрать из журналов удалённое
     if [[ -n $F_SCOPE ]] && (( ! ${#ONLY[@]} )); then while IFS= read -r f; do rm -f -- "$f"; done < <(manifests)
     elif (( ${#ONLY[@]} )); then
       while IFS= read -r f; do
@@ -218,7 +208,6 @@ case $CMD in
         tmp=$(mktemp)
         while IFS= read -r l; do
           mf_split "$l"; k="$MF_T"$'\t'"$MF_A"$'\t'"$MF_B"
-          # удалённое — из журнала; то, что удалить не вышло (путь остался, пакет стоит), остаётся в журнале
           if [[ $MF_T != group ]] && [[ -v MF_GROUPS[$k] ]] && item_picked "$k"; then
             case $MF_T in path) [[ -e $MF_A || -L $MF_A ]] || continue ;; pkg) (( KEEP_PKG )) || pkg_installed "$MF_A" || continue ;; *) continue ;; esac
           fi

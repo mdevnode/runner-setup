@@ -1,7 +1,4 @@
-﻿# Проверка без сети и без прав администратора: локальная папка пакетов Windows (windows\Store.ps1): индекс с меткой способа, хеши,
-# разбор манифеста winget, команда тихой установки из файла. Сами winget/choco/scoop здесь не запускаются (нет Windows).
-# Запуск: pwsh -NoProfile -File tools/tests/store.test.ps1
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $env:MENU_LANG = 'ru'
 if (-not $env:ProgramData) { $env:ProgramData = [System.IO.Path]::GetTempPath() }
 . (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Lang.ps1')
@@ -45,7 +42,6 @@ try {
     Test-Eq -Name 'zip: из файла не ставится' -Got ([string]($null -eq (Get-FileInstallCommand -File 'a.zip' -Type 'zip' -Silent ''))) -Want 'True'
     [System.IO.File]::WriteAllText($exe, 'broken')
     Test-Eq -Name 'плохой хеш: файлов нет' -Got (@(Get-StoreFiles -Installer 'winget' -Id 'Demo.App').Count) -Want '0'
-    # архивы, версии офлайн и старые патчи
     $z = Join-Path -Path $T -ChildPath 'node-v22.10.2.zip'; [System.IO.File]::WriteAllText($z, 'zipdata')
     $script:SavePkgs = $true
     Save-ArchiveToStore -Id 'node' -Version '22.10.2' -Zip $z

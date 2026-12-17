@@ -1,5 +1,3 @@
-# Образ GitLab Runner для Windows-контейнеров (executor shell/PowerShell внутри контейнера).
-# Сборка: docker build --build-arg ARCH=amd64 -t gl-runner-win docker/gitlab-runner-windows
 FROM mcr.microsoft.com/windows/servercore:ltsc2022
 ARG ARCH=amd64
 SHELL ["powershell", "-NoProfile", "-Command", "$ErrorActionPreference='Stop'; $ProgressPreference='SilentlyContinue';"]

@@ -1,31 +1,12 @@
-﻿# Работа с репозиторием по ссылке и API площадок (GitHub, GitLab, Gitea/Forgejo). Подключается из Common.ps1,
-# а для одноразовых (ephemeral) раннеров копируется в %ProgramData%\runner-setup и подключается циклом раннера.
-# Секреты не попадают в командную строку: личный токен (PAT) — из $env:RUNNER_API_TOKEN, запросы — Invoke-WebRequest в этом же процессе.
-#
-#   ConvertFrom-RepoRef ССЫЛКА|owner/repo|ORG [github|gitlab|gitea] [repo|org] → @{ Ok; Err; Plat; Server; Path; Url; Name; Kind }
-#   Get-ForgeAuthKind ПЛОЩАДКА СЕРВЕР                         → 'api' | 'gh' | 'reg' | ''
-#   Test-ForgeAccess ПЛОЩАДКА СЕРВЕР ПУТЬ                      → '' (доступ есть) или текст ошибки
-#   Get-ForgeRegToken ПЛОЩАДКА СЕРВЕР ПУТЬ [ИМЯ] [ВИД]         → токен self-hosted раннера ($env:RUNNER_TOKEN, если задан; иначе API / gh)
-#   Get-ForgeApiToken ПЛОЩАДКА СЕРВЕР                          → личный токен (PAT) для перерегистрации ($env:RUNNER_API_TOKEN или вход gh)
-#   Remove-ForgeRunner ПЛОЩАДКА СЕРВЕР ПУТЬ ИМЯ                → снять регистрацию по имени (GitHub, Gitea)
-#
-# Организация (GitHub, Gitea/Forgejo) или группа (GitLab) вместо репозитория — раннер уровня организации. Признак —
-# Kind = 'org' последнего ConvertFrom-RepoRef ($script:ForgeKind) или путь без «/» (так работает и копия в одноразовой задаче).
-
-# Тексты — data\lang\*.lang через T (windows\Lang.ps1); копия в одноразовой задаче подключает Lang.ps1, лежащий рядом
+﻿
 if (-not (Get-Command -Name T -CommandType Function -ErrorAction SilentlyContinue)) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1') }
 
-# Внешняя программа с перехватом stderr. В Windows PowerShell 5.1 при $ErrorActionPreference = 'Stop' первая строка
-# stderr под 2>&1, 2>$null или *>$null становится исключением NativeCommandError; здесь stderr — обычные строки.
-#   Invoke-NativeText { & gh auth token } [-NoStderr] → строки вывода (stderr — тоже, без -NoStderr); код — в $LASTEXITCODE
-# Блок видит переменные вызывающей функции; имя параметра необычное, чтобы их не перекрыть.
 function Invoke-NativeText([scriptblock]$NativeBlock, [switch]$NoStderr) {
     $ErrorActionPreference = 'Continue'
     if ($NoStderr) { & $NativeBlock 2>$null | ForEach-Object -Process { [string]$_ } }
     else { & $NativeBlock 2>&1 | ForEach-Object -Process { [string]$_ } }
 }
 
-# Имя раннера из пути: строчная латиница, цифры и тире (owner/My.Repo → owner-my-repo)
 function Get-RepoRunnerName([string]$Path) {
     $s = $Path.ToLowerInvariant() -replace '[/._ ]', '-' -replace '[^a-z0-9-]', '' -replace '-+', '-'
     $s = $s.Trim('-'); if ($s.Length -gt 64) { $s = $s.Substring(0, 64).TrimEnd('-') }
@@ -39,7 +20,6 @@ function Get-RepoPlatByHost([string]$HostName) {
     if ($h -like '*github*') { return 'github' }
     return ''
 }
-# Площадка по ответу API (свой сервер с «безликим» именем)
 function Get-RepoPlatByProbe([string]$Server) {
     try { $r = Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 -Uri "$Server/api/v1/version"; if ($r.Content -match '"version"') { return 'gitea' } } catch { }
     try { $null = Invoke-WebRequest -UseBasicParsing -TimeoutSec 8 -Uri "$Server/api/v4/version"; return 'gitlab' }
@@ -62,7 +42,7 @@ function ConvertFrom-RepoRef([string]$Ref, [string]$Hint = '', [string]$Want = '
     elseif ($Ref -match '^([A-Za-z0-9.-]+\.[A-Za-z]{2,}(:[0-9]+)?)/(.+)$') { $hostName = $Matches[1]; $path = $Matches[3] }
     else { $path = $Ref }
     $path = ($path -split '[?#]')[0].TrimEnd('/')
-    $i = $path.IndexOf('/-/'); if ($i -ge 0) { $path = $path.Substring(0, $i) }   # GitLab: дальше — страницы репозитория
+    $i = $path.IndexOf('/-/'); if ($i -ge 0) { $path = $path.Substring(0, $i) }
     if ($path.EndsWith('.git')) { $path = $path.Substring(0, $path.Length - 4) }
     if ($hostName) {
         $det = Get-RepoPlatByHost $hostName
@@ -76,7 +56,6 @@ function ConvertFrom-RepoRef([string]$Ref, [string]$Hint = '', [string]$Want = '
     }
     if ($o.Plat -notin 'github', 'gitlab', 'gitea') { $o.Err = "$(T forge.unknown_service): $($o.Plat)"; return $o }
     $seg = @($path -split '/' | Where-Object -FilterScript { $_ -ne '' })
-    # Организация: один сегмент (ORG) или страница организации (GitHub /orgs/ORG, Gitea /org/ORG, GitLab /groups/ГРУППА)
     $first = $(if ($seg.Count) { $seg[0] } else { '' })
     if ($seg.Count -ge 2 -and (($o.Plat -eq 'github' -and $first -in 'orgs', 'organizations') -or ($o.Plat -eq 'gitea' -and $first -eq 'org'))) { $o.Kind = 'org'; $seg = @($seg[1]) }
     elseif ($seg.Count -ge 2 -and $o.Plat -eq 'gitlab' -and $first -eq 'groups') { $o.Kind = 'org'; $seg = @($seg | Select-Object -Skip 1) }
@@ -91,24 +70,20 @@ function ConvertFrom-RepoRef([string]$Ref, [string]$Hint = '', [string]$Want = '
     }
     if ($path -cnotmatch '^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$') { $o.Err = "$(T forge.invalid_characters_path): $path"; return $o }
     $o.Path = $path; $o.Server = "${scheme}://$hostName"; $o.Url = "$($o.Server)/$path"; $o.Name = Get-RepoRunnerName $path
-    # GitLab: ссылка на группу с подгруппами неотличима от ссылки на проект, поэтому для группы — однозначная /groups/…
     if ($o.Kind -eq 'org' -and $o.Plat -eq 'gitlab') { $o.Url = "$($o.Server)/groups/$path" }
     $script:ForgeKind = $o.Kind
     if (-not $o.Name) { $o.Err = T forge.could_not_derive_runner; return $o }
     $o.Ok = $true; return $o
 }
 
-# Сервер и путь из ссылки регистрации (https://host/owner[/repo])
 function Split-RegUrl([string]$Url) {
     $u = $Url.TrimEnd('/'); if ($u.EndsWith('.git')) { $u = $u.Substring(0, $u.Length - 4) }
     if ($u -match '^(https?://[^/]+)/?(.*)$') { return @{ Server = $Matches[1]; Path = $Matches[2] } }
     return @{ Server = $u; Path = '' }
 }
 
-# ── HTTP ──
 function Get-GhApiBase([string]$Server) { if ($Server -match '^https?://github\.com$') { 'https://api.github.com' } else { "$Server/api/v3" } }
 function Get-GhHost([string]$Server) { ($Server -replace '^https?://', '').Split('/')[0] }
-# Запрос к API: @{ Code; Body (объект или $null); Text }
 function Invoke-ForgeApi([string]$Method, [string]$Url, [string]$Scheme, [hashtable]$Form = $null) {
     $h = @{ Authorization = "$Scheme $env:RUNNER_API_TOKEN"; Accept = 'application/json'; 'User-Agent' = 'runner-setup' }
     $p = @{ Method = $Method; Uri = $Url; Headers = $h; UseBasicParsing = $true; TimeoutSec = 30 }
@@ -142,12 +117,9 @@ function Get-ForgeAuthKind([string]$Plat, [string]$Server) {
     if ($env:RUNNER_TOKEN) { return 'reg' }
     return ''
 }
-# Путь — организация/группа? (Kind 'org' последнего разбора или путь без «/»)
 function Test-ForgeOrg([string]$Path) { return ($script:ForgeKind -eq 'org' -or -not $Path.Contains('/')) }
 function Get-ForgeEndpoint([string]$Path) { if (Test-ForgeOrg $Path) { "orgs/$Path" } else { "repos/$Path" } }
 
-# Права на раннеры организации: GitHub — владелец (classic PAT admin:org; fine-grained — Self-hosted runners: Read and write;
-# gh auth refresh -s admin:org); Gitea — владелец/администратор (write:organization); GitLab — роль Owner в группе (create_runner)
 function Get-OrgNeedText([string]$Plat) {
     switch ($Plat) {
         'github' { T forge.organization_owner_needed_classic }
@@ -229,16 +201,15 @@ function Get-ForgeRegToken([string]$Plat, [string]$Server, [string]$Path, [strin
             switch ($Plat) {
                 'github' { $r = Invoke-ForgeApi POST "$(Get-GhApiBase $Server)/$ep/actions/runners/$Kind" Bearer }
                 'gitea' {
-                    $r = Invoke-ForgeApi POST "$Server/api/v1/$ep/actions/runners/registration-token" token   # Gitea 1.24+
+                    $r = Invoke-ForgeApi POST "$Server/api/v1/$ep/actions/runners/registration-token" token
                     if ($r.Code -lt 200 -or $r.Code -ge 300) { $r = Invoke-ForgeApi GET "$Server/api/v1/$ep/actions/runners/registration-token" token }
                 }
                 'gitlab' {
-                    # GitLab 16+: создать раннер проекта (или группы) и получить его токен glrt-…
                     $grp = Test-ForgeOrg $Path
                     $ent = $(if ($grp) { 'groups' } else { 'projects' })
                     $pr = Invoke-ForgeApi GET "$Server/api/v4/$ent/$([uri]::EscapeDataString($Path))" Bearer
                     if (-not $pr.Body -or -not $pr.Body.id) { throw "$(if ($grp) { T forge.gitlab_group_not_found } else { T forge.gitlab_project_not_found }): $(Get-ForgeHttpError $pr)" }
-                    $form = @{ description = $Name; tag_list = $env:RS_GITLAB_TAGS; run_untagged = 'true' }   # с тегами — и задания без тегов, как раньше
+                    $form = @{ description = $Name; tag_list = $env:RS_GITLAB_TAGS; run_untagged = 'true' }
                     if ($grp) { $form.runner_type = 'group_type'; $form.group_id = [string]$pr.Body.id } else { $form.runner_type = 'project_type'; $form.project_id = [string]$pr.Body.id }
                     $r = Invoke-ForgeApi POST "$Server/api/v4/user/runners" Bearer $form
                 }

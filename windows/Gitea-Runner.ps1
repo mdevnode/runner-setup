@@ -33,17 +33,17 @@ param(
     [string]$Dir = '',
     [string]$Folder = '',
     [string]$ServiceUser = '',
-    [ValidateSet('','Virtual','System','User')][string]$RunAs = '',   # от чьего имени раннер: служебная учётка (по умолчанию) | SYSTEM | -ServiceUser
+    [ValidateSet('','Virtual','System','User')][string]$RunAs = '',
     [string]$ServicePasswordFile = '',
     [switch]$Ephemeral,
     [switch]$DockerSocket,
-    [switch]$AcceptLicenses,   # принимать условия лицензий (Docker Desktop, базовые образы Windows-контейнеров) без вопроса
+    [switch]$AcceptLicenses,
     [switch]$Purge,
     [switch]$Local,
     [switch]$NoSpaceCheck
 )
 . "$PSScriptRoot\Common.ps1"
-. Initialize-RunnerScript 'gitea' $PSBoundParameters   # права, учётка, -Repo, каталог: $Dir, $id, $container, $ri
+. Initialize-RunnerScript 'gitea' $PSBoundParameters
 $exe = 'C:\act_runner\act_runner.exe'
 $task = "act_runner-$id"
 $etask = "act_runner-eph-$id"
@@ -54,9 +54,9 @@ switch ($Action) {
         if ($Mode -ne 'Docker') { Write-RunAs $RunAs $ServiceUser; Assert-ServiceAccount $ServiceUser $ServicePassword }
         if (-not $Url) { throw 'Нужен -Url или -Repo' }
         $tg = Get-RegTarget 'gitea' $ri $Url
-        $Token = Resolve-RegToken $Token 'gitea' $tg $Name   # токен self-hosted раннера Gitea многоразовый: одноразовая задача хранит его
+        $Token = Resolve-RegToken $Token 'gitea' $tg $Name
         $sec = @{ RUNNER_TOKEN = $Token; T_PLAT = 'gitea'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
-        $Labels = Get-RunnerLabels -Forge 'gitea' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode -User $Labels; Write-RunnerLabels $Labels   # обязательные метки + свои
+        $Labels = Get-RunnerLabels -Forge 'gitea' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode -User $Labels; Write-RunnerLabels $Labels
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Write-Step "Каталог раннера: $Dir (режим $Mode)"
         if ($Mode -eq 'Native') {
@@ -117,7 +117,7 @@ switch ($Action) {
     }
     'Remove' {
         if (-not (Test-Path -Path $Dir)) { throw "Каталог $Dir не найден" }
-        $eph = Remove-EphemeralRunner $Dir   # одноразовый: задача и её контейнер
+        $eph = Remove-EphemeralRunner $Dir
         if (-not $eph -and (Get-Marker $Dir 'MODE') -eq 'docker') { Remove-RunnerContainer $Dir }
         elseif (-not $eph) {
             Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue

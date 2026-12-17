@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Локальная папка пакетов: скачанные архивы с проверкой SHA-256 (подключается из common.sh).
-#   --save-packages  сохранять скачанное в папку (и дописывать index.tsv: пакет, версия, файл, sha256, размер, дата, ссылка)
-#   --offline        не ходить в сеть: брать только из папки (хеш — из index.tsv, если его нет в вызове); нет файла — остановка до установки
-#   --store ПАПКА    своя папка (общая для машины, флешка, сетевой диск); по умолчанию ~/.cache/runner-setup/packages пользователя,
-#                    запустившего sudo
-# Через папку идут архивы uv, Node.js и Go и системные пакеты apt и dnf/yum (store_pkgs): .deb/.rpm со всеми зависимостями, способ и id пакета — в индексе.
-# Патчи: после успешной установки нового патча Node.js/Go старые патчи той же линии в кэше инструментов удаляются (tc_prune).
 STORE_DIR=${RS_STORE:-}
 KEEP_PKGS=${KEEP_PKGS:-0}
 OFFLINE=${OFFLINE:-0}
@@ -14,18 +7,14 @@ store_root() {
   [[ -n $STORE_DIR ]] && { printf '%s' "$STORE_DIR"; return; }
   local h; h=$(user_home "${SUDO_USER:-root}"); printf '%s/.cache/runner-setup/packages' "${h:-/root}"
 }
-# store_sha КЛЮЧ ФАЙЛ → sha256 из index.tsv (последняя запись), пусто если нет
 store_sha() {
   local ix; ix=$(store_root)/index.tsv; [[ -f $ix ]] || return 0
   awk -F'\t' -v k="$1" -v f="$1/$2" '$1 == k && $3 == f { h = $4 } END { if (h != "") print h }' "$ix"
 }
-# store_version КЛЮЧ ПРЕФИКС → самая новая версия из index.tsv, начинающаяся с ПРЕФИКС (22 → 22.11.0), пусто если нет; без сети
 store_version() {
   local ix; ix=$(store_root)/index.tsv; [[ -f $ix ]] || return 0
   awk -F'\t' -v k="$1" -v p="$2" '$1 == k && ($2 == p || index($2, p ".") == 1) { print $2 }' "$ix" | sort -uV | tail -n 1
 }
-# fetch_pkg КЛЮЧ ВЕРСИЯ ССЫЛКА ФАЙЛ_НАЗНАЧЕНИЯ [SHA256]: из папки пакетов (хеш сверен) или из сети (хеш сверен), сохраняет по --save-packages.
-# Код 1 — файла нет и сеть недоступна/запрещена (сообщение уже выведено).
 fetch_pkg() {
   local key=$1 ver=$2 url=$3 dest=$4 sha=${5:-} f root got
   f=${url##*/}; f=${f%%\?*}; root=$(store_root)
@@ -48,8 +37,6 @@ fetch_pkg() {
   fi
 }
 
-# tc_prune ИНСТРУМЕНТ НОВАЯ_ВЕРСИЯ ЛИНИЯ: убрать из кэша инструментов старые патчи линии (22 → 22.*, 1.26 → 1.26.*), кроме новой.
-# Вызывать только после того, как новая версия поставлена (хеш сверен): старая остаётся, пока новая не на месте.
 tc_prune() {
   local t=$1 new=$2 line=$3 d v n=0
   for d in "$TOOLCACHE/$t"/*/; do
@@ -62,9 +49,6 @@ tc_prune() {
   done
   return 0
 }
-# store_pkgs ПАКЕТ…: apt и dnf/yum через папку. --save-packages: пакеты скачиваются со всеми зависимостями в <папка>/apt или /dnf, строки — в index.tsv
-# (ключ apt|dnf, версия, файл, sha256, байты, дата, «менеджер:пакет»); --offline: ставятся только из папки, хеши файлов сверяются с индексом.
-# Код 2 — менеджер не поддержан (вызывающий действует как раньше).
 store_pkgs() {
   local mgr sd root; root=$(store_root)
   if command -v apt-get >/dev/null; then mgr=apt; elif command -v dnf >/dev/null || command -v yum >/dev/null; then mgr=dnf; else return 2; fi
@@ -90,7 +74,6 @@ store_pkgs() {
     run "$d" install -y "$@"
   fi
 }
-# store_index_dir МЕНЕДЖЕР ПАПКА БЫЛО ПАКЕТЫ: дописать в index.tsv новые файлы папки (которых не было в списке БЫЛО)
 store_index_dir() {
   local mgr=$1 sd=$2 before=$3 pk=$4 f ver root; root=$(store_root)
   for f in "$sd"/*.deb "$sd"/*.rpm; do
@@ -101,7 +84,6 @@ store_index_dir() {
   done
   log "$(_t env.store_saved "$sd")"
 }
-# store_verify_dir МЕНЕДЖЕР: все файлы папки есть в index.tsv с тем же sha256 (чужие и повреждённые — отказ)
 store_verify_dir() {
   local mgr=$1 root f h; root=$(store_root)
   for f in "$root/$mgr"/*.deb "$root/$mgr"/*.rpm; do

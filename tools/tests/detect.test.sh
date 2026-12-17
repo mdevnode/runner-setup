@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# Проверка детектора стека репозитория (linux/detect.sh): bash tools/tests/detect.test.sh
-# Сеть не нужна: вместо сервера — локальные bare-репозитории, а git подменён обёрткой, которая эмулирует публичный и приватный репозиторий
-# (запрос без заголовка Authorization отклоняется), отсутствие сети, медленный сервер и сервер без частичного клона.
 set -u
 HERE=$(cd "$(dirname "$0")/../.." && pwd)
 export LC_ALL=C.UTF-8 MENU_LANG=ru
@@ -10,7 +7,7 @@ source "$HERE/linux/detect.sh"
 fail=0
 ok()  { echo "ok   $1"; }
 bad() { echo "FAIL $1"; fail=1; }
-check() { # описание значение ожидание
+check() {
   if [[ $2 == "$3" ]]; then ok "$1"; else bad "$1: получено «$2», ожидалось «$3»"; fi
 }
 
@@ -63,7 +60,6 @@ w=$T/w/pub; echo 'x' > "$w/Gemfile"; push pub new
 out3=$(detect_run https://git.mock/pub)
 check "новый коммит: кеш не подходит" "$(j "$out3" .cached)" false
 check "новый коммит: найден Ruby" "$(j "$out3" '.stacks[]|select(.key=="ruby")|.source')" Gemfile
-# версия правил входит в ключ кеша
 R=$T/rules; mkdir -p "$R/data"; cp -r "$HERE/data/catalog" "$R/data/"; echo '# изменено' >> "$R/data/catalog/detect.tsv"
 DETECT_ROOT_SAVE=$DETECT_ROOT; DETECT_ROOT=$R
 out4=$(detect_run https://git.mock/pub)
@@ -121,7 +117,7 @@ out=$(detect_run https://git.mock/sha256)
 check "sha256: стек найден (node 22)" "$(j "$out" '.stacks[]|select(.key=="node")|.versions|join(",")')" 22
 check "sha256: ошибки нет" "$(j "$out" '.error // ""')" ""
 check "sha256: временный репозиторий создан с --object-format=sha256" "$(grep -c '^init .*--object-format=sha256' "$MOCK_LOG")" 1
-tt=$(mktemp -d); DG_DIR=$tt DG_END=$((SECONDS + 60)) DG_BASE=https://git.mock/ _detect_scan https://git.mock/sha256 "$tt" public "$(printf 'a%.0s' {1..40})"; rc=$?   # формат угадан неверно (40 символов): повтор с sha256
+tt=$(mktemp -d); DG_DIR=$tt DG_END=$((SECONDS + 60)) DG_BASE=https://git.mock/ _detect_scan https://git.mock/sha256 "$tt" public "$(printf 'a%.0s' {1..40})"; rc=$?
 check "sha256: неверно выбранный формат — повтор, код 0" "$rc" 0
 check "sha256: после повтора стек найден" "${ST_VERS[node]% }" 22
 rm -rf "$tt"
@@ -215,7 +211,6 @@ out=$(detect_run https://git.mock/cov)
 check "характерные файлы инструментов находятся" "$(j "$out" '[.stacks[].key]|sort|join(" ")')" "android ansible ant aws azdevops azure bazel bicep clojure cloud codeql databases docker docs fastlane fortran gccs gcloud gh golangci gradle homebrew iactools java julia k8stools kind latex llvm lua miniconda mongodb ndk node npmtools nvm ocaml packer phpextras playwright podman pulumi pwsh pwshmodules r rabbitmq redis ruby sam sbt security selenium swift terraform utils vcpkg webdrivers webservers webtools"
 check "образы в compose: redis, rabbitmq, mongodb, базы (и сам docker)" "$(j "$out" '[.stacks[]|select(.source=="docker-compose.yml")|.key]|sort|join(" ")')" "databases docker mongodb rabbitmq redis"
 check "версия в имени образа не даёт «не распознано»" "$(j "$out" '.unknown|length')" 0
-# каждый пункт меню (любой ОС) есть среди правил detect.tsv или в списке detect-none.tsv, и нигде не дважды
 menu=$(awk -F'\t' '!/^#/ && NF {print tolower($2)}' "$HERE/data/catalog/stacks.tsv" | sort -u)
 rules=$(awk -F'\t' '!/^#/ && NF {print tolower($2)}' "$HERE/data/catalog/detect.tsv" | sort -u)
 none=$(awk -F'\t' '!/^#/ && NF {print tolower($1)}' "$HERE/data/catalog/detect-none.tsv" | sort -u)

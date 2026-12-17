@@ -1,51 +1,37 @@
 #!/usr/bin/env bash
-# Общие функции для скриптов раннеров. Подключается через `source`.
 set -euo pipefail
 export LC_ALL=C.UTF-8
 
 export DEBIAN_FRONTEND=noninteractive
-# needrestart (Ubuntu 22.04+) после apt: только список служб, без окна-вопроса и без перезапуска служб посреди установки
 export NEEDRESTART_MODE=l NEEDRESTART_SUSPEND=1 UCF_FORCE_CONFFOLD=1
 
-# ── вывод установки ──
-# Язык сообщений: MENU_LANG (задаёт меню), по умолчанию русский. Тексты — data/lang/*.lang, функция _t — linux/lang.sh
 source "$(dirname "${BASH_SOURCE[0]}")/lang.sh"
 if [[ -t 1 ]]; then C_B=$'\033[1;34m' C_Y=$'\033[1;33m' C_R=$'\033[1;31m' C_G=$'\033[1;32m' C_D=$'\033[2m' C_H=$'\033[1m' C_0=$'\033[0m'
 else C_B='' C_Y='' C_R='' C_G='' C_D='' C_H='' C_0=''; fi
-_IND=''   # отступ сообщений внутри шага установки
-# ── общее для скриптов и меню: символы интерфейса, обрезка строк, имена токенов ──
-# Только ASCII: в части консолей (cp866, старые шрифты) символы вроде «…», «§», «✓» и кадров braille выводятся как «?».
-# Новые значки добавлять сюда, а не в строки; tools/tests/ascii-ui.test.sh проверяет, что других нет.
-SYM_ELL='...'               # многоточие: обрезанный текст, «идёт…»
-SYM_LIC='!'                 # пометка лицензионного соглашения
-SPIN=('|' '/' '-' '\')      # кадры значка ожидания (tui_busy, экран хода установки)
-# str_fit ТЕКСТ ШИРИНА → FIT: текст, обрезанный (с SYM_ELL) или дополненный пробелами до ширины (в символах, без подпроцесса)
+_IND=''
+SYM_ELL='...'
+SYM_LIC='!'
+SPIN=('|' '/' '-' '\')
 str_fit() {
   local s=$1 w=$2
   (( w < 1 )) && { FIT=""; return 0; }
   if (( ${#s} > w )); then if (( w > ${#SYM_ELL} )); then s="${s:0:w-${#SYM_ELL}}$SYM_ELL"; else s=${s:0:w}; fi; fi
   printf -v FIT '%s%*s' "$s" $(( w - ${#s} )) ''
 }
-_pad() { str_fit "$1" "$2"; printf '%s' "$FIT"; }   # то же, выводом: "$(_pad ТЕКСТ ШИРИНА)"
-# Имена токенов — единые во всех текстах (решение владельца, PR #27): RUNNER_API_TOKEN и RUNNER_TOKEN
+_pad() { str_fit "$1" "$2"; printf '%s' "$FIT"; }
 tok_pat()    { _t common.personal_access_token_pat; }
 tok_runner() { _t common.self_hosted_runner_token; }
-tok_field()  { if [[ $1 == auto ]]; then printf '%s: %s' "$(_t common.automatic)" "$(tok_pat)"; else printf '%s: %s' "$(_t common.manual)" "$(tok_runner)"; fi; }   # подпись поля формы
-# лицензионные соглашения сторонних компаний (каталог и вопрос на шаге)
-source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"   # каталог пакетов: data/catalog/*.tsv (размеры, версии стеков, лицензии)
-source "$(dirname "${BASH_SOURCE[0]}")/store.sh"     # локальная папка пакетов, офлайн-режим (--keep-packages, --offline, --store)
+tok_field()  { if [[ $1 == auto ]]; then printf '%s: %s' "$(_t common.automatic)" "$(tok_pat)"; else printf '%s: %s' "$(_t common.manual)" "$(tok_runner)"; fi; }
+source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"
+source "$(dirname "${BASH_SOURCE[0]}")/store.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/licenses.sh"
 
-# События для экрана хода установки в меню (TUI): если задан RS_EVENTS, в этот файл пишутся строки «тип<TAB>поля».
-# plan N ЛОГ · logfile ЛОГ · step n Заголовок · done n состояние секунды · cmd команда · res код секунды · msg/warn/err текст
-# ask ID (ждём ответ о лицензии в RS_ASK/ID.ans) · lic ID y|n текст
 _ev() { [[ -n ${RS_EVENTS:-} ]] || return 0; local IFS=$'\t' a=("$@"); a=("${a[@]//[$'\t\n']/ }"); printf '%s\n' "${a[*]}" >> "$RS_EVENTS" 2>/dev/null || true; }
 
 log()  { printf '%s%s[+]%s %s\n' "$_IND" "$C_B" "$C_0" "$*"; _ev msg "$*"; }
 warn() { printf '%s%s[!]%s %s\n' "$_IND" "$C_Y" "$C_0" "$*" >&2; _ev warn "$*"; [[ -n ${SEC_CUR:-} ]] && SEC_WARN=1; return 0; }
 die()  { printf '%s%s[x]%s %s\n' "$_IND" "$C_R" "$C_0" "$*" >&2; _ev err "$*"; exit 1; }
 
-# Полный вывод команд пишется в лог; на экран — только команда и одна строка результата.
 RS_LOG_DIR=${RS_LOG_DIR:-/var/log/runner-setup}
 RS_LOG=${RS_LOG:-}
 _EV_LOG=0
@@ -59,9 +45,7 @@ _log_init() {
   (( _EV_LOG )) || { _EV_LOG=1; _ev logfile "$RS_LOG"; }
   return 0
 }
-# Время в читаемом виде: 7 с, 2 мин 05 с
 _dur() { local s=$1; if (( s < 60 )); then printf '%s %s' "$s" "$(_t common.s)"; else printf '%d %s %02d %s' $((s/60)) "$(_t common.m)" $((s%60)) "$(_t common.s)"; fi; }
-# Скрыть секреты в показываемой команде: значения после --token/--password/... и user:pass@ в URL
 mask_cmd() {
   local out=() hide=0 a
   for a in "$@"; do
@@ -76,12 +60,10 @@ mask_cmd() {
   printf '%s' "${out[*]}"
 }
 
-# Шаги установки: section ФЛАГ "Заголовок" — печатает «[n/N] Заголовок», если флаг включён.
-# ФЛАГ — имя переменной (NODE=1) или ключ ON[...] (on jdks). N считается по вызовам section в скрипте.
 SEC_N=0 SEC_TOTAL=0 SEC_CUR='' SEC_T0=0 SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0 SEC_SKIP=0
 SUM_ROWS=()
 flag_on() { local v=${1^^}; [[ ${!v:-0} == 1 ]] && return 0; [[ ${ON[${1,,}]:-0} == 1 ]] 2>/dev/null; }
-plan_init() { # $1 — путь к скрипту с вызовами section
+plan_init() {
   local f
   _log_init
   SEC_TOTAL=0
@@ -91,9 +73,8 @@ plan_init() { # $1 — путь к скрипту с вызовами section
 }
 _sec_close() {
   [[ -n $SEC_CUR ]] || return 0
-  snap_record   # что поставил шаг — в журнал с его группой
+  snap_record
   local st
-  # ошибка, после которой сработал запасной вариант (pkg_install a || pkg_install b), — предупреждение
   if   (( SEC_SKIP ));     then st=skipped
   elif (( SEC_FAIL && ! SEC_OK )); then st=fail
   elif (( SEC_FAIL || SEC_WARN )); then st=warn
@@ -104,25 +85,23 @@ _sec_close() {
   _ev "done" "$SEC_N" "$st" $(( $(date +%s) - SEC_T0 ))
   SEC_CUR=''; SEC_LOG=''; _IND=''
 }
-section() { # section ФЛАГ "Заголовок"
+section() {
   flag_on "$1" || return 1
   _sec_close
   SEC_N=$((SEC_N+1)); SEC_CUR=${2:-$1}; SEC_FLAG=$1; SEC_LOG=''; SEC_T0=$(date +%s); SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0 SEC_SKIP=0
-  manifest_add group "$1" "$SEC_CUR"   # подпись группы для «Удаления окружения раннера»
+  manifest_add group "$1" "$SEC_CUR"
   printf '\n%s[%d/%d]%s %s%s%s\n' "$C_B" "$SEC_N" "$SEC_TOTAL" "$C_0" "$C_H" "$SEC_CUR" "$C_0"
   _ev step "$SEC_N" "$SEC_CUR"
   _IND='  '
-  # условия сторонних компаний, без которых шаг не выполняется (каталог — linux/licenses.sh)
   local id; lic_for_flag "$1"
   for id in "${LIC_SEC[@]}"; do
     lic_ask "$id" && continue
     printf '  %s[-]%s %s\n' "$C_Y" "$C_0" "$(_t common.skipped_license_terms_not)"
     SEC_SKIP=1; return 1
   done
-  act_note "$1"   # шаг, после которого нужно ваше действие (каталог ACT_DB — linux/licenses.sh)
+  act_note "$1"
   return 0
 }
-# present КОМАНДА|/ПУТЬ ... — уже установлено (хотя бы одно найдено): печатает это и возвращает 0
 present() {
   local x
   for x in "$@"; do
@@ -132,7 +111,6 @@ present() {
   done
   return 1
 }
-# Отдельный лог шага: рядом с общим логом, в каталоге install-ДАТА/NN-флаг.log (тот же вывод, только этого шага)
 _step_log() {
   [[ -n ${SEC_CUR:-} ]] || return 0
   if [[ -z ${SEC_LOG:-} ]]; then
@@ -142,11 +120,6 @@ _step_log() {
   fi
   printf '%s' "$SEC_LOG"
 }
-# run КОМАНДА [АРГ...] — показать команду, выполнить с выводом в лог, напечатать результат и время.
-# Код возврата — код команды. Для конвейеров: run_sh 'curl ... | sh'.
-# Команда — отдельный процесс в своей группе (setsid) без доступа к терминалу: stdin — файл RUN_INPUT (по умолчанию
-# /dev/null), Ctrl+C снимает всю группу. RUN_TIMEOUT / RUN_STALL (секунды; 0 — без ограничения): по истечении
-# или без вывода столько секунд группа снимается, код 124. Каждые RUN_BEAT секунд (60) — «идёт N · последняя строка».
 _RUN_PID=''
 _run_kill() {
   [[ -n $_RUN_PID ]] || return 0
@@ -195,13 +168,12 @@ run() {
   done
   wait "$_RUN_PID" 2>/dev/null; rc=$?
   _RUN_PID=''
-  trap - INT TERM; eval "$old_int"; eval "$old_term"   # вернуть ловушки вызывающего скрипта (меню)
+  trap - INT TERM; eval "$old_int"; eval "$old_term"
   if [[ -n $reason ]]; then
     rc=124
     printf '[runner-setup] %s: %s; %s\n' "$(_t common.stopped)" "$reason" \
       "$(_t common.program_probably_waiting_input)" >> "$out"
   fi
-  # в лог — без кадров полос прогресса (\r)
   sed -e 's/\r$//' -e 's/.*\r//' "$out" | tee -a ${sl:+"$sl"} >> "$RS_LOG"
   [[ $e == *e* ]] && set -e
   _ev res "$rc" $(( $(date +%s) - t0 ))
@@ -218,10 +190,7 @@ run() {
   rm -f "$out"
   return $rc
 }
-# Конвейер одной строкой; на экране — сама строка (с замаскированными секретами), а не «bash -c ...»
 run_sh() { RUN_SHOW=$(sed -E 's#(://[^:/ ]+):[^@ ]*@#\1:***@#g; s#((token|password|secret)[=: ]+)[^ ]+#\1***#Ig' <<<"$1") run bash -o pipefail -c "$1"; }
-# Дополнить строку пробелами до ширины в символах (printf %-Ns считает байты, а не буквы)
-# Итоговая таблица по шагам
 summary() {
   _sec_close
   (( ${#SUM_ROWS[@]} )) || return 0
@@ -250,7 +219,6 @@ summary() {
 
 require_root() { [[ $EUID -eq 0 ]] || die "Запустите от root (sudo $0 ...)"; }
 
-# Архитектура в терминах разных проектов
 detect_arch() {
   case "$(uname -m)" in
     x86_64|amd64)  ARCH_GH=x64;   ARCH_GO=amd64 ;;
@@ -260,23 +228,22 @@ detect_arch() {
   esac
 }
 
-source "$(dirname "${BASH_SOURCE[0]}")/labels.sh"   # метки и теги раннера (правила — data/labels.tsv)
+source "$(dirname "${BASH_SOURCE[0]}")/labels.sh"
 
 APT_UPDATED=0
 pkg_install() {
   pkg_watch "$@"
-  if (( ${OFFLINE:-0} || ${KEEP_PKGS:-0} )); then   # папка пакетов (linux/store.sh): apt и dnf/yum
+  if (( ${OFFLINE:-0} || ${KEEP_PKGS:-0} )); then
     store_pkgs "$@"; local rc=$?
     if (( rc != 2 )); then return $rc; fi
-    (( ${OFFLINE:-0} )) && die "$(_t env.offline_system_pkgs "$*")"   # менеджер без поддержки папки (zypper, pacman, apk): без сети не ставим
+    (( ${OFFLINE:-0} )) && die "$(_t env.offline_system_pkgs "$*")"
   fi
   if   command -v apt-get >/dev/null; then
-    if [[ $APT_UPDATED -eq 0 ]]; then run apt-get update -y && APT_UPDATED=1; fi   # индекс обновляем один раз за запуск
+    if [[ $APT_UPDATED -eq 0 ]]; then run apt-get update -y && APT_UPDATED=1; fi
     run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold "$@"
   elif command -v dnf     >/dev/null; then run dnf install -y "$@"
   elif command -v yum     >/dev/null; then run yum install -y "$@"
   elif command -v zypper  >/dev/null; then
-    # согласие с лицензиями пакетов — только если пользователь его дал (linux/licenses.sh)
     if lic_ask zypper; then run zypper --non-interactive install --auto-agree-with-licenses "$@"; else run zypper --non-interactive install "$@"; fi
   elif command -v pacman  >/dev/null; then run pacman -Sy --needed --noconfirm "$@"
   elif command -v apk     >/dev/null; then run apk add --no-cache "$@"
@@ -289,10 +256,8 @@ ensure_cmds() {
   [[ ${#missing[@]} -eq 0 ]] || { log "Устанавливаю: ${missing[*]}"; pkg_install "${missing[@]}"; }
 }
 
-# ── WSL ──
 is_wsl() { [[ -n ${WSL_DISTRO_NAME:-} ]] || grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null; }
 has_systemd() { [[ -d /run/systemd/system ]]; }
-# Включить systemd в WSL через /etc/wsl.conf (вступает в силу после `wsl --shutdown`)
 enable_wsl_systemd() {
   local f=${WSL_CONF:-/etc/wsl.conf}
   grep -qE '^\s*systemd\s*=\s*true' "$f" 2>/dev/null && return 0
@@ -300,7 +265,6 @@ enable_wsl_systemd() {
   else printf '\n[boot]\nsystemd=true\n' >> "$f"; fi
   log "В $f включён systemd"
 }
-# Проверка окружения перед установкой. $1 — режим (native|docker). Код 4 — нужен перезапуск WSL.
 check_platform() {
   is_wsl || return 0
   log "Обнаружен WSL (${WSL_DISTRO_NAME:-?})"
@@ -314,7 +278,6 @@ check_platform() {
   return 0
 }
 
-# Создать системного пользователя для раннера, если его нет
 ensure_user() {
   local u=$1 home=$2
   id "$u" >/dev/null 2>&1 && return 0
@@ -322,9 +285,6 @@ ensure_user() {
   useradd --system --create-home --home-dir "$home" --shell /bin/bash "$u"
 }
 
-# Добавить пользователя в группу docker, если Docker установлен. $2 — зачем нужен доступ (для предупреждения).
-# Доступ к docker-сокету по сути равен root на хосте, поэтому по умолчанию пользователь раннера в группу не добавляется:
-# только когда без Docker раннер не работает (act_runner с метками docker://, executor docker) или по --docker-group.
 grant_docker() {
   local u=$1 why=${2:-}
   [[ $u == root ]] && return 0
@@ -334,8 +294,7 @@ grant_docker() {
   warn "$(_t common.user_added_docker_group "$u" "${why:+ ($why)}")"
 }
 
-# Права учётной записи раннера: root, sudo/wheel и docker дают заданиям полный доступ к хосту — предупредить.
-check_user_rights() { # $1 пользователь
+check_user_rights() {
   local u=$1 g bad=()
   if [[ $u == root || $(id -u "$u" 2>/dev/null) == 0 ]]; then
     warn "$(_t common.runner_runs_as_root)"
@@ -351,17 +310,14 @@ check_user_rights() { # $1 пользователь
   fi
 }
 
-# ---------- пользователь, каталог, Docker ----------
 
 sanitize() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.\n-' '-' | sed 's/-*$//'; }
 
 user_home() { getent passwd "$1" | cut -d: -f6 || true; }
 
-# Имя раннера (--folder): только строчная латиница, цифры и тире.
 NAME_CHARS='a-z0-9-'
 NAME_RE="^[$NAME_CHARS]+\$"
 valid_name() { [[ $1 =~ $NAME_RE ]]; }
-# Привести к нижнему регистру и стереть недопустимые символы
 clean_name() { local s=${1,,} out="" c i; for ((i=0; i<${#s}; i++)); do c=${s:i:1}; [[ $c =~ ^[$NAME_CHARS]$ ]] && out+=$c; done; printf '%s' "$out"; }
 validate_name() {
   valid_name "$1" && return 0
@@ -369,19 +325,13 @@ validate_name() {
   return 1
 }
 
-# Определяет RUNNER_ID, BASE_DIR и RUNNER_DIR. Входные: RUNNER_USER, OPT_DIR, OPT_FOLDER, MODE, CMD, платформа ($1: github|gitlab|gitea).
-#   --folder NAME    — ~/git-runner/NAME/<платформа>
-#   --dir PATH       — явный каталог (~ = домашняя папка пользователя)
-#   по умолчанию     — ~/runner
-# Нативный раннер лежит в BASE_DIR, файлы Docker-режима (build, data, config, .env) — в BASE_DIR/docker.
 resolve_runner_dir() {
   local platform=$1 home; home=$(user_home "$RUNNER_USER")
   [[ -n $home ]] || home=/home/$RUNNER_USER
   if [[ -n ${OPT_DIR:-} ]]; then
     BASE_DIR=${OPT_DIR/#\~/$home}; RUNNER_ID=$(sanitize "$BASE_DIR")
   elif [[ ${FOLDER_GIVEN:-0} -eq 1 ]]; then
-    OPT_FOLDER=${OPT_FOLDER,,}   # заглавные латинские приводим к строчным
-    # Повторная проверка перед использованием: пустое или недопустимое имя — стоп (в т.ч. для install и remove)
+    OPT_FOLDER=${OPT_FOLDER,,}
     validate_name "$OPT_FOLDER" || exit 2
     RUNNER_ID=$OPT_FOLDER; BASE_DIR=$home/git-runner/$OPT_FOLDER/$platform
   else
@@ -396,10 +346,8 @@ resolve_runner_dir() {
   fi
 }
 
-# Создать каталог от имени пользователя (чтобы родительские каталоги тоже принадлежали ему)
 prepare_dir() { sudo -u "$RUNNER_USER" -H mkdir -p "$RUNNER_DIR"; }
 
-# Docker установлен и демон отвечает
 docker_ready() { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; }
 
 ensure_docker() {
@@ -415,7 +363,6 @@ ensure_docker() {
   fi
 }
 
-# Маркер установки: режим, имя контейнера и площадка (нужны для remove и списка раннеров); запись в реестре раннеров
 write_marker() {
   local plat; plat=$(basename "$0" -runner.sh)
   printf 'MODE=%s\nCONTAINER=%s\nEPHEMERAL=%s\nPLATFORM=%s\nUSER=%s\n' "$1" "${2:-}" "${3:-}" "$plat" "$RUNNER_USER" > "$RUNNER_DIR/.runner-setup"
@@ -424,18 +371,12 @@ write_marker() {
 }
 marker_get()   { sed -n "s/^$1=//p" "$RUNNER_DIR/.runner-setup" 2>/dev/null | head -n1; }
 
-# Безопасно записать env-файл (0600) для docker
 write_envfile() { local f=$1; shift; ( umask 077; : > "$f"; for kv in "$@"; do printf '%s\n' "$kv" >> "$f"; done ); chown "$RUNNER_USER": "$f"; }
 
-# Проверка SHA-256 скачанного файла: sha256_check ФАЙЛ ОЖИДАЕМЫЙ_ХЭШ (при несовпадении или пустом хэше — ошибка)
 sha256_check() {
   local got; got=$(sha256sum "$1" | cut -d' ' -f1)
   [[ -n ${2:-} && ${got,,} == "${2,,}" ]] || die "Контрольная сумма не совпала: $1 (ожидалось '${2:-пусто}', получено $got)"
 }
-# Кэш инструментов из prepare-env.sh (AGENT_TOOLSDIRECTORY в /etc/environment) — в .env раннера GitHub,
-# чтобы setup-python/node/java/go находили заранее установленные версии. toolcache_env ПУТЬ_К_.env
-# Если инструменты поставлены только для пользователя раннера (prepare-env.sh --scope user), берутся его переменные
-# (~/.config/runner-setup/environment) и ~/.local/bin добавляется в начало .path раннера.
 toolcache_env() {
   local t k h uenv; h=$(user_home "${RUNNER_USER:-}"); uenv=${h:+$h/.config/runner-setup/environment}
   t=$(sed -n 's/^AGENT_TOOLSDIRECTORY=//p' ${uenv:+"$uenv"} /etc/environment 2>/dev/null | head -n1)
@@ -449,10 +390,8 @@ toolcache_env() {
   for k in AGENT_TOOLSDIRECTORY RUNNER_TOOL_CACHE; do grep -q "^$k=" "$1" 2>/dev/null || echo "$k=$t" >> "$1"; done
   log "$(_t common.tool_cache_jobs): $t"
 }
-# Хэш файла ИМЯ из списка «хэш  имя» (SHA256SUMS и т.п.) по URL: sums_lookup URL ИМЯ
 sums_lookup() { curl -fsSL "$1" | awk -v n="$2" '$2==n || $2=="*" n {print $1; exit}'; }
 
-# Раннер с таким же именем и площадкой уже установлен (нативно или в Docker)? Код выхода 3 — для меню.
 check_exists() {
   if [[ -f $BASE_DIR/.runner-setup || -f $BASE_DIR/docker/.runner-setup ]]; then
     warn "Раннер с таким именем и площадкой уже существует: $BASE_DIR"
@@ -461,11 +400,8 @@ check_exists() {
   fi
 }
 
-# ---------- ссылка на репозиторий и токен self-hosted раннера ----------
 source "$(dirname "${BASH_SOURCE[0]}")/forge.sh"
 
-# Применить --repo: из ссылки или owner/repo вывести URL регистрации, имя и папку (если не заданы явно).
-# Вход: REPO, PLAT_HINT (если по ссылке не понять), $1 — площадка скрипта. Выход: URL, NAME, OPT_FOLDER/FOLDER_GIVEN, RP_*.
 apply_repo() {
   [[ -n ${REPO:-} ]] || return 0
   repo_parse "$REPO" "${PLAT_HINT:-$1}" || die "--repo: $RP_ERR"
@@ -474,14 +410,12 @@ apply_repo() {
   [[ ${NAME_GIVEN:-0} -eq 1 ]] || NAME=$RP_NAME
   if [[ -z ${OPT_DIR:-} && ${FOLDER_GIVEN:-0} -eq 0 ]]; then OPT_FOLDER=$RP_NAME; FOLDER_GIVEN=1; fi
 }
-# Сервер и путь репозитория/организации для API: из --repo или из --url
-reg_target() { # $1 площадка
+reg_target() {
   if [[ -n ${REPO:-} ]]; then T_SERVER=$RP_SERVER; T_PATH=$RP_PATH
   elif [[ $1 == github ]]; then url_split "$URL"; T_SERVER=$US_SERVER; T_PATH=$US_PATH
   else T_SERVER=${URL%/}; T_PATH=''; fi
 }
-# Токен self-hosted раннера: заданный (--token / RUNNER_TOKEN) или полученный через API (RUNNER_API_TOKEN, вход gh). Выход: TOKEN.
-ensure_token() { # $1 площадка
+ensure_token() {
   [[ -n $TOKEN ]] && return 0
   reg_target "$1"
   [[ -n $T_PATH ]] || die "$(_t common.need_token_or_runner)"
@@ -493,17 +427,12 @@ ensure_token() { # $1 площадка
   TOKEN=$(forge_reg_token "$1" "$T_SERVER" "$T_PATH" "$NAME") || die "$(_t common.no_self_hosted_runner)"
 }
 
-# ---------- одноразовые (ephemeral) раннеры ----------
-# systemd-служба «свежая регистрация → одно задание → выход → перезапуск». Секреты (личный токен (PAT) или токен self-hosted раннера) лежат
-# в /etc/runner-setup/СЛУЖБА.env (0600, root); перед каждым запуском ExecStartPre=+ (от root) получает свежий токен
-# регистрации и кладёт его туда, где его прочитает запуск (файл 0600 у пользователя раннера или env-файл docker).
 EPH_LIB=/usr/local/lib/runner-setup EPH_ETC=/etc/runner-setup
 eph_require() {
   has_systemd && return 0
   if is_wsl; then check_platform native; fi
   die "$(_t common.ephemeral_runner_needs_systemd)"
 }
-# eph_install СЛУЖБА ПОЛЬЗОВАТЕЛЬ|"" КАТАЛОГ ТЕЛО_PRE ТЕЛО_RUN [КЛЮЧ=ЗНАЧЕНИЕ ...] — ПОЛЬЗОВАТЕЛЬ "" значит root
 eph_install() {
   local unit=$1 user=$2 wd=$3 pre=$4 body=$5 kv run; shift 5
   install -d -m 0755 "$EPH_LIB"; install -m 0644 "$(dirname "${BASH_SOURCE[0]}")/forge.sh" "$(dirname "${BASH_SOURCE[0]}")/lang.sh" "$EPH_LIB/"
@@ -537,20 +466,13 @@ UNITEOF
   systemctl daemon-reload
   run systemctl enable --now "$unit"
 }
-eph_remove() { # СЛУЖБА
+eph_remove() {
   systemctl disable --now "$1" 2>/dev/null || true
   rm -f "/etc/systemd/system/$1.service" "$EPH_ETC/$1.pre" "$EPH_ETC/$1.run" "$EPH_ETC/$1.env"
   systemctl daemon-reload 2>/dev/null || true
 }
-# Секреты одноразовой службы (для снятия регистрации при удалении): в окружение текущего процесса
 eph_load_env() { [[ -f $EPH_ETC/$1.env ]] && { set -a; source "$EPH_ETC/$1.env"; set +a; }; return 0; }
 
-# ---------- общий каркас скриптов раннеров (github / gitea / gitlab-runner.sh) ----------
-# runner_init ПЛОЩАДКА ПОЛЬЗОВАТЕЛЬ_ПО_УМОЛЧАНИЮ "$@" — разбор общих флагов, --repo и каталог раннера.
-# Общие флаги: --url --token --repo --name --user --dir --folder --password-file --mode --docker-socket --purge --local
-# --no-space-check. Свои флаги площадки скрипт разбирает функцией runner_opt (определить до вызова): она получает
-# оставшиеся аргументы и пишет в OPT_N, сколько из них взяла (0 — флаг не её). Выход: CMD, URL, TOKEN, NAME, LABELS,
-# RUNNER_USER, MODE, SOCK, REPO, RUNNER_ID, BASE_DIR, RUNNER_DIR, CONTAINER (<площадка>-runner-<имя>).
 runner_init() {
   local forge=$1; RUNNER_USER=$2; shift 2
   CMD=${1:-}; shift || true
@@ -575,11 +497,8 @@ runner_init() {
   CONTAINER="$forge-runner-$(sanitize "$NAME")"
 }
 
-# Общее начало install: раннер ещё не установлен, платформа подходит, места хватает
 install_checks() { check_exists; check_platform "$MODE"; runner_space_check "$1"; }
 
-# sock_args [--group-add] [ПРЕДУПРЕЖДЕНИЕ] — SOCK_ARGS для docker run: проброс docker.sock, если задан --docker-socket.
-# --group-add: добавить в контейнер группу сокета. Без проброса печатается ПРЕДУПРЕЖДЕНИЕ (если задано).
 sock_args() {
   local grp=0; [[ ${1:-} == --group-add ]] && { grp=1; shift; }
   SOCK_ARGS=()
@@ -590,25 +509,18 @@ sock_args() {
   return 0
 }
 
-# Строка ExecStartPre одноразовой службы: свежий токен self-hosted раннера -> .reg-token (0600, владелец — пользователь
-# раннера); перед этим удалить файлы прошлой регистрации. eph_token_pre ПЛОЩАДКА [ФАЙЛ ...]
 eph_token_pre() {
   local forge=$1; shift
   printf '%s\n' "cd $(printf '%q' "$RUNNER_DIR")" "rm -rf $(printf '%q ' "$@")" \
     "t=\$(forge_reg_token $forge \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")" \
     "( umask 077; printf '%s' \"\$t\" > .reg-token ); chown $(printf '%q' "$RUNNER_USER"): .reg-token"
 }
-# Нативный одноразовый раннер: служба $EPH_UNIT регистрирует его перед каждым заданием и запускает ТЕЛО.
-# eph_native ПЛОЩАДКА ТЕЛО ФАЙЛ_РЕГИСТРАЦИИ... (секреты службы — массив EPH_KV)
 eph_native() {
   local forge=$1 body=$2; shift 2
   log "$(_t common.ephemeral_runner_service_registers "$EPH_UNIT")"
   eph_install "$EPH_UNIT" "$RUNNER_USER" "$RUNNER_DIR" "$(eph_token_pre "$forge" "$@")" "$body" "${EPH_KV[@]}"
   write_marker native "" "$EPH_UNIT"; log "Готово: journalctl -u $EPH_UNIT -f"
 }
-# Одноразовый раннер в Docker: каждое задание — новый контейнер (docker run --rm) с новой регистрацией и без тома
-# данных (кэша между заданиями нет). eph_docker ПЛОЩАДКА ОБРАЗ КЛЮЧ_ТОКЕНА [КЛЮЧ=ЗНАЧЕНИЕ ...] — env контейнера;
-# свежий токен служба пишет в env-файл под КЛЮЧ_ТОКЕНА перед каждым запуском. Использует CONTAINER, SOCK_ARGS, EPH_KV.
 eph_docker() {
   local forge=$1 img=$2 tkey=$3 envf=$RUNNER_DIR/.env pre; shift 3
   log "$(_t common.ephemeral_runner_service_starts "$EPH_UNIT")"
@@ -619,8 +531,6 @@ t=\$(forge_reg_token $forge \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
     "exec docker run --rm --name $(printf '%q ' "$CONTAINER" --env-file "$envf" "${SOCK_ARGS[@]}" "$img")" "${EPH_KV[@]}"
   write_marker docker "$CONTAINER" "$EPH_UNIT"; log "Готово: journalctl -u $EPH_UNIT -f"
 }
-# Постоянный контейнер раннера: env-файл (0600) + том data + перезапуск unless-stopped.
-# docker_runner ОБРАЗ [КЛЮЧ=ЗНАЧЕНИЕ ...] — env контейнера (с токеном). Использует CONTAINER, SOCK_ARGS.
 docker_runner() {
   local img=$1; shift
   sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/data"
@@ -628,8 +538,6 @@ docker_runner() {
   run docker run -d --name "$CONTAINER" --restart unless-stopped --env-file "$RUNNER_DIR/.env" -v "$RUNNER_DIR/data:/data" "${SOCK_ARGS[@]}" "$img"
   write_marker docker "$CONTAINER"; log "Готово: docker logs -f $CONTAINER"
 }
-# remove: остановить контейнер из маркера; перед этим (если задано) выполнить в нём КОМАНДУ — например, снять регистрацию.
-# Docker недоступен — только предупреждение. docker_remove [ОПЦИЯ_DOCKER_EXEC ...] [-- КОМАНДА ...]
 docker_remove() {
   local c opts=(); c=$(marker_get CONTAINER)
   while [[ $# -gt 0 && $1 != -- ]]; do opts+=("$1"); shift; done; [[ ${1:-} == -- ]] && shift
@@ -638,7 +546,6 @@ docker_remove() {
     docker rm -f "$c" || true
   else warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе"; fi
 }
-# remove одноразового раннера: служба и её контейнер; возвращает 1, если раннер не одноразовый (EU — имя службы)
 eph_teardown() {
   EU=$(marker_get EPHEMERAL); [[ -n $EU ]] || return 1
   eph_load_env "$EU"; eph_remove "$EU"
@@ -646,9 +553,6 @@ eph_teardown() {
   return 0
 }
 
-# ---------- пароль пользователя и проверка входа ----------
-# Пароль никогда не передаётся аргументом командной строки: только через переменную окружения
-# RUNNER_USER_PASSWORD или файл --password-file (права 0600/0400, владелец root).
 USER_PASSWORD=""
 read_user_password() {
   if [[ -n ${OPT_PASSWORD_FILE:-} ]]; then
@@ -663,9 +567,7 @@ read_user_password() {
   unset RUNNER_USER_PASSWORD
 }
 
-# Проверка пароля через PAM: `su` под непривилегированным пользователем (root вводить пароль не просят)
-# в псевдотерминале. Код возврата 0 — пароль верный и вход выполнен.
-check_password() { # $1 пользователь; пароль в USER_PASSWORD
+check_password() {
   command -v python3 >/dev/null || { warn "python3 не найден — проверка пароля невозможна"; return 2; }
   PW=$USER_PASSWORD python3 - "$1" <<'PYEOF'
 import os, pty, sys, time, select
@@ -688,8 +590,7 @@ sys.exit(0 if os.WIFEXITED(status) and os.WEXITSTATUS(status) == 0 else 1)
 PYEOF
 }
 
-# Создать пользователя при необходимости, задать пароль (если указан) и проверить вход.
-setup_runner_user() { # $1 пользователь
+setup_runner_user() {
   local u=$1 existed=1
   id "$u" >/dev/null 2>&1 || existed=0
   ensure_user "$u" "/home/$u"
@@ -700,9 +601,7 @@ setup_runner_user() { # $1 пользователь
       log "Пароль пользователя $u задан"
     fi
   fi
-  # 1) вход без пароля от root: sudo -u
   sudo -u "$u" -H true || die "Не удалось выполнить команду от имени $u (sudo -u). Проверьте оболочку пользователя (не nologin)."
-  # 2) вход по паролю (PAM), если пароль указан
   if [[ -n $USER_PASSWORD ]]; then
     if check_password "$u"; then log "Вход пользователя $u по паролю проверен"
     else die "Неверный пароль пользователя $u (или вход по паролю запрещён: оболочка nologin, заблокирована учётная запись)"; fi
@@ -713,25 +612,17 @@ setup_runner_user() { # $1 пользователь
   check_user_rights "$u"
 }
 
-# ---------- состояние runner-setup: реестр раннеров, журнал установленного (manifest), место на диске ----------
-# /var/lib/runner-setup/runners.tsv — площадка, пользователь, каталог раннера (BASE_DIR) по одному на строку.
-# /var/lib/runner-setup/manifest-all.tsv (для всех пользователей) или manifest-user-ИМЯ.tsv (для одного пользователя):
-#   pkg<TAB>пакет        — пакет, которого не было до установки (удаляется пакетным менеджером)
-#   path<TAB>путь        — файл или каталог, созданный скриптом (не принадлежит пакету)
-#   env<TAB>ключ<TAB>файл — строка КЛЮЧ=… в файле окружения (/etc/environment или файл пользователя)
-#   block<TAB>файл       — блок «# >>> runner-setup >>> … # <<< runner-setup <<<» в ~/.profile, ~/.bashrc
 RS_STATE=${RS_STATE:-/var/lib/runner-setup}
-RS_SIZES=${RS_SIZES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/data/catalog/packages.tsv}   # оценки; индекс размеров sizes.tsv лежит рядом (RS_SIZE_IDX)
-registry_add() { # площадка пользователь каталог
+RS_SIZES=${RS_SIZES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/data/catalog/packages.tsv}
+registry_add() {
   mkdir -p "$RS_STATE"; touch "$RS_STATE/runners.tsv"
   grep -qxF "$1"$'\t'"$2"$'\t'"$3" "$RS_STATE/runners.tsv" || printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$RS_STATE/runners.tsv"
 }
-registry_del() { # каталог
+registry_del() {
   [[ -f $RS_STATE/runners.tsv ]] || return 0
   awk -F'\t' -v d="$1" '$3 != d' "$RS_STATE/runners.tsv" > "$RS_STATE/runners.tsv.new" && mv "$RS_STATE/runners.tsv.new" "$RS_STATE/runners.tsv"
 }
-# Площадка раннера по каталогу: из маркера, а у старых маркеров — по файлам и имени контейнера
-runner_platform() { # BASE_DIR
+runner_platform() {
   local b=$1 m p c
   for m in "$b/.runner-setup" "$b/docker/.runner-setup"; do
     [[ -f $m ]] || continue
@@ -745,8 +636,6 @@ runner_platform() { # BASE_DIR
   elif [[ -f $b/config.yaml || -f $b/.runner ]]; then echo gitea
   else echo unknown; fi
 }
-# Все установленные раннеры: «площадка|пользователь|каталог|аргументы для remove|режим».
-# Источники: реестр и поиск маркеров в ~/runner и ~/git-runner/*/* всех пользователей (раннеры, поставленные до реестра).
 runners_scan() {
   local seen=' ' u home b plat user args mode m
   {
@@ -771,15 +660,11 @@ runners_scan() {
 
 MANIFEST=''
 manifest_init() { mkdir -p "$RS_STATE"; chmod 755 "$RS_STATE"; MANIFEST=$RS_STATE/manifest-$1.tsv; touch "$MANIFEST"; }
-# Строка журнала: тип, поле, [поле], группа. Группа — шаг prepare-env (SEC_FLAG) или MF_GROUP; по ней «Удаление окружения
-# раннера» показывает, что поставлено, и удаляет выбранное. Строка «group ФЛАГ Заголовок» — подпись группы.
-# Старые журналы (до групп): 2–3 поля без группы. Читать — mf_split (пустые поля сохраняются).
-manifest_add() { # тип поле [поле]
+manifest_add() {
   [[ -n $MANIFEST ]] || return 0
   local l; l=$(printf '%s\t%s\t%s\t%s' "$1" "$2" "${3:-}" "${MF_GROUP:-${SEC_FLAG:-}}")
   grep -qxF "$l" "$MANIFEST" 2>/dev/null || printf '%s\n' "$l" >> "$MANIFEST"
 }
-# Пакет установлен? Владелец пути — пакет?
 pkg_installed() {
   if   command -v dpkg-query >/dev/null 2>&1; then dpkg-query -W -f='${Status}' "$1" 2>/dev/null | grep -q 'ok installed'
   elif command -v rpm >/dev/null 2>&1;        then rpm -q "$1" >/dev/null 2>&1
@@ -793,18 +678,15 @@ pkg_owned() {
   elif command -v pacman >/dev/null 2>&1; then pacman -Qo "$1" >/dev/null 2>&1
   else return 1; fi
 }
-# Пакеты, которых не было до установки: запоминаются здесь, в журнал попадают те, что в конце установлены
 PKG_NEW=()
-mf_split() { local l=${1//$'\t'/$'\x1f'}; IFS=$'\x1f' read -r MF_T MF_A MF_B MF_G <<<"$l"; return 0; }   # строка журнала -> MF_T MF_A MF_B MF_G
+mf_split() { local l=${1//$'\t'/$'\x1f'}; IFS=$'\x1f' read -r MF_T MF_A MF_B MF_G <<<"$l"; return 0; }
 pkg_watch() { local p; for p in "$@"; do [[ $p == -* || $p == */* ]] && continue; pkg_installed "$p" || PKG_NEW+=("$p"); done; return 0; }
-# Снимок каталогов до установки и разница после: новые пути (не из пакетов) — в журнал
 SNAP_DIRS=() SNAP_FILE=''
 _snap_list() { local d; for d in "$@"; do if [[ -d $d ]]; then find "$d" -mindepth 1 -maxdepth 1 2>/dev/null || true; fi; done | sort -u; }
-snap_take() { # каталоги...
+snap_take() {
   SNAP_DIRS=("$@"); SNAP_FILE=$(mktemp "${TMPDIR:-/tmp}/rs-snap.XXXXXX")
   _snap_list "$@" > "$SNAP_FILE"
 }
-# Новые пути и пакеты — в журнал с группой текущего шага; вызывается при закрытии каждого шага (_sec_close) и в конце
 snap_record() {
   [[ -n $SNAP_FILE && -f $SNAP_FILE && -n $MANIFEST ]] || return 0
   local p now; now=$(mktemp "${TMPDIR:-/tmp}/rs-snap.XXXXXX")
@@ -815,13 +697,11 @@ snap_record() {
 }
 snap_done() { snap_record; rm -f "${SNAP_FILE:-}"; SNAP_FILE=''; }
 
-# Место на диске: space_add ПУТЬ МБ — добавить потребность на раздел, где будет ПУТЬ; space_report — таблица и код 1 при нехватке.
 declare -A SPACE_NEED=() SPACE_FREE=()
-_mount_of() { # ближайший существующий родитель -> «точка_монтирования свободно_МБ»
+_mount_of() {
   local p=$1; while [[ ! -e $p && $p != / ]]; do p=$(dirname "$p"); done
   df -Pk "$p" 2>/dev/null | awk 'NR==2 {printf "%s %d %d\n", $6, $4/1024, $2/1024}'
 }
-# Запас: на каждом разделе всегда остаётся RS_RESERVE_PCT % его объёма (по умолчанию 5)
 RS_RESERVE_PCT=${RS_RESERVE_PCT:-5}
 declare -A SPACE_TOTAL=()
 space_add() {
@@ -829,8 +709,6 @@ space_add() {
   local m f t; read -r m f t < <(_mount_of "$1"); [[ -n $m ]] || return 0
   SPACE_NEED[$m]=$(( ${SPACE_NEED[$m]:-0} + $2 )); SPACE_FREE[$m]=$f; SPACE_TOTAL[$m]=${t:-0}
 }
-# Размер компонента (МБ): size_of КЛЮЧ [число_версий] → базовый размер + число_версий × размер версии; 0 — нет данных.
-# База — размер из индекса sizes.tsv (есть не у всех ключей), иначе оценка из packages.tsv. Одна реализация для prepare-env и меню (linux/catalog.sh).
 size_of() { cat_sz_ready; local k=${1,,}; [[ -n ${SZ_BASE[$k]+x} ]] || { echo 0; return; }; echo $(( ${SZ_MEAS[$k]:-${SZ_BASE[$k]}} + ${2:-0} * SZ_PERV[$k] )); }
 size_check() { cat_sz_ready; echo "${SZ_CHECK[${1,,}]:-}"; }
 size_where() { cat_sz_ready; echo "${SZ_WHERE[${1,,}]:-}"; }
@@ -850,7 +728,6 @@ space_report() {
   return $rc
 }
 
-# После remove с --purge: удалить каталог раннера, пустые родительские каталоги ~/git-runner/ИМЯ и запись в реестре.
 PURGE=0 LOCAL=0
 runner_purge() {
   if (( ! PURGE )); then log "$(_t common.directory_kept_delete_too "$BASE_DIR")"; return 0; fi
@@ -861,9 +738,8 @@ runner_purge() {
   registry_del "$BASE_DIR"
   log "$(_t common.directory_deleted): $BASE_DIR"
 }
-# Перед установкой раннера: хватит ли места под раннер и рабочий каталог (_work), в Docker-режиме — под образ.
 NO_SPACE_CHECK=0
-runner_space_check() { # площадка
+runner_space_check() {
   space_add "$BASE_DIR" $(( $(size_of "runner-$1") + $(size_of runner-work) ))
   [[ ${MODE:-native} == docker ]] && space_add "$(docker info --format '{{.DockerRootDir}}' 2>/dev/null || echo /var/lib/docker)" "$(size_of runner-docker)"
   space_report && return 0

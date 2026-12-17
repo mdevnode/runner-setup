@@ -1,5 +1,4 @@
 @echo off
-rem Запуск меню-мастера windows\menu.ps1 (двойной клик или из cmd). Сам просит права администратора.
 setlocal
 chcp 65001 >nul
 net session >nul 2>&1

@@ -1,17 +1,10 @@
-﻿# Тексты интерфейса на нескольких языках. Подключается из Common.ps1 (и из Forge.ps1, если тот работает без Common.ps1).
-# Тексты лежат в lang\КОД.lang (КЛЮЧ=значение; формат — в начале lang\ru.lang), в коде — только ключи.
-#   T КЛЮЧ [ЗНАЧЕНИЕ …]  текст на языке $env:MENU_LANG (по умолчанию ru); {1}, {2} … заменяются значениями.
-#                        Нет ключа в выбранном языке — русский текст, нет и в русском — сам ключ.
-#   Get-LangList         @{ Code; Name } для каждого lang\*.lang, русский первым (меню выбора языка)
-# Каталог: $env:RS_LANG_DIR, иначе lang рядом с этим файлом (копия в %ProgramData%\runner-setup\ЗАДАЧА), иначе ..\data\lang.
-$script:LangDir = $env:RS_LANG_DIR
+﻿$script:LangDir = $env:RS_LANG_DIR
 if (-not $script:LangDir) {
     $script:LangDir = Join-Path -Path $PSScriptRoot -ChildPath 'lang'
     if (-not (Test-Path -LiteralPath $script:LangDir -PathType Container)) { $script:LangDir = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'data\lang' }
 }
 $script:LangText = @{}; $script:LangRu = @{}; $script:LangCur = ''
 
-# Файл языка → хэш КЛЮЧ → текст (\n, \t, \\ — как в формате файла)
 function Read-LangFile([string]$Path) {
     $h = @{}
     if (-not (Test-Path -LiteralPath $Path -PathType Leaf)) { return $h }
@@ -26,7 +19,6 @@ function Read-LangFile([string]$Path) {
     }
     return $h
 }
-# Загрузить язык $env:MENU_LANG (и русский как запасной); T вызывает её сам при смене языка
 function Import-LangText {
     $l = if ($env:MENU_LANG) { $env:MENU_LANG } else { 'ru' }
     $script:LangText = Read-LangFile (Join-Path -Path $script:LangDir -ChildPath "$l.lang")

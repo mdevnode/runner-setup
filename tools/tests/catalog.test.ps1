@@ -1,8 +1,6 @@
-﻿# Проверка без сети и без прав администратора: каталог пакетов data\catalog (чтение из PowerShell, версии стеков для меню и Prepare-Env.ps1).
-# Те же значения проверяет tools/tests/catalog.test.sh для Linux. Запуск: pwsh -NoProfile -File tools/tests/catalog.test.ps1
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $env:MENU_LANG = 'ru'
-if (-not $env:ProgramData) { $env:ProgramData = [System.IO.Path]::GetTempPath() }   # Common.ps1 строит из него путь журнала (вне Windows его нет)
+if (-not $env:ProgramData) { $env:ProgramData = [System.IO.Path]::GetTempPath() }
 . (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Lang.ps1')
 . (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Common.ps1')
 $script:Fail = 0
@@ -49,7 +47,6 @@ foreach ($s in $vs) {
     }
 }
 
-# дерево инструментов меню (stacks.tsv): Windows-пункты, группы и подписи
 $st = @(Get-CatalogRows -Name 'stacks.tsv')
 Test-Eq -Name 'stacks.tsv: 4 столбца' -Got (@($st | Where-Object -FilterScript { $_.Count -ne 4 }).Count) -Want '0'
 Test-Eq -Name 'stacks.tsv: ОС linux|windows' -Got (@($st | Where-Object -FilterScript { $_[0] -notmatch '^(linux|windows)$' }).Count) -Want '0'
@@ -63,7 +60,6 @@ foreach ($s in $vs) { if (-not ($win | Where-Object -FilterScript { $_[1] -eq $s
 $ru = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\data\lang\ru.lang'))
 foreach ($r in $win) { if ($r[3].StartsWith('@') -and $ru -notmatch "(?m)^$([regex]::Escape($r[3].Substring(1)))=") { Write-Output -InputObject "FAIL Windows: нет ключа $($r[3]) в data/lang/ru.lang"; $script:Fail = 1 } }
 
-# способы установки (methods.tsv): id winget для шагов Prepare-Env.ps1, вызываемых как Install-Catalog 'КЛЮЧ'
 $mt = @(Get-CatalogRows -Name 'methods.tsv')
 Test-Eq -Name 'methods.tsv: 7 столбцов' -Got (@($mt | Where-Object -FilterScript { $_.Count -ne 7 }).Count) -Want '0'
 Test-Eq -Name 'methods.tsv: пакеты без повторов' -Got (@($mt | Group-Object -Property { $_[0..3] -join '|' } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
@@ -77,7 +73,6 @@ Test-Eq -Name 'Prepare-Env.ps1: вызовы Install-Catalog = ключи кат
 Test-Eq -Name 'шагов из каталога' -Got $have.Count -Want '39'
 Test-Eq -Name 'Kind: id и порядок' -Got (($mw | Where-Object -FilterScript { $_[1] -eq 'Kind' } | ForEach-Object -Process { $_[3] }) -join ' ') -Want 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize'
 
-# лицензии и действия (licenses.tsv) читает Licenses.ps1 в $script:LicDb / $script:ActDb
 $lt = @(Get-CatalogRows -Name 'licenses.tsv')
 Test-Eq -Name 'licenses.tsv: 6 столбцов' -Got (@($lt | Where-Object -FilterScript { $_.Count -ne 6 }).Count) -Want '0'
 Test-Eq -Name 'licenses.tsv: число строк' -Got $lt.Count -Want '25'
@@ -86,7 +81,6 @@ Test-Eq -Name 'LicDb: mssdk без ссылки' -Got (($script:LicDb | Where-Ob
 Test-Eq -Name 'LicDb: флаги android' -Got (($script:LicDb | Where-Object -FilterScript { $_.Id -eq 'android' }).Flags) -Want 'Android Ndk Androidextra'
 Test-Eq -Name 'ActDb: действия Windows' -Got ((@($script:ActDb) | ForEach-Object -Process { $_.Id }) -join ' ') -Want 'wsl docker vs scopeuser'
 
-# Install-Item / Install-Catalog из Prepare-Env.ps1 (выбор способа и запасной способ) — с подставными командами установки
 $pe = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Prepare-Env.ps1'))
 $a0 = $pe.IndexOf('function Install-Item'); $b0 = $pe.IndexOf("`n}`n", $pe.IndexOf('function Install-Catalog')) + 3
 $script:Calls = New-Object -TypeName System.Collections.Generic.List[string]
@@ -117,7 +111,6 @@ $script:FailWinget = @(); $script:FailChoco = @(); $script:WingetFailed.Clear();
 Test-Eq -Name 'способ: разные item шага ставятся все по порядку' -Got (Get-Calls) -Want 'winget:Kubernetes.kind | winget:Kubernetes.minikube | winget:Kubernetes.kustomize'
 $script:Calls.Clear(); $script:FailWinget = @('Kubernetes.minikube'); Install-Catalog -Key 'Kind'
 Test-Eq -Name 'способ: запасной только у упавшего item' -Got (Get-Calls) -Want 'winget:Kubernetes.kind | winget:Kubernetes.minikube | warn:Kubernetes.minikube: способ winget не сработал, пробую запасной способ choco | choco:install minikube --yes --no-progress | manifest:pkg,minikube,choco | winget:Kubernetes.kustomize'
-# коды winget (winget-codes.tsv) дают те же числа, что раньше были в коде
 Test-Eq -Name 'winget: коды успеха' -Got ($script:WingetOkCodes -join ',') -Want '0,-1978335189,-1978335135,-1978334963'
 Test-Eq -Name 'winget: код перезагрузки' -Got ($script:WingetRebootCodes -join ',') -Want '-1978334967'
 Test-Eq -Name 'winget: код сертификата' -Got "$($script:WingetCertCode)" -Want '-1978335138'

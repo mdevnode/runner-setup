@@ -1,7 +1,3 @@
-# Переменные: GITEA_INSTANCE_URL, GITEA_RUNNER_REGISTRATION_TOKEN, [GITEA_RUNNER_NAME], [GITEA_RUNNER_LABELS] — готовый список меток от windows\Gitea-Runner.ps1
-# (правила — data\labels.tsv; без него — метки act_runner по умолчанию),
-# [GITEA_RUNNER_EPHEMERAL=1] — одно задание на регистрацию (act_runner 0.2.12+), после него контейнер завершается.
-# Конфигурация хранится в C:\data\.runner.
 $ErrorActionPreference = 'Stop'
 Set-Location -Path C:\data
 $exe = 'C:\act\act_runner.exe'

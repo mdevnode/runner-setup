@@ -6,18 +6,15 @@
            $env:RUNNER_PLAIN = 1 и $env:RUNNER_NONINTERACTIVE = 1).
 .EXAMPLE   .\menu-windows.cmd   (двойной клик или cmd; сам запросит права администратора)
 #>
-$WinDir = $PSScriptRoot   # скрипты лежат рядом с этим файлом (windows\)
+$WinDir = $PSScriptRoot
 . "$WinDir\Common.ps1"
 . "$WinDir\Tui.ps1"
 Assert-Admin
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 $script:Tui = Test-TuiAvailable
 $script:TuiApp = 'RUNNER SETUP · Windows'
-# путь для вставки в код дочернего процесса: '...'
 $script:WinDirQ = $WinDir -replace "'", "''"
 
-# ───────────────────────── язык интерфейса / UI language ─────────────────────────
-# $env:MENU_LANG = КОД (ru, en … — файл data\lang\КОД.lang) пропускает вопрос о языке. Список языков — файлы data\lang\*.lang (Get-LangList).
 $script:Lang = $env:MENU_LANG
 function Select-Language {
     $langs = @(Get-LangList)
@@ -49,7 +46,6 @@ function Select-Language {
 Select-Language
 if ($script:Tui) { Start-Tui }
 
-# ───────────────────────── оформление ─────────────────────────
 function Get-Width { try { $w = $Host.UI.RawUI.WindowSize.Width } catch { $w = 80 }; if ($w -gt 100) { $w = 100 }; if ($w -lt 60) { $w = 60 }; return $w }
 $script:StepNames = @((T menu.step_platform), (T menu.step_user), (T menu.step_tools), (T menu.step_token), (T menu.step_run))
 function Show-Header([int]$N, [string]$Title) {
@@ -101,14 +97,12 @@ function Read-RunnerName([string]$Prompt) {
             }
             Write-Host -Object ''
         } catch [InvalidOperationException] {
-            # ввод перенаправлен (не консоль): читаем строку и чистим целиком
             $buf = (-join ((Read-Host -Prompt $Prompt).ToLowerInvariant().ToCharArray() | Where-Object -FilterScript { Test-RunnerName ([string]$_) }))
         }
         if ($buf) { return $buf }
         Write-Warn (T menu.name_cannot_empty_lowercase_2)
     }
 }
-# Повторная проверка перед запуском: имя не пустое и соответствует правилу
 function Assert-Placement([hashtable]$H) { if ($H.ContainsKey('Folder')) { Assert-RunnerName ([string]$H.Folder) } }
 function ConvertTo-Plain([Security.SecureString]$s) { [Runtime.InteropServices.Marshal]::PtrToStringBSTR([Runtime.InteropServices.Marshal]::SecureStringToBSTR($s)) }
 function Read-Secret([string]$Prompt) {
@@ -126,34 +120,28 @@ function Read-YesNo([string]$Prompt, [bool]$Default = $false) {
     return $v -match '^[yYдД]'
 }
 
-# Чекбоксы стеков (data\catalog\stacks.tsv). Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
-# «Full package» = все остальные пункты: ввод 0 отмечает/снимает все; сам он отмечен, только когда отмечены все.
 $script:Stacks = [ordered]@{}; $script:Groups = [ordered]@{}
-foreach ($g in 'languages', 'build', 'containers', 'databases', 'android', 'browsers', 'installers', 'security', 'tools') { $script:Groups[$g] = '' }   # порядок групп
-foreach ($r in (Get-CatalogRows -Name 'stacks.tsv')) {   # пункты, подписи и группы — data\catalog\stacks.tsv
+foreach ($g in 'languages', 'build', 'containers', 'databases', 'android', 'browsers', 'installers', 'security', 'tools') { $script:Groups[$g] = '' }
+foreach ($r in (Get-CatalogRows -Name 'stacks.tsv')) {
     if ($r[0] -ne 'windows') { continue }
     $script:Stacks[$r[1]] = $r[3]; $script:Groups[$r[2]] = ("$($script:Groups[$r[2]]) $($r[1])").Trim()
 }
-# Подписи с «@» — ключи текстов (data\lang\*.lang): переводятся при запуске; остальное — названия продуктов, не переводятся
 foreach ($k in @($script:Stacks.Keys)) { if ($script:Stacks[$k].StartsWith('@')) { $script:Stacks[$k] = T $script:Stacks[$k].Substring(1) } }
-# ───────────────────────── версии: несколько рядом ─────────────────────────
-# Стеки с выбором версий (data\catalog\versions.tsv): VerOpts — что можно выбрать, VerSel — отмечено, VerDef — версия по умолчанию (PATH, py.ini, JAVA_HOME).
-# В Prepare-Env.ps1 уходят как -PythonVersion '3.9,3.12' -PythonDefault 3.12. Пустой VerSel — прежнее поведение стека.
 $script:VerOpts = [ordered]@{}; $script:VerSel = @{}; $script:VerDef = @{}; $script:VerName = @{}; $script:VerParam = @{}
-foreach ($s in Get-VersionStacks) {   # data\catalog\versions.tsv
+foreach ($s in Get-VersionStacks) {
     $script:VerOpts[$s.Key] = $s.Opts; $script:VerSel[$s.Key] = @($s.Sel -split ' '); $script:VerDef[$s.Key] = $s.MenuDefault
     $script:VerName[$s.Key] = $s.Name; $script:VerParam[$s.Key] = $s.Param
 }
 function Test-HasVers([string]$k) { $script:VerOpts.Contains($k) }
-function Test-VerPartial([string]$k) {   # [+]: выбраны не все версии
+function Test-VerPartial([string]$k) {
     if (-not $script:VerOpts.Contains($k)) { return $false }
     @($script:VerSel[$k]).Count -lt @($script:VerOpts[$k] -split ' ').Count
 }
 function Test-VerOn([string]$k, [string]$v) { @($script:VerSel[$k]) -contains $v }
-function Switch-Version([string]$k, [string]$v) {   # отметить/снять версию (порядок — как в VerOpts)
+function Switch-Version([string]$k, [string]$v) {
     $on = -not (Test-VerOn $k $v)
     $script:VerSel[$k] = @(($script:VerOpts[$k] -split ' ') | Where-Object -FilterScript { if ($_ -eq $v) { $on } else { Test-VerOn $k $_ } })
-    if ($k -ne 'Dotnetall' -and -not (Test-VerOn $k $script:VerDef[$k])) {   # по умолчанию — новейшая из оставшихся
+    if ($k -ne 'Dotnetall' -and -not (Test-VerOn $k $script:VerDef[$k])) {
         $script:VerDef[$k] = $(if (@($script:VerSel[$k]).Count) { @($script:VerSel[$k])[-1] } else { '' })
     }
     if (@($script:VerSel[$k]).Count) { $script:Sel[$k] = $true }
@@ -164,7 +152,7 @@ function Get-VerSummary([string]$k) {
     $t = $s -join ' '; if ($k -ne 'Dotnetall' -and $script:VerDef[$k]) { $t += " *$($script:VerDef[$k])" }; return $t
 }
 function Get-StackLabel([string]$k) { if (Test-HasVers $k) { "$($script:Stacks[$k]) · $(Get-VerSummary $k)" } else { $script:Stacks[$k] } }
-function Get-EnvArgs {   # аргументы Prepare-Env.ps1 по отметкам и версиям
+function Get-EnvArgs {
     $e = @{}
     if (Test-AllSelected) { $e.Full = $true } else { foreach ($k in $script:Stacks.Keys) { if ($script:Sel[$k]) { $e[$k] = $true } } }
     foreach ($k in $script:VerOpts.Keys) {
@@ -176,7 +164,6 @@ function Get-EnvArgs {   # аргументы Prepare-Env.ps1 по отметк�
     foreach ($k in $script:ScopeArgs.Keys) { $e[$k] = $script:ScopeArgs[$k] }
     return $e
 }
-# Экран версий в режиме «вопрос — ответ»: номер — переключить, dN — версия по умолчанию
 function Show-VersionScreen([string]$k) {
     $opts = @($script:VerOpts[$k] -split ' ')
     while ($true) {
@@ -197,14 +184,9 @@ function Show-VersionScreen([string]$k) {
         }
     }
 }
-function Get-GroupLabel([string]$g) { T "menu.group_$g" }   # подписи групп — data\lang\*.lang
+function Get-GroupLabel([string]$g) { T "menu.group_$g" }
 
-# ───────────────────────── инструменты: группы ─────────────────────────
-# Базовая группа (подготовка окружения + установка раннера) всегда включена и заблокирована.
-# «Full package» отмечен, только когда отмечены все пункты.
 $script:Sel = @{}
-# Выбор инструментов хранится в отдельном файле и подхватывается при следующем запуске меню (%APPDATA%\runner-setup\tools-selection.conf).
-# Строки: «sel.Ключ=1|0», «ver.Ключ=версии через пробел», «def.Ключ=версия по умолчанию», «cache=1|0»; неизвестные ключи и версии пропускаются.
 $script:SelFile = $(if ($env:RS_SELECTION_FILE) { $env:RS_SELECTION_FILE } else { Join-Path -Path $(if ($env:APPDATA) { $env:APPDATA } else { [System.IO.Path]::GetTempPath() }) -ChildPath 'runner-setup\tools-selection.conf' })
 $script:SelLoaded = $false
 function Import-ToolsSelection {
@@ -233,7 +215,7 @@ function Export-ToolsSelection {
     } catch { }
 }
 function Initialize-Groups {
-    foreach ($k in $script:Stacks.Keys) { if (-not $script:Sel.ContainsKey($k)) { $script:Sel[$k] = $true } }   # по умолчанию отмечено всё
+    foreach ($k in $script:Stacks.Keys) { if (-not $script:Sel.ContainsKey($k)) { $script:Sel[$k] = $true } }
     if (-not $script:SelLoaded) { $script:SelLoaded = $true; Import-ToolsSelection }
 }
 function Get-GroupKeys([string]$g) { @($script:Groups[$g] -split ' ' | Where-Object -FilterScript { $_ -and $script:Stacks.Contains($_) }) }
@@ -242,8 +224,6 @@ function Get-GroupMark([string]$g) { $s = Get-GroupState $g; if ($s.On -eq $s.To
 function Switch-Group([string]$g) { $v = ((Get-GroupMark $g) -ne 'x'); foreach ($k in (Get-GroupKeys $g)) { $script:Sel[$k] = $v } }
 function Test-AllSelected { foreach ($k in $script:Stacks.Keys) { if (-not $script:Sel[$k]) { return $false } }; return $true }
 function Get-SelectedCount { @($script:Stacks.Keys | Where-Object -FilterScript { $script:Sel[$_] }).Count }
-# Отметка у пункта «Определить стек по репозиторию»: итог последней попытки (ok — выбрано по репозиторию, fail — не удалась).
-# Остаётся, пока выбор не менялся вручную: при установке запоминается подпись выбора (Get-DtSig), при несовпадении отметка скрывается.
 $script:DtMark = ''; $script:DtMarkTxt = ''; $script:DtMarkSig = ''; $script:DtLast = $null; $script:DtCount = 0
 function Get-DtSig { return (@($script:Stacks.Keys | ForEach-Object -Process { "${_}:$([int][bool]$script:Sel[$_]):$(@($script:VerSel[$_]) -join ' '):$($script:VerDef[$_])" }) -join ';') }
 function Set-DtMark([string[]]$Urls) {
@@ -256,21 +236,18 @@ function Set-DtMark([string[]]$Urls) {
 function Test-DtMark { return ($script:DtMark -and $script:DtMarkSig -eq (Get-DtSig)) }
 function Get-ToolsSummary { if (Test-AllSelected) { "Full package ($(T menu.all) $(Get-SelectedCount)) + $(T menu.base_group_2)" } else { "$(T menu.selected) $(Get-SelectedCount) / $($script:Stacks.Count) + $(T menu.base_group_2)" } }
 
-# ── размеры пунктов и место на диске (data\catalog\packages.tsv + sizes.tsv, см. Initialize-SizeTable в Common.ps1) ──
-# Get-KeySize: MB — на диске; Dl — загрузка (null — в индексе нет); Est — установка оценена по packages.tsv (метка «~»);
-# Have — инструмент уже стоит (столбец check): в сумму не входит, как в Prepare-Env.ps1.
 $script:SpDisk = @{}; $script:SpDest = @{}; $script:HaveCache = @{}
-$script:CacheOn = $false   # галочка «Включить кэш пакетов для будущих установок» (выключена): -SavePackages и место под кэш в итогах
-$script:SzMsg = ''         # результат загрузки индекса размеров (одна строка)
+$script:CacheOn = $false
+$script:SzMsg = ''
 function Get-DiskRoot([string]$Path) {
     $r = [IO.Path]::GetPathRoot($Path); if (-not $r) { $r = $env:SystemDrive + '\' }
-    $r = $r.ToUpperInvariant(); if (-not $r.EndsWith('\') -and -not $r.EndsWith('/')) { $r += '\' }   # «C:» и «C:\» — один диск
+    $r = $r.ToUpperInvariant(); if (-not $r.EndsWith('\') -and -not $r.EndsWith('/')) { $r += '\' }
     return $r
 }
-function Initialize-ToolsSpace {   # один раз на шаг: куда что ставится и сколько там свободно (пока открыт выбор, это не меняется)
+function Initialize-ToolsSpace {
     Initialize-SizeTable
     $script:HaveCache = @{}; $script:KsMemo = @{}
-    Invoke-TuiBusy (T menu.state_checking) { foreach ($sk in @($script:SizeTab.Keys)) { $null = Get-ToolState $sk } }   # состояние всех пунктов — один раз, строки меню берут его из кеша
+    Invoke-TuiBusy (T menu.state_checking) { foreach ($sk in @($script:SizeTab.Keys)) { $null = Get-ToolState $sk } }
     $tc = if ($env:AGENT_TOOLSDIRECTORY) { $env:AGENT_TOOLSDIRECTORY } else { 'C:\hostedtoolcache\windows' }
     $script:SpDest = @{ sys = $env:ProgramFiles; own = $env:SystemDrive; tc = $tc; tmp = $env:TEMP; cache = (Get-StoreRoot) }
     foreach ($d in @($script:SpDest.Keys)) {
@@ -281,7 +258,7 @@ function Initialize-ToolsSpace {   # один раз на шаг: куда чт�
     }
 }
 $script:KsMemo = @{}
-function Get-KeySize([string]$k) {   # результат помнится, пока не изменится выбор версий или таблица размеров (Initialize-ToolsSpace, Reset-ToolState)
+function Get-KeySize([string]$k) {
     $mk = "$k|$(@($script:VerSel[$k]) -join ' ')"
     if ($script:KsMemo.ContainsKey($mk)) { return $script:KsMemo[$mk] }
     $r = Get-KeySizeRaw $k
@@ -292,10 +269,10 @@ function Get-KeySizeRaw([string]$k) {
     $r = @{ MB = 0; Dl = $null; Est = $false; Have = $false; Note = '' }
     $lk = $k.ToLowerInvariant(); if (-not $script:SizeTab.ContainsKey($lk)) { return $r }
     $t = $script:SizeTab[$lk]; $c = $t.Check
-    $ts = Get-ToolState $k   # установщик, затем команда (state.tsv); $null — ключ не описан, проверка по столбцу check
+    $ts = Get-ToolState $k
     if ($ts) { $r.Have = $ts.Installed; $r.Note = $(if ($ts.Installed) { Get-ToolStateNote $ts } else { '' }) }
     elseif ($c -and $c -ne '-') {
-        if (-not $script:HaveCache.ContainsKey($c)) { $script:HaveCache[$c] = $(if ($c -eq '@wsl') { Test-WslInstalled } else { [bool](Get-Command -Name $c -ErrorAction SilentlyContinue) }) }   # @wsl — проверка по wsl --status и wsl -l -v
+        if (-not $script:HaveCache.ContainsKey($c)) { $script:HaveCache[$c] = $(if ($c -eq '@wsl') { Test-WslInstalled } else { [bool](Get-Command -Name $c -ErrorAction SilentlyContinue) }) }
         $r.Have = $script:HaveCache[$c]
     }
     $vs = @(); $n = 0
@@ -306,27 +283,26 @@ function Get-KeySizeRaw([string]$k) {
     if ($vs.Count) {
         $isum = 0; $iok = $true
         foreach ($v in $vs) { if ($script:SizeInstV.ContainsKey("$lk|$v")) { $isum += $script:SizeInstV["$lk|$v"] } else { $iok = $false } }
-        if ($iok) { $r.MB = $isum; $r.Est = $false }   # размер установки у всех выбранных версий замерен
+        if ($iok) { $r.MB = $isum; $r.Est = $false }
         $sum = 0; $ok = $true
         foreach ($v in $vs) { if ($script:SizeDl.ContainsKey("$lk|$v")) { $sum += $script:SizeDl["$lk|$v"] } else { $ok = $false } }
         if ($ok) { $r.Dl = $sum }
     } elseif (-not (Test-HasVers $k) -and $script:SizeDl.ContainsKey("$lk|-")) { $r.Dl = $script:SizeDl["$lk|-"] }
     return $r
 }
-function Format-SizeText($r) {   # «загр. 61 МБ · ~1.1 ГБ» (~ — оценка по каталогу; загр. — загрузка по индексу)
+function Format-SizeText($r) {
     if ($r.MB -le 0) { return '' }
-    if ($null -ne $r.Dl -and $r.Est) { return (T menu.sz_dl (Format-MB $r.Dl)) }   # проиндексировано (есть замер загрузки), установка не замерена: только замер, без оценки и «~»
+    if ($null -ne $r.Dl -and $r.Est) { return (T menu.sz_dl (Format-MB $r.Dl)) }
     $o = ''; if ($null -ne $r.Dl) { $o = (T menu.sz_dl (Format-MB $r.Dl)) + ' · ' }
     if ($r.Est) { $o += '~' }
     return $o + (Format-MB $r.MB)
 }
-function Get-SumText([string[]]$Keys) {   # сумма отмеченных пунктов («~12.3 ГБ»); пусто, если ничего не отмечено
+function Get-SumText([string[]]$Keys) {
     $mb = 0; $est = $false
     foreach ($k in $Keys) { if (-not $script:Sel[$k]) { continue }; $r = Get-KeySize $k; if ($r.Have) { continue }; $mb += $r.MB; if ($r.Est) { $est = $true } }
     if ($mb -le 0) { return '' }
     return $(if ($est) { '~' } else { '' }) + (Format-MB $mb)
 }
-# Итоги выбора: строки @{ C = цвет (R G D или ''); Text } — «выбрано», по строке на диск («свободно / нужно / запас»), пояснение значков
 function Get-ToolsSpaceLines {
     $lines = New-Object -TypeName System.Collections.Generic.List[object]
     $inst = 0; $dl = 0; $dlbad = $false; $est = $false; $tmpmb = 1024; $need = @{}; $cache = 0
@@ -334,11 +310,11 @@ function Get-ToolsSpaceLines {
         if ($k -ne 'Base' -and -not $script:Sel[$k]) { continue }
         $r = Get-KeySize $k; if ($r.Have -or $r.MB -le 0) { continue }
         $inst += $r.MB; if ($r.Est) { $est = $true }
-        if ($null -ne $r.Dl) { $dl += $r.Dl; $cache += $r.Dl } else { $dlbad = $true; $cache += [int]($r.MB / 2) }   # без индекса — половина установленного (грубо)
+        if ($null -ne $r.Dl) { $dl += $r.Dl; $cache += $r.Dl } else { $dlbad = $true; $cache += [int]($r.MB / 2) }
         $root = $script:SpDest[(Get-SizeWhere $k)]; if (-not $root) { $root = $script:SpDest['sys'] }
         $need[$root] = [int]$need[$root] + $r.MB
     }
-    $tr = $script:SpDest['tmp']; $need[$tr] = [int]$need[$tr] + $tmpmb   # загрузки идут во временный каталог (как в Prepare-Env.ps1)
+    $tr = $script:SpDest['tmp']; $need[$tr] = [int]$need[$tr] + $tmpmb
     if ($script:CacheOn) { $cr = $script:SpDest['cache']; $need[$cr] = [int]$need[$cr] + $cache }
     $nd = Format-MB $dl; if ($dlbad) { $nd = T menu.sz_atleast $nd }; if ($dl -eq 0) { $nd = T menu.sz_unknown }
     $lines.Add(@{ C = ''; Text = (T menu.sz_total ($(if ($est) { '~' } else { '' }) + (Format-MB $inst)) $nd (Format-MB $tmpmb)) })
@@ -354,7 +330,6 @@ function Get-ToolsSpaceLines {
     $lines.Add(@{ C = 'D'; Text = (T menu.sz_legend) })
     return $lines
 }
-# Загрузка индекса размеров: tools\Refresh-Sizes.ps1 (только заголовки и индексы, пакеты не скачиваются); результат — одна строка SzMsg
 function Update-SizeIndex {
     $f = Join-Path -Path (Split-Path -Path $script:WinDir -Parent) -ChildPath 'tools\Refresh-Sizes.ps1'
     if (-not (Test-Path -LiteralPath $f)) { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_noscript); return }
@@ -363,13 +338,13 @@ function Update-SizeIndex {
     if ($o -notmatch 'updated=(\d+) kept=(\d+) total=(\d+)( missing=(\d+))?') { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nonet); return }
     $script:SzMsg = T menu.sz_refresh_done $Matches[1] $Matches[3] $Matches[2]
     if ($Matches[5]) { $script:SzMsg += ' ' + (T menu.sz_refresh_missing $Matches[5]) }
-    $script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}; $script:SizeInstV = @{}; $script:KsMemo = @{}; Initialize-SizeTable   # перечитать таблицы
+    $script:SizeTab = $null; $script:SizeMeas = @{}; $script:SizeDl = @{}; $script:SizeInstV = @{}; $script:KsMemo = @{}; Initialize-SizeTable
 }
-function Update-ToolsInfo {   # строки над списком: подсказка + итоги; пересчитываются после каждой клавиши
+function Update-ToolsInfo {
     $script:TuiInfo.Clear(); Add-TuiInfo (T menu.select_groups_or_single) 'D'
     foreach ($l in (Get-ToolsSpaceLines)) { Add-TuiInfo $l.Text $l.C }
 }
-function Write-ToolsSpace {   # то же обычным текстом (без TUI)
+function Write-ToolsSpace {
     foreach ($l in (Get-ToolsSpaceLines)) {
         $col = switch ($l.C) { 'R' { 'Red' } 'G' { 'Green' } 'D' { 'DarkGray' } default { $null } }
         if ($col) { Write-Host -Object "  $($l.Text)" -ForegroundColor $col } else { Write-Host -Object "  $($l.Text)" }
@@ -392,7 +367,7 @@ function Show-GroupScreen([string]$g) {
                 $m = if ($script:Sel[$keys[$n]]) { 'x' } else { ' ' }
                 $lbl = Get-StackLabel $keys[$n]; $ks = Get-KeySize $keys[$n]
                 $sz = if ($ks.Have -and $ks.Note) { $ks.Note } elseif ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks }
-                if ($sz) { $lbl = (Get-Fit $lbl ($colw - 13 - $sz.Length)) + " · $sz" }   # размер всегда виден: обрезается название
+                if ($sz) { $lbl = (Get-Fit $lbl ($colw - 13 - $sz.Length)) + " · $sz" }
                 $line += ('  {0,2}) [{1}] ' -f ($n + 1), $m) + (Get-Fit $lbl ($colw - 10))
             }
             Write-Host -Object $line
@@ -449,10 +424,8 @@ function Select-Tools {
     $script:EnvArgs = Get-EnvArgs
 }
 
-# ───────────────────────── общий интерфейс шагов: TUI или «вопрос — ответ» ─────────────────────────
 $script:TuiSteps = $script:StepNames
-$script:UiInfo = New-Object -TypeName System.Collections.Generic.List[string]   # абзацы над списком/формой следующего экрана
-# Шаг: '2' — новый экран с полосой шагов; '=2' — в обычном режиме продолжение того же экрана (подзаголовок)
+$script:UiInfo = New-Object -TypeName System.Collections.Generic.List[string]
 function Show-PlainHead([string]$Step, [string]$Title) {
     if ($Step.StartsWith('=')) { Write-Host -Object ''; Write-Host -Object $Title -ForegroundColor White } else { Show-Header ([int]$Step) $Title }
     foreach ($l in $script:UiInfo) { Write-Hint $l }
@@ -462,7 +435,6 @@ function Set-TuiScreen([string]$Step, [string]$Title, [string]$InfoColor = '') {
     $script:TuiStep = [int]($Step.TrimStart('=')); $script:TuiTitle = $Title
     $script:TuiInfo.Clear(); foreach ($l in $script:UiInfo) { Add-TuiInfo $l $InfoColor }; $script:UiInfo.Clear()
 }
-# Invoke-Menu ШАГ 'Заголовок' ПО_УМОЛЧАНИЮ @('ключ|текст|пояснение|off', ...) -> $script:MenuKey; $false — назад (Esc в TUI)
 function Invoke-Menu([string]$Step, [string]$Title, [string]$Default, [string[]]$Items) {
     if ($script:Tui) {
         Set-TuiScreen $Step $Title
@@ -486,7 +458,6 @@ function Invoke-Menu([string]$Step, [string]$Title, [string]$Default, [string[]]
         Write-Warn "$(T menu.unknown_option): $c"
     }
 }
-# Invoke-Form ШАГ 'Заголовок' — поля из Add-FormField (см. Tui.ps1); $false — назад (Esc в TUI)
 function Invoke-Form([string]$Step, [string]$Title) {
     if ($script:Tui) {
         Set-TuiScreen $Step $Title 'D'
@@ -523,18 +494,14 @@ function Invoke-Form([string]$Step, [string]$Title) {
     }
 }
 function Get-FieldValue([int]$i) { $script:Fields[$i].Value }
-# Да/нет: в TUI — экран с выбором, иначе вопрос (y/N)
 function Invoke-Confirm([string]$Title, [string]$Text, [bool]$Default = $false) {
     if ($script:Tui) { $script:TuiStep = 0; return (Show-TuiConfirm $Title $Text $Default) }
     Write-Warn $Text
     return (Read-YesNo $Title $Default)
 }
-# Сообщение: в TUI — экран с Enter, иначе серые строки
 function Show-Note([string]$Title, [string[]]$Lines) {
     if ($script:Tui) { Show-TuiMessage $Title $Lines } else { foreach ($l in $Lines) { Write-Hint $l } }
 }
-# Вспомогательное действие во время мастера (установить/запустить Docker Desktop, WSL): в TUI — отдельным процессом
-# с экраном хода, иначе — прямо здесь. $Code — текст PowerShell для дочернего процесса (Common.ps1 уже подключён).
 function Invoke-HelperTask([string]$Title, [string]$Code, [scriptblock]$Plain) {
     if (-not $script:Tui) { return [bool](& $Plain) }
     Initialize-Pg @($Title)
@@ -543,8 +510,7 @@ function Invoke-HelperTask([string]$Title, [string]$Code, [scriptblock]$Plain) {
     return $ok
 }
 
-# ───────────────────────── инструменты: дерево групп (TUI) ─────────────────────────
-$script:Exp = @{}; $script:ExpK = @{}   # ExpK — раскрытые списки версий у стеков
+$script:Exp = @{}; $script:ExpK = @{}
 function Update-ToolRows {
     $rows = New-Object -TypeName System.Collections.Generic.List[string]
     $rows.Add('hdr:opts'); $rows.Add('cache'); $rows.Add('refresh'); $rows.Add('detect'); $rows.Add('hdr:pkgs'); $rows.Add('base'); $rows.Add('full')
@@ -644,11 +610,6 @@ function Select-ToolsTui {
     $script:EnvArgs = Get-EnvArgs
     return $true
 }
-# Определение стека по ссылке на репозиторий (как «индекс размеров», но выбор автоматический): отдельное меню — токен и кнопка «Проверить»,
-# ниже список доступных репозиториев «сервис:автор/репозиторий» (для публичной ссылки без токена — сама ссылка; ничего нет — ошибка «ничего не найдено»).
-# Выбранный репозиторий индексируется, результат заменяет выбор (Invoke-DetectApply), итог — одна строка $script:DtMsg.
-# Список доступных репозиториев: группы «Приватные» и «Публичные» (сразу раскрыты, как группы в «Инструментах») под отдельным нераскрываемым первым пунктом «Текущий репозиторий: автор/репозиторий»,
-# у каждого репозитория своя строка с галочкой: «user  автор/репозиторий». Enter — определить стек по отмеченным (ничего не отмечено — по строке под курсором).
 $script:DrList = @(); $script:DrSel = @{}; $script:DrExp = @{}; $script:DrRows = @()
 function Get-DrGroupLabel([string]$G) { switch ($G) { 'priv' { T detect.grp_private } default { T detect.grp_public } } }
 function Get-DrMembers([string]$G) {
@@ -657,7 +618,7 @@ function Get-DrMembers([string]$G) {
 }
 function Update-DrRows {
     $rows = @()
-    foreach ($i in @(Get-DrMembers 'cur')) { $rows += "c:$i" }   # «Текущий репозиторий: …» — отдельный пункт без группы, всегда первый
+    foreach ($i in @(Get-DrMembers 'cur')) { $rows += "c:$i" }
     foreach ($g in 'priv', 'pub') {
         $m = @(Get-DrMembers $g); if (-not $m.Count) { continue }
         $rows += "g:$g"
@@ -674,7 +635,7 @@ function Step-Detect {
         $script:UiInfo.Add((T detect.menu_info (Get-RepoTargetDesc $rp)))
         Add-FormField secret (T detect.token) ([string]$w.DtToken) -Hint (T detect.token_hint)
         $script:FormBtn = T detect.check
-        $script:FormCheck = {   # токен введён — должен пройти проверку, иначе список не показывается, причина под полем; пустое поле — только публичные
+        $script:FormCheck = {
             $tk = [string]$script:Fields[0].Value
             if (-not $tk) { return $true }
             $t = Invoke-TuiBusy (T menu.checking_access) { Test-DetectToken $rp.Plat $rp.Server $tk }
@@ -687,7 +648,6 @@ function Step-Detect {
         $msg = switch ($script:DtListErr) { 'token' { T detect.token_bad } 'auth' { T detect.no_access } 'net' { T detect.no_network } default { T detect.nothing_found } }
         $script:DrSel = @{}; $script:DrExp = @{}
         $urls = @()
-        # ничего не найдено: описание причины внизу формы, возврат к «Инструментам» только по Esc
         if (-not $script:DrList.Count) { $script:FormErr0 = $msg; continue }
         if ($script:Tui -and $script:DrList.Count) {
             $script:TuiStep = 3; $script:TuiTitle = T detect.repos
@@ -764,13 +724,11 @@ function Step-Detect {
         Initialize-Groups
         Invoke-TuiBusy (T detect.busy) { Invoke-DetectApplyMany -Urls $urls -Token $w.DtToken }
         Set-DtMark $urls
-        # индексация не удалась: причина внизу формы, выбор не меняется; выход — Esc
         $why = Get-DetectWhy $script:DtLast
         if ($why) { $script:FormErr0 = T detect.index_failed $why; continue }
         return
     }
 }
-# Шаг «Инструменты»: в TUI — дерево с чекбоксами, иначе прежний экран с номерами групп. $false — назад.
 function Step-Tools {
     $w = $script:W
     while ($true) {
@@ -779,9 +737,7 @@ function Step-Tools {
     }
 }
 
-# ───────────────────────── шаги мастера ─────────────────────────
-$script:W = @{}    # состояние мастера
-# Путь «по ссылке»: ссылка или owner/repo -> площадка, сервер, имя раннера, папка ($w.Repo, $w.Sys). $false — назад.
+$script:W = @{}
 function Step-Repo {
     $w = $script:W
     while ($true) {
@@ -789,7 +745,6 @@ function Step-Repo {
         Add-FormField text (T menu.repository_or_organization_link) ([string]$w.RepoRef) -Required -Hint 'https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG'
         Add-FormField choice (T menu.service) $(if ($w.RepoHint) { $w.RepoHint } else { 'auto' }) -Options 'auto/github/gitlab/gitea' -Hint (T menu.auto_from_link_short)
         Add-FormField bool (T menu.organization) ([bool]$w.RepoOrg) -Hint (T menu.organization_gitlab_group_runner)
-        # Галочка «Организация» не показывается сразу: тип определяется по ссылке; неоднозначна только ссылка GitLab вида группа/проект
         $script:AmbigFor = $(if ($w.RepoOrg) { [string]$w.RepoRef } else { '' })
         $script:FormShow = { param($i) ($i -ne 2) -or ($script:AmbigFor -and ([string]$script:Fields[0].Value -eq $script:AmbigFor)) }
         $script:FormCheck = {
@@ -809,9 +764,7 @@ function Step-Repo {
         return $true
     }
 }
-# Подпапка Docker-режима (решение владельца): Windows-контейнер — docker-win, Linux-контейнер — docker; нативно — нет
 function Get-DockerSubText($Place) { if ($Place.Mode -ne 'Docker') { return '' }; if ($Place.ContainerOs -eq 'Windows') { return '\docker-win' }; return '\docker' }
-# «Что получилось из ссылки» — после выбора способа установки: каталог уже с подпапкой режима. $false — «Изменить ссылку».
 function Show-RepoConfirm($Place) {
     $r = $script:W.Repo
     $svc = @{ github = 'GitHub'; gitlab = 'GitLab'; gitea = 'Gitea / Forgejo' }[$r.Plat]
@@ -821,14 +774,11 @@ function Show-RepoConfirm($Place) {
     if (-not (Invoke-Menu '=2' (T menu.what_link_gives) '1' @("1|$(T menu.continue)||", "2|$(T menu.change_link)||"))) { return $false }
     return ($script:MenuKey -eq '1')
 }
-# «репозиторий o/r», «проект g/p», «организация ORG», «группа G» — для экранов и сводки
 function Get-RepoTargetDesc($R) {
     if ($R.Kind -eq 'org') { if ($R.Plat -eq 'gitlab') { return "$(T menu.group) $($R.Path)" } else { return "$(T menu.organization_2) $($R.Path)" } }
     if ($R.Plat -eq 'gitlab') { return "$(T menu.project) $($R.Path)" }
     return "$(T menu.repository) $($R.Path)"
 }
-# Шаг 1: площадка и действие. $false — выход.
-# Удаление найденного раннера (Uninstall.ps1 -Action List): $w.Action = 'uninst', $w.RemSel, $w.RemArgs
 function Step-PickRunner {
     $w = $script:W
     $rs = @(Invoke-TuiBusy (T menu.looking_installed_runners) { Get-InstalledRunners }); $items = @(); $i = 0
@@ -851,9 +801,6 @@ function Step-PickRunner {
     }
     return $true
 }
-# Удаление окружения раннера: найти, что поставил runner-setup (Uninstall.ps1 -Action Items: раннеры, инструменты по шагам,
-# служебные файлы, логи), отметить пункты (по умолчанию — всё), затем план (-Action All -Only … -DryRun).
-# Выход: $w.Action = 'purge', $w.PurgeArgs, $w.PurgePlan. $false — назад.
 function Step-PurgeAll {
     $w = $script:W
     $w.Action = 'purge'
@@ -871,15 +818,14 @@ function Step-PurgeAll {
         Write-Warn (T menu.nothing_marked)
     }
     $w.PurgeArgs = @{ Action = 'All'; Yes = $true; Local = $true }
-    if ($on.Count -lt $script:PItems.Count) { $w.PurgeArgs.Only = (@($on | ForEach-Object -Process { $_.Key }) -join ',') }   # всё отмечено — как прежнее «удалить всё»
+    if ($on.Count -lt $script:PItems.Count) { $w.PurgeArgs.Only = (@($on | ForEach-Object -Process { $_.Key }) -join ',') }
     if (-not (Invoke-Confirm (T menu.remove_packages_too) (T menu.remove_winget_packages_installed) $true)) { $w.PurgeArgs.KeepPackages = $true }
-    $pa = @('-Action', 'All', '-DryRun', '-Local')   # план: те же пункты, без удаления
+    $pa = @('-Action', 'All', '-DryRun', '-Local')
     if ($w.PurgeArgs.Only) { $pa += @('-Only', $w.PurgeArgs.Only) }
     if ($w.PurgeArgs.KeepPackages) { $pa += '-KeepPackages' }
     $w.PurgePlan = @(Invoke-TuiBusy (T menu.collecting_what_will_removed) { Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WinDir\Uninstall.ps1" @pa } })
     return $true
 }
-# Отметить пункты: TUI — список с чекбоксами (строка 0 — «всё»), иначе номера через пробел. $false — назад.
 function Select-PurgeItems {
     $title = T menu.remove_runner_environment
     if ($script:Tui) {
@@ -920,10 +866,6 @@ function Select-PurgeItems {
         return $true
     }
 }
-# Область установки инструментов: все пользователи или один -> $script:ScopeArgs. «Только для пользователя» — это
-# учётная запись, выбранная для раннера (шаг «Пользователь»), а не тот, кто запустил меню; в «Подготовке окружения»
-# без раннера — текущий пользователь. У служебной учётной записи (NT SERVICE / NETWORK SERVICE), SYSTEM и в Docker-режиме
-# своего профиля пользователя нет: там только «для всех пользователей».
 $script:ScopeArgs = @{}
 function Get-ScopeUser {
     $w = $script:W
@@ -931,7 +873,6 @@ function Get-ScopeUser {
     if ($w.Place -and $w.Place.RunAs -eq 'User' -and $w.Place.ServiceUser) { return [string]$w.Place.ServiceUser }
     return ''
 }
-# Привести $script:ScopeArgs к выбранной учётной записи (после смены пользователя из сводки и т. п.)
 function Sync-ScopeArgs {
     if ($script:ScopeArgs.Scope -ne 'User') { return }
     $u = Get-ScopeUser
@@ -955,7 +896,6 @@ function Step-Scope {
     $script:ScopeArgs = if ($script:MenuKey -eq '2' -and $u) { @{ Scope = 'User'; ScopeUser = $u } } else { @{ Scope = 'All' } }
     return $true
 }
-# Оценка места: Prepare-Env.ps1 -Estimate (+ раннер) -> строка для сводки
 function Get-SpaceDesc {
     $w = $script:W
     $ea = @{}; foreach ($k in $script:EnvArgs.Keys) { $ea[$k] = $script:EnvArgs[$k] }
@@ -964,7 +904,6 @@ function Get-SpaceDesc {
         $mb = (Get-SizeOf "runner-$($w.Plat)") + (Get-SizeOf 'runner-work'); if ($w.Place.Mode -eq 'Docker') { $mb += Get-SizeOf 'runner-docker' }
         $ea.EstimateExtra = "$($w.DirDesc)|$mb"
     }
-    # дочерний процесс: stderr — строки, а не исключение (иначе любая ошибка оценки роняла всё меню)
     $out = @(Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& '$($script:WinDirQ)\Prepare-Env.ps1' $(ConvertTo-PsArgs $ea)" } | ForEach-Object -Process { $_.Trim() } | Where-Object -FilterScript { $_ })
     $code = $LASTEXITCODE
     if ($code -notin 0, 5) { return (T menu.estimate_unavailable) + $(if ($out) { $out[0] } else { "exit $code" }) }
@@ -973,7 +912,6 @@ function Get-SpaceDesc {
     return $d
 }
 
-# Папка логов: открыть в проводнике (создать, если ещё нет), показать последние файлы
 function Open-LogFolder {
     $dir = Join-Path -Path $env:TEMP -ChildPath 'runner-setup'
     if (-not (Test-Path -Path $dir)) { New-Item -Path $dir -ItemType Directory -Force | Out-Null }
@@ -989,9 +927,6 @@ function Step-Platform {
     $w = $script:W
     while ($true) {
         $w.Repo = $null
-        # Главное меню (решение владельца): пункты GitHub/GitLab/Gitea «вручную» убраны — площадку, сервер и токен
-        # (в т.ч. токен self-hosted раннера, введённый вручную) задаёт путь «r». Номера на экране -> внутренние:
-        # 1 -> 4 (окружение), 2 -> 6 (WSL), 3 -> 5 (удаление раннеров), 4 -> 7 (удаление окружения), 5 -> 8 (логи).
         $ok = Invoke-Menu '1' (T menu.what_are_we_doing) 'r' @(
             "r|$(T menu.start_runner_setup)|$(T menu.github_gitlab_gitea_repository)|",
             "1|$(T menu.prepare_environment_runner)|$(T menu.tools_without_registering_runner)|",
@@ -1021,7 +956,6 @@ function Step-Platform {
     }
 }
 
-# Пароль текущего/существующего пользователя: вводится скрыто и сразу проверяется (LogonUser), три попытки
 function Read-AccountPassword([string]$User) {
     $script:PwTries = 0
     Reset-Form
@@ -1041,7 +975,6 @@ function Read-AccountPassword([string]$User) {
     if (-not $script:Tui) { Write-Step (T menu.login_as_verified "$User") }
     return $true
 }
-# Новый пользователь и его права
 function Read-NewUser {
     $w = $script:W
     Reset-Form
@@ -1062,7 +995,6 @@ function Read-NewUser {
     $w.NewAdmin = [bool](Get-FieldValue 3); $w.NewDocker = [bool](Get-FieldValue 4)
     return $true
 }
-# Существующий локальный пользователь: в TUI — список, в обычном режиме — номер или имя
 function Select-ExistingUser {
     $names = @(Get-LocalUser -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.Enabled } | ForEach-Object -Process { $_.Name })
     if ($script:Tui) {
@@ -1082,8 +1014,6 @@ function Select-ExistingUser {
     if ($u -match '^\d+$' -and [int]$u -ge 1 -and [int]$u -le $names.Count) { $u = $names[[int]$u - 1] }
     return $u
 }
-# Пользователь: служебная учётная запись (по умолчанию) / системная / текущий / существующий / новый с нужными правами.
-# $p.RunAs: Virtual | System | User (+ $p.ServiceUser). $false — назад.
 function Step-User([hashtable]$p) {
     $w = $script:W
     $cur = "$env:USERDOMAIN\$env:USERNAME"
@@ -1122,7 +1052,6 @@ function Step-User([hashtable]$p) {
         return $true
     }
 }
-# Учётная запись раннера для сводки и списков
 function Get-RunAsText([hashtable]$p) {
     if (-not $p) { return '' }
     switch ([string]$p.RunAs) {
@@ -1132,7 +1061,6 @@ function Get-RunAsText([hashtable]$p) {
     }
 }
 
-# Docker-режим: Docker Desktop установлен, запущен и в нужном режиме контейнеров? Иначе — предложить помочь или нативный режим.
 function Confirm-DockerReady([hashtable]$r) {
     $want = $r.ContainerOs.ToLower()
     $ds = Get-DockerState
@@ -1164,7 +1092,6 @@ function Confirm-DockerReady([hashtable]$r) {
     }
 }
 
-# Шаг 2: способ установки, пользователь, каталог -> хэш-таблица параметров. $false — назад.
 function Step-Place {
     $w = $script:W; $r = @{}
     $s = 0; if ($w.Action -ne 'install') { $s = 1; if (-not $script:Tui) { Show-Header 2 (T menu.user_directory) } }
@@ -1178,7 +1105,7 @@ function Step-Place {
                         "3|$(T menu.docker_container_windows_runner)|$(T menu.windows_container)|"))) { return $false }
                 $r = @{}
                 if ($script:MenuKey -in '2', '3') { $r.Mode = 'Docker'; $r.ContainerOs = $(if ($script:MenuKey -eq '3') { 'Windows' } else { 'Linux' }); Confirm-DockerReady $r } else { $r.Mode = 'Native' }
-                if ($w.Repo -and $w.Action -eq 'install' -and -not (Show-RepoConfirm $r)) {   # «Изменить ссылку» — снова форма ссылки
+                if ($w.Repo -and $w.Action -eq 'install' -and -not (Show-RepoConfirm $r)) {
                     if (-not (Step-Repo)) { return $false }
                     continue
                 }
@@ -1196,8 +1123,6 @@ function Step-Place {
             2 {
                 $profile_ = if ($r.ServiceUser -and $r.RunAs -eq 'User') { Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($r.ServiceUser.Split('\')[-1]) } else { $env:USERPROFILE }
                 $rp = $w.Repo; $sub = Get-DockerSubText $r
-                # по ссылке каталог по умолчанию — от ссылки, отдельного экрана нет (он показан в «Что получилось из ссылки»);
-                # другой — «2 — пользователь и каталог» в сводке (тогда $w.DirChosen уже задан и экран показывается)
                 if ($rp -and $w.Action -eq 'install' -and -not $w.DirChosen) {
                     $w.DirChosen = $true; $r.Remove('Dir'); $r.Folder = $rp.Name; $w.DirDesc = "$profile_\git-runner\$($rp.Name)\$($w.Plat)$sub"
                     $w.Place = $r; return $true
@@ -1229,9 +1154,7 @@ function Step-Place {
     }
 }
 
-# Одноразовый раннер: кратко о плюсах и минусах (то же — в README)
 function Get-EphHint { T menu.one_job_per_registration_2 }
-# Путь «по ссылке»: личный токен (PAT) / вход gh / токен self-hosted раннера — проверяются сразу. $false — назад.
 function Step-RegisterRepo {
     $w = $script:W; $rp = $w.Repo; $old = $w.Reg; if (-not $old) { $old = @{} }
     $docker = ($w.Place.Mode -eq 'Docker')
@@ -1240,7 +1163,6 @@ function Step-RegisterRepo {
     $tokHint = T menu.input_hidden_token_goes_2
     $sockHint = T menu.needed_docker_jobs_workflows
     $org = ($rp.Kind -eq 'org'); $script:RegOrg = $org
-    # Права личного токена (PAT): для репозитория — администратор репозитория, для организации — её владелец (см. Get-OrgNeedText)
     if ($org) {
         $patGh = T menu.classic_admin_org_fine
         $patGl = T menu.create_runner_scope_owner
@@ -1308,7 +1230,7 @@ function Step-RegisterRepo {
     Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
     if (Get-FieldValue 0) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 0) }
     if (Get-FieldValue 1) { $env:RUNNER_TOKEN = [string](Get-FieldValue 1) }
-    $p = @{ Repo = $rp.Url; Name = $rp.Name }   # URL, папку и площадку выводит сам скрипт из -Repo
+    $p = @{ Repo = $rp.Url; Name = $rp.Name }
     switch ($w.Sys) {
         '2' {
             $p.Executor = [string](Get-FieldValue 2)
@@ -1324,13 +1246,12 @@ function Step-RegisterRepo {
     $w.Reg = $p; $w.RegUrl = $rp.Url
     return $true
 }
-# Шаг 4: регистрация (токен вводится здесь, скрыто). $false — назад.
 function Step-Register {
     if ($script:W.Repo) { return (Step-RegisterRepo) }
     Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue
     $w = $script:W; $old = $w.Reg; if (-not $old) { $old = @{} }
     $docker = ($w.Place.Mode -eq 'Docker')
-    $lin = $docker -and ($w.Place.ContainerOs -ne 'Windows')   # docker.sock есть только у Linux-контейнеров
+    $lin = $docker -and ($w.Place.ContainerOs -ne 'Windows')
     $script:RegLin = $lin
     $tokHint = T menu.input_hidden_token_passed_3
     $sockHint = T menu.needed_docker_jobs_workflows
@@ -1395,7 +1316,6 @@ function Step-Register {
     $w.Reg = $p
     return $true
 }
-# Remove-токен GitHub; $false — назад
 function Read-RemoveToken([string]$Title) {
     Reset-Form
     $script:UiInfo.Add((T menu.remove_token_settings_actions))
@@ -1411,7 +1331,6 @@ function Step-RemoveToken {
     return $true
 }
 
-# Строки сводки
 function Get-SummaryRows {
     $w = $script:W; $names = @{ '1' = 'GitHub Actions'; '2' = 'GitLab Runner'; '3' = 'Gitea / Forgejo' }
     if ($w.Action -in 'install', 'prepare') { Sync-ScopeArgs }
@@ -1446,12 +1365,10 @@ function Get-SummaryRows {
             $rows.Add(@('URL', $w.Repo.Url)); $rows.Add(@((T menu.token), (T menu.after_environment_prepared_token)))
             $rows.Add(@((T menu.runner_name), $w.Repo.Name))
             $rows.Add(@((T menu.registration), "$(Get-RepoTargetDesc $w.Repo) ($($w.Repo.Server))"))
-            # итоговые метки: обязательные (self-hosted, ОС, архитектура, docker) + свои; по ним раннер получает задания
             $os = Get-LabelOs -Mode $w.Place.Mode -ContainerOs ([string]$w.Place.ContainerOs)
             $rows.Add(@((Get-LabelsTitle -Forge $w.Plat), "$(Get-RunnerLabels -Forge $w.Plat -Os $os -Mode $w.Place.Mode -User '') $(T menu.your_own_after_environment)"))
         }
     }
-    # лицензии сторонних компаний, которые встретятся при установке (каталог — windows\Licenses.ps1)
     $ids = @(Get-MenuLicenses)
     for ($i = 0; $i -lt $ids.Count; $i++) {
         $li = Get-LicInfo $ids[$i]
@@ -1470,7 +1387,6 @@ function Get-SummaryRows {
     }
     return $rows
 }
-# Лицензии для сводки: инструменты (аргументы Prepare-Env.ps1), winget, Windows-контейнеры раннера
 $script:LicAutoMenu = $false
 function Get-MenuLicenses {
     $w = $script:W
@@ -1479,7 +1395,6 @@ function Get-MenuLicenses {
     if ($w.Action -eq 'install' -and (($w.Place.Mode -eq 'Docker' -and $w.Place.ContainerOs -eq 'Windows') -or $w.Reg.Executor -eq 'docker-windows')) { $extra += '@wincontainer' }
     return @(Get-LicNeeded $script:EnvArgs $extra)
 }
-# Окно во время установки: этап ждёт согласия с условиями (Start-PgPhase вызывает Invoke-PgAsk ID) -> 'y' | 'n'
 function Invoke-PgAsk([string]$Id) {
     $li = Get-LicInfo $Id
     $script:TuiTitle = "$($script:Sym.Lic) $(T menu.license_agreement)"; $script:TuiInfo.Clear()
@@ -1494,7 +1409,6 @@ function Invoke-PgAsk([string]$Id) {
     if ($ok -and $script:MenuKey -eq 'y') { return 'y' }
     return 'n'
 }
-# Шаг 5: сводка -> $script:SumChoice: run | place | tools | register | remtoken | restart | cancel | back | stay
 function Step-Summary {
     $w = $script:W
     $rows = Get-SummaryRows
@@ -1533,8 +1447,6 @@ function Step-Summary {
     }
 }
 
-# ───────────────────────── WSL ─────────────────────────
-# Установка раннера внутри WSL: запускаем Linux-меню (у него свой полноэкранный режим) в выбранном дистрибутиве
 function Invoke-WslSetup {
     if (-not $script:Tui) { Show-Header 0 (T menu.runner_inside_wsl) }
     $after = T menu.after_rebooting_first_ubuntu
@@ -1563,9 +1475,8 @@ function Invoke-WslSetup {
     $d = $distros[[int]$script:MenuKey - 1]
     $linuxMenu = ([string](Invoke-TuiBusy (T menu.preparing_linux_menu_wsl) { & wsl.exe --distribution $d --user root -- wslpath -a ("$PSScriptRoot\..\menu-linux.sh" -replace '\\', '/') })).Trim()
     if (-not $linuxMenu) { Stop-Tui; throw (T menu.could_not_get_path) }
-    Stop-Tui   # дальше консоль принадлежит Linux-меню
+    Stop-Tui
     Write-Step (T menu.starting_linux_menu "$d")
-    # Start-Process -NoNewWindow: wsl.exe получает саму консоль (не перехваченный вывод), и Linux-меню включает свой полноэкранный режим
     $wslArgs = '--distribution "{0}" --user root -- env MENU_LANG={1} bash "{2}"' -f $d, $script:Lang, $linuxMenu
     $code = (Start-Process -FilePath 'wsl.exe' -ArgumentList $wslArgs -NoNewWindow -Wait -PassThru).ExitCode
     if ($code -eq 4) {
@@ -1581,10 +1492,6 @@ function Invoke-WslSetup {
     }
 }
 
-# ───────────────────────── мастер: переходы между шагами ─────────────────────────
-# Esc в TUI возвращает к предыдущему шагу; после правки из сводки — снова сводка.
-# $script:Go = $true — запускать установку (результат не возвращается функцией: её вывод не перехватывается,
-# чтобы внешние программы, например wsl.exe, работали с консолью напрямую).
 function Invoke-Wizard {
     $script:Go = $false
     $w = $script:W; $st = 'platform'; $edit = $false
@@ -1601,7 +1508,6 @@ function Invoke-Wizard {
                 else { $st = $(if ($edit) { 'summary' } else { 'platform' }) }
             }
             'tools' {
-                # установка: токен, метки и регистрация — после окружения (Complete-RegAfterEnv), не в мастере
                 if (Step-Tools) { $st = $(if ($edit -or $w.Action -in 'prepare', 'install') { 'summary' } else { 'register' }) }
                 else { $st = $(if ($edit) { 'summary' } elseif ($w.Action -eq 'prepare') { 'platform' } else { 'place' }) }
             }
@@ -1620,11 +1526,6 @@ function Invoke-Wizard {
     }
 }
 
-# ───────────────────────── выполнение ─────────────────────────
-# Порядок установки (решение владельца): в мастере — только ссылка (имя, площадка, каталог) и инструменты. Всё, что
-# требует ответа, кроме токена, спрашивается ДО окружения (раннер с таким именем уже есть? — другое имя или удаление,
-# удаление идёт этапом перед окружением). После окружения сразу открывается форма токена, меток и регистрации
-# (Step-Register, доступ проверяется тут же), затем раннер ставится без возврата в меню. Окружение с ошибкой — раннер не ставится.
 function New-InstallParams {
     $w = $script:W
     $p = @{ Action = 'Install' }
@@ -1632,8 +1533,6 @@ function New-InstallParams {
     if ($w.Repo) { $p.Repo = $w.Repo.Url; $p.Name = $w.Repo.Name }
     return $p
 }
-# Раннер с таким именем и площадкой уже есть? Возвращает $null («Выход») или @{ Remove = параметры удаления или $null;
-# Token = remove-токен ('' — скрипт получит сам, $null — не менять) }. Другое имя меняет $P (Folder, Name).
 function Resolve-RunnerConflict([hashtable]$P) {
     $w = $script:W
     while ($true) {
@@ -1648,7 +1547,7 @@ function Resolve-RunnerConflict([hashtable]$P) {
                 Reset-Form
                 Add-FormField name (T menu.new_runner_name) '' -Required -Hint (T menu.lowercase_latin_letters_digits_3)
                 if (-not (Invoke-Form '5' (T menu.another_name))) { return $null }
-                $P.Remove('Dir'); $P.Folder = [string](Get-FieldValue 0); if ($w.Repo) { $P.Name = $P.Folder }   # иначе регистрация заменит раннер с прежним именем
+                $P.Remove('Dir'); $P.Folder = [string](Get-FieldValue 0); if ($w.Repo) { $P.Name = $P.Folder }
                 $script:Renamed = $P.Folder
             }
             '2' {
@@ -1666,7 +1565,6 @@ function Resolve-RunnerConflict([hashtable]$P) {
         }
     }
 }
-# Сразу после окружения: форма токена, меток и регистрации; её параметры — в $P. $false — настройка раннера прервана.
 function Complete-RegAfterEnv([hashtable]$P) {
     $w = $script:W
     while (-not (Step-Register)) {
@@ -1678,7 +1576,6 @@ function Complete-RegAfterEnv([hashtable]$P) {
 }
 function Get-EnvFailedText([int]$Code) { T menu.environment_preparation_failed_code "$Code" }
 function Get-RegCancelText { T menu.runner_setup_stopped_environment }
-# Обычный режим: как раньше, вывод скриптов идёт прямо в консоль
 function Invoke-Plan {
     $w = $script:W
     function Stage([string]$t) { Write-Host -Object ''; Write-Host -Object "── $t ──" -ForegroundColor Green }
@@ -1690,10 +1587,9 @@ function Invoke-Plan {
         $rm = @{ Action = 'Remove' }; foreach ($k in $w.Place.Keys) { $rm[$k] = $w.Place[$k] }
         & "$WinDir\$($w.Script)" @rm; return
     }
-    # install: в мастере — только ссылка, место и инструменты; токен, метки и регистрация — сразу после окружения
     $p = New-InstallParams
     $pre = Resolve-RunnerConflict $p
-    if (-not $pre) { return }   # «Выход» — назад в главное меню
+    if (-not $pre) { return }
     if ($w.UserKind -eq 'new') {
         Stage (T menu.creating_user_2 "$($w.NewName)")
         $sec = ConvertTo-SecureString -String $w.NewPassword -AsPlainText -Force
@@ -1718,13 +1614,10 @@ function Invoke-Plan {
     Stage (T menu.done)
 }
 
-# GitHub, путь «по ссылке» с личным токеном (PAT) или входом gh: remove-токен скрипт получит сам
 function Test-AutoRemoveToken { $w = $script:W; return ([bool]$w.Repo -and $w.Sys -eq '1' -and ([bool]$env:RUNNER_API_TOKEN -or (Invoke-TuiBusy (T menu.checking_gh_login) { Test-GhLoggedIn $w.Repo.Server }))) }
-# TUI: этапы выполняются отдельными процессами, экран показывает шаги, команды и вывод; в конце — итоговый экран:
-# Enter / Esc — снова главное меню (итог остаётся в консоли). Возвращает код выхода.
 function Complete-Tui([bool]$Ok, [string]$Message = '') {
     Show-PgFinish $(if ($Ok) { T menu.done } else { T menu.finished_with_error }) $Message (T menu.enter_esc_main_menu)
-    $script:SummaryShown = $true   # итог уже подтверждён на экране: второй раз «вернуться в меню» не спрашиваем
+    $script:SummaryShown = $true
     Stop-Tui
     Write-PgSummary; if ($Message) { Write-Warn $Message }
     if ($Ok) { return 0 } else { return 1 }
@@ -1732,7 +1625,6 @@ function Complete-Tui([bool]$Ok, [string]$Message = '') {
 function Invoke-PlanTui {
     $w = $script:W
     $script:TuiStep = 5
-    # Вопрос, который Prepare-Env.ps1 задал бы во время установки, задаём сейчас: дочерний процесс работает без ввода
     $ea = $script:EnvArgs
     if ($w.Action -notin 'remove', 'uninst', 'purge' -and $ea.Docker -and -not $ea.Wsl -and -not (Test-WslInstalled)) {
         if (Invoke-Confirm 'WSL' (T menu.wsl_not_installed_docker_2) $true) { $ea.Wsl = $true }
@@ -1756,10 +1648,9 @@ function Invoke-PlanTui {
         $ok = Start-PgPhase 0 "$runner $(ConvertTo-PsArgs $rm)"
         return (Complete-Tui $ok)
     }
-    # install: в мастере — только ссылка, место и инструменты; токен, метки и регистрация — сразу после окружения
     $p = New-InstallParams
     $pre = Resolve-RunnerConflict $p
-    if (-not $pre) { Stop-Tui; return 0 }   # «Выход» — назад в главное меню
+    if (-not $pre) { Stop-Tui; return 0 }
     $titles = @()
     if ($w.UserKind -eq 'new') { $titles += "$(T menu.user) $($w.NewName)" }
     if ($pre.Remove) { $titles += (T menu.removing_current) }
@@ -1767,7 +1658,6 @@ function Invoke-PlanTui {
     Initialize-Pg $titles
     $ph = 0
     if ($w.UserKind -eq 'new') {
-        # пароль — только через окружение дочернего процесса
         $env:RS_NEW_PW = $w.NewPassword
         $nameQ = $w.NewName -replace "'", "''"; $userQ = $p.ServiceUser -replace "'", "''"
         $code = @"
@@ -1797,7 +1687,6 @@ Write-Step '$(T menu.login_verified)'
     return (Complete-Tui $ok)
 }
 
-# После операции или ошибки (в консоли, не в TUI): Enter / Esc — главное меню. Без консоли для ответа — выход ($false).
 function Read-BackToMenu {
     if ($env:RUNNER_NONINTERACTIVE -eq '1' -or -not [Environment]::UserInteractive) { return $false }
     try { if ([Console]::IsInputRedirected) { return $false } } catch { return $false }
@@ -1809,10 +1698,9 @@ function Read-BackToMenu {
     }
 }
 
-# Главный цикл: после операции или ошибки — снова главное меню; выход — только пункт «Выход» или Esc на первом экране.
 $rc = 0
 while ($true) {
-    $script:Quit = $false; $script:SummaryShown = $false   # SummaryShown: итог подтверждён на экране TUI, не спрашивать снова
+    $script:Quit = $false; $script:SummaryShown = $false
     try {
         Invoke-Wizard
         if ($script:Go) {
@@ -1828,7 +1716,7 @@ while ($true) {
         if ($_.ScriptStackTrace) { Write-Host -Object $_.ScriptStackTrace -ForegroundColor DarkGray }
     } finally {
         Stop-Tui
-        Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN, Env:\RS_NEW_PW -ErrorAction SilentlyContinue   # не оставляем секреты в сессии
+        Remove-Item -Path Env:\RUNNER_TOKEN, Env:\RUNNER_API_TOKEN, Env:\RUNNER_SERVICE_PASSWORD, Env:\CI_SERVER_TOKEN, Env:\RS_NEW_PW -ErrorAction SilentlyContinue
     }
     if ($script:Quit) { break }
     if (-not $script:SummaryShown -and -not (Read-BackToMenu)) { break }

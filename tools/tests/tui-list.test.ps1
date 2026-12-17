@@ -1,13 +1,9 @@
-# Проверка списков консольного меню (windows/Tui.ps1) без консоли: ключ пункта меню по номеру строки (пустой и короткий список),
-# состояние вложенных списков (после закрытия вложенного внешний список получает свои N, Cur и строки обратно).
-#   pwsh -NoProfile -File tools/tests/tui-list.test.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
 $script:fail = 0
 function Test-Check([string]$Name, $Got, $Want) {
     if ([string]$Got -ceq [string]$Want) { Write-Host -Object "ok   $Name" } else { Write-Host -Object "FAIL ${Name}: получено «$Got», ожидалось «$Want»"; $script:fail = 1 }
 }
-# Нужные функции берутся из Tui.ps1 по разбору кода (сам файл рисует в консоль и целиком не подключается)
 $tk = $null; $er = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path -Path $root -ChildPath 'windows\Tui.ps1'), [ref]$tk, [ref]$er)
 foreach ($name in 'Get-MenuItemKey', 'Show-TuiList') {
@@ -26,7 +22,6 @@ Test-Check 'пустой список — $null' ($null -eq (Get-MenuItemKey @()
 Test-Check 'список из одной строки' (Get-MenuItemKey @('x|Один||') 0) 'x'
 
 Write-Host -Object '== вложенный список возвращает состояние внешнего'
-# вместо ядра списка — заглушка: меняет N, Cur и строки, как вложенное меню, и «закрывается» на строке 4
 function Show-TuiListCore([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [int]$Start = 0) {
     $script:ListN = $N; $script:Cur = 4; $script:RowFn = $RowFn; $script:RowCache = @{ 9 = 'вложенный' }
     return $true

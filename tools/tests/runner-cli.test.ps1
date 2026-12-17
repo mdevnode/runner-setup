@@ -1,8 +1,4 @@
-﻿# Проверка без сети и без прав администратора: общий каркас скриптов раннеров в windows\Common.ps1 —
-# Initialize-RunnerScript (параметры, -Repo, каталог), Get-DockerSockArgs, Install-EphemeralContainer (текст цикла задачи),
-# Start-RunnerContainer, Remove-RunnerContainer, Remove-EphemeralRunner. Системные действия подменены заглушками.
-# Запуск: pwsh -NoProfile -File tools/tests/runner-cli.test.ps1
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $tmp = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "rs-test-$PID"
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 foreach ($v in 'ProgramData', 'TEMP', 'USERPROFILE', 'SystemDrive') { if (-not [Environment]::GetEnvironmentVariable($v)) { [Environment]::SetEnvironmentVariable($v, $tmp) } }
@@ -11,7 +7,6 @@ $script:Fail = 0
 function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
     if ($Got -ceq $Want) { Write-Output -InputObject "ok   $Name" } else { Write-Output -InputObject "FAIL ${Name}: '$Got' != '$Want'"; $script:Fail = 1 }
 }
-# заглушки: права, учётки, docker, планировщик, реестр раннеров
 function Assert-Admin { }
 function Assert-RunnerNotExists { }
 function Get-ServicePassword([string]$File) { '' }
@@ -25,7 +20,6 @@ function Install-EphemeralTask([string]$Task, [string]$RunAs, [string]$Account, 
     $script:EphTask = $Task; $script:EphRunAs = $RunAs; $script:EphBody = $Body
 }
 
-# --- Initialize-RunnerScript: как в начале скрипта раннера ---
 $Action = 'Install'; $Mode = 'Docker'; $ContainerOs = 'Linux'; $Repo = 'https://github.com/Octo/Hello'; $Url = ''; $Name = 'pc'
 $Dir = ''; $Folder = ''; $RunAs = ''; $ServiceUser = ''; $ServicePasswordFile = ''; $AcceptLicenses = $true
 $bound = @{ Repo = $Repo }
@@ -38,12 +32,10 @@ Test-Eq 'контейнер'               $container 'github-runner-octo-hello'
 Test-Eq 'учётка по умолчанию'     "$RunAs/$ServiceUser" 'Virtual/'
 Test-Eq 'площадка и лицензии'     "$script:RunnerForge/$script:LicAuto" 'github/True'
 
-# --- Get-DockerSockArgs ---
 Test-Eq 'сокет: Linux + GroupAdd' ((Get-DockerSockArgs $true $false -GroupAdd) -join ' ') '-v /var/run/docker.sock:/var/run/docker.sock --group-add 0'
 Test-Eq 'сокет: Windows-контейнер' ((Get-DockerSockArgs $true $true 3>$null) -join ' ') ''
 Test-Eq 'сокет: выключен'         ((Get-DockerSockArgs $false $false) -join ' ') ''
 
-# --- Install-EphemeralContainer: текст цикла задачи разбирается и содержит env и docker run ---
 function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [string]$Ephemeral = '') { $script:Marker = "$Mode $Container $Ephemeral" }
 Install-EphemeralContainer 'gh-eph-x' $tmp "it's-c" 'img:1' @('RUNNER_NAME=r 1', 'RUNNER_EPHEMERAL=1') 'RUNNER_TOKEN' @('-v', '/s:/s') @{} | Out-Null
 $errs = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($script:EphBody, [ref]$null, [ref]$errs)
@@ -53,14 +45,12 @@ Test-Eq 'цикл: свежий токен в env' ([bool]($script:EphBody -matc
 Test-Eq 'цикл: docker run'         ([bool]($script:EphBody -match [regex]::Escape("--name 'it''s-c'") -and $script:EphBody -match [regex]::Escape("@(@('-v', '/s:/s')) 'img:1'"))) 'True'
 Test-Eq 'цикл: маркер'             $script:Marker "docker it's-c gh-eph-x"
 
-# --- Start-RunnerContainer ---
 $script:Calls.Clear()
 Start-RunnerContainer $tmp 'c1' 'img:2' @('A=1', 'TOKEN=t') @('-v', 'x:y') $true 6>$null
 Test-Eq 'контейнер: env-файл'      $script:Calls[0] 'env A=1;TOKEN=t'
 Test-Eq 'контейнер: docker run'    $script:Calls[2] "docker run -d --name c1 --restart unless-stopped --env-file $tmp\.env -v $tmp\data:C:\data -v x:y img:2"
 Test-Eq 'контейнер: маркер'        $script:Marker 'docker c1 '
 
-# --- Remove-EphemeralRunner: не одноразовый — $null ---
 function Get-Marker([string]$Dir, [string]$Key) { '' }
 Test-Eq 'не одноразовый'           ([string](Remove-EphemeralRunner $tmp)) ''
 

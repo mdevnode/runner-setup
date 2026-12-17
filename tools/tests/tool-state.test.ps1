@@ -1,5 +1,3 @@
-# Проверка определения состояния инструментов Windows (windows/Common.ps1: Get-ToolState, Get-ToolStateNote): установщик, затем команда.
-# Winget и сами программы подменены заглушками; функции берутся из Common.ps1 по разбору кода. pwsh -NoProfile -File tools/tests/tool-state.test.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
 $script:fail = 0

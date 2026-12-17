@@ -1,16 +1,6 @@
-﻿# Проверка, что PowerShell-скрипты вызывают команды явно (без запуска самих скриптов):
-#  - нет псевдонимов (fl, ft, sc, curl, wget, %, ? …) ни в вызовах, ни в именах функций;
-#  - у встроенных командлетов (модули Microsoft.PowerShell.*) все аргументы именованные (-Path, -ChildPath, -Object …);
-#  - stderr внешней программы не перенаправляется напрямую (2>&1, 2>$null, *>$null): в PowerShell 5.1 при
-#    $ErrorActionPreference = 'Stop' это исключение NativeCommandError; нужно Invoke-NativeText { … } (windows/Forge.ps1);
-#  - Get-Variable с вычисляемым именем — только с -ErrorAction: [CmdletBinding()] добавляет параметры Verbose, Debug …
-#    без переменных (так падала оценка места в Prepare-Env.ps1).
-# Позиционные аргументы у собственных функций проекта (T, L, Install-Pkg …) разрешены: у них фиксированная сигнатура.
-# Запуск (PowerShell 7 или 5.1): pwsh -NoProfile -File tools/tests/ps-explicit.test.ps1
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
 $files = Get-ChildItem -Path $root -Recurse -Filter '*.ps1' | Where-Object -FilterScript { $_.FullName -notmatch '[\\/]\.git[\\/]' }
-# Псевдонимы Windows PowerShell 5.1, которых нет в pwsh на Linux
 $winAliases = 'ac', 'cat', 'clear', 'cp', 'cpp', 'curl', 'diff', 'echo', 'kill', 'ls', 'man', 'mount', 'mv', 'ps', 'rm', 'rmdir',
     'sc', 'sleep', 'sort', 'start', 'tee', 'type', 'wget', 'write'
 $Lang = [System.Management.Automation.Language.Parser]
@@ -49,10 +39,9 @@ foreach ($path in $asts.Keys) {
         }
     }
 }
-# stderr внешних программ и Get-Variable с вычисляемым именем
 $projFuncs = @{}
 foreach ($path in $asts.Keys) { foreach ($fd in $asts[$path].FindAll({ $args[0] -is [System.Management.Automation.Language.FunctionDefinitionAst] }, $true)) { $projFuncs[$fd.Name] = $true } }
-$nativeOk = 'Invoke-NativeText', 'Invoke-Logged', 'Invoke-LoggedInline'   # внутри них $ErrorActionPreference = 'Continue'
+$nativeOk = 'Invoke-NativeText', 'Invoke-Logged', 'Invoke-LoggedInline'
 foreach ($path in $asts.Keys) {
     $name = Split-Path -Path $path -Leaf
     foreach ($c in $asts[$path].FindAll({ $args[0] -is [System.Management.Automation.Language.CommandAst] }, $true)) {
@@ -67,7 +56,7 @@ foreach ($path in $asts.Keys) {
         $errRedir = @($c.Redirections | Where-Object -FilterScript { "$($_.FromStream)" -in 'Error', 'All' })
         if (-not $errRedir.Count) { continue }
         $isNative = $false
-        if ($c.InvocationOperator -ne 'Unknown' -and $c.CommandElements[0] -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { $isNative = $true }   # & $Exe …
+        if ($c.InvocationOperator -ne 'Unknown' -and $c.CommandElements[0] -isnot [System.Management.Automation.Language.StringConstantExpressionAst]) { $isNative = $true }
         elseif ($cn -and -not $projFuncs.ContainsKey($cn)) {
             $cmd = Get-Command -Name $cn -ErrorAction SilentlyContinue | Select-Object -First 1
             $isNative = $cn -match '\.(exe|cmd|bat)$' -or -not $cmd -or $cmd.CommandType -eq 'Application'

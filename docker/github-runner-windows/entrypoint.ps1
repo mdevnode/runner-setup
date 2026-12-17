@@ -1,5 +1,3 @@
-# Переменные: RUNNER_URL, RUNNER_TOKEN, RUNNER_NAME, [RUNNER_LABELS], [RUNNER_GROUP], [RUNNER_EPHEMERAL=1]
-# Конфигурация раннера сохраняется в C:\data, чтобы переживать перезапуск контейнера.
 $ErrorActionPreference = 'Stop'
 Set-Location -Path C:\actions-runner
 $files = '.runner', '.credentials', '.credentials_rsaparams'

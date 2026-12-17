@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# Проверка без сети и без root: выбор инструментов сохраняется в отдельный файл и читается обратно (sel_save / sel_load в menu-linux.sh).
-# bash tools/tests/selection.test.sh
 set -u
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
@@ -27,7 +25,6 @@ SEL=(); sel_init
 chk 'неизвестный ключ пропущен' "${SEL[nope]:-}" ''
 chk 'неизвестная версия пропущена' "${VER_SEL[python]}" 3.9
 
-# Отметка у пункта «Определить стек по репозиторию»: видна, пока выбор не менялся вручную
 DT_MARK=ok DT_MARK_TXT='выбрано по репозиторию x, инструментов: 2'; DT_MARK_SIG=$(_dt_sig)
 _dt_mark_on && chk 'отметка видна сразу после определения' 1 1 || chk 'отметка видна сразу после определения' 0 1
 SEL[node]=$(( 1 - SEL[node] ))

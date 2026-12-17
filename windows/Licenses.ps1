@@ -1,23 +1,13 @@
-﻿# Лицензионные соглашения сторонних компаний: каталог, вопрос на шаге установки, строка «принята/отклонена», итог.
-# Подключается из Common.ps1. -AcceptLicenses ($script:LicAuto) принимает условия без вопроса; без него установка спрашивает
-# на каждом шаге, где нужно согласие: в консоли — вопрос y/N, под меню (TUI) — окно меню (через $env:RS_ASK, см. Test-License),
-# без консоли — условия отклоняются и компонент пропускается. Строка итога печатается всегда.
-#
-# Flags — шаги Prepare-Env.ps1: «Флаг» — шаг целиком пропускается без согласия (проверяет Section), «~Флаг» — шаг есть в списке,
-# а вопрос задаёт сам код шага (Test-License), «@winget» — любой запуск Prepare-Env.ps1, «@wincontainer» — Windows-контейнеры раннера.
-# Название условий и примечание — тексты lic.win.ID.terms и lic.win.ID.note в data/lang/*.lang.
-$script:LicDb = @(Get-CatalogRows -Name 'licenses.tsv' | Where-Object -FilterScript { $_[0] -eq 'lic' -and $_[1] -eq 'windows' } | ForEach-Object -Process {
-    @{ Id = $_[2]; Flags = $_[3]; Vendor = $_[4]; Url = $(if ($_[5] -eq '-') { '' } else { $_[5] }) } })   # каталог — data\catalog\licenses.tsv
+﻿$script:LicDb = @(Get-CatalogRows -Name 'licenses.tsv' | Where-Object -FilterScript { $_[0] -eq 'lic' -and $_[1] -eq 'windows' } | ForEach-Object -Process {
+    @{ Id = $_[2]; Flags = $_[3]; Vendor = $_[4]; Url = $(if ($_[5] -eq '-') { '' } else { $_[5] }) } })
 if ($null -eq $script:LicAuto) { $script:LicAuto = $false }
 $script:LicAns = @{}
 $script:LicRows = New-Object -TypeName System.Collections.Generic.List[object]
 
 function Get-LicInfo([string]$Id) { $script:LicDb | Where-Object -FilterScript { $_.Id -eq $Id } | Select-Object -First 1 }
-function Get-LicTerms($Info) { T "lic.win.$($Info.Id).terms" }   # тексты — data/lang/*.lang
+function Get-LicTerms($Info) { T "lic.win.$($Info.Id).terms" }
 function Get-LicNote($Info) { T "lic.win.$($Info.Id).note" }
 
-# Какие соглашения встретятся. $EnvArgs — аргументы Prepare-Env.ps1 (меню); без них — переменные-флаги вызывающего скрипта.
-# $Extra — «@winget», «@wincontainer»: добавить соответствующие записи.
 function Get-LicNeeded([hashtable]$EnvArgs = $null, [string[]]$Extra = @()) {
     $on = {
         param([string]$f)
@@ -37,7 +27,6 @@ function Get-LicNeeded([hashtable]$EnvArgs = $null, [string[]]$Extra = @()) {
     }
     return ,$out
 }
-# Соглашения, без которых шаг $Flag пропускается целиком (флаг без «~»)
 function Get-LicForFlag([string]$Flag) {
     return @($script:LicDb | Where-Object -FilterScript { @($_.Flags -split ' ') -contains $Flag } | ForEach-Object -Process { $_.Id })
 }
@@ -47,7 +36,6 @@ function Test-LicCanAsk {
     try { return (-not [Console]::IsInputRedirected) } catch { return $false }
 }
 
-# Блок перед установкой: какие условия каких компаний встретятся и как будет получено согласие
 function Write-LicBanner([string[]]$Ids) {
     if (-not @($Ids).Count) { return }
     Write-Host -Object ''
@@ -63,7 +51,6 @@ function Write-LicBanner([string[]]$Ids) {
     else { Write-Host -Object "  $(T lic.no_console_ask_these)" -ForegroundColor Yellow }
 }
 
-# $true — условия приняты. Спрашивает один раз за запуск и всегда печатает строку «Лицензия …: принята/отклонена».
 function Test-License([string]$Id) {
     if ($script:LicAns.ContainsKey($Id)) { return $script:LicAns[$Id] }
     $i = Get-LicInfo $Id; $t = Get-LicTerms $i
@@ -71,7 +58,6 @@ function Test-License([string]$Id) {
     $a = ''; $by = 'noterm'
     if ($script:LicAuto) { $a = 'y'; $by = 'auto' }
     elseif ($env:RS_ASK -and (Test-Path -LiteralPath $env:RS_ASK)) {
-        # Под меню (TUI): окно меню, ответ — файл ID.ans в каталоге RS_ASK
         $ans = Join-Path -Path $env:RS_ASK -ChildPath "$Id.ans"
         Remove-Item -LiteralPath $ans -ErrorAction SilentlyContinue
         Send-Event ask $Id
@@ -102,7 +88,6 @@ function Test-License([string]$Id) {
     } catch { }
     return $ok
 }
-# Итог: какие условия приняты и отклонены за этот запуск
 function Write-LicSummary {
     if (-not $script:LicRows.Count) { return }
     Write-Host -Object (T lic.license_agreements) -ForegroundColor Magenta
@@ -114,16 +99,11 @@ function Write-LicSummary {
     }
 }
 
-# ── Шаги, где нужен ваш ввод или действие (кроме согласия с лицензией) ──
-# Сами установщики ничего не спрашивают (без ввода с консоли, тихие ключи); здесь — то, что нужно сделать после них.
-# Flags — как в LicDb; «@scopeuser» — область «только пользователь». Текст — act.win.ID в data/lang/*.lang.
 $script:ActDb = @(Get-CatalogRows -Name 'licenses.tsv' | Where-Object -FilterScript { $_[0] -eq 'act' -and $_[1] -eq 'windows' } | ForEach-Object -Process { @{ Id = $_[2]; Flags = $_[3] } })
-# Строка в общий журнал установки с датой
 function Write-LogLine([string]$Text) {
     try { [IO.File]::AppendAllText((Get-InstallLog), ('{0:yyyy-MM-dd HH:mm:ss} {1}' -f (Get-Date), $Text) + [Environment]::NewLine, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false)) } catch { }
 }
-function Get-ActText($Info) { T "act.win.$($Info.Id)" }   # тексты — data/lang/*.lang
-# Какие шаги потребуют вашего действия. $EnvArgs — аргументы Prepare-Env.ps1 (меню); без них — переменные вызывающего скрипта.
+function Get-ActText($Info) { T "act.win.$($Info.Id)" }
 function Get-ActNeeded([hashtable]$EnvArgs = $null) {
     $scope = if ($null -ne $EnvArgs) { [string]$EnvArgs.Scope } else { [string](Get-Variable -Name Scope -ValueOnly -ErrorAction SilentlyContinue) }
     $out = New-Object -TypeName System.Collections.Generic.List[string]
@@ -137,7 +117,6 @@ function Get-ActNeeded([hashtable]$EnvArgs = $null) {
     }
     return ,$out
 }
-# Блок перед установкой + строка в журнале
 function Write-ActBanner([string[]]$Ids) {
     if (-not @($Ids).Count) { return }
     Write-Host -Object ''
@@ -148,7 +127,6 @@ function Write-ActBanner([string[]]$Ids) {
         Write-LogLine "INPUT NEEDED: $t"
     }
 }
-# Перед шагом $Flag: напомнить, что после него нужно ваше действие
 function Write-ActNote([string]$Flag) {
     foreach ($e in $script:ActDb) {
         if (@($e.Flags -split ' ') -notcontains $Flag) { continue }
@@ -158,7 +136,6 @@ function Write-ActNote([string]$Flag) {
         Write-LogLine "INPUT NEEDED ($Flag): $t"
     }
 }
-# Что при области «только пользователь» всё равно ставится на всю машину
 function Get-ScopeMachineText {
     T lic.note_user_only_covers_2
 }

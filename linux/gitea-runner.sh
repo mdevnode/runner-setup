@@ -14,7 +14,6 @@
 # (переменной окружения у register нет): он виден в списке процессов на секунды регистрации; на экране и в логах маскируется.
 # --ephemeral: одно задание на регистрацию (act_runner 0.2.12+, на старом Gitea — режим «одно задание»); служба systemd
 #   регистрирует раннер заново перед каждым заданием, в Docker-режиме — каждый раз новый контейнер.
-# --docker-socket: в Docker-режиме пробросить /var/run/docker.sock в контейнер (даёт контейнеру права root на хосте; по умолчанию выключено).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
@@ -30,9 +29,9 @@ case $CMD in
     install_checks gitea
     [[ -n $URL ]] || die "Нужен --url или --repo"
     detect_arch; ensure_cmds curl jq
-    LABELS=$(runner_labels gitea Linux "$MODE" "$LABELS"); log_labels "$LABELS"   # обязательные метки + свои (пусто — метки act_runner по умолчанию)
+    LABELS=$(runner_labels gitea Linux "$MODE" "$LABELS"); log_labels "$LABELS"
     [[ $EPHEMERAL -eq 1 ]] && eph_require
-    ensure_token gitea   # токен self-hosted раннера Gitea многоразовый: одноразовая служба хранит его (0600, root)
+    ensure_token gitea
     reg_target gitea
     EPH_KV=("RUNNER_TOKEN=$TOKEN" "T_SERVER=$T_SERVER" "T_PATH=$T_PATH" "R_NAME=$NAME")
     setup_runner_user "$RUNNER_USER"
@@ -43,13 +42,12 @@ case $CMD in
         VER=$(curl -fsSL https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest | jq -r .tag_name | sed 's/^v//')
         [[ -n $VER && $VER != null ]] || die "Не удалось получить версию"
         run curl -fsSL -o "$BIN" "https://dl.gitea.com/act_runner/${VER}/act_runner-${VER}-linux-${ARCH_GO}"
-        chmod +x "$BIN"; manifest_init all; MF_GROUP=runner manifest_add path "$BIN"   # общий бинарник: удаляет «uninstall.sh all»
+        chmod +x "$BIN"; manifest_init all; MF_GROUP=runner manifest_add path "$BIN"
       fi
-      # act_runner с метками docker:// запускает задания в контейнерах: без доступа к Docker он не работает
       if [[ $LABELS == *docker://* ]]; then grant_docker "$RUNNER_USER" "$(_t runner.docker_labels)"
       else log "$(_t runner.no_docker_labels_docker)"; fi
       sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && exec "$2" generate-config > config.yaml' _ "$RUNNER_DIR" "$BIN"
-      act_config_clear_labels "$RUNNER_DIR/config.yaml"   # иначе метки из config.yaml заменят --labels при регистрации и запуске
+      act_config_clear_labels "$RUNNER_DIR/config.yaml"
       ARGS=(register --no-interactive --instance "$URL" --name "$NAME" --labels "$LABELS")
       if [[ $EPHEMERAL -eq 1 ]]; then
         eph_native gitea "cd $(printf '%q' "$RUNNER_DIR")

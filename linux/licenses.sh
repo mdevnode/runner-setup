@@ -1,19 +1,11 @@
 #!/usr/bin/env bash
-# Лицензионные соглашения сторонних компаний: каталог, вопрос на шаге установки, строка «принята/отклонена», итог.
-# Подключается из common.sh. Флаг --accept-licenses (LIC_AUTO=1) принимает условия без вопроса; без него
-# установка спрашивает на каждом шаге, где нужно согласие: в терминале — вопрос y/N, под меню (TUI) — окно меню
-# (через RS_ASK, см. lic_ask), без терминала — условия отклоняются и компонент пропускается.
 #
-# Каталог (data/catalog/licenses.tsv): id|флаги|производитель|ссылка; название условий и примечание — тексты lic.linux.ID.terms и lic.linux.ID.note (data/lang/*.lang)
-#   флаги — шаги prepare-env.sh через пробел: «ФЛАГ» — шаг целиком пропускается без согласия (проверяет section),
-#   «~ФЛАГ» — шаг показывается в списке, а вопрос задаёт сам код шага (lic_ask), «@zypper» — если пакетный менеджер zypper.
-# Каталог — data/catalog/licenses.tsv (читает cat_rows из catalog.sh): LIC_DB — «id|флаги|производитель|ссылка»
 mapfile -t LIC_DB < <(cat_rows licenses.tsv | awk -F'\t' '$1 == "lic" && $2 == "linux" { printf "%s|%s|%s|%s\n", $3, $4, $5, ($6 == "-" ? "" : $6) }')
 LIC_AUTO=${LIC_AUTO:-0}
-declare -A LIC_ANS=()      # id → y|n (ответ за этот запуск)
-LIC_ROWS=()                # для итога: «id|y|кем»
+declare -A LIC_ANS=()
+LIC_ROWS=()
 
-lic_field() { # lic_field id N -> LF (поля: 1 флаги, 2 производитель, 3 ссылка)
+lic_field() {
   local r f; LF=""
   for r in "${LIC_DB[@]}"; do
     [[ ${r%%|*} == "$1" ]] || continue
@@ -26,8 +18,6 @@ lic_note()  { lic_field "$1" 0 || return 1; LF=$(_t "lic.linux.$1.note"); }
 lic_vendor() { lic_field "$1" 2; }
 lic_url()   { lic_field "$1" 3; }
 
-# Какие соглашения нужны при текущих флагах → LIC_NEED (ids). Флаги проверяет flag_on из common.sh (prepare-env.sh)
-# или, если переданы аргументы prepare-env.sh (меню: --full, --android, --ndk …), — по ним.
 declare -A _LIC_ARGS=()
 _lic_on() {
   (( ${#_LIC_ARGS[@]} )) || { flag_on "$1"; return; }
@@ -36,7 +26,7 @@ _lic_on() {
 lic_needed() {
   local r id fl f a; LIC_NEED=(); _LIC_ARGS=()
   for a in "$@"; do a=${a#--}; _LIC_ARGS[${a,,}]=1; done
-  (( $# )) && _LIC_ARGS[-]=1   # аргументы заданы (даже без флагов стеков)
+  (( $# )) && _LIC_ARGS[-]=1
   [[ -n ${_LIC_ARGS[ndk]:-}${_LIC_ARGS[androidextra]:-} ]] && _LIC_ARGS[android]=1
   for r in "${LIC_DB[@]}"; do
     id=${r%%|*}; fl=${r#*|}; fl=${fl%%|*}
@@ -50,7 +40,6 @@ lic_needed() {
   _LIC_ARGS=()
   return 0
 }
-# Соглашения, без которых шаг ФЛАГ пропускается целиком (флаг без «~»)
 lic_for_flag() {
   local r id fl f; LIC_SEC=()
   for r in "${LIC_DB[@]}"; do
@@ -61,7 +50,6 @@ lic_for_flag() {
 }
 
 C_M=''; [[ -t 1 ]] && C_M=$'\033[1;35m'
-# Блок перед установкой: какие условия каких компаний встретятся и как будет получено согласие
 lic_banner() {
   lic_needed
   (( ${#LIC_NEED[@]} )) || return 0
@@ -84,14 +72,12 @@ lic_banner() {
 }
 _lic_can_ask() { [[ -n ${RS_ASK:-} && -d ${RS_ASK:-} ]] || { [[ ${RUNNER_NONINTERACTIVE:-0} != 1 ]] && [[ -t 0 ]]; }; }
 
-# lic_ask id → 0 — условия приняты, 1 — отклонены. Спрашивает один раз за запуск, всегда печатает строку итога.
 lic_ask() {
   local id=$1 a="" by
   if [[ -n ${LIC_ANS[$id]:-} ]]; then [[ ${LIC_ANS[$id]} == y ]]; return; fi
   lic_vendor "$id"; local v=$LF; lic_terms "$id"; local t=$LF; lic_url "$id"; local u=$LF
   if (( LIC_AUTO )); then a=y; by=auto
   elif [[ -n ${RS_ASK:-} && -d ${RS_ASK:-} ]]; then
-    # Под меню (TUI): спросить через окно меню и ждать ответа (файл ID.ans в каталоге RS_ASK)
     rm -f "$RS_ASK/$id.ans"; _ev ask "$id"
     while [[ ! -s $RS_ASK/$id.ans ]]; do sleep 0.3; done
     a=$(head -c1 "$RS_ASK/$id.ans"); by=user
@@ -113,7 +99,6 @@ lic_ask() {
   _log_init; printf '%s LICENSE %s: %s — %s%s (%s)\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$([[ $a == y ]] && echo ACCEPTED || echo DECLINED)" "$v" "$t" "${u:+ <$u>}" "$by" >> "$RS_LOG"
   [[ $a == y ]]
 }
-# Итог: какие условия приняты и отклонены за этот запуск
 lic_summary() {
   (( ${#LIC_ROWS[@]} )) || return 0
   local r id a by
@@ -127,14 +112,9 @@ lic_summary() {
   return 0
 }
 
-# ── Шаги, где нужен ваш ввод или действие (кроме согласия с лицензией) ──
-# Сама установка ничего не спрашивает (stdin — /dev/null, DEBIAN_FRONTEND=noninteractive, NEEDRESTART_MODE=l);
-# здесь — то, что нужно сделать до или после неё. Каталог: id|флаги (текст — act.linux.ID в data/lang/*.lang); флаги как в LIC_DB,
-# «@always» — любой запуск prepare-env.sh, «@scopeuser» — область «только пользователь».
-mapfile -t ACT_DB < <(cat_rows licenses.tsv | awk -F'\t' '$1 == "act" && $2 == "linux" { printf "%s|%s\n", $3, $4 }')   # «id|флаги»
+mapfile -t ACT_DB < <(cat_rows licenses.tsv | awk -F'\t' '$1 == "act" && $2 == "linux" { printf "%s|%s\n", $3, $4 }')
 ACT_NEED=()
 act_text() { local r; for r in "${ACT_DB[@]}"; do [[ ${r%%|*} == "$1" ]] || continue; LF=$(_t "act.linux.$1"); return 0; done; LF=''; return 1; }
-# act_needed [аргументы prepare-env.sh] → ACT_NEED (меню передаёт аргументы, prepare-env.sh — нет)
 # shellcheck disable=SC2120
 act_needed() {
   local r id fl f a scope=${SCOPE:-all}; ACT_NEED=(); _LIC_ARGS=()
@@ -153,7 +133,6 @@ act_needed() {
   _LIC_ARGS=()
   return 0
 }
-# Блок перед установкой + строка в журнале
 act_banner() {
   act_needed
   (( ${#ACT_NEED[@]} )) || return 0
@@ -166,7 +145,6 @@ act_banner() {
   done
   return 0
 }
-# Перед шагом ФЛАГ: напомнить, что после него нужно ваше действие
 act_note() {
   local r id fl f
   for r in "${ACT_DB[@]}"; do
@@ -179,7 +157,6 @@ act_note() {
   done
   return 0
 }
-# Что при области «только пользователь» всё равно ставится на всю машину
 scope_machine_text() {
   _t lic.note_user_only_covers
 }

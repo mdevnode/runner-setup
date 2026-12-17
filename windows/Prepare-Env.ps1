@@ -63,7 +63,6 @@ $script:LicAuto = [bool]$AcceptLicenses
 $script:StoreDir = $Store; $script:SavePkgs = [bool]$SavePackages; $script:OfflineMode = [bool]$Offline
 Assert-Admin
 if ($Full) { $BuildTools=$Docker=$Node=$Go=$Java=$Dotnet=$Rust=$Cloud=$Installers=$Ruby=$Php=$Terraform=$Aws=$Azure=$Android=$Chrome=$Firefox=$Gh=$Utils=$Llvm=$Mingw=$Gradle=$Podman=$Packer=$Gcloud=$Pwsh=$Webdrivers=$Chocolatey=$Wix3=$Ndk=$Jdks=$Dotnetall=$Kotlin=$Swift=$Bazel=$Haskell=$Julia=$R=$Perl=$Miniconda=$Pipx=$Vcpkg=$Ant=$Sbt=$Databases=$Webservers=$Bicep=$Azcopy=$Sam=$Kind=$Azdevops=$Selenium=$Edge=$Imagemagick=$Androidextra=$Npmtools=$Fastlane=$Winappdriver=$Pulumi=$Nvm=$Pythons=$Phpextras=$Codeql=$Pwshmodules=$Security=$K8stools=$Iactools=$Golangci=$Buildcache=$Webtools=$Zig=$Erlang=$Flutter=$Playwright=$Docs=$Latex=$Windowssdk=$Vs=$Sqltools=$Cosmosdb=$Servicefabric=$Iedriver=$Wsl=$Redis=$Rabbitmq=$true }
-# зависимости между флагами (до установки)
 if ($Ndk) { $Android = $true }
 if ($Androidextra) { $Android = $true }
 if ($Npmtools) { $Node = $true }
@@ -73,7 +72,6 @@ if ($Pwshmodules) { $Pwsh = $true }
 if ($Playwright) { $Node = $true }
 if ($Azdevops) { $Azure = $true }
 
-# ── несколько версий рядом: списки, версия по умолчанию ──
 function ConvertTo-VersionKey([string]$v) { $p = @($v -split '\.'); while ($p.Count -lt 3) { $p += '0' }; [version](($p[0..2]) -join '.') }
 function Get-VersionList($Given, [string]$Default, [string]$Flag, [string]$Extra = '') {
     $l = @(@($Given) | ForEach-Object -Process { "$_" -split '[,\s]+' } | Where-Object -FilterScript { $_ })
@@ -93,9 +91,8 @@ if ($NodeVersion) { $Node = $true }
 if ($JavaVersion) { $Jdks = $true }
 if ($GoVersion) { $Go = $true }
 if ($DotnetVersion) { $Dotnetall = $true }
-# списки (версия по умолчанию всегда входит в список); -Pythons, -Jdks, -Dotnetall без списка — набор по умолчанию
 $PyList = @(); $NodeList = @(); $JdkList = @(); $GoList = @(); $DotnetList = @()
-$VerStacks = @{}; foreach ($st in Get-VersionStacks) { $VerStacks[$st.Key] = $st }   # наборы и версии по умолчанию — data\catalog\versions.tsv
+$VerStacks = @{}; foreach ($st in Get-VersionStacks) { $VerStacks[$st.Key] = $st }
 if ($Pythons) { $PyList = Get-VersionList $PythonVersion $VerStacks['Pythons'].List 'PythonVersion' $PythonDefault }
 if ($NodeVersion) { $NodeList = Get-VersionList $NodeVersion $VerStacks['Node'].List 'NodeVersion' $NodeDefault }
 if ($Jdks) { $JdkList = Get-VersionList $JavaVersion $VerStacks['Jdks'].List 'JavaVersion' $JavaDefault }
@@ -111,15 +108,11 @@ if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) {
     throw 'winget не найден. Установите «App Installer» из Microsoft Store (Windows 10 1809+ / Server 2025).'
 }
 
-# $Agree — условия пакета уже приняты (Test-License в коде шага): winget получит ключи согласия
 function Install-Pkg([string]$Id, [string]$Override = '', [bool]$Agree = $false) {
-    if ($script:OfflineMode) { [void](Install-FromStoreWinget -Id $Id -Override $Override); return }   # без сети — из папки пакетов (Store.ps1)
+    if ($script:OfflineMode) { [void](Install-FromStoreWinget -Id $Id -Override $Override); return }
     Write-Step (T env.installing "$Id")
     if (Invoke-WingetInstall $Id $Override $Agree) { if ($script:SavePkgs) { [void](Save-PackageToStore -Installer 'winget' -Id $Id) } }
 }
-# Пакеты шага из data\catalog\methods.tsv (os windows). Строки с одним item — способы установки одного пакета (winget, choco, scoop) в порядке
-# приоритета: если способ не сработал, пробуется следующий, об этом пишется в сводку и журнал; в журнал установленного (manifest) идёт способ,
-# которым поставлено на самом деле. Разные item шага ставятся все. Колонки: os key method id args flags item
 function Install-Item([object[]]$Rows) {
     $prev = ''; $item = [string]$Rows[0][6]
     foreach ($r in $Rows) {
@@ -153,7 +146,7 @@ function Install-Item([object[]]$Rows) {
             if ($script:SavePkgs -and -not $script:OfflineMode) { [void](Save-PackageToStore -Installer $m -Id $id) }
             if ($prev) {
                 Write-Step (T env.method_used $item $m); Write-LogLine "method used: $item $m"
-                [void]$script:WingetFailed.Remove($item)   # основной способ не сработал, но пакет поставлен запасным
+                [void]$script:WingetFailed.Remove($item)
             }
             return $true
         }
@@ -169,17 +162,16 @@ function Install-Catalog([string]$Key) {
     }
 }
 
-# ── область установки: все пользователи (Machine) или один пользователь (его профиль, переменные и PATH) ──
 if ($ScopeUser) { $Scope = 'User' }
-$script:ToolRoot = $env:SystemDrive   # свои каталоги инструментов: C:\vcpkg, C:\Android …
+$script:ToolRoot = $env:SystemDrive
 $scopeTag = 'all'
 if ($Scope -eq 'User') {
     if (-not $ScopeUser) { $ScopeUser = $env:USERNAME }
     $isMe = $ScopeUser.Split('\')[-1] -eq $env:USERNAME
     $sid = try { Get-UserSid $ScopeUser } catch { $null }
     $prof = if ($isMe) { $env:USERPROFILE } elseif ($sid) { Get-UserProfileDir $sid } else { $null }
-    if (-not $prof -and $Estimate) { $prof = Join-Path -Path "$env:SystemDrive\Users" -ChildPath $ScopeUser.Split('\')[-1] }   # пользователь будет создан меню
-    if (-not $prof -and $sid) {   # учётная запись раннера ещё ни разу не входила: создать её профиль
+    if (-not $prof -and $Estimate) { $prof = Join-Path -Path "$env:SystemDrive\Users" -ChildPath $ScopeUser.Split('\')[-1] }
+    if (-not $prof -and $sid) {
         $prof = New-UserProfile $sid $ScopeUser
         Write-Step "$(T env.user_profile_created) ${ScopeUser}: $prof"
     }
@@ -190,24 +182,20 @@ if ($Scope -eq 'User') {
     $scopeTag = "user-$($ScopeUser.Split('\')[-1])"
 }
 
-# ── кэш инструментов раннера (tool cache): <Инструмент>\<версия>\<arch> + <arch>.complete, как на GitHub-hosted ──
 $script:ToolCache = if ($env:AGENT_TOOLSDIRECTORY) { $env:AGENT_TOOLSDIRECTORY } else { 'C:\hostedtoolcache\windows' }
 $script:TcArch = try { Get-RunnerArch } catch { 'x64' }
 $script:TcReady = $false
 function Initialize-ToolCache {
     if ($script:TcReady) { return }; $script:TcReady = $true
     New-Item -ItemType Directory -Force -Path $script:ToolCache | Out-Null
-    # раннер-служба получает переменные машины после перезапуска службы
     foreach ($n in 'AGENT_TOOLSDIRECTORY', 'RUNNER_TOOL_CACHE') { Set-ScopedEnv $n $script:ToolCache }
 }
 function Test-ToolCache([string]$Tool, [string]$Ver) { Test-Path -Path (Join-Path -Path $script:ToolCache -ChildPath "$Tool\$Ver\$($script:TcArch).complete") }
 function Remove-DirOrLink([string]$Path) {
     if (-not (Test-Path -LiteralPath $Path)) { return }
     $it = Get-Item -LiteralPath $Path -Force
-    # у ссылки (junction) удаляем только саму ссылку: Remove-Item -Recurse в PowerShell 5.1 удалил бы и содержимое цели
     if ($it.Attributes -band [IO.FileAttributes]::ReparsePoint) { [IO.Directory]::Delete($Path) } else { Remove-Item -LiteralPath $Path -Recurse -Force }
 }
-# Add-ToolCache Инструмент Версия Каталог [move|link] — положить каталог в кэш (link — junction на установленный каталог)
 function Add-ToolCache([string]$Tool, [string]$Ver, [string]$Src, [string]$Mode = 'move') {
     Initialize-ToolCache
     $dst = Join-Path -Path $script:ToolCache -ChildPath "$Tool\$Ver\$($script:TcArch)"
@@ -217,12 +205,10 @@ function Add-ToolCache([string]$Tool, [string]$Ver, [string]$Src, [string]$Mode 
     New-Item -ItemType File -Force -Path "$dst.complete" | Out-Null
     Write-Step "$(T env.tool_cache): $Tool $Ver -> $dst"
 }
-# Поставить каталог первым в PATH машины, убрав из PATH прежние каталоги, подходящие под $DropPattern (другие версии того же инструмента)
-function Set-MachinePathFirst([string[]]$Dirs, [string]$DropPattern) { Add-ScopedPath -Dirs $Dirs -First -DropPattern $DropPattern }   # PATH выбранной области (-Scope)
-# Скачать zip и проверить SHA-256; распаковать во временный каталог; вернуть путь к единственному вложенному каталогу
+function Set-MachinePathFirst([string[]]$Dirs, [string]$DropPattern) { Add-ScopedPath -Dirs $Dirs -First -DropPattern $DropPattern }
 function Get-VerifiedZip([string]$Url, [string]$Sha, [string]$Name, [string]$Id = '', [string]$Version = '') {
     $zip = Join-Path -Path $env:TEMP -ChildPath "$Name.zip"; $x = Join-Path -Path $env:TEMP -ChildPath "$Name-x"
-    if ($script:OfflineMode) {   # из папки пакетов (хеш сверен по index.tsv); без сети проверять нечем, кроме него
+    if ($script:OfflineMode) {
         $f = Get-ArchiveFromStore -Id $Id -Version $Version
         if (-not $f) { throw (T env.offline_missing "$Id $Version" (Get-StoreRoot)) }
         Copy-Item -LiteralPath $f -Destination $zip -Force
@@ -235,7 +221,6 @@ function Get-VerifiedZip([string]$Url, [string]$Sha, [string]$Name, [string]$Id 
     $inner = @(Get-ChildItem -LiteralPath $x -Directory)
     if ($inner.Count -eq 1) { return $inner[0].FullName } else { return $x }
 }
-# Версия JDK для кэша, как у setup-java: 17.0.13+11 → 17.0.13-11, 1.8.0_432-b06 → 8.0.432-6
 function Get-JdkCacheVersion([string]$JdkDir) {
     $rel = Join-Path -Path $JdkDir -ChildPath 'release'
     if (-not (Test-Path -Path $rel)) { return '' }
@@ -248,9 +233,7 @@ function Get-JdkCacheVersion([string]$JdkDir) {
 }
 
 $Base = $true
-# ── место на диске: размеры из data\catalog\packages.tsv по включённым шагам, без уже установленного; на диске остаётся 5% ──
 $verLists = @{ pythons = $PyList; node = $NodeList; jdks = $JdkList; go = $GoList; dotnetall = $DotnetList }
-# только свои флаги-переключатели: [CmdletBinding()] добавляет общие параметры (Verbose, Debug), переменных для них нет
 $selfParams = (Get-Command -Name $PSCommandPath).Parameters
 $commonParams = @([System.Management.Automation.PSCmdlet]::CommonParameters) + @([System.Management.Automation.PSCmdlet]::OptionalCommonParameters)
 $stepFlags = @($selfParams.Keys | Where-Object -FilterScript { $selfParams[$_].SwitchParameter -and $_ -notin $commonParams -and $_ -notin 'Full', 'Estimate', 'NoSpaceCheck', 'AcceptLicenses' })
@@ -258,7 +241,7 @@ foreach ($k in @('Base') + $stepFlags) {
     if ($k -ne 'Base' -and -not [bool](Get-Variable -Name $k -ValueOnly -ErrorAction SilentlyContinue)) { continue }
     $chk = ''
     foreach ($l in Get-Content -LiteralPath $script:SizesFile -Encoding UTF8) { $p = $l -split "`t"; if ($p.Count -ge 6 -and $p[0] -eq $k.ToLowerInvariant()) { $chk = $p[5] } }
-    if ($chk -and $chk -ne '-' -and (Get-Command -Name $chk -ErrorAction SilentlyContinue)) { continue }   # уже установлено
+    if ($chk -and $chk -ne '-' -and (Get-Command -Name $chk -ErrorAction SilentlyContinue)) { continue }
     $n = 0
     foreach ($v in @($verLists[$k.ToLowerInvariant()])) {
         if (-not $v) { continue }
@@ -270,8 +253,8 @@ foreach ($k in @('Base') + $stepFlags) {
     $dest = switch (Get-SizeWhere $k) { 'tc' { $script:ToolCache } 'own' { $script:ToolRoot } default { $env:ProgramFiles } }
     Add-SpaceNeed $dest $mb
 }
-Add-SpaceNeed $env:TEMP 1024   # загрузки
-foreach ($e in @($EstimateExtra)) { if ($e -match '^(.+)\|(\d+)$') { Add-SpaceNeed $Matches[1] ([int]$Matches[2]) } }   # «ПУТЬ|МБ» — меню: раннер
+Add-SpaceNeed $env:TEMP 1024
+foreach ($e in @($EstimateExtra)) { if ($e -match '^(.+)\|(\d+)$') { Add-SpaceNeed $Matches[1] ([int]$Matches[2]) } }
 $spaceOk = Show-SpaceReport
 if ($Estimate) { if ($spaceOk) { exit 0 } else { exit 5 } }
 if (-not $spaceOk) {
@@ -321,7 +304,7 @@ if (Section 'Node' "Node.js $(if ($NodeList.Count) { Format-VersionTitle $NodeLi
                     $sha = $(if ($script:OfflineMode) { '' } else { ((Invoke-WebRequest -Uri "https://nodejs.org/dist/$nv/SHASUMS256.txt" -UseBasicParsing).Content -split "`n" | Where-Object -FilterScript { $_ -match "\s$([regex]::Escape($f))$" } | Select-Object -First 1) -replace '\s.*$', '' })
                     $dir = Get-VerifiedZip "https://nodejs.org/dist/$nv/$f" $sha "node-$ver" 'node' $ver
                     Add-ToolCache 'node' $ver $dir
-                    if ($v -notmatch '\.') { Remove-OldPatches -Cache $script:ToolCache -Tool 'node' -New $ver -Line $v }   # старые патчи той же major — после успешной установки
+                    if ($v -notmatch '\.') { Remove-OldPatches -Cache $script:ToolCache -Tool 'node' -New $ver -Line $v }
                 } catch { Write-Warn "Node.js $nv $(T env.failed_install): $($_.Exception.Message)"; continue }
             }
             if ($v -eq $NodeDef) {
@@ -337,7 +320,7 @@ if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
         $ga = $(if ($script:TcArch -eq 'arm64') { 'arm64' } else { 'amd64' })
         $gj = $(if ($script:OfflineMode) { @() } else { Invoke-RestMethod -Uri 'https://go.dev/dl/?mode=json&include=all' })
         foreach ($v in $GoList) {
-            if ($script:OfflineMode) {   # версия и хеш — из index.tsv папки пакетов
+            if ($script:OfflineMode) {
                 $sv = Resolve-StoreVersion -Installer 'archive' -Id 'go' -Prefix $v
                 $rel = $(if ($sv) { [pscustomobject]@{ version = "go$sv"; files = @([pscustomobject]@{ filename = "go$sv.windows-$ga.zip"; sha256 = '' }) } } else { $null })
             } else { $rel = @($gj | Where-Object -FilterScript { $_.stable -and ($_.version -eq "go$v" -or $_.version.StartsWith("go$v.")) }) | Select-Object -First 1 }
@@ -436,12 +419,9 @@ if (Section 'Aws' 'AWS CLI')       { Install-Catalog 'Aws' }
 if (Section 'Azure' 'Azure CLI')     { Install-Catalog 'Azure' }
 if (Section 'Chrome' 'Google Chrome')    { Install-Catalog 'Chrome' }
 if (Section 'Firefox' 'Mozilla Firefox')   { Install-Catalog 'Firefox' }
-# sdkmanager: после согласия пользователя (Test-License 'android') принять лицензии (ответы «y» на stdin), затем ставить пакеты. stdin закрыт после ответов,
-# поэтому новый вопрос не ждёт клавиатуру; тайм-аут и «нет вывода 15 мин» снимают зависший sdkmanager/java.
 $script:AndroidSdk = "$($script:ToolRoot)\Android\sdk"
 $script:SdkManager = Join-Path -Path $script:AndroidSdk -ChildPath 'cmdline-tools\latest\bin\sdkmanager.bat'
 function Invoke-SdkManager([string[]]$Packages) {
-    # ответы «y» на лицензии sdkmanager — только после согласия пользователя
     if (-not (Test-License 'android')) { Write-Warn (T env.android_license_terms_not); $global:LASTEXITCODE = 0; return }
     $yes = @('y') * 200
     Invoke-LoggedTimed $script:SdkManager @("--sdk_root=$($script:AndroidSdk)", '--licenses') $yes 600 300
@@ -461,9 +441,7 @@ if (Section 'Android' 'Android SDK') {
         Remove-Item -Path (Join-Path -Path $sdk -ChildPath 'cmdline-tools\latest') -Recurse -Force -ErrorAction SilentlyContinue
         Move-Item -Path (Join-Path -Path $tmp -ChildPath 'cmdline-tools') -Destination (Join-Path -Path $sdk -ChildPath 'cmdline-tools\latest')
     }
-    # sdkmanager требует JAVA_HOME/java в PATH текущей сессии
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    # пакеты ставятся и при повторном запуске: прошлый запуск мог прерваться после распаковки cmdline-tools
     Invoke-SdkManager @('platform-tools', 'platforms;android-34', 'build-tools;34.0.0')
     if ($LASTEXITCODE) { Write-Warn "sdkmanager вернул код $LASTEXITCODE (перезапустите оболочку, чтобы подхватился JAVA_HOME, и повторите)" }
     Set-ScopedEnv 'ANDROID_HOME' $sdk
@@ -539,11 +517,11 @@ if (Section 'Databases' 'PostgreSQL, MySQL, MongoDB') {
     Write-Step 'Службы баз данных остановлены и отключены (запуск: Set-Service ... -StartupType Manual; Start-Service ...)'
 }
 if (Section 'Redis' 'Redis (служба отключена)') {
-    Ensure-Choco; Invoke-Cmd choco install redis-64 --yes --no-progress   # порт для Windows (tporadowski); в winget официального пакета нет
+    Ensure-Choco; Invoke-Cmd choco install redis-64 --yes --no-progress
     Disable-Svc @('Redis*')
 }
 if (Section 'Rabbitmq' 'RabbitMQ (служба отключена)') {
-    Ensure-Choco; Invoke-Cmd choco install rabbitmq --yes --no-progress   # пакет choco сам ставит Erlang
+    Ensure-Choco; Invoke-Cmd choco install rabbitmq --yes --no-progress
     Disable-Svc @('RabbitMQ*')
 }
 if (Section 'Webservers' 'nginx, Apache') {
@@ -582,14 +560,12 @@ if (Section 'Androidextra' 'Android: emulator, API 35/36, CMake' -Skip (-not (Te
     Invoke-SdkManager @('emulator', 'platforms;android-35', 'platforms;android-36', 'build-tools;35.0.0', 'build-tools;36.0.0', 'cmake;3.31.5', 'extras;google;m2repository', 'extras;android;m2repository', 'extras;google;google_play_services')
 }
 
-# ---------- третья волна: остальное из hosted-образов и инструменты сверх них ----------
 if (Section 'Nvm' 'NVM for Windows')        { Install-Catalog 'Nvm' }
 if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher, PyPy, Poetry") {
-    # CPython из winget для всех пользователей (C:\Program Files\Python3XX), без правки PATH: PATH и py.ini задаёт версия по умолчанию
     function Find-PythonDir([string]$v) {
         $n = "Python" + ($v -replace '\.', '')
         foreach ($d in (Join-Path -Path $env:ProgramFiles -ChildPath $n), (Join-Path -Path $env:LOCALAPPDATA -ChildPath "Programs\Python\$n")) { if (Test-Path -Path (Join-Path -Path $d -ChildPath 'python.exe')) { return $d } }
-        if (Get-Command -Name py -ErrorAction SilentlyContinue) {   # установлен иначе — спрашиваем py launcher
+        if (Get-Command -Name py -ErrorAction SilentlyContinue) {
             $p = try { (Invoke-NativeText { & py "-$v" -c 'import sys; print(sys.prefix)' } -NoStderr | Select-Object -First 1) } catch { '' }
             if ($p -and (Test-Path -Path (Join-Path -Path $p.Trim() -ChildPath 'python.exe'))) { return $p.Trim() }
         }
@@ -686,7 +662,7 @@ if (Section 'Iedriver' 'IEDriverServer') {
     else { Write-Warn 'IEDriverServer не найден в релизах Selenium' }
 }
 if (Section 'Wsl' 'WSL') {
-    if ((Test-WslInstalled) -and (Get-WslState).Version -eq '2') { Write-Step (T env.wsl_present ((Get-WslState).Version)) }   # WSL 2 уже есть: ничего не включаем
+    if ((Test-WslInstalled) -and (Get-WslState).Version -eq '2') { Write-Step (T env.wsl_present ((Get-WslState).Version)) }
     else {
         Write-Step 'Включаю WSL (может потребоваться перезагрузка)'
         Invoke-Cmd dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
@@ -700,7 +676,6 @@ if (Section 'Wsl' 'WSL') {
 if (Section 'Installers' 'NSIS, Inno Setup, WiX (MSI/EXE)') {
     Install-Pkg 'NSIS.NSIS'
     Install-Pkg 'JRSoftware.InnoSetup'
-    # WiX v4+ ставится как глобальный .NET-инструмент (нужен .NET SDK)
     Install-Pkg 'Microsoft.DotNet.SDK.8'
     $dotnet = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet\dotnet.exe'
     $wixDir = Join-Path -Path $env:ProgramFiles -ChildPath 'WiX-CLI'

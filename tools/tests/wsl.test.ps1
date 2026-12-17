@@ -1,6 +1,3 @@
-# Проверка разбора вывода WSL (windows/Common.ps1): wsl --status и wsl -l -v на английском и русском, UTF-16 с нулевыми символами,
-# WSL без дистрибутивов, заглушка wsl.exe без компонента. Сам wsl.exe не нужен: вывод подставляется.
-#   pwsh -NoProfile -File tools/tests/wsl.test.ps1
 $ErrorActionPreference = 'Stop'
 $root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
 $script:fail = 0

@@ -1,23 +1,10 @@
-﻿# Детектор стека репозитория (Windows): по ссылке находит, какие инструменты нужны проекту (манифесты и файлы CI). Подключается из Common.ps1.
-# Те же шаги, правила и кеш, что в linux/detect.sh; подробности и решения владельца — data\docs\installer-flow.md, правила — data\catalog\detect.tsv.
-# Отдельного запуска без меню нет (для тестов — tools\tests\detect.test.ps1).
-#
-#   Invoke-RepoDetect -Url ССЫЛКА            → объект: Repo, Visibility, Stacks (Key, Versions, Default, Source), Unknown, Error, Cached, Offline (то же, что JSON в Linux)
-#   Get-DetectReport -Result ОБЪЕКТ [-Count] → одна строка для пользователя («проиндексировано, выбрано X …» или причина неудачи)
-#   Set-DetectedSelection -Result ОБЪЕКТ     → заменяет выбор меню ($script:Sel, VerSel, VerDef) найденным; возвращает число отмеченных пунктов
-#   Invoke-DetectApply -Url ССЫЛКА [-Token Т] → всё вместе для меню: $script:DtMsg; выбор меняется только при успехе
-#
-# Токен читается только из $env:RUNNER_API_TOKEN (Invoke-DetectApply кладёт его туда на время вызова): в ссылку и командную строку он не попадает,
-# уходит в git через GIT_CONFIG_* процесса git (заголовок Authorization только для сервера репозитория), в логи, результат и кеш не пишется.
-# Публичный репозиторий читается без токена: токен отправляется, только если без него доступа нет.
-# Для тестов: $env:RS_DETECT_CACHE (каталог кеша), $env:DETECT_TIMEOUT (секунды, 60), $env:DETECT_MAX_FILES (50), $env:DETECT_MAX_BYTES (1 МБ).
-
+﻿
 if (-not (Get-Command -Name T -CommandType Function -ErrorAction SilentlyContinue)) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1') }
 
-$script:DetectVer = 1                                             # растёт при изменении логики (входит в версию правил)
+$script:DetectVer = 1
 $script:DetectRoot = Split-Path -Path $PSScriptRoot -Parent
-$script:DetectTtlOffline = 30 * 86400                             # без сети кеш годен 30 дней
-$script:DetectPurgeDays = 90                                      # записи старше 90 дней удаляются
+$script:DetectTtlOffline = 30 * 86400
+$script:DetectPurgeDays = 90
 $script:DtMsg = ''
 $script:DetDeadline = [DateTime]::UtcNow
 
@@ -30,28 +17,23 @@ function Get-DetectHash([string]$Text, [int]$Length) {
     try { $h = ([BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() }
     return $h.Substring(0, $Length)
 }
-function Read-DetectTsv([string]$Name) {   # строки таблицы без комментариев и пустых: каждая — массив полей
+function Read-DetectTsv([string]$Name) {
     $f = Join-Path -Path (Join-Path -Path $script:DetectRoot -ChildPath 'data\catalog') -ChildPath $Name
     foreach ($l in (Get-Content -LiteralPath $f -Encoding UTF8)) { if ($l -and -not $l.StartsWith('#')) { , @($l -split "`t") } }
 }
-# Нормализованная ссылка: сервер (строчными) + путь без «.git» и «/» в конце, без схемы и логина: github.com/owner/name
 function Get-DetectNormUrl([string]$Url) {
     $m = [regex]::Match($Url, '^[A-Za-z][A-Za-z0-9+.-]*://([^/@]+@)?([^/]+)(/.*)?$')
     if (-not $m.Success) { return $Url }
     $p = $m.Groups[3].Value.TrimEnd('/'); if ($p.EndsWith('.git')) { $p = $p.Substring(0, $p.Length - 4) }
     return ($m.Groups[2].Value.ToLowerInvariant() + $p)
 }
-# Версия правил: хеш detect.tsv, stacks.tsv, versions.tsv и номера логики — правила изменились, запись кеша недействительна
 function Get-DetectRulesVer {
     $t = ''
     foreach ($n in 'detect.tsv', 'stacks.tsv', 'versions.tsv') { $t += [System.IO.File]::ReadAllText((Join-Path -Path (Join-Path -Path $script:DetectRoot -ChildPath 'data\catalog') -ChildPath $n)) -replace "`r`n", "`n" }
     return (Get-DetectHash ($t + "v$($script:DetectVer)`n") 16)
 }
 
-# ── git: токен только через окружение дочернего процесса, не в аргументах ──
 function ConvertTo-DetectArg([string]$a) { if ($a -match '[\s"]' -or $a -eq '') { return ('"' + $a.Replace('"', '\"') + '"') }; return $a }
-# Код ошибки по тексту git: access | network | nofilter | fetch
-# Последняя непустая строка вывода git без токенов (для сообщения об ошибке: что именно ответил сервер)
 $script:DetectDetail = ''
 function Get-DetectDetail([string]$Text) {
     $l = @(($Text -split "`n") | ForEach-Object -Process { $_.Trim() } | Where-Object -FilterScript { $_ })
@@ -67,9 +49,6 @@ function Get-DetectErrorClass([string]$Text) {
     return 'fetch'
 }
 function Get-DetectLeftMs { return [int][Math]::Max(0, ($script:DetDeadline - [DateTime]::UtcNow).TotalMilliseconds) }
-# git с запретом вопросов и помощников учётных данных, не дольше оставшегося времени. -Header — заголовок авторизации (только при приватном доступе).
-# -WatchFilter: сразу прервать, если сервер сообщил «filtering not recognized» (иначе git скачал бы весь репозиторий глубины 1).
-# Возвращает Code, Out, Err; Timeout/NoFilter — причины прерывания.
 function Invoke-DetectGit([string[]]$GitArgs, [string]$WorkDir = '', [string]$InputText = '', [string]$Header = '', [string]$Base = '', [switch]$WatchFilter) {
     $r = @{ Code = 124; Out = ''; Err = ''; Timeout = $false; NoFilter = $false }
     if ((Get-DetectLeftMs) -le 0) { $r.Timeout = $true; return $r }
@@ -111,7 +90,6 @@ function Invoke-DetectGit([string[]]$GitArgs, [string]$WorkDir = '', [string]$In
     return $r
 }
 
-# ── правила ──
 function Import-DetectRules {
     $stacks = [ordered]@{}; foreach ($r in (Read-DetectTsv -Name 'stacks.tsv')) { if ($r[0] -eq 'windows') { $stacks[$r[1].ToLowerInvariant()] = $r[1] } }
     $opts = @{}; foreach ($r in (Read-DetectTsv -Name 'versions.tsv')) { $opts[$r[0].ToLowerInvariant()] = $r[5] }
@@ -122,7 +100,6 @@ function Import-DetectRules {
     }
     return @{ Stacks = $stacks; Opts = $opts; Rules = $rules }
 }
-# Версия из текста в каталоге: «3.12.4» → «3.12», «20.11» → «20», «1.8» (JDK) → «8»; пусто — не из каталога
 function ConvertTo-DetectVersion([string]$Key, [string]$Text, $Opts) {
     $t = $Text.Replace('_', '.')
     if ($Key -eq 'jdks' -and $t.StartsWith('1.')) { $t = $t.Substring(2) }
@@ -148,7 +125,7 @@ function Add-DetectVersion($St, [string]$Key, [string]$Text, $Opts) {
     if ($v) { if (-not $St.Vers.ContainsKey($Key)) { $St.Vers[$Key] = New-Object -TypeName System.Collections.Generic.List[string] }; if (-not $St.Vers[$Key].Contains($v)) { $St.Vers[$Key].Add($v) } }
     else { $u = "$Key $($Text.Replace('_', '.'))"; if (-not $St.Unknown.Contains($u)) { $St.Unknown.Add($u) } }
 }
-function Sort-DetectVersions([string[]]$Versions) {   # по возрастанию, как sort -V
+function Sort-DetectVersions([string[]]$Versions) {
     return @($Versions | Sort-Object -Property @{ Expression = { (@($_ -split '\.') | ForEach-Object -Process { '{0:D8}' -f [int]$_ }) -join '.' } })
 }
 
@@ -172,7 +149,6 @@ function Read-DetectFile([string]$Path, $Ids, [string]$Text, $Rules, $St, $Opts)
     }
 }
 
-# ── результат ──
 function New-DetectResult([string]$Repo, [string]$Vis, [string]$Err, $St, $StackMap) {
     $stacks = @()
     if ($St) {
@@ -191,7 +167,6 @@ function New-DetectResult([string]$Repo, [string]$Vis, [string]$Err, $St, $Stack
 }
 function New-DetectState { return @{ Src = @{}; Vers = @{}; Unknown = (New-Object -TypeName System.Collections.Generic.List[string]) } }
 
-# ── кеш ──
 function Get-DetectCacheFile([string]$Norm) { return (Join-Path -Path (Get-DetectCacheDir) -ChildPath ((Get-DetectHash $Norm 40) + '.json')) }
 function Write-DetectFile([string]$Path, [string]$Text) { [System.IO.File]::WriteAllText($Path, $Text, (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false)) }
 function Read-DetectCache([string]$Norm) {
@@ -203,7 +178,7 @@ function Write-DetectCache([string]$Norm, [string]$Sha, [string]$Rules, [string]
     $d = Get-DetectCacheDir
     try {
         New-Item -ItemType Directory -Force -Path $d | Out-Null
-        if ($env:OS -eq 'Windows_NT') {   # доступ только администраторам и системе (Linux-тесты: права каталога по умолчанию)
+        if ($env:OS -eq 'Windows_NT') {
             $acl = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
             $acl.SetAccessRuleProtection($true, $false)
             foreach ($id in 'BUILTIN\Administrators', 'NT AUTHORITY\SYSTEM') {
@@ -225,9 +200,6 @@ function ConvertTo-DetectCached($Result, [bool]$Offline) {
     $Result.cached = $true; $Result.offline = $Offline; return $Result
 }
 
-# ── основной проход ──
-# Способ: git init → remote add → fetch --depth 1 --filter=blob:none HEAD → ls-tree -r (без -l: размеры в частичном клоне подтянули бы все файлы) →
-# выбор манифестов и CI по правилам → один fetch этих файлов по SHA → cat-file. Полный клон не делается.
 function Invoke-RepoDetect([string]$Url) {
     $norm = Get-DetectNormUrl $Url
     $secs = 60; if ($env:DETECT_TIMEOUT) { $secs = [int]$env:DETECT_TIMEOUT }
@@ -238,7 +210,6 @@ function Invoke-RepoDetect([string]$Url) {
     Clear-DetectCache
     $base = ($Url -replace '^([A-Za-z][A-Za-z0-9+.-]*://).*$', '$1') + ($norm -split '/')[0] + '/'
 
-    # 1. Доступ и SHA вершины без скачивания: сначала без токена (публичный), токен — только если иначе нет доступа
     $hdr = ''; $vis = ''; $err = ''
     $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
     if ($o.Code -eq 0) { $vis = 'public' }
@@ -252,7 +223,6 @@ function Invoke-RepoDetect([string]$Url) {
         }
     }
     if (-not $vis) {
-        # Сети нет: запись кеша не старше 30 дней (доступ не подтверждён, но запись хранится только у администратора этого хоста)
         if ($err -eq 'network') {
             $c = Read-DetectCache $norm
             if ($c -and $c.rules -eq $rules -and ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$c.checked) -le $script:DetectTtlOffline) { return (ConvertTo-DetectCached $c.result $true) }
@@ -261,16 +231,14 @@ function Invoke-RepoDetect([string]$Url) {
     }
     $sha = ''
     foreach ($l in ($o.Out -split "`n")) { $f = $l.Trim() -split "\s+"; if ($f.Count -ge 2 -and $f[1] -eq 'HEAD') { $sha = $f[0]; break } }
-    if (-not $sha) { return (New-DetectResult $norm $vis '' (New-DetectState) $rl.Stacks) }   # пустой репозиторий
+    if (-not $sha) { return (New-DetectResult $norm $vis '' (New-DetectState) $rl.Stacks) }
 
-    # 2. Кеш: тот же SHA и те же правила — клон не нужен
     $c = Read-DetectCache $norm
     if ($c -and $c.sha -eq $sha -and $c.rules -eq $rules) {
         try { $c.checked = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); Write-DetectFile $cf (ConvertTo-Json -InputObject $c -Depth 8 -Compress) } catch { $null = $_ }
         return (ConvertTo-DetectCached $c.result $false)
     }
 
-    # 3. Лёгкий частичный fetch во временный каталог
     $tmp = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('rs-detect-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null
     try { $res = Invoke-DetectScan -Url $Url -Tmp $tmp -Header $hdr -Base $base -Rl $rl -Sha $sha }
@@ -281,7 +249,6 @@ function Invoke-RepoDetect([string]$Url) {
     return $result
 }
 
-# Формат объектов временного репозитория — по длине SHA вершины (40 — sha1, 64 — sha256); при «mismatched algorithms» каталог очищается и fetch повторяется с другим форматом (один раз; -Format — формат повтора).
 function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]$Base, $Rl, [string]$Sha = '', [string]$Format = '') {
     $st = New-DetectState; $res = @{ Err = ''; St = $st }
     $max = 50; if ($env:DETECT_MAX_FILES) { $max = [int]$env:DETECT_MAX_FILES }
@@ -298,7 +265,7 @@ function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]
     if ($o.Timeout) { $res.Err = 'timeout'; return $res }
     if ($o.Code -ne 0) {
         $res.Err = Get-DetectErrorClass $o.Err; $script:DetectDetail = Get-DetectDetail $o.Err
-        if ($res.Err -eq 'hash' -and -not $retry) {   # формат угадан неверно: повтор с другим
+        if ($res.Err -eq 'hash' -and -not $retry) {
             $other = $(if ($Format -eq 'sha256') { 'sha1' } else { 'sha256' })
             Write-DetectLog "формат объектов $Format не подошёл ($($script:DetectDetail)), повторяем с $other"
             Get-ChildItem -LiteralPath $Tmp -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
@@ -307,7 +274,6 @@ function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]
         return $res
     }
 
-    # Список путей (без размеров: ls-tree -l в частичном клоне скачал бы все файлы), сначала мелкие каталоги
     $o = Invoke-DetectGit -GitArgs @('ls-tree', '-r', '-z', 'FETCH_HEAD') @g
     if ($o.Timeout) { $res.Err = 'timeout'; return $res }
     $files = New-Object -TypeName System.Collections.Generic.List[object]; $idx = 0
@@ -330,7 +296,6 @@ function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]
     }
     if (-not $sel.Count) { return $res }
 
-    # Только выбранные файлы: один запрос по SHA, затем чтение с ограничением размера
     $null = Invoke-DetectGit -GitArgs @('fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--recurse-submodules=no', '--filter=blob:none', '--stdin', '--refmap=', 'origin') @g -InputText ((($sel | ForEach-Object -Process { $_.F.Oid }) -join "`n") + "`n")
     foreach ($s in $sel) {
         if ((Get-DetectLeftMs) -le 0) { $res.Err = 'timeout'; return $res }
@@ -343,9 +308,7 @@ function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]
     return $res
 }
 
-# ── вывод для меню ──
-# Одна строка: «Проиндексировано, выбрано N инструментов (из кеша). Не распознано: node 12».
-function Get-DetectWhy($Result) {   # причина ошибки человеческим языком (пусто, если ошибки нет)
+function Get-DetectWhy($Result) {
     if (-not $Result.error) { return '' }
     $why = switch ([string]$Result.error) {
         'access' { T detect.err_access } 'network' { T detect.err_network } 'nofilter' { T detect.err_nofilter }
@@ -364,11 +327,6 @@ function Get-DetectReport($Result, [int]$Count = -1) {
     if ($u) { $t += ' ' + (T detect.unknown $u) }
     return $t
 }
-# Заменяет выбор найденным: все пункты снимаются, найденные отмечаются; у стеков с версиями — найденные версии, по умолчанию старшая.
-# Нужны $script:Sel, $script:Stacks и (для версий) $script:VerOpts, VerSel, VerDef меню. Базовая группа вне Sel и остаётся включённой.
-# Версия вне каталога: ближайшая из каталога (для стека с мажорными версиями — в пределах двух мажорных, для «мажор.минор» — в пределах двух
-# минорных при том же мажорном; при равенстве — старшая), иначе рекомендуемая (версия по умолчанию меню, а без неё — старшая из каталога).
-# Возвращает @{ Kind = 'nearest'|'recommended'; Version = ... } или $null, если у стека нет каталога.
 function Get-DetectSuggestion([string]$Key, [string]$Text, [string]$Opts, [string]$Default = '') {
     $list = @($Opts -split ' ' | Where-Object -FilterScript { $_ -and $_ -ne '-' })
     if (-not $list.Count) { return $null }
@@ -390,12 +348,11 @@ function Get-DetectSuggestion([string]$Key, [string]$Text, [string]$Opts, [strin
     $def = $(if ($Default -and $Default -ne '-') { $Default } else { [string]$sorted[$sorted.Count - 1] })
     return @{ Kind = 'recommended'; Version = $def }
 }
-$script:DtUnkTxt = New-Object -TypeName System.Collections.Generic.List[string]   # «не распознано» с пояснением, что выбрано вместо
+$script:DtUnkTxt = New-Object -TypeName System.Collections.Generic.List[string]
 function Set-DetectedSelection($Result) {
     $found = @{}; foreach ($s in @($Result.stacks)) { $found[([string]$s.key).ToLowerInvariant()] = $s }
     $n = 0
     $script:DtUnkTxt.Clear()
-    # версии вне каталога: вместо потерянных — ближайшие из каталога или рекомендуемая
     $extra = @{}
     foreach ($u in @($Result.unknown)) {
         $key = ([string]$u).Split(' ')[0]; $txt = ([string]$u).Substring($key.Length + 1)
@@ -426,7 +383,6 @@ function Set-DetectedSelection($Result) {
     }
     return $n
 }
-# Для меню: выбор меняется только при успехе; $script:DtMsg — итоговая строка
 function Invoke-DetectApply([string]$Url, [string]$Token = '') {
     $old = $env:RUNNER_API_TOKEN
     if ($Token) { $env:RUNNER_API_TOKEN = $Token }
@@ -436,13 +392,8 @@ function Invoke-DetectApply([string]$Url, [string]$Token = '') {
     $script:DtMsg = Get-DetectReport $r $n
 }
 
-# Список доступных репозиториев для меню: объекты Name («сервис:автор/репозиторий») и Url.
-# Репозиторий: сама ссылка, если она читается (публичная — без токена, приватная — с токеном; git ls-remote). Организация или группа:
-# её репозитории через API площадки (токен только в заголовке запроса; для публичной организации токен не нужен).
-# С токеном GitHub и Gitea дополнительно читают /user/repos (репозитории аккаунта, в том числе закрытые) и оставляют принадлежащие этому владельцу.
-# Страницы читаются, пока они не пусты (до 5). Диагностика без токена: $script:DtDiag (по строке на запрос), $script:DtListErr — auth (401/403), net или none.
 $script:DtDiag = New-Object -TypeName System.Collections.Generic.List[string]; $script:DtListErr = 'none'; $script:DtTokCode = 0; $script:DtSummary = New-Object -TypeName System.Collections.Generic.List[string]; $script:DtTokUser = ''; $script:DtFirst = 0
-function Get-DetectPages([string]$Url, [string]$Token, [string]$OwnerHint = '') {   # строки «имя<TAB>видимость<TAB>тип владельца» со всех страниц; $script:DtFirst — код первой страницы
+function Get-DetectPages([string]$Url, [string]$Token, [string]$OwnerHint = '') {
     $h = @{ Accept = 'application/json'; 'User-Agent' = 'runner-setup' }
     if ($Token) { $h['Authorization'] = "Bearer $Token" }
     $sep = $(if ($Url.Contains('?')) { '&' } else { '?' })
@@ -453,7 +404,7 @@ function Get-DetectPages([string]$Url, [string]$Token, [string]$OwnerHint = '') 
             $r = Invoke-WebRequest -UseBasicParsing -Uri "$Url${sep}page=$pg" -Headers $h -TimeoutSec 20 -Method Get
             $code = [int]$r.StatusCode
             $parsed = ConvertFrom-Json -InputObject ([string]$r.Content)
-            $items = @($parsed | ForEach-Object -Process { $_ })   # Windows PowerShell отдаёт массив одним объектом: разворачиваем, иначе репозитории склеятся в одну строку
+            $items = @($parsed | ForEach-Object -Process { $_ })
             foreach ($i in $items) {
                 $nm = $(if ($i.full_name) { [string]$i.full_name } elseif ($i.path_with_namespace) { [string]$i.path_with_namespace } else { '' })
                 if (-not $nm) { continue }
@@ -473,7 +424,6 @@ function Get-DetectPages([string]$Url, [string]$Token, [string]$OwnerHint = '') 
         $names
     }
 }
-# Проверка токена («Проверить»): запрос текущего пользователя. Возвращает Ok, Code (HTTP; 0 — нет ответа), User.
 function Test-DetectToken([string]$Plat, [string]$Server, [string]$Token) {
     $u = switch ($Plat) {
         'github' { $(if ($Server -match '^https?://github\.com$') { 'https://api.github.com/user' } else { "$Server/api/v3/user" }) }
@@ -488,7 +438,6 @@ function Test-DetectToken([string]$Plat, [string]$Server, [string]$Token) {
     } catch { if ($_.Exception.Response) { $r.Code = [int]$_.Exception.Response.StatusCode } }
     return $r
 }
-# Поле токена пустое — ищется только публичное; токен введён — он сначала проверяется, не прошёл — ничего не ищется ($script:DtListErr = 'token').
 function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$Kind, [string]$Url, [string]$Token = '') {
     $script:DetDeadline = [DateTime]::UtcNow.AddSeconds(30)
     $script:DtDiag.Clear(); $script:DtListErr = 'none'; $script:DtSummary.Clear(); $script:DtTokUser = ''; $orgCode = 0
@@ -506,7 +455,6 @@ function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$
             if (-not $Token) { $script:DtListErr = 'auth'; return }
             $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$Token"))
             $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base (($Server -replace '^([A-Za-z]+://[^/]+).*$', '$1') + '/')
-            # ссылка закрыта и с токеном недоступна — остальные репозитории токена всё равно показываются
             if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote с токеном: ok'); $names += "$Path`tcurrent`t-`tprivate" }
             else { $script:DtDiag.Add('git ls-remote с токеном: нет доступа') }
         }
@@ -532,13 +480,11 @@ function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$
             }
         }
     }
-    # тип владельца (user / org) берётся из ответов платформы; у «текущего репозитория» — по другим строкам того же владельца
     $okind = @{}
     foreach ($e in @($names | Where-Object -FilterScript { $_ })) {
         $p = ([string]$e).Split("`t")
         if ($p.Count -gt 2 -and $p[2] -ne '-') { $okind[$p[0].Split('/')[0].ToLowerInvariant()] = $p[2] }
     }
-    # одно имя — одна строка (без учёта регистра, первая выигрывает), приватные первыми
     $seen = @{}; $rows = @()
     foreach ($e in @($names | Where-Object -FilterScript { $_ })) {
         $p = ([string]$e).Split("`t"); $k = $p[0].ToLowerInvariant()
@@ -551,7 +497,6 @@ function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$
     $rows = @($rows | Sort-Object -Property @{ Expression = { $_.V } }, @{ Expression = { $_.N } })
     if ($rows.Count) { $script:DtListErr = 'none' }
     $list = @($rows | ForEach-Object -Process { [pscustomobject]@{ Name = "${Plat}:$($_.N)"; Url = "$Server/$($_.N)"; Vis = $_.V; Kind = $_.K; Real = $_.R } })
-    # человеческий разбор ответа для меню; сырые коды HTTP остаются в $script:DtDiag (для журнала)
     if ($script:DtTokUser) { $script:DtSummary.Add((T detect.sum_token $script:DtTokUser)) }
     if ($list.Count) {
         $np = @($list | Where-Object -FilterScript { $_.Real -eq 'private' }).Count
@@ -566,7 +511,6 @@ function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$
     }
     return $list
 }
-# Несколько репозиториев сразу (выбор галочками): стеки и версии объединяются, «не распознано» тоже; не прочитавшиеся считаются в $script:DtFailed
 function Merge-DetectResults($Results) {
     $by = [ordered]@{}; $unk = @()
     foreach ($r in @($Results)) {
@@ -585,7 +529,6 @@ function Merge-DetectResults($Results) {
     return [pscustomobject][ordered]@{ repo = (@($Results | ForEach-Object -Process { $_.repo }) -join ', '); visibility = ''; stacks = $stacks; unknown = @($unk | Select-Object -Unique); error = $null; cached = (@($Results | Where-Object -FilterScript { -not $_.cached }).Count -eq 0); offline = $false }
 }
 $script:DtFailed = 0
-# Запись об индексации в общий лог установки (без токена): что искали, ответ площадки, итог.
 function Write-DetectLog([string]$Text) {
     try { Add-Content -Path (Get-InstallLog) -Value ('{0:yyyy-MM-dd HH:mm:ss} detect: {1}' -f (Get-Date), $Text) -Encoding UTF8 } catch { $null = $_ }
 }
