@@ -62,3 +62,75 @@ build.zig	zig	-	none
 .gitlab-ci.yml|Dockerfile*|docker-compose*.y*ml|*/workflows/*.y*ml	jdks	openjdk:([0-9][0-9.]*)	first
 .gitlab-ci.yml|Dockerfile*|docker-compose*.y*ml|*/workflows/*.y*ml	dotnetall	dotnet/sdk:([0-9][0-9.]*)	first
 .gitlab-ci.yml|Dockerfile*|docker-compose*.y*ml|*/workflows/*.y*ml	dotnetall	dotnet/aspnet:([0-9][0-9.]*)	first
+# ── сборка, языки и инструменты по характерным файлам (наличие файла, версии нет) ──
+build.xml	ant	-	none
+WORKSPACE|WORKSPACE.bazel|MODULE.bazel|.bazelversion|.bazelrc	bazel	-	none
+build.sbt	sbt	-	none
+project.clj|deps.edn	clojure	-	none
+Project.toml|*.jl	julia	-	none
+*.lua|*.rockspec	lua	-	none
+dune-project|*.opam	ocaml	-	none
+*.f90|*.f95|*.f03|*.for	fortran	-	none
+renv.lock|*.Rproj|*.Rmd|*.R	r	-	none
+cpanfile|Makefile.PL|*.pl|*.pm	perl	-	none
+*.swift	swift	-	none
+*.java	java	-	none
+phpunit.xml|phpunit.xml.dist|phpunit.dist.xml	phpextras	-	none
+CMakeLists.txt|meson.build|configure.ac|*.c|*.cc|*.cpp|*.cxx	gccs	-	none
+.clang-format|.clang-tidy|compile_commands.json	llvm	-	none
+vcpkg.json|vcpkg-configuration.json	vcpkg	-	none
+*.vcxproj	buildtools	-	none
+*.wxs	wix3	-	none
+ApplicationManifest.xml|ServiceManifest.xml	servicefabric	-	none
+environment.yml|environment.yaml|conda-lock.yml	miniconda	-	none
+.nvmrc	nvm	-	none
+pnpm-lock.yaml|pnpm-workspace.yaml|deno.json|deno.jsonc|deno.lock|bun.lockb|bun.lock|bunfig.toml	webtools	-	none
+yarn.lock|.yarnrc.yml|lerna.json|.parcelrc	npmtools	-	none
+Brewfile	homebrew	-	none
+*.tex	latex	-	none
+Doxyfile|mkdocs.yml|*.proto|*.rst|.readthedocs.y*ml	docs	-	none
+.shellcheckrc	utils	-	none
+.golangci.y*ml|.golangci.toml|.golangci.json	golangci	-	none
+.github/*	gh	-	none
+*.ps1|*.psm1|*.psd1	pwsh	-	none
+*.ps1|*.psm1	pwshmodules	Import-Module +["']?(Az|Microsoft[.]Graph)	first
+*.sql|*.sqlproj|*.dacpac	sqltools	-	none
+# ── Android ──
+build.gradle*	android	(com[.]android[.](application|library))	first
+build.gradle*	ndk	(ndkVersion)	first
+Android.mk|Application.mk	ndk	-	none
+Gemfile	fastlane	gem +["'](fastlane)	first
+Fastfile|Appfile|fastlane/*	fastlane	-	none
+# ── контейнеры, облака, инфраструктура ──
+Containerfile*	podman	-	none
+Pulumi.yaml|Pulumi.*.yaml	pulumi	-	none
+*.pkr.hcl|*.pkr.json|packer.json	packer	-	none
+.terraform-version|.terraform.lock.hcl|*.tfvars	terraform	-	none
+.tflint.hcl|terragrunt.hcl|.terraform-docs.y*ml|.checkov.y*ml|.checkov.baseline	iactools	-	none
+.gitleaks.toml|.trivyignore|trivy.yaml|.hadolint.y*ml|.grype.y*ml|cosign.pub	security	-	none
+*.bicep|*.bicepparam	bicep	-	none
+azure-pipelines.y*ml|.azure-pipelines/*	azdevops	-	none
+azure.yaml	azure	-	none
+samconfig.toml|.aws-sam/*	sam	-	none
+cdk.json|buildspec.y*ml|appspec.y*ml	aws	-	none
+cloudbuild.y*ml|.gcloudignore	gcloud	-	none
+Chart.yaml|helmfile.y*ml|helmfile.d/*	cloud	-	none
+kustomization.y*ml|kind-config.y*ml	kind	-	none
+skaffold.y*ml	k8stools	-	none
+ansible.cfg|playbook*.y*ml|ansible/*	ansible	-	none
+nginx.conf|*/nginx/*.conf|.htaccess|httpd.conf	webservers	-	none
+codeql-config.y*ml|.github/codeql/*	codeql	-	none
+*/workflows/*.y*ml	codeql	uses: *(github/codeql-action)	first
+# ── базы данных и брокеры: образы в compose и CI ──
+docker-compose*.y*ml|compose.y*ml|.gitlab-ci.yml|*/workflows/*.y*ml	redis	image: *["']?(redis)	first
+docker-compose*.y*ml|compose.y*ml|.gitlab-ci.yml|*/workflows/*.y*ml	rabbitmq	image: *["']?(rabbitmq)	first
+docker-compose*.y*ml|compose.y*ml|.gitlab-ci.yml|*/workflows/*.y*ml	mongodb	image: *["']?(mongo)	first
+docker-compose*.y*ml|compose.y*ml|.gitlab-ci.yml|*/workflows/*.y*ml	databases	image: *["']?(postgres|mysql|mariadb)	first
+# ── тесты в браузере ──
+playwright.config.*	playwright	-	none
+package.json	playwright	"(@playwright/test|playwright)"	first
+requirements*.txt|pyproject.toml	playwright	^ *["']?(pytest-playwright|playwright)	first
+package.json	selenium	"(selenium-webdriver|selenium-standalone)"	first
+requirements*.txt|pyproject.toml	selenium	^ *["']?(selenium)	first
+pom.xml	selenium	<artifactId>(selenium-java)	first
+package.json	webdrivers	"(chromedriver|geckodriver)"	first

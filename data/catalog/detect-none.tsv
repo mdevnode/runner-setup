@@ -1,0 +1,22 @@
+# Пункты меню, для которых у репозитория нет характерных файлов: детектор их не отмечает (остаются как были).
+# Menu items with no characteristic repository files: the detector does not select them.
+# Каждый ключ из stacks.tsv обязан быть либо здесь, либо в detect.tsv (проверяет tools/tests/detect.test.sh); новый пункт меню без правила и без строки здесь — ошибка теста.
+# key	причина (RU)	reason (EN)
+androidextra	эмулятор, платформы и build-tools Android: по файлам репозитория не определяются (нужны версии SDK из окружения)	Android emulator, platforms and build-tools: not derivable from repository files
+azcopy	копирование в хранилище Azure: у репозитория нет характерных файлов	AzCopy: no characteristic repository files
+buildcache	ccache/sccache: ускорители сборки, признаков в репозитории нет	ccache/sccache: build accelerators, no repository signature
+chocolatey	менеджер пакетов Windows: признаков в репозитории нет	Chocolatey: no repository signature
+chrome	браузер: нужен тестам, но не виден по файлам (см. playwright, selenium, webdrivers)	Chrome: needed by tests but not visible in files (see playwright, selenium, webdrivers)
+cosmosdb	эмулятор Azure Cosmos DB: признаков в репозитории нет	Azure Cosmos DB emulator: no repository signature
+dotnet	простой пункт .NET SDK: стек определяется пунктом dotnetall	plain .NET SDK item: the stack is detected through dotnetall
+edge	браузер: см. chrome	Edge: see chrome
+firefox	браузер: см. chrome	Firefox: see chrome
+iedriver	драйвер Internet Explorer: признаков в репозитории нет	IE driver: no repository signature
+imagemagick	утилита: признаков в репозитории нет	ImageMagick: no repository signature
+installers	dpkg-deb, appimagetool: признаков в репозитории нет	dpkg-deb, appimagetool: no repository signature
+mingw	MSYS2/MinGW: определяется не по файлам (Windows-сборка C/C++ отмечает BuildTools)	MSYS2/MinGW: not derivable from files (a Windows C/C++ build selects BuildTools)
+pipx	установщик Python-приложений: признаков в репозитории нет	pipx: no repository signature
+vs	Visual Studio: слишком тяжёлая и лицензируемая установка, сама по файлам не выбирается (.sln отмечает .NET)	Visual Studio: heavy and licensed, not selected from files (.sln selects .NET)
+winappdriver	драйвер WinAppDriver: признаков в репозитории нет	WinAppDriver: no repository signature
+windowssdk	Windows SDK: признаков в репозитории нет	Windows SDK: no repository signature
+wsl	WSL: признаков в репозитории нет	WSL: no repository signature
