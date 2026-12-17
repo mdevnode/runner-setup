@@ -63,6 +63,7 @@ function Get-DetectErrorClass([string]$Text) {
     if ($Text -match 'could not read Username|Authentication failed|Invalid username or password|Access denied|not found|error: 40[134]|Permission denied|denied to|Repository not found|does not exist') { return 'access' }
     if ($Text -match 'Could not resolve|Failed to connect|Connection timed out|Connection refused|Connection reset|Network is unreachable|SSL|unable to access|Operation timed out') { return 'network' }
     if ($Text -match 'filtering not recognized|does not support filter') { return 'nofilter' }
+    if ($Text -match 'mismatched algorithms') { return 'hash' }
     return 'fetch'
 }
 function Get-DetectLeftMs { return [int][Math]::Max(0, ($script:DetDeadline - [DateTime]::UtcNow).TotalMilliseconds) }
@@ -272,7 +273,7 @@ function Invoke-RepoDetect([string]$Url) {
     # 3. Лёгкий частичный fetch во временный каталог
     $tmp = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('rs-detect-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-    try { $res = Invoke-DetectScan -Url $Url -Tmp $tmp -Header $hdr -Base $base -Rl $rl }
+    try { $res = Invoke-DetectScan -Url $Url -Tmp $tmp -Header $hdr -Base $base -Rl $rl -Sha $sha }
     finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
     if ($res.Err) { return (New-DetectResult $norm '' $res.Err $null $null) }
     $result = New-DetectResult $norm $vis '' $res.St $rl.Stacks
@@ -280,19 +281,31 @@ function Invoke-RepoDetect([string]$Url) {
     return $result
 }
 
-function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]$Base, $Rl) {
+# Формат объектов временного репозитория — по длине SHA вершины (40 — sha1, 64 — sha256); при «mismatched algorithms» каталог очищается и fetch повторяется с другим форматом (один раз; -Format — формат повтора).
+function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]$Base, $Rl, [string]$Sha = '', [string]$Format = '') {
     $st = New-DetectState; $res = @{ Err = ''; St = $st }
     $max = 50; if ($env:DETECT_MAX_FILES) { $max = [int]$env:DETECT_MAX_FILES }
     $cap = 1048576; if ($env:DETECT_MAX_BYTES) { $cap = [int]$env:DETECT_MAX_BYTES }
     $g = @{ WorkDir = $Tmp; Header = $Header; Base = $Base }
-    $o = Invoke-DetectGit -GitArgs @('init', '-q') @g
+    $retry = [bool]$Format
+    if (-not $Format) { $Format = 'sha1'; if ($Sha.Length -eq 64) { $Format = 'sha256'; Write-DetectLog 'репозиторий использует SHA-256, временный репозиторий создан с SHA-256' } }
+    $o = Invoke-DetectGit -GitArgs @('init', '-q', "--object-format=$Format") @g
     if ($o.Code -ne 0) { $res.Err = 'fetch'; $script:DetectDetail = Get-DetectDetail $o.Err; return $res }
     $o = Invoke-DetectGit -GitArgs @('remote', 'add', 'origin', $Url) @g
     if ($o.Code -ne 0) { $res.Err = 'fetch'; $script:DetectDetail = Get-DetectDetail $o.Err; return $res }
     $o = Invoke-DetectGit -GitArgs @('fetch', '--quiet', '--depth', '1', '--filter=blob:none', '--no-tags', 'origin', 'HEAD') @g -WatchFilter
     if ($o.NoFilter) { $res.Err = 'nofilter'; return $res }
     if ($o.Timeout) { $res.Err = 'timeout'; return $res }
-    if ($o.Code -ne 0) { $res.Err = Get-DetectErrorClass $o.Err; $script:DetectDetail = Get-DetectDetail $o.Err; return $res }
+    if ($o.Code -ne 0) {
+        $res.Err = Get-DetectErrorClass $o.Err; $script:DetectDetail = Get-DetectDetail $o.Err
+        if ($res.Err -eq 'hash' -and -not $retry) {   # формат угадан неверно: повтор с другим
+            $other = $(if ($Format -eq 'sha256') { 'sha1' } else { 'sha256' })
+            Write-DetectLog "формат объектов $Format не подошёл ($($script:DetectDetail)), повторяем с $other"
+            Get-ChildItem -LiteralPath $Tmp -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+            return (Invoke-DetectScan -Url $Url -Tmp $Tmp -Header $Header -Base $Base -Rl $Rl -Sha $Sha -Format $other)
+        }
+        return $res
+    }
 
     # Список путей (без размеров: ls-tree -l в частичном клоне скачал бы все файлы), сначала мелкие каталоги
     $o = Invoke-DetectGit -GitArgs @('ls-tree', '-r', '-z', 'FETCH_HEAD') @g
@@ -336,7 +349,7 @@ function Get-DetectReport($Result, [int]$Count = -1) {
     if ($Result.error) {
         $why = switch ([string]$Result.error) {
             'access' { T detect.err_access } 'network' { T detect.err_network } 'nofilter' { T detect.err_nofilter }
-            'timeout' { T detect.err_timeout } 'tools' { T detect.err_tools } default { T detect.err_fetch }
+            'timeout' { T detect.err_timeout } 'hash' { T detect.err_hash } 'tools' { T detect.err_tools } default { T detect.err_fetch }
         }
         if ($Result.detail) { $why = "$why (git: $($Result.detail))" }
         return (T detect.fail $why)

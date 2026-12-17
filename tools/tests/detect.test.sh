@@ -116,6 +116,17 @@ check "тайм-аут: ошибка timeout" "$(j "$out" .error)" timeout
 (( e <= 6 )) && ok "тайм-аут сработал за ${e} с" || bad "тайм-аут не сработал вовремя: ${e} с"
 out=$(detect_run https://git.mock/empty); check "пустой репозиторий: без ошибки, без стеков" "$(j "$out" '[.error,(.stacks|length)]|join(",")')" ",0"
 
+echo "== репозиторий в формате SHA-256"
+out=$(detect_run https://git.mock/sha256)
+check "sha256: стек найден (node 22)" "$(j "$out" '.stacks[]|select(.key=="node")|.versions|join(",")')" 22
+check "sha256: ошибки нет" "$(j "$out" '.error // ""')" ""
+check "sha256: временный репозиторий создан с --object-format=sha256" "$(grep -c '^init .*--object-format=sha256' "$MOCK_LOG")" 1
+tt=$(mktemp -d); DG_DIR=$tt DG_END=$((SECONDS + 60)) DG_BASE=https://git.mock/ _detect_scan https://git.mock/sha256 "$tt" public "$(printf 'a%.0s' {1..40})"; rc=$?   # формат угадан неверно (40 символов): повтор с sha256
+check "sha256: неверно выбранный формат — повтор, код 0" "$rc" 0
+check "sha256: после повтора стек найден" "${ST_VERS[node]% }" 22
+rm -rf "$tt"
+out=$(detect_report '{"error":"hash"}'); check "sha256: понятный текст ошибки hash" "$([[ $out == *SHA* ]] && echo yes)" yes
+
 echo "== лимиты файлов"
 out=$(DETECT_MAX_FILES=1 detect_run https://git.mock/lim)
 check "не больше N файлов: читается ближайший к корню (package.json)" "$(j "$out" '.stacks[]|select(.key=="node")|.versions|join(",")')" 22

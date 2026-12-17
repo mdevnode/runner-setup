@@ -100,6 +100,8 @@ try {
     Remove-Item -Path Env:\MOCK_OFFLINE
     $r = Invoke-RepoDetect -Url 'https://git.mock/missing'; Test-Check 'репозитория нет: access' $r.error 'access'
     $r = Invoke-RepoDetect -Url 'https://git.mock/plain'; Test-Check 'сервер без --filter: nofilter' $r.error 'nofilter'
+    $r = Invoke-RepoDetect -Url 'https://git.mock/sha256'; Test-Check 'репозиторий SHA-256: ошибки нет' ([string]$r.error) ''
+    Test-Check 'репозиторий SHA-256: стек node 22' (@($r.stacks | Where-Object -FilterScript { $_.key -eq 'node' } | ForEach-Object -Process { $_.versions }) -join ',') '22'
     $env:MOCK_SLOW = '1'; $env:DETECT_TIMEOUT = '2'
     $sw = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-RepoDetect -Url 'https://git.mock/slow'; $sw.Stop()
     Test-Check 'тайм-аут: ошибка timeout' $r.error 'timeout'
