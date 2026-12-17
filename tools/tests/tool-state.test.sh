@@ -97,4 +97,16 @@ run mongodb;  chk "mongod --version: 8.0.1" "$TS_VERSION" "8.0.1"
 run rabbitmq; chk "rabbitmqctl version: 3.13.7" "$TS_VERSION" "3.13.7"
 PKGS='redis-server'; rm -f "$T/bin/mongod"; run redis; chk "redis: пакет и команда — источник installer" "$TS_SOURCE" installer
 run mongodb;  chk "mongod нет: не установлен" "$TS_INSTALLED" 0
+echo "== Node/Python, браузеры, БД: версия из вывода (в том числе stderr)"
+printf '#!/bin/sh\necho "conda 24.1.2"\n' > "$T/bin/conda"
+printf '#!/bin/sh\necho "nginx version: nginx/1.24.0" >&2\n' > "$T/bin/nginx"
+printf '#!/bin/sh\necho "Google Chrome 126.0.6478.55"\n' > "$T/bin/google-chrome"
+printf '#!/bin/sh\necho "psql (PostgreSQL) 16.2"\n' > "$T/bin/psql"
+chmod +x "$T/bin/conda" "$T/bin/nginx" "$T/bin/google-chrome" "$T/bin/psql"
+PKGS=''
+run miniconda;  chk "conda --version: 24.1.2" "$TS_VERSION" "24.1.2"
+run webservers; chk "nginx -v (stderr): 1.24.0" "$TS_VERSION" "1.24.0"
+run chrome;     chk "google-chrome --version: 126.0.6478.55" "$TS_VERSION" "126.0.6478.55"
+run databases;  chk "psql --version: 16.2" "$TS_VERSION" "16.2"
+run pipx;       chk "pipx нет: не установлен" "$TS_INSTALLED" 0
 exit $fail
