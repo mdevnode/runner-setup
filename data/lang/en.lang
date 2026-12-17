@@ -195,6 +195,7 @@ env.unknown_argument=Unknown argument
 env.unsupported_architecture=unsupported architecture
 env.user_not_found=User not found
 env.user_or_user_profile=User or user profile not found
+env.user_profile_failed=Could not create the user profile
 env.user_profile_created=User profile created
 env.wsl_present=WSL {1} is already installed: nothing to install
 env.uv_not_found_restart=uv not found: restart the shell, then run uv python install pypy3.10 pypy3.11; uv tool install poetry

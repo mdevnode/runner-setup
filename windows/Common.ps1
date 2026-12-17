@@ -1142,6 +1142,22 @@ function Get-UserSid([string]$User) {
     try { (New-Object -TypeName Security.Principal.NTAccount -ArgumentList $n).Translate([Security.Principal.SecurityIdentifier]).Value }
     catch { (New-Object -TypeName Security.Principal.NTAccount -ArgumentList $User).Translate([Security.Principal.SecurityIdentifier]).Value }
 }
+# Создать профиль пользователя, который ещё ни разу не входил (userenv CreateProfile: папка профиля и NTUSER.DAT),
+# чтобы область «только пользователь» могла поставить инструменты в его профиль. Возвращает путь профиля.
+function New-UserProfile([string]$Sid, [string]$User) {
+    if (-not ('RunnerSetup.NativeProfile' -as [type])) {
+        Add-Type -Namespace RunnerSetup -Name NativeProfile -MemberDefinition @'
+[DllImport("userenv.dll", CharSet = CharSet.Unicode)]
+public static extern int CreateProfile(string pszUserSid, string pszUserName, System.Text.StringBuilder pszProfilePath, uint cchProfilePath);
+'@
+    }
+    $buf = New-Object -TypeName System.Text.StringBuilder -ArgumentList 260
+    $hr = [RunnerSetup.NativeProfile]::CreateProfile($Sid, $User.Split('\')[-1], $buf, [uint32]$buf.Capacity)
+    if ($hr -ne 0 -and $hr -ne -2147024713) { throw "$(T env.user_profile_failed) ${User}: 0x$('{0:X8}' -f $hr)" }   # 0x800700B7 — профиль уже есть
+    $p = Get-UserProfileDir $Sid
+    if (-not $p) { $p = $buf.ToString() }
+    return $p
+}
 function Get-UserProfileDir([string]$Sid) {
     (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Sid" -ErrorAction SilentlyContinue).ProfileImagePath
 }
