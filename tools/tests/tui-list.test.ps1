@@ -38,4 +38,20 @@ Test-Check 'вызывающий видит строку закрытия вло
 Test-Check 'внешний: число строк и курсор на месте' "$($script:ListN),$($script:Cur)" '7,2'
 Test-Check 'внешний: функция строк на месте' (& $script:RowFn) 'внешний'
 Test-Check 'внешний: кэш строк сброшен' $script:RowCache.Count 0
+
+Write-Host -Object '== отметка у пункта «Определить стек по репозиторию»'
+$ast2 = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path -Path $root -ChildPath 'windows\menu.ps1'), [ref]$tk, [ref]$er)
+foreach ($name in 'Get-DtSig', 'Test-DtMark') {
+    $fn = $ast2.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
+    . ([scriptblock]::Create($fn.Extent.Text))
+}
+$script:Stacks = [ordered]@{ node = 'Node'; python = 'Python' }; $script:Sel = @{ node = $true; python = $true }; $script:VerSel = @{ node = @('22') }; $script:VerDef = @{ node = '22' }
+$script:DtMark = 'ok'; $script:DtMarkSig = Get-DtSig
+Test-Check 'отметка видна сразу после определения' (Test-DtMark) $true
+$script:Sel['python'] = $false
+Test-Check 'ручная смена галочки скрывает отметку' (Test-DtMark) $false
+$script:DtMarkSig = Get-DtSig; $script:VerSel['node'] = @('20', '22')
+Test-Check 'смена версии скрывает отметку' (Test-DtMark) $false
+$script:DtMark = ''
+Test-Check 'без попытки отметки нет' ([bool](Test-DtMark)) $false
 exit $script:fail

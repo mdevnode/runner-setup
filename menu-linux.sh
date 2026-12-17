@@ -370,6 +370,18 @@ sel_save() {
   [[ -n ${SUDO_USER:-} ]] && chown "$SUDO_USER" "$d" "$SEL_FILE" 2>/dev/null
   return 0
 }
+# Отметка у пункта «Определить стек по репозиторию»: итог последней попытки (ok — выбрано по репозиторию, fail — не удалась).
+# Остаётся, пока выбор не менялся вручную: при установке отметки запоминается подпись выбора (_dt_sig), при несовпадении отметка скрывается.
+DT_MARK='' DT_MARK_TXT='' DT_MARK_SIG=''
+_dt_sig() { local k s=''; for k in "${STACK_KEYS[@]}"; do s+="$k:${SEL[$k]:-0}:${VER_SEL[$k]:-}:${VER_DEF[$k]:-};"; done; printf '%s' "$s"; }
+_dt_mark_set() { # ссылка... — после detect_apply_many
+  local why; why=$(detect_why "$DT_JSON")
+  if [[ -n $why ]]; then DT_MARK=fail; DT_MARK_TXT=$(_t detect.mark_fail "$why")
+  elif (( $# == 1 )); then DT_MARK=ok; DT_MARK_TXT=$(_t detect.mark_ok "$(detect_norm_url "$1")" "$DT_COUNT")
+  else DT_MARK=ok; DT_MARK_TXT=$(_t detect.mark_ok_many "$#" "$DT_COUNT"); fi
+  DT_MARK_SIG=$(_dt_sig)
+}
+_dt_mark_on() { [[ -n $DT_MARK && $DT_MARK_SIG == "$(_dt_sig)" ]]; }
 sel_init() { [[ -z ${SEL[docker]:-} ]] && { set_all 1; sel_load; }; return 0; }   # по умолчанию отмечено всё (Full package), затем — сохранённый выбор
 choose_env() { # шаг «Инструменты»
   local g line n mark total=${#STACK_KEYS[@]} msg=$DT_MSG
@@ -380,7 +392,9 @@ choose_env() { # шаг «Инструменты»
     printf '  %s%s%s\n' "$B" "$(_t menu.sz_head_opts)" "$RS"
     printf '    c) [%s] %s %s— %s%s\n' "$( (( CACHE_ON )) && echo x || echo ' ')" "$(_t menu.sz_cache)" "$D" "$(_t menu.sz_cache_note)" "$RS"
     printf '    u) %s %s— %s%s\n' "$(_t menu.sz_refresh)" "$D" "$(_t menu.sz_refresh_note)" "$RS"
-    printf '    i) %s %s— %s%s\n\n' "$(_t detect.field)" "$D" "$(_t detect.field_note)" "$RS"
+    printf '    i) %s %s— %s%s\n' "$(_t detect.field)" "$D" "$(_t detect.field_note)" "$RS"
+    if _dt_mark_on; then printf '       %s%s%s\n' "$([[ $DT_MARK == fail ]] && printf '\e[31m' || printf '\e[32m')" "$DT_MARK_TXT" "$RS"; fi
+    echo
     printf '  %s%s%s\n' "$B" "$(_t menu.sz_head_pkgs)" "$RS"
     printf '  %s[x]%s %s%s%s — %s %s(%s)%s\n' "$D" "$RS" "$B" "$(_t menu.base_group)" "$RS" "$(_t menu.git_jq_build_tools)" "$D" "$(_t menu.enabled_by_default)" "$RS"
     all_selected && mark=x || mark=' '
@@ -515,7 +529,8 @@ _tools_row() {
     hdr:pkgs) R_HEAD=1; R_TEXT=$(_t menu.sz_head_pkgs) ;;
     cache) if (( CACHE_ON )); then R_MARK="[x]"; else R_MARK="[ ]"; fi; R_TEXT=$(_t menu.sz_cache); R_NOTE=$(_t menu.sz_cache_note) ;;
     refresh) R_TEXT="> $(_t menu.sz_refresh)"; R_NOTE=$(_t menu.sz_refresh_note) ;;
-    detect) R_TEXT="> $(_t detect.field)"; R_NOTE=$(_t detect.field_note) ;;
+    detect) R_TEXT="> $(_t detect.field)"; R_NOTE=$(_t detect.field_note)
+            if _dt_mark_on; then R_NOTE=''; R_TEXT+=" · $DT_MARK_TXT"; if [[ $DT_MARK == fail ]]; then R_MARK='[!]' R_MC=$T_R; else R_MARK='[+]' R_MC=$T_G; fi; fi ;;
     full) if all_selected; then R_MARK="[x]"; else R_MARK="[ ]"; fi
           R_TEXT="Full package — $(_t menu.all_groups)"; R_NOTE="$(_t menu.selected) $(selected_count)/${#STACK_KEYS[@]}"
           tools_total_text && R_NOTE+=" · $TT_TEXT" ;;
@@ -692,6 +707,7 @@ _step_detect_run() {
       urls=("$(_dr_url "$((key - 1))")")
     fi
     tui_busy "$(_t detect.busy)" detect_apply_many "$DT_TOKEN" "${urls[@]}"
+    _dt_mark_set "${urls[@]}"
     return 0
   done
 }

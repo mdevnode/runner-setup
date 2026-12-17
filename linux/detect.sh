@@ -291,16 +291,22 @@ _detect_read_file() { # путь «номера правил» < содержи�
 
 # ── вывод для меню ──
 # Одна строка: «Проиндексировано, выбрано N инструментов (из кеша). Не распознано: node 12».
-detect_report() {
-  local json=$1 err n=${2:-} cached unk det
+detect_why() { # json → причина ошибки человеческим языком (пусто, если ошибки нет)
+  local json=$1 err det
   err=$(jq -r '.error // empty' <<<"$json" 2>/dev/null)
+  [[ -n $err ]] || return 0
+  case $err in
+    access) err=$(_t detect.err_access) ;; network) err=$(_t detect.err_network) ;; nofilter) err=$(_t detect.err_nofilter) ;;
+    timeout) err=$(_t detect.err_timeout) ;; hash) err=$(_t detect.err_hash) ;; tools) err=$(_t detect.err_tools) ;; *) err=$(_t detect.err_fetch) ;;
+  esac
+  det=$(jq -r '.detail // empty' <<<"$json" 2>/dev/null)
+  [[ -n $det ]] && err+=" (git: $det)"
+  printf '%s' "$err"
+}
+detect_report() {
+  local json=$1 err n=${2:-} cached unk
+  err=$(detect_why "$json")
   if [[ -n $err ]]; then
-    case $err in
-      access) err=$(_t detect.err_access) ;; network) err=$(_t detect.err_network) ;; nofilter) err=$(_t detect.err_nofilter) ;;
-      timeout) err=$(_t detect.err_timeout) ;; hash) err=$(_t detect.err_hash) ;; tools) err=$(_t detect.err_tools) ;; *) err=$(_t detect.err_fetch) ;;
-    esac
-    det=$(jq -r '.detail // empty' <<<"$json" 2>/dev/null)
-    [[ -n $det ]] && err+=" (git: $det)"
     _t detect.fail "$err"; return 0
   fi
   [[ -n $n ]] || n=$(jq '.stacks | length' <<<"$json")

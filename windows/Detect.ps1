@@ -345,15 +345,17 @@ function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]
 
 # ── вывод для меню ──
 # Одна строка: «Проиндексировано, выбрано N инструментов (из кеша). Не распознано: node 12».
-function Get-DetectReport($Result, [int]$Count = -1) {
-    if ($Result.error) {
-        $why = switch ([string]$Result.error) {
-            'access' { T detect.err_access } 'network' { T detect.err_network } 'nofilter' { T detect.err_nofilter }
-            'timeout' { T detect.err_timeout } 'hash' { T detect.err_hash } 'tools' { T detect.err_tools } default { T detect.err_fetch }
-        }
-        if ($Result.detail) { $why = "$why (git: $($Result.detail))" }
-        return (T detect.fail $why)
+function Get-DetectWhy($Result) {   # причина ошибки человеческим языком (пусто, если ошибки нет)
+    if (-not $Result.error) { return '' }
+    $why = switch ([string]$Result.error) {
+        'access' { T detect.err_access } 'network' { T detect.err_network } 'nofilter' { T detect.err_nofilter }
+        'timeout' { T detect.err_timeout } 'hash' { T detect.err_hash } 'tools' { T detect.err_tools } default { T detect.err_fetch }
     }
+    if ($Result.detail) { $why = "$why (git: $($Result.detail))" }
+    return $why
+}
+function Get-DetectReport($Result, [int]$Count = -1) {
+    if ($Result.error) { return (T detect.fail (Get-DetectWhy $Result)) }
     if ($Count -lt 0) { $Count = @($Result.stacks).Count }
     $t = T detect.done ([string]$Count)
     if ($Result.cached) { $t += ' ' + $(if ($Result.offline) { T detect.cached_offline } else { T detect.cached }) }
@@ -599,9 +601,11 @@ function Invoke-DetectApplyMany([string[]]$Urls, [string]$Token = '') {
         }
     } finally { if ($null -eq $old) { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue } else { $env:RUNNER_API_TOKEN = $old } }
     foreach ($d in $script:DtDiag) { Write-DetectLog "list: $d" }
+    $script:DtLast = $first; $script:DtCount = 0
     if (-not $ok.Count) { $script:DtMsg = Get-DetectReport $first; Write-DetectLog "итог: $($script:DtMsg)"; return }
     $res = $(if ($ok.Count -eq 1) { $ok[0] } else { Merge-DetectResults $ok })
     $n = Set-DetectedSelection $res
+    $script:DtCount = $n; $script:DtLast = $null
     $script:DtMsg = Get-DetectReport $res $n
     if ($script:DtFailed) { $script:DtMsg += ' ' + (T detect.partial ([string]$script:DtFailed)) }
     Write-DetectLog "итог: $($script:DtMsg)"
