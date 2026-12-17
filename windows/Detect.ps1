@@ -1,0 +1,363 @@
+﻿# Детектор стека репозитория (Windows): по ссылке находит, какие инструменты нужны проекту (манифесты и файлы CI). Подключается из Common.ps1.
+# Те же шаги, правила и кеш, что в linux/detect.sh; подробности и решения владельца — data\docs\installer-flow.md, правила — data\catalog\detect.tsv.
+# Отдельного запуска без меню нет (для тестов — tools\tests\detect.test.ps1).
+#
+#   Invoke-RepoDetect -Url ССЫЛКА            → объект: Repo, Visibility, Stacks (Key, Versions, Default, Source), Unknown, Error, Cached, Offline (то же, что JSON в Linux)
+#   Get-DetectReport -Result ОБЪЕКТ [-Count] → одна строка для пользователя («проиндексировано, выбрано X …» или причина неудачи)
+#   Set-DetectedSelection -Result ОБЪЕКТ     → заменяет выбор меню ($script:Sel, VerSel, VerDef) найденным; возвращает число отмеченных пунктов
+#   Invoke-DetectApply -Url ССЫЛКА [-Token Т] → всё вместе для меню: $script:DtMsg; выбор меняется только при успехе
+#
+# Токен читается только из $env:RUNNER_API_TOKEN (Invoke-DetectApply кладёт его туда на время вызова): в ссылку и командную строку он не попадает,
+# уходит в git через GIT_CONFIG_* процесса git (заголовок Authorization только для сервера репозитория), в логи, результат и кеш не пишется.
+# Публичный репозиторий читается без токена: токен отправляется, только если без него доступа нет.
+# Для тестов: $env:RS_DETECT_CACHE (каталог кеша), $env:DETECT_TIMEOUT (секунды, 60), $env:DETECT_MAX_FILES (50), $env:DETECT_MAX_BYTES (1 МБ).
+
+if (-not (Get-Command -Name T -CommandType Function -ErrorAction SilentlyContinue)) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1') }
+
+$script:DetectVer = 1                                             # растёт при изменении логики (входит в версию правил)
+$script:DetectRoot = Split-Path -Path $PSScriptRoot -Parent
+$script:DetectTtlOffline = 30 * 86400                             # без сети кеш годен 30 дней
+$script:DetectPurgeDays = 90                                      # записи старше 90 дней удаляются
+$script:DtMsg = ''
+$script:DetDeadline = [DateTime]::UtcNow
+
+function Get-DetectCacheDir {
+    if ($env:RS_DETECT_CACHE) { return $env:RS_DETECT_CACHE }
+    return (Join-Path -Path $env:ProgramData -ChildPath 'runner-setup\cache\detect')
+}
+function Get-DetectHash([string]$Text, [int]$Length) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    try { $h = ([BitConverter]::ToString($sha.ComputeHash([System.Text.Encoding]::UTF8.GetBytes($Text))) -replace '-', '').ToLowerInvariant() } finally { $sha.Dispose() }
+    return $h.Substring(0, $Length)
+}
+function Read-DetectTsv([string]$Name) {   # строки таблицы без комментариев и пустых: каждая — массив полей
+    $f = Join-Path -Path (Join-Path -Path $script:DetectRoot -ChildPath 'data\catalog') -ChildPath $Name
+    foreach ($l in (Get-Content -LiteralPath $f -Encoding UTF8)) { if ($l -and -not $l.StartsWith('#')) { , @($l -split "`t") } }
+}
+# Нормализованная ссылка: сервер (строчными) + путь без «.git» и «/» в конце, без схемы и логина: github.com/owner/name
+function Get-DetectNormUrl([string]$Url) {
+    $m = [regex]::Match($Url, '^[A-Za-z][A-Za-z0-9+.-]*://([^/@]+@)?([^/]+)(/.*)?$')
+    if (-not $m.Success) { return $Url }
+    $p = $m.Groups[3].Value.TrimEnd('/'); if ($p.EndsWith('.git')) { $p = $p.Substring(0, $p.Length - 4) }
+    return ($m.Groups[2].Value.ToLowerInvariant() + $p)
+}
+# Версия правил: хеш detect.tsv, stacks.tsv, versions.tsv и номера логики — правила изменились, запись кеша недействительна
+function Get-DetectRulesVer {
+    $t = ''
+    foreach ($n in 'detect.tsv', 'stacks.tsv', 'versions.tsv') { $t += [System.IO.File]::ReadAllText((Join-Path -Path (Join-Path -Path $script:DetectRoot -ChildPath 'data\catalog') -ChildPath $n)) -replace "`r`n", "`n" }
+    return (Get-DetectHash ($t + "v$($script:DetectVer)`n") 16)
+}
+
+# ── git: токен только через окружение дочернего процесса, не в аргументах ──
+function ConvertTo-DetectArg([string]$a) { if ($a -match '[\s"]' -or $a -eq '') { return ('"' + $a.Replace('"', '\"') + '"') }; return $a }
+# Код ошибки по тексту git: access | network | nofilter | fetch
+function Get-DetectErrorClass([string]$Text) {
+    if ($Text -match 'could not read Username|Authentication failed|Invalid username or password|Access denied|not found|error: 40[134]|Permission denied|Repository not found|does not exist') { return 'access' }
+    if ($Text -match 'Could not resolve|Failed to connect|Connection timed out|Connection refused|Connection reset|Network is unreachable|SSL|unable to access|Operation timed out') { return 'network' }
+    if ($Text -match 'filtering not recognized|does not support filter') { return 'nofilter' }
+    return 'fetch'
+}
+function Get-DetectLeftMs { return [int][Math]::Max(0, ($script:DetDeadline - [DateTime]::UtcNow).TotalMilliseconds) }
+# git с запретом вопросов и помощников учётных данных, не дольше оставшегося времени. -Header — заголовок авторизации (только при приватном доступе).
+# -WatchFilter: сразу прервать, если сервер сообщил «filtering not recognized» (иначе git скачал бы весь репозиторий глубины 1).
+# Возвращает Code, Out, Err; Timeout/NoFilter — причины прерывания.
+function Invoke-DetectGit([string[]]$GitArgs, [string]$WorkDir = '', [string]$InputText = '', [string]$Header = '', [string]$Base = '', [switch]$WatchFilter) {
+    $r = @{ Code = 124; Out = ''; Err = ''; Timeout = $false; NoFilter = $false }
+    if ((Get-DetectLeftMs) -le 0) { $r.Timeout = $true; return $r }
+    $psi = New-Object -TypeName System.Diagnostics.ProcessStartInfo
+    $psi.FileName = 'git'
+    $psi.Arguments = ((@('-c', 'credential.helper=') + $GitArgs) | ForEach-Object -Process { ConvertTo-DetectArg $_ }) -join ' '
+    if ($WorkDir) { $psi.WorkingDirectory = $WorkDir }
+    $psi.UseShellExecute = $false; $psi.CreateNoWindow = $true
+    $psi.RedirectStandardInput = $true; $psi.RedirectStandardOutput = $true; $psi.RedirectStandardError = $true
+    $psi.StandardOutputEncoding = [System.Text.Encoding]::UTF8; $psi.StandardErrorEncoding = [System.Text.Encoding]::UTF8
+    $n = 0; if ($env:GIT_CONFIG_COUNT) { $n = [int]$env:GIT_CONFIG_COUNT }
+    if ($Header) { $psi.EnvironmentVariables["GIT_CONFIG_KEY_$n"] = "http.$Base.extraHeader"; $psi.EnvironmentVariables["GIT_CONFIG_VALUE_$n"] = $Header; $n++ }
+    $psi.EnvironmentVariables['GIT_CONFIG_COUNT'] = [string]$n
+    $psi.EnvironmentVariables['GIT_TERMINAL_PROMPT'] = '0'; $psi.EnvironmentVariables['GCM_INTERACTIVE'] = 'never'; $psi.EnvironmentVariables['LC_ALL'] = 'C'
+    try { $p = [System.Diagnostics.Process]::Start($psi) } catch { $r.Err = [string]$_.Exception.Message; $r.Code = 127; return $r }
+    $outTask = $p.StandardOutput.ReadToEndAsync()
+    $errTask = $p.StandardError.ReadLineAsync(); $errSb = New-Object -TypeName System.Text.StringBuilder
+    if ($InputText) { $p.StandardInput.Write($InputText) }
+    $p.StandardInput.Close()
+    while (-not $p.HasExited) {
+        if ($errTask -and $errTask.IsCompleted) {
+            $line = $errTask.Result
+            if ($null -eq $line) { $errTask = $null } else { [void]$errSb.AppendLine($line); $errTask = $p.StandardError.ReadLineAsync() }
+        }
+        if ($WatchFilter -and $errSb.ToString() -match 'filtering not recognized|does not support filter') { $r.NoFilter = $true; break }
+        if ((Get-DetectLeftMs) -le 0) { $r.Timeout = $true; break }
+        Start-Sleep -Milliseconds 50
+    }
+    if ($r.Timeout -or $r.NoFilter) { try { $p.Kill() } catch { $null = $_ }; [void]$p.WaitForExit(2000) }
+    else {
+        $p.WaitForExit()
+        if ($errTask) { [void]$errTask.Wait(2000); if ($errTask.IsCompleted -and $null -ne $errTask.Result) { [void]$errSb.AppendLine($errTask.Result) }; [void]$errSb.Append($p.StandardError.ReadToEnd()) }
+        if ($WatchFilter -and $errSb.ToString() -match 'filtering not recognized|does not support filter') { $r.NoFilter = $true }
+    }
+    $r.Err = $errSb.ToString()
+    if ($outTask.Wait(2000)) { $r.Out = $outTask.Result }
+    $r.Code = $(if ($p.HasExited) { $p.ExitCode } else { 124 })
+    $p.Dispose()
+    return $r
+}
+
+# ── правила ──
+function Import-DetectRules {
+    $stacks = [ordered]@{}; foreach ($r in (Read-DetectTsv -Name 'stacks.tsv')) { if ($r[0] -eq 'windows') { $stacks[$r[1].ToLowerInvariant()] = $r[1] } }
+    $opts = @{}; foreach ($r in (Read-DetectTsv -Name 'versions.tsv')) { $opts[$r[0].ToLowerInvariant()] = $r[5] }
+    $rules = New-Object -TypeName System.Collections.Generic.List[object]
+    foreach ($r in (Read-DetectTsv -Name 'detect.tsv')) {
+        $k = $r[1].ToLowerInvariant(); if (-not $stacks.Contains($k)) { continue }
+        $rules.Add([pscustomobject]@{ Match = $r[0]; Key = $k; Re = $r[2]; Mode = $r[3] })
+    }
+    return @{ Stacks = $stacks; Opts = $opts; Rules = $rules }
+}
+# Версия из текста в каталоге: «3.12.4» → «3.12», «20.11» → «20», «1.8» (JDK) → «8»; пусто — не из каталога
+function ConvertTo-DetectVersion([string]$Key, [string]$Text, $Opts) {
+    $t = $Text.Replace('_', '.')
+    if ($Key -eq 'jdks' -and $t.StartsWith('1.')) { $t = $t.Substring(2) }
+    $list = @(([string]$Opts[$Key]) -split ' ' | Where-Object -FilterScript { $_ })
+    $c = $t
+    while ($true) {
+        if ($list -contains $c) { return $c }
+        if (-not $c.Contains('.') -and $list -contains "$c.0") { return "$c.0" }
+        if (-not $c.Contains('.')) { break }
+        $c = $c.Substring(0, $c.LastIndexOf('.'))
+    }
+    return ''
+}
+function Test-DetectGlob([string]$Globs, [string]$Path) {
+    foreach ($g in ($Globs -split '\|')) {
+        if ($g.Contains('/')) { if ($Path -like $g) { return $true } }
+        elseif ($Path.Substring($Path.LastIndexOf('/') + 1) -like $g) { return $true }
+    }
+    return $false
+}
+function Add-DetectVersion($St, [string]$Key, [string]$Text, $Opts) {
+    $v = ConvertTo-DetectVersion $Key $Text $Opts
+    if ($v) { if (-not $St.Vers.ContainsKey($Key)) { $St.Vers[$Key] = New-Object -TypeName System.Collections.Generic.List[string] }; if (-not $St.Vers[$Key].Contains($v)) { $St.Vers[$Key].Add($v) } }
+    else { $u = "$Key $($Text.Replace('_', '.'))"; if (-not $St.Unknown.Contains($u)) { $St.Unknown.Add($u) } }
+}
+function Sort-DetectVersions([string[]]$Versions) {   # по возрастанию, как sort -V
+    return @($Versions | Sort-Object -Property @{ Expression = { (@($_ -split '\.') | ForEach-Object -Process { '{0:D8}' -f [int]$_ }) -join '.' } })
+}
+
+function Read-DetectFile([string]$Path, $Ids, [string]$Text, $Rules, $St, $Opts) {
+    $first = @{}
+    foreach ($line in ($Text -split "`n")) {
+        $line = $line.TrimEnd("`r")
+        foreach ($j in $Ids) {
+            $rule = $Rules[$j]
+            if ($rule.Mode -eq 'first' -and $first.ContainsKey($j)) { continue }
+            $m = [regex]::Match($line, $rule.Re, [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+            if (-not $m.Success) { continue }
+            if (-not $St.Src.ContainsKey($rule.Key)) { $St.Src[$rule.Key] = $Path }
+            $s = $m.Groups[1].Value
+            foreach ($t in [regex]::Matches($s, '[0-9]+([._][0-9]+)*')) {
+                Add-DetectVersion $St $rule.Key $t.Value $Opts
+                if ($rule.Mode -eq 'first') { break }
+            }
+            $first[$j] = $true
+        }
+    }
+}
+
+# ── результат ──
+function New-DetectResult([string]$Repo, [string]$Vis, [string]$Err, $St, $StackMap) {
+    $stacks = @()
+    if ($St) {
+        foreach ($k in $StackMap.Keys) {
+            if (-not $St.Src.ContainsKey($k)) { continue }
+            $v = @(); if ($St.Vers.ContainsKey($k)) { $v = @(Sort-DetectVersions $St.Vers[$k].ToArray()) }
+            $o = [ordered]@{ key = $StackMap[$k]; versions = $v; source = $St.Src[$k] }
+            if ($v.Count) { $o['default'] = $v[-1] }
+            $stacks += [pscustomobject]$o
+        }
+    }
+    $unknown = @(); if ($St) { $unknown = @($St.Unknown) }
+    return [pscustomobject][ordered]@{ repo = $Repo; visibility = $Vis; stacks = @($stacks); unknown = $unknown; error = $(if ($Err) { $Err } else { $null }); cached = $false; offline = $false }
+}
+function New-DetectState { return @{ Src = @{}; Vers = @{}; Unknown = (New-Object -TypeName System.Collections.Generic.List[string]) } }
+
+# ── кеш ──
+function Get-DetectCacheFile([string]$Norm) { return (Join-Path -Path (Get-DetectCacheDir) -ChildPath ((Get-DetectHash $Norm 40) + '.json')) }
+function Write-DetectFile([string]$Path, [string]$Text) { [System.IO.File]::WriteAllText($Path, $Text, (New-Object -TypeName System.Text.UTF8Encoding -ArgumentList $false)) }
+function Read-DetectCache([string]$Norm) {
+    $f = Get-DetectCacheFile $Norm
+    if (-not (Test-Path -LiteralPath $f)) { return $null }
+    try { return (ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($f))) } catch { return $null }
+}
+function Write-DetectCache([string]$Norm, [string]$Sha, [string]$Rules, [string]$Vis, $Result) {
+    $d = Get-DetectCacheDir
+    try {
+        New-Item -ItemType Directory -Force -Path $d | Out-Null
+        if ($env:OS -eq 'Windows_NT') {   # доступ только администраторам и системе (Linux-тесты: права каталога по умолчанию)
+            $acl = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
+            $acl.SetAccessRuleProtection($true, $false)
+            foreach ($id in 'BUILTIN\Administrators', 'NT AUTHORITY\SYSTEM') {
+                $acl.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList $id, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
+            }
+            Set-Acl -Path $d -AclObject $acl
+        }
+        $o = [ordered]@{ repo = $Norm; sha = $Sha; rules = $Rules; visibility = $Vis; checked = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); result = $Result }
+        Write-DetectFile (Get-DetectCacheFile $Norm) (ConvertTo-Json -InputObject $o -Depth 8 -Compress)
+    } catch { $null = $_ }
+}
+function Clear-DetectCache {
+    $d = Get-DetectCacheDir
+    if (-not (Test-Path -LiteralPath $d)) { return }
+    $limit = [DateTime]::UtcNow.AddDays(-$script:DetectPurgeDays)
+    foreach ($f in (Get-ChildItem -LiteralPath $d -Filter '*.json')) { if ($f.LastWriteTimeUtc -lt $limit) { Remove-Item -LiteralPath $f.FullName -Force -ErrorAction SilentlyContinue } }
+}
+function ConvertTo-DetectCached($Result, [bool]$Offline) {
+    $Result.cached = $true; $Result.offline = $Offline; return $Result
+}
+
+# ── основной проход ──
+# Способ: git init → remote add → fetch --depth 1 --filter=blob:none HEAD → ls-tree -r (без -l: размеры в частичном клоне подтянули бы все файлы) →
+# выбор манифестов и CI по правилам → один fetch этих файлов по SHA → cat-file. Полный клон не делается.
+function Invoke-RepoDetect([string]$Url) {
+    $norm = Get-DetectNormUrl $Url
+    $secs = 60; if ($env:DETECT_TIMEOUT) { $secs = [int]$env:DETECT_TIMEOUT }
+    $script:DetDeadline = [DateTime]::UtcNow.AddSeconds($secs)
+    if (-not (Get-Command -Name git -CommandType Application -ErrorAction SilentlyContinue)) { return (New-DetectResult $norm '' 'tools' $null $null) }
+    $rl = Import-DetectRules; $rules = Get-DetectRulesVer
+    $cf = Get-DetectCacheFile $norm
+    Clear-DetectCache
+    $base = ($Url -replace '^([A-Za-z][A-Za-z0-9+.-]*://).*$', '$1') + ($norm -split '/')[0] + '/'
+
+    # 1. Доступ и SHA вершины без скачивания: сначала без токена (публичный), токен — только если иначе нет доступа
+    $hdr = ''; $vis = ''; $err = ''
+    $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
+    if ($o.Code -eq 0) { $vis = 'public' }
+    else {
+        $err = $(if ($o.Timeout) { 'timeout' } else { Get-DetectErrorClass ($o.Err + $o.Out) })
+        $tok = [string]$env:RUNNER_API_TOKEN
+        if ($err -eq 'access' -and $tok) {
+            $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$tok"))
+            $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base $base
+            if ($o.Code -eq 0) { $vis = 'private' } else { $err = $(if ($o.Timeout) { 'timeout' } else { Get-DetectErrorClass ($o.Err + $o.Out) }); $hdr = '' }
+        }
+    }
+    if (-not $vis) {
+        # Сети нет: запись кеша не старше 30 дней (доступ не подтверждён, но запись хранится только у администратора этого хоста)
+        if ($err -eq 'network') {
+            $c = Read-DetectCache $norm
+            if ($c -and $c.rules -eq $rules -and ([DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - [long]$c.checked) -le $script:DetectTtlOffline) { return (ConvertTo-DetectCached $c.result $true) }
+        }
+        return (New-DetectResult $norm '' $err $null $null)
+    }
+    $sha = ''
+    foreach ($l in ($o.Out -split "`n")) { $f = $l.Trim() -split "\s+"; if ($f.Count -ge 2 -and $f[1] -eq 'HEAD') { $sha = $f[0]; break } }
+    if (-not $sha) { return (New-DetectResult $norm $vis '' (New-DetectState) $rl.Stacks) }   # пустой репозиторий
+
+    # 2. Кеш: тот же SHA и те же правила — клон не нужен
+    $c = Read-DetectCache $norm
+    if ($c -and $c.sha -eq $sha -and $c.rules -eq $rules) {
+        try { $c.checked = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds(); Write-DetectFile $cf (ConvertTo-Json -InputObject $c -Depth 8 -Compress) } catch { $null = $_ }
+        return (ConvertTo-DetectCached $c.result $false)
+    }
+
+    # 3. Лёгкий частичный fetch во временный каталог
+    $tmp = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('rs-detect-' + [guid]::NewGuid().ToString('N'))
+    New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+    try { $res = Invoke-DetectScan -Url $Url -Tmp $tmp -Header $hdr -Base $base -Rl $rl }
+    finally { Remove-Item -LiteralPath $tmp -Recurse -Force -ErrorAction SilentlyContinue }
+    if ($res.Err) { return (New-DetectResult $norm '' $res.Err $null $null) }
+    $result = New-DetectResult $norm $vis '' $res.St $rl.Stacks
+    Write-DetectCache $norm $sha $rules $vis $result
+    return $result
+}
+
+function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]$Base, $Rl) {
+    $st = New-DetectState; $res = @{ Err = ''; St = $st }
+    $max = 50; if ($env:DETECT_MAX_FILES) { $max = [int]$env:DETECT_MAX_FILES }
+    $cap = 1048576; if ($env:DETECT_MAX_BYTES) { $cap = [int]$env:DETECT_MAX_BYTES }
+    $g = @{ WorkDir = $Tmp; Header = $Header; Base = $Base }
+    $o = Invoke-DetectGit -GitArgs @('init', '-q') @g
+    if ($o.Code -ne 0) { $res.Err = 'fetch'; return $res }
+    $o = Invoke-DetectGit -GitArgs @('remote', 'add', 'origin', $Url) @g
+    if ($o.Code -ne 0) { $res.Err = 'fetch'; return $res }
+    $o = Invoke-DetectGit -GitArgs @('fetch', '--quiet', '--depth', '1', '--filter=blob:none', '--no-tags', 'origin', 'HEAD') @g -WatchFilter
+    if ($o.NoFilter) { $res.Err = 'nofilter'; return $res }
+    if ($o.Timeout) { $res.Err = 'timeout'; return $res }
+    if ($o.Code -ne 0) { $res.Err = Get-DetectErrorClass $o.Err; return $res }
+
+    # Список путей (без размеров: ls-tree -l в частичном клоне скачал бы все файлы), сначала мелкие каталоги
+    $o = Invoke-DetectGit -GitArgs @('ls-tree', '-r', '-z', 'FETCH_HEAD') @g
+    if ($o.Timeout) { $res.Err = 'timeout'; return $res }
+    $files = New-Object -TypeName System.Collections.Generic.List[object]; $idx = 0
+    foreach ($rec in ($o.Out -split "`0")) {
+        $tab = $rec.IndexOf("`t"); if ($tab -lt 0) { continue }
+        $meta = $rec.Substring(0, $tab) -split ' '; $path = $rec.Substring($tab + 1)
+        if ($meta[1] -ne 'blob' -or $path.Contains("`n")) { continue }
+        $files.Add([pscustomobject]@{ Path = $path; Oid = $meta[2]; Depth = ($path.Split('/').Count - 1); Idx = $idx }); $idx++
+    }
+    $sorted = @($files | Sort-Object -Property Depth, Idx)
+    $rules = $Rl.Rules; $sel = New-Object -TypeName System.Collections.Generic.List[object]
+    for ($i = 0; $i -lt $sorted.Count; $i++) {
+        if ($i % 2000 -eq 1999 -and (Get-DetectLeftMs) -le 0) { $res.Err = 'timeout'; return $res }
+        $f = $sorted[$i]; $ids = New-Object -TypeName System.Collections.Generic.List[int]
+        for ($j = 0; $j -lt $rules.Count; $j++) {
+            if (-not (Test-DetectGlob $rules[$j].Match $f.Path)) { continue }
+            if ($rules[$j].Re -eq '-') { if (-not $st.Src.ContainsKey($rules[$j].Key)) { $st.Src[$rules[$j].Key] = $f.Path } } else { $ids.Add($j) }
+        }
+        if ($ids.Count -and $sel.Count -lt $max) { $sel.Add([pscustomobject]@{ F = $f; Ids = $ids.ToArray() }) }
+    }
+    if (-not $sel.Count) { return $res }
+
+    # Только выбранные файлы: один запрос по SHA, затем чтение с ограничением размера
+    $null = Invoke-DetectGit -GitArgs @('fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--recurse-submodules=no', '--filter=blob:none', '--stdin', '--refmap=', 'origin') @g -InputText ((($sel | ForEach-Object -Process { $_.F.Oid }) -join "`n") + "`n")
+    foreach ($s in $sel) {
+        if ((Get-DetectLeftMs) -le 0) { $res.Err = 'timeout'; return $res }
+        $z = Invoke-DetectGit -GitArgs @('cat-file', '-s', $s.F.Oid) @g
+        if ($z.Code -ne 0 -or [long]($z.Out.Trim()) -gt $cap) { continue }
+        $b = Invoke-DetectGit -GitArgs @('cat-file', 'blob', $s.F.Oid) @g
+        if ($b.Code -ne 0) { continue }
+        Read-DetectFile $s.F.Path $s.Ids $b.Out $rules $st $Rl.Opts
+    }
+    return $res
+}
+
+# ── вывод для меню ──
+# Одна строка: «Проиндексировано, выбрано N инструментов (из кеша). Не распознано: node 12».
+function Get-DetectReport($Result, [int]$Count = -1) {
+    if ($Result.error) {
+        $why = switch ([string]$Result.error) {
+            'access' { T detect.err_access } 'network' { T detect.err_network } 'nofilter' { T detect.err_nofilter }
+            'timeout' { T detect.err_timeout } 'tools' { T detect.err_tools } default { T detect.err_fetch }
+        }
+        return (T detect.fail $why)
+    }
+    if ($Count -lt 0) { $Count = @($Result.stacks).Count }
+    $t = T detect.done ([string]$Count)
+    if ($Result.cached) { $t += ' ' + $(if ($Result.offline) { T detect.cached_offline } else { T detect.cached }) }
+    $u = @($Result.unknown) -join ', '
+    if ($u) { $t += ' ' + (T detect.unknown $u) }
+    return $t
+}
+# Заменяет выбор найденным: все пункты снимаются, найденные отмечаются; у стеков с версиями — найденные версии, по умолчанию старшая.
+# Нужны $script:Sel, $script:Stacks и (для версий) $script:VerOpts, VerSel, VerDef меню. Базовая группа вне Sel и остаётся включённой.
+function Set-DetectedSelection($Result) {
+    $found = @{}; foreach ($s in @($Result.stacks)) { $found[([string]$s.key).ToLowerInvariant()] = $s }
+    $n = 0
+    foreach ($k in @($script:Stacks.Keys)) {
+        $s = $found[$k.ToLowerInvariant()]
+        if (-not $s) { $script:Sel[$k] = $false; continue }
+        $script:Sel[$k] = $true; $n++
+        if (-not $script:VerOpts.Contains($k)) { continue }
+        $v = @($s.versions)
+        if ($v.Count) { $script:VerSel[$k] = $v; if ($k -ne 'Dotnetall') { $script:VerDef[$k] = [string]$s.default } }
+        elseif ($k -ne 'Dotnetall' -and $script:VerDef[$k]) { $script:VerSel[$k] = @($script:VerDef[$k]) }
+    }
+    return $n
+}
+# Для меню: выбор меняется только при успехе; $script:DtMsg — итоговая строка
+function Invoke-DetectApply([string]$Url, [string]$Token = '') {
+    $old = $env:RUNNER_API_TOKEN
+    if ($Token) { $env:RUNNER_API_TOKEN = $Token }
+    try { $r = Invoke-RepoDetect -Url $Url } finally { if ($null -eq $old) { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue } else { $env:RUNNER_API_TOKEN = $old } }
+    $n = -1; if (-not $r.error) { $n = Set-DetectedSelection $r }
+    $script:DtMsg = Get-DetectReport $r $n
+}

@@ -1,0 +1,160 @@
+#!/usr/bin/env bash
+# Проверка детектора стека репозитория (linux/detect.sh): bash tools/tests/detect.test.sh
+# Сеть не нужна: вместо сервера — локальные bare-репозитории, а git подменён обёрткой, которая эмулирует публичный и приватный репозиторий
+# (запрос без заголовка Authorization отклоняется), отсутствие сети, медленный сервер и сервер без частичного клона.
+set -u
+HERE=$(cd "$(dirname "$0")/../.." && pwd)
+export LC_ALL=C.UTF-8 MENU_LANG=ru
+command -v git >/dev/null && command -v jq >/dev/null || { echo "SKIP нужны git и jq"; exit 0; }
+source "$HERE/linux/detect.sh"
+fail=0
+ok()  { echo "ok   $1"; }
+bad() { echo "FAIL $1"; fail=1; }
+check() { # описание значение ожидание
+  if [[ $2 == "$3" ]]; then ok "$1"; else bad "$1: получено «$2», ожидалось «$3»"; fi
+}
+
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+source "$HERE/tools/tests/detect.fixture.sh" "$T"
+export PATH="$T/bin:$PATH"
+fetches() { grep -c '^fetch ' "$MOCK_LOG"; }
+j() { jq -r "$2" <<<"$1"; }
+
+echo "== нормализация ссылки"
+check "схема, логин, .git, регистр хоста" "$(detect_norm_url 'https://user:pw@GitHub.com/Owner/Name.git/')" "github.com/Owner/Name"
+check "без схемы остаётся как есть" "$(detect_norm_url 'owner/name')" "owner/name"
+
+echo "== публичный репозиторий без токена"
+unset RUNNER_API_TOKEN
+out=$(detect_run https://git.mock/pub); rc=$?
+check "код 0" "$rc" 0
+check "видимость" "$(j "$out" .visibility)" public
+check "ошибки нет" "$(j "$out" .error)" null
+check "репозиторий" "$(j "$out" .repo)" git.mock/pub
+check "node из engines" "$(j "$out" '.stacks[]|select(.key=="node")|.versions|join(",")')" 20
+check "node: источник" "$(j "$out" '.stacks[]|select(.key=="node")|.source')" package.json
+check "python: матрица из workflow" "$(j "$out" '.stacks[]|select(.key=="pythons")|.versions|join(",")')" "3.10,3.11,3.12"
+check "python: версия по умолчанию — старшая" "$(j "$out" '.stacks[]|select(.key=="pythons")|.default')" 3.12
+check "jdk: 1.8 → 8" "$(j "$out" '.stacks[]|select(.key=="jdks")|.versions|join(",")')" 8
+check "docker из вложенного Dockerfile" "$(j "$out" '.stacks[]|select(.key=="docker")|.source')" svc/api/Dockerfile
+check "maven (java) по pom.xml" "$(j "$out" '.stacks[]|select(.key=="java")|.source')" svc/pom.xml
+check "rust по Cargo.toml без чтения файла" "$(j "$out" '.stacks[]|select(.key=="rust")|.source')" Cargo.toml
+check "go найден, версии нет (1.21 вне каталога)" "$(j "$out" '.stacks[]|select(.key=="go")|.versions|length')" 0
+check "не распознано" "$(j "$out" '.unknown|sort|join(", ")')" "go 1.21, node 12"
+check "не из кеша" "$(j "$out" .cached)" false
+check "токен не нужен: заголовок не отправлялся" "$(grep -c 'AUTH=ok' "$MOCK_LOG")" 0
+check "частичный клон: есть --filter=blob:none и --depth 1" "$(grep -c 'fetch.*--depth 1.*--filter=blob:none\|fetch.*--filter=blob:none.*--depth 1' "$MOCK_LOG")" 1
+check "ls-tree без -l (иначе все файлы скачаются)" "$(grep -c 'ls-tree.* -l\|ls-tree.*-r -l' "$MOCK_LOG")" 0
+check "два запроса fetch: дерево без файлов и выбранные файлы" "$(grep -c '^fetch ' "$MOCK_LOG")" 2
+check "большой файл docs/big.txt (135 КБ) не скачан: второй fetch добавил меньше 40 КБ" "$(awk -F= '/^GITSIZE=/{n++; if(n==1)a=$2; if(n==2)b=$2} END{print (b-a<40)?"yes":"no"}' "$MOCK_LOG")" yes
+
+echo "== кеш"
+d=$RS_DETECT_CACHE
+check "каталог кеша 0700" "$(stat -c %a "$d")" 700
+f=$(ls "$d"/*.json | head -n 1)
+check "файл кеша 0600" "$(stat -c %a "$f")" 600
+check "в кеше: ссылка, SHA, правила, время" "$(jq -r '[.repo,(.sha|length),(.rules|length),(.checked>0)]|join(",")' "$f")" "git.mock/pub,40,16,true"
+before=$(fetches)
+out2=$(detect_run https://git.mock/pub)
+check "второй запуск из кеша" "$(j "$out2" .cached)" true
+check "из кеша: тот же результат" "$(j "$out2" '.stacks|length')" "$(j "$out" '.stacks|length')"
+check "из кеша: fetch не выполнялся (только ls-remote)" "$(fetches)" "$before"
+w=$T/w/pub; echo 'x' > "$w/Gemfile"; push pub new
+out3=$(detect_run https://git.mock/pub)
+check "новый коммит: кеш не подходит" "$(j "$out3" .cached)" false
+check "новый коммит: найден Ruby" "$(j "$out3" '.stacks[]|select(.key=="ruby")|.source')" Gemfile
+# версия правил входит в ключ кеша
+R=$T/rules; mkdir -p "$R/data"; cp -r "$HERE/data/catalog" "$R/data/"; echo '# изменено' >> "$R/data/catalog/detect.tsv"
+DETECT_ROOT_SAVE=$DETECT_ROOT; DETECT_ROOT=$R
+out4=$(detect_run https://git.mock/pub)
+DETECT_ROOT=$DETECT_ROOT_SAVE
+check "правила изменились: кеш недействителен" "$(j "$out4" .cached)" false
+check "в кеше нет токена" "$(grep -rl "$MOCK_TOKEN" "$d" | wc -l)" 0
+
+echo "== приватный репозиторий"
+out=$(detect_run https://git.mock/priv); rc=$?
+check "без токена: код 1" "$rc" 1
+check "без токена: ошибка access" "$(j "$out" .error)" access
+check "без токена: стеков нет" "$(j "$out" '.stacks|length')" 0
+export RUNNER_API_TOKEN=wrong
+out=$(detect_run https://git.mock/priv); check "неверный токен: access" "$(j "$out" .error)" access
+export RUNNER_API_TOKEN=$MOCK_TOKEN
+out=$(detect_run https://git.mock/priv); rc=$?
+check "с токеном: код 0" "$rc" 0
+check "с токеном: видимость" "$(j "$out" .visibility)" private
+check "с токеном: node 22" "$(j "$out" '.stacks[]|select(.key=="node")|.versions|join(",")')" 22
+check "с токеном: go 1.25" "$(j "$out" '.stacks[]|select(.key=="go")|.versions|join(",")')" 1.25
+check "заголовок авторизации ушёл" "$(grep -c 'AUTH=ok' "$MOCK_LOG" | awk '{print ($1>0)?"yes":"no"}')" yes
+check "токен не в командной строке git" "$(grep -c "$MOCK_TOKEN" "$MOCK_LOG")" 0
+check "токена нет в JSON" "$(grep -c "$MOCK_TOKEN" <<<"$out")" 0
+check "токена нет в кеше" "$(grep -rl "$MOCK_TOKEN" "$d" | wc -l)" 0
+before=$(fetches)
+out=$(detect_run https://git.mock/priv)
+check "приватный из кеша после проверки доступа" "$(j "$out" .cached)" true
+check "приватный из кеша: fetch не выполнялся" "$(fetches)" "$before"
+unset RUNNER_API_TOKEN
+out=$(detect_run https://git.mock/priv)
+check "кеш приватного без токена не отдаётся (доступ не подтверждён)" "$(j "$out" .error)" access
+export RUNNER_API_TOKEN=$MOCK_TOKEN; : > "$MOCK_LOG"
+detect_run https://git.mock/pub >/dev/null
+check "публичному токен не отправляется, даже если задан" "$(grep -c 'AUTH=ok' "$MOCK_LOG")" 0
+unset RUNNER_API_TOKEN
+
+echo "== сеть, тайм-аут, сервер без частичного клона, пустой репозиторий"
+export MOCK_OFFLINE=1
+out=$(detect_run https://git.mock/pub); check "нет сети: запись кеша не старше 30 дней" "$(j "$out" '[.cached,.offline]|join(",")')" "true,true"
+f=$(grep -l '"repo":"git.mock/pub"' "$d"/*.json | head -n 1)
+jq -c --argjson t "$(( $(date +%s) - 31 * 86400 ))" '.checked=$t' "$f" > "$f.n" && mv "$f.n" "$f"
+out=$(detect_run https://git.mock/pub); check "нет сети, запись старше 30 дней: ошибка network" "$(j "$out" .error)" network
+out=$(detect_run https://git.mock/never-seen); check "нет сети и нет записи: ошибка network" "$(j "$out" .error)" network
+unset MOCK_OFFLINE
+out=$(detect_run https://git.mock/missing); check "репозитория нет: access" "$(j "$out" .error)" access
+out=$(detect_run https://git.mock/plain); rc=$?; check "сервер без --filter: nofilter, код 1" "$rc,$(j "$out" .error)" "1,nofilter"
+check "полный клон не делается: в кеш ничего не записано" "$(grep -l 'git.mock/plain' "$d"/*.json 2>/dev/null | wc -l)" 0
+s=$SECONDS; out=$(MOCK_SLOW=1 DETECT_TIMEOUT=2 detect_run https://git.mock/slow); e=$(( SECONDS - s ))
+check "тайм-аут: ошибка timeout" "$(j "$out" .error)" timeout
+(( e <= 6 )) && ok "тайм-аут сработал за ${e} с" || bad "тайм-аут не сработал вовремя: ${e} с"
+out=$(detect_run https://git.mock/empty); check "пустой репозиторий: без ошибки, без стеков" "$(j "$out" '[.error,(.stacks|length)]|join(",")')" ",0"
+
+echo "== лимиты файлов"
+out=$(DETECT_MAX_FILES=1 detect_run https://git.mock/lim)
+check "не больше N файлов: читается ближайший к корню (package.json)" "$(j "$out" '.stacks[]|select(.key=="node")|.versions|join(",")')" 22
+check "не больше N файлов: workflow не прочитан, python только по наличию" "$(j "$out" '.stacks[]|select(.key=="pythons")|.versions|length')" 0
+rm -f "$d"/*.json
+out=$(DETECT_MAX_BYTES=2000 detect_run https://git.mock/lim)
+check "файл больше предела не читается (3.9 не найден)" "$(j "$out" '.stacks[]|select(.key=="pythons")|.versions|join(",")')" "3.12"
+rm -f "$d"/*.json
+
+echo "== очистка кеша старше 90 дней"
+mkdir -p "$d"; echo '{}' > "$d/old.json"; touch -d '100 days ago' "$d/old.json"; echo '{}' > "$d/fresh.json"
+detect_run https://git.mock/pub >/dev/null
+[[ ! -e $d/old.json && -e $d/fresh.json ]] && ok "старше 90 дней удалена, свежая осталась" || bad "очистка кеша"
+
+echo "== замена выбора меню"
+declare -A SEL=() VER_OPTS=() VER_SEL=() VER_DEF=()
+STACK_KEYS=(node pythons jdks go docker rust ruby dotnetall)
+for k in "${STACK_KEYS[@]}"; do SEL[$k]=1; done
+VER_OPTS=([node]="18 20 22 24 26" [pythons]="3.9 3.10 3.11 3.12" [jdks]="8 11 17 21" [go]="1.25 1.26" [dotnetall]="8.0 9.0")
+VER_SEL=([node]="22 24" [pythons]="3.9 3.12" [jdks]="8 11 17 21" [go]="1.25 1.26" [dotnetall]="8.0 9.0"); VER_DEF=([node]=24 [pythons]=3.12 [jdks]=17 [go]=1.26)
+detect_select "$(detect_run https://git.mock/pub)"
+check "найденное отмечено, остальное снято" "${SEL[node]}${SEL[pythons]}${SEL[jdks]}${SEL[go]}${SEL[docker]}${SEL[rust]}${SEL[ruby]}${SEL[dotnetall]}" 11111110
+check "версии заменены найденными" "${VER_SEL[node]}|${VER_SEL[pythons]}|${VER_SEL[jdks]}" "20|3.10 3.11 3.12|8"
+check "по умолчанию — старшая найденная" "${VER_DEF[node]}|${VER_DEF[pythons]}|${VER_DEF[jdks]}" "20|3.12|8"
+check "нет версий в каталоге: остаётся версия по умолчанию меню" "${VER_SEL[go]}" "1.26"
+check "число отмеченных" "$DT_COUNT" 7
+
+echo "== итоговое сообщение"
+detect_apply https://git.mock/pub
+check "успех: одна строка, без отдельного экрана" "$(wc -l <<<"$DT_MSG")" 1
+[[ $DT_MSG == "Проиндексировано, выбрано инструментов: "*"(из кеша)"*"Не распознано: go 1.21, node 12"* || $DT_MSG == "Проиндексировано, выбрано инструментов: "*"Не распознано:"* ]] && ok "сообщение: $DT_MSG" || bad "сообщение: $DT_MSG"
+SEL[node]=1; VER_SEL[node]="22 24"
+detect_apply https://git.mock/priv
+check "приватный без токена: сообщение об ошибке, выбор не менялся" "${VER_SEL[node]}" "22 24"
+[[ $DT_MSG == "Индексация не удалась: "*"личный токен"*"Выбор инструментов не изменён." ]] && ok "сообщение: $DT_MSG" || bad "сообщение: $DT_MSG"
+detect_apply https://git.mock/priv "$MOCK_TOKEN"
+check "токен через аргумент detect_apply работает" "${VER_SEL[node]}" 22
+check "токен не остался в окружении меню" "${RUNNER_API_TOKEN:-}" ""
+MENU_LANG=en detect_apply https://git.mock/plain
+[[ $DT_MSG == "Indexing failed: the server does not support partial clone. The tool selection is unchanged." ]] && ok "английский текст: $DT_MSG" || bad "английский текст: $DT_MSG"
+
+exit $fail

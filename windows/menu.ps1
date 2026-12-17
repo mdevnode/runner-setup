@@ -320,6 +320,7 @@ function Get-ToolsSpaceLines {
     $nd = Format-MB $dl; if ($dlbad) { $nd = T menu.sz_atleast $nd }; if ($dl -eq 0) { $nd = T menu.sz_unknown }
     $lines.Add(@{ C = ''; Text = (T menu.sz_total ($(if ($est) { '~' } else { '' }) + (Format-MB $inst)) $nd (Format-MB $tmpmb)) })
     if ($script:SzMsg) { $lines.Add(@{ C = 'D'; Text = $script:SzMsg }) }
+    if ($script:DtMsg) { $lines.Add(@{ C = 'D'; Text = $script:DtMsg }) }
     $bad = $false
     foreach ($root in ($need.Keys | Sort-Object)) {
         $d = $script:SpDisk[$root]; $res = [int]($d.Total * $script:ReservePct / 100); $nn = $need[$root] + $res
@@ -387,7 +388,7 @@ function Show-GroupScreen([string]$g) {
 }
 function Select-Tools {
     Initialize-Groups; Initialize-ToolsSpace
-    $names = @($script:Groups.Keys); $msg = ''
+    $names = @($script:Groups.Keys); $msg = [string]$script:DtMsg
     while ($true) {
         Show-Header 3 (T menu.tool_set)
         Write-Host -Object "  $(T menu.sz_head_opts)" -ForegroundColor White
@@ -612,9 +613,14 @@ function Select-ToolsTui {
 }
 # Шаг «Инструменты»: в TUI — дерево с чекбоксами, иначе прежний экран с номерами групп. $false — назад.
 function Step-Tools {
+    $w = $script:W
+    if ($w.DtOn -and $w.DtPending) {   # определение стека по репозиторию (детектор): результат заменяет выбор, одна строка DtMsg
+        $w.DtPending = $false; Initialize-Groups
+        Invoke-TuiBusy (T detect.busy) { Invoke-DetectApply -Url $w.DtUrl -Token $w.DtToken }
+    }
     while ($true) {
         if ($script:Tui) { if (-not (Select-ToolsTui)) { return $false } } else { Select-Tools }
-        if (Step-Scope) { Export-ToolsSelection; $script:EnvArgs = Get-EnvArgs; return $true }
+        if (Step-Scope) { $script:DtMsg = ''; Export-ToolsSelection; $script:EnvArgs = Get-EnvArgs; return $true }
     }
 }
 
@@ -628,15 +634,30 @@ function Step-Repo {
         Add-FormField text (T menu.repository_or_organization_link) ([string]$w.RepoRef) -Required -Hint 'https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG'
         Add-FormField choice (T menu.service) $(if ($w.RepoHint) { $w.RepoHint } else { 'auto' }) -Options 'auto/github/gitlab/gitea' -Hint (T menu.auto_from_link_short)
         Add-FormField bool (T menu.organization) ([bool]$w.RepoOrg) -Hint (T menu.organization_gitlab_group_runner)
+        # Определение стека по репозиторию (детектор): галочка, для организации — ссылка на один из репозиториев, токен (только для приватного)
+        Add-FormField bool (T detect.field) ([bool]$w.DtOn) -Hint (T detect.field_hint)
+        Add-FormField text (T detect.org_repo) ([string]$w.DtRepo) -Hint (T detect.org_repo_hint)
+        Add-FormField secret (T detect.token) ([string]$w.DtToken) -Hint (T detect.token_hint)
+        $script:FormShow = { param($i) if ($i -eq 4) { return ([bool]$script:Fields[3].Value -and [bool]$script:Fields[2].Value) }; if ($i -eq 5) { return [bool]$script:Fields[3].Value }; return $true }
         $script:FormCheck = {
             $r = ConvertFrom-RepoRef ([string]$script:Fields[0].Value) ([string]$script:Fields[1].Value) $(if ($script:Fields[2].Value) { 'org' } else { '' })
-            if ($r.Ok) { return $true }
-            $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false
+            if (-not $r.Ok) { $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false }
+            if ($script:Fields[3].Value -and $script:Fields[2].Value) {   # организация: стек определяется по одному из её репозиториев
+                $d = ConvertFrom-RepoRef ([string]$script:Fields[4].Value) ([string]$script:Fields[1].Value) ''
+                if (-not $d.Ok) { $script:FormErr = T detect.wrong_link $d.Err; $script:FormFocus = 4; return $false }
+                if ($d.Kind -ne 'repo') { $script:FormErr = T detect.wrong_link ([string]$script:Fields[4].Value); $script:FormFocus = 4; return $false }
+            }
+            return $true
         }
         if (-not (Invoke-Form '1' (T menu.repository_or_organization))) { return $false }
         $w.RepoRef = [string](Get-FieldValue 0); $w.RepoHint = [string](Get-FieldValue 1); $w.RepoOrg = [bool](Get-FieldValue 2)
+        $w.DtOn = [bool](Get-FieldValue 3); $w.DtRepo = [string](Get-FieldValue 4); $w.DtToken = [string](Get-FieldValue 5)
+        $w.DtUrl = ''; $w.DtPending = $false
+        if ($w.DtOn -and $w.RepoOrg) { $d = ConvertFrom-RepoRef $w.DtRepo $w.RepoHint ''; if ($d.Ok) { $w.DtUrl = $d.Url } }
         $r = ConvertFrom-RepoRef $w.RepoRef $w.RepoHint $(if ($w.RepoOrg) { 'org' } else { '' })
         if (-not $r.Ok) { continue }
+        if ($w.DtOn -and -not $w.RepoOrg) { $w.DtUrl = $r.Url }
+        if ($w.DtUrl) { $w.DtPending = $true } else { $w.DtOn = $false }
         $w.Repo = $r
         $w.Sys = @{ github = '1'; gitlab = '2'; gitea = '3' }[$r.Plat]
         return $true
@@ -1088,7 +1109,7 @@ function Step-RegisterRepo {
         '1' {
             $ghn = ''; if (Invoke-TuiBusy (T menu.checking_gh_login) { Test-GhLoggedIn $rp.Server }) { $ghn = ' ' + (T menu.gh_logged_now_you) }
             $script:UiInfo.Add((T menu.token_can_obtained_two) + $ghn)
-            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGh + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Auto) $(if ($env:RUNNER_API_TOKEN) { [string]$env:RUNNER_API_TOKEN } else { [string]$w.DtToken }) -Hint ($patGh + ' ' + $tokHint)
             Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access)
             Add-FormField text (T menu.labels_comma_separated) ([string]$old.Labels) -Hint (T menu.optional_self_hosted_os)
             Add-FormField bool (T menu.ephemeral_one_off) ([bool]$old.Ephemeral) -Hint (Get-EphHint)
@@ -1100,7 +1121,7 @@ function Step-RegisterRepo {
             $script:UiInfo.Add((T menu.two_ways_fill_one))
             $opts = if ($docker -and -not $lin) { 'shell' } elseif ($docker) { 'shell/docker' } else { 'shell/docker-windows' }
             $ex = $(if ($old.Executor -and ($opts.Split('/') -contains $old.Executor)) { $old.Executor } else { 'shell' })
-            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGl + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Auto) $(if ($env:RUNNER_API_TOKEN) { [string]$env:RUNNER_API_TOKEN } else { [string]$w.DtToken }) -Hint ($patGl + ' ' + $tokHint)
             Add-FormField secret ((Get-TokenField -Kind Manual) + ' (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access_2)
             Add-FormField choice 'Executor' $ex -Options $opts -Hint (T menu.shell_jobs_run_directly)
             Add-FormField bool (T menu.pass_docker_sock) ([bool]$old.DockerSocket) -Hint (T menu.docker_executor_container_needs)
@@ -1108,7 +1129,7 @@ function Step-RegisterRepo {
         }
         '3' {
             $script:UiInfo.Add((T menu.token_can_obtained_two))
-            Add-FormField secret (Get-TokenField -Kind Auto) ([string]$env:RUNNER_API_TOKEN) -Hint ($patGt + ' ' + $tokHint)
+            Add-FormField secret (Get-TokenField -Kind Auto) $(if ($env:RUNNER_API_TOKEN) { [string]$env:RUNNER_API_TOKEN } else { [string]$w.DtToken }) -Hint ($patGt + ' ' + $tokHint)
             Add-FormField secret (Get-TokenField -Kind Manual) ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access_3)
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
             Add-FormField text (T menu.labels) $lab -Hint (T menu.required_labels_are_added)

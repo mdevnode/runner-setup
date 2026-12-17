@@ -1,0 +1,326 @@
+#!/usr/bin/env bash
+# Детектор стека репозитория: по ссылке находит, какие инструменты нужны проекту (манифесты и файлы CI). Подключается из menu-linux.sh.
+# Подробности и решения владельца — data/docs/installer-flow.md, правила — data/catalog/detect.tsv. Отдельного запуска без меню нет (для тестов — tools/tests/detect.test.sh).
+#
+#   detect_run ССЫЛКА              → печатает JSON (репозиторий, видимость, стеки с версиями, «не распознано», ошибка); код 0 — успех, 1 — ошибка (поле error)
+#   detect_report JSON             → одна строка для пользователя («проиндексировано, выбрано X …» или причина неудачи)
+#   detect_select JSON             → заменяет выбор меню (SEL, VER_SEL, VER_DEF) найденным; DT_COUNT — сколько пунктов отмечено
+#   detect_apply ССЫЛКА [ТОКЕН]    → всё вместе для меню: DT_JSON, DT_MSG; выбор меняется только при успехе
+#
+# Токен читается только из окружения (RUNNER_API_TOKEN или второй аргумент detect_apply, который кладёт его туда на время вызова):
+# в ссылку и командную строку он не попадает, уходит в git через GIT_CONFIG_* (заголовок Authorization только для сервера репозитория),
+# в логи, JSON и кеш не пишется. Публичный репозиторий читается без токена: токен отправляется, только если без него доступа нет.
+# Переменные для тестов: RS_DETECT_CACHE (каталог кеша), DETECT_TIMEOUT (секунды, 60), DETECT_MAX_FILES (50), DETECT_MAX_BYTES (1 МБ).
+
+[[ $(type -t _t) == function ]] || source "$(dirname "${BASH_SOURCE[0]}")/lang.sh"
+
+DETECT_VER=1                                                # растёт при изменении логики (входит в версию правил)
+DETECT_ROOT=${DETECT_ROOT:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}
+DETECT_TTL_OFFLINE=$((30 * 86400))                          # без сети кеш годен 30 дней
+DETECT_TTL_PURGE=90                                         # записи старше 90 дней удаляются (дни)
+
+_detect_cache_dir() { printf '%s' "${RS_DETECT_CACHE:-/var/cache/runner-setup/detect}"; }
+
+# Нормализованная ссылка: сервер (строчными) + путь без «.git» и «/» в конце, без схемы и логина: github.com/owner/name
+detect_norm_url() {
+  if [[ $1 =~ ^[A-Za-z][A-Za-z0-9+.-]*://([^/@]+@)?([^/]+)(/.*)?$ ]]; then
+    local h=${BASH_REMATCH[2],,} p=${BASH_REMATCH[3]}; p=${p%/}; p=${p%.git}; printf '%s%s' "$h" "$p"
+  else printf '%s' "$1"; fi
+}
+# Версия правил: хеш detect.tsv, stacks.tsv, versions.tsv и номера логики — правила изменились, запись кеша недействительна
+detect_rules_ver() { { cat "$DETECT_ROOT/data/catalog/detect.tsv" "$DETECT_ROOT/data/catalog/stacks.tsv" "$DETECT_ROOT/data/catalog/versions.tsv"; echo "v$DETECT_VER"; } | sha256sum | cut -c1-16; }
+
+# ── git: токен только через окружение дочернего процесса, не в аргументах ──
+DG_HDR=''; DG_DIR=''; DG_END=0
+_dleft() { local n=$(( DG_END - SECONDS )); (( n < 1 )) && n=0; printf '%s' "$n"; }
+_dgit() { # git с запретом вопросов и помощников учётных данных; DG_HDR — заголовок авторизации (задан только при приватном доступе)
+  (
+    n=${GIT_CONFIG_COUNT:-0}
+    if [[ -n $DG_HDR ]]; then
+      export "GIT_CONFIG_KEY_$n=http.${DG_BASE}.extraHeader" "GIT_CONFIG_VALUE_$n=$DG_HDR"; n=$((n + 1))
+    fi
+    export GIT_CONFIG_COUNT=$n GIT_TERMINAL_PROMPT=0 GIT_ASKPASS=true GCM_INTERACTIVE=never LC_ALL=C
+    [[ -n $DG_DIR ]] && cd "$DG_DIR" || true
+    if [[ -n ${DG_T:-} ]]; then exec timeout "$DG_T" git -c credential.helper= "$@"; fi
+    exec git -c credential.helper= "$@"
+  )
+}
+_dgit_t() { local l; l=$(_dleft); (( l > 0 )) || return 124; DG_T=$l _dgit "$@" 2>&1; }   # вывод и ошибки вместе, не дольше оставшегося времени
+
+# Код ошибки по тексту git: access | network | nofilter | fetch
+_dclass() {
+  case $1 in
+    *'could not read Username'*|*'Authentication failed'*|*'Invalid username or password'*|*'Access denied'*|*'not found'*|*'error: 40'[134]*|*'Permission denied'*|*'Repository not found'*|*'does not exist'*) echo access ;;
+    *'Could not resolve'*|*'Failed to connect'*|*'Connection timed out'*|*'Connection refused'*|*'Connection reset'*|*'Network is unreachable'*|*'SSL'*|*'unable to access'*|*'Operation timed out'*) echo network ;;
+    *'filtering not recognized'*|*'does not support filter'*|*'filter'*'not supported'*) echo nofilter ;;
+    *) echo fetch ;;
+  esac
+}
+
+# ── правила ──
+declare -A DT_OPTS=()
+DT_STACKLIST=''
+_detect_load() {
+  local l o k n
+  DT_R_MATCH=() DT_R_STACK=() DT_R_RE=() DT_R_MODE=() DT_STACKLIST=' ' DT_OPTS=()
+  while IFS= read -r l; do
+    [[ -z $l || $l == \#* ]] && continue
+    IFS=$'\t' read -r o k _ <<<"$l"
+    [[ $o == linux ]] && DT_STACKLIST+="$k "
+  done < "$DETECT_ROOT/data/catalog/stacks.tsv"
+  while IFS= read -r l; do
+    [[ -z $l || $l == \#* ]] && continue
+    IFS=$'\t' read -r k _ _ _ o _ <<<"$l"; DT_OPTS[$k]=$o
+  done < "$DETECT_ROOT/data/catalog/versions.tsv"
+  while IFS=$'\t' read -r o k n m; do
+    [[ -z $o || $o == \#* ]] && continue
+    [[ $DT_STACKLIST == *" $k "* ]] || continue
+    DT_R_MATCH+=("$o"); DT_R_STACK+=("$k"); DT_R_RE+=("$n"); DT_R_MODE+=("$m")
+  done < "$DETECT_ROOT/data/catalog/detect.tsv"
+}
+# Версия из текста в каталоге: «3.12.4» → «3.12», «20.11» → «20», «1.8» (JDK) → «8»; код 1 — не из каталога
+_dnorm() {
+  local k=$1 t=${2//_/.} c opts
+  opts=" ${DT_OPTS[$k]:-} "
+  [[ $k == jdks && $t == 1.* ]] && t=${t#1.}
+  c=$t
+  while :; do
+    [[ $opts == *" $c "* ]] && { printf '%s' "$c"; return 0; }
+    [[ $c != *.* && $opts == *" $c.0 "* ]] && { printf '%s.0' "$c"; return 0; }
+    [[ $c == *.* ]] || break
+    c=${c%.*}
+  done
+  return 1
+}
+# Подходит ли путь под одну из масок «м1|м2» (без «/» в маске — по имени файла); регистр не важен (nocasematch включает detect_run)
+_dmatch() {
+  local g path=$2 gs
+  IFS='|' read -ra gs <<<"$1"
+  for g in "${gs[@]}"; do
+    if [[ $g == */* ]]; then [[ $path == $g ]] && return 0
+    else [[ ${path##*/} == $g ]] && return 0; fi
+  done
+  return 1
+}
+
+declare -A ST_SRC=() ST_VERS=()
+DT_UNKNOWN=()
+_dmark() { [[ -n ${ST_SRC[$1]:-} ]] || ST_SRC[$1]=$2; }
+_dadd_ver() { # стек текст-версии
+  local k=$1 t=$2 v u
+  if v=$(_dnorm "$k" "$t"); then [[ " ${ST_VERS[$k]:-} " == *" $v "* ]] || ST_VERS[$k]+="$v "
+  else u="$k ${t//_/.}"; local x; for x in "${DT_UNKNOWN[@]}"; do [[ $x == "$u" ]] && return 0; done; DT_UNKNOWN+=("$u"); fi
+  return 0
+}
+_dtokens() { # стек текст режим: числа из захваченного текста (first — первое, all — все)
+  local k=$1 s=$2 mode=$3 re='([0-9]+([._][0-9]+)*)'
+  while [[ $s =~ $re ]]; do
+    _dadd_ver "$k" "${BASH_REMATCH[1]}"
+    [[ $mode == first ]] && break
+    s=${s#*"${BASH_REMATCH[1]}"}
+  done
+  return 0
+}
+
+# ── JSON ──
+_detect_json() { # репозиторий видимость ошибка → JSON (стеки и «не распознано» из ST_* / DT_UNKNOWN)
+  local k rows='' unk='' v vers
+  for k in $DT_STACKLIST; do
+    [[ -n ${ST_SRC[$k]:-} ]] || continue
+    vers=$(printf '%s\n' ${ST_VERS[$k]:-} | sort -V | tr '\n' ' '); vers=${vers% }
+    rows+="$k"$'\t'"${ST_SRC[$k]}"$'\t'"$vers"$'\t'"${vers##* }"$'\n'
+  done
+  for v in "${DT_UNKNOWN[@]}"; do unk+="$v"$'\n'; done
+  jq -cn --arg repo "$1" --arg vis "$2" --arg err "$3" --arg rows "$rows" --arg unk "$unk" '{
+    repo: $repo, visibility: $vis,
+    stacks: ($rows | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], versions: (.[2] | split(" ") | map(select(length > 0))), source: .[1]} + (if .[3] != "" then {default: .[3]} else {} end))),
+    unknown: ($unk | split("\n") | map(select(length > 0))),
+    error: (if $err == "" then null else $err end), cached: false}'
+}
+_detect_fail() { # КОД ссылка → JSON с ошибкой, код 1
+  ST_SRC=() ST_VERS=() DT_UNKNOWN=()
+  _detect_json "$2" "" "$1"; return 1
+}
+
+# ── кеш ──
+_detect_cache_file() { printf '%s/%s.json' "$(_detect_cache_dir)" "$(printf '%s' "$1" | sha256sum | cut -c1-40)"; }
+_detect_cache_put() { # норм-ссылка sha правила видимость результат
+  local d f; d=$(_detect_cache_dir); f=$(_detect_cache_file "$1")
+  install -d -m 0700 "$d" 2>/dev/null || return 0
+  jq -cn --arg repo "$1" --arg sha "$2" --arg rules "$3" --arg vis "$4" --argjson result "$5" --argjson t "$(date +%s)" \
+    '{repo: $repo, sha: $sha, rules: $rules, visibility: $vis, checked: $t, result: $result}' > "$f.tmp.$$" 2>/dev/null && chmod 0600 "$f.tmp.$$" && mv -f "$f.tmp.$$" "$f" 2>/dev/null || rm -f "$f.tmp.$$" 2>/dev/null
+  return 0
+}
+_detect_purge() { local d; d=$(_detect_cache_dir); [[ -d $d ]] && find "$d" -maxdepth 1 -name '*.json' -mtime "+$DETECT_TTL_PURGE" -delete 2>/dev/null; return 0; }
+
+# ── основной проход ──
+# Способ: git init → remote add → fetch --depth 1 --filter=blob:none HEAD → ls-tree -r (без -l: размеры в частичном клоне подтянули бы все файлы) →
+# выбор манифестов и CI по правилам → один fetch этих файлов по SHA → cat-file. Полный клон не делается.
+detect_run() {
+  local nc rc; nc=$(shopt -p nocasematch); shopt -s nocasematch
+  _detect_main "$@"; rc=$?
+  eval "$nc"
+  return $rc
+}
+_detect_main() {
+  local url=$1 norm sha='' vis='' rules cf cached out rc err tmp
+  command -v git >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { _detect_fail tools "$url"; return; }
+  norm=$(detect_norm_url "$url")
+  DG_END=$(( SECONDS + ${DETECT_TIMEOUT:-60} ))
+  DG_BASE=${url%%://*}://${norm%%/*}/; DG_HDR=''; DG_DIR=''
+  _detect_load; rules=$(detect_rules_ver); cf=$(_detect_cache_file "$norm")
+  _detect_purge
+
+  # 1. Доступ и SHA вершины без скачивания: сначала без токена (публичный), токен — только если иначе нет доступа
+  out=$(_dgit_t ls-remote "$url" HEAD); rc=$?
+  if (( rc == 0 )); then vis=public
+  else
+    err=$(_dclass "$out"); (( rc == 124 )) && err=timeout
+    if [[ $err == access && -n ${RUNNER_API_TOKEN:-} ]]; then
+      DG_HDR="Authorization: Basic $(printf 'x-access-token:%s' "$RUNNER_API_TOKEN" | base64 -w0)"
+      out=$(_dgit_t ls-remote "$url" HEAD); rc=$?
+      if (( rc == 0 )); then vis=private; else err=$(_dclass "$out"); (( rc == 124 )) && err=timeout; DG_HDR=''; fi
+    fi
+  fi
+  if [[ -z $vis ]]; then
+    # Сети нет: запись кеша не старше 30 дней (доступ не подтверждён, но запись хранится только у администратора этого хоста)
+    if [[ $err == network && -r $cf ]] && cached=$(jq -c --arg r "$rules" --argjson now "$(date +%s)" --argjson ttl "$DETECT_TTL_OFFLINE" \
+        'select(.rules == $r and ($now - .checked) <= $ttl) | .result + {cached: true, offline: true}' "$cf" 2>/dev/null) && [[ -n $cached ]]; then
+      printf '%s\n' "$cached"; return 0
+    fi
+    _detect_fail "$err" "$norm"; return
+  fi
+  sha=$(awk '$2 == "HEAD" { print $1; exit }' <<<"$out")
+  [[ -n $sha ]] || { ST_SRC=() ST_VERS=() DT_UNKNOWN=(); _detect_json "$norm" "$vis" ""; return 0; }   # пустой репозиторий
+
+  # 2. Кеш: тот же SHA и те же правила — клон не нужен
+  if [[ -r $cf ]] && cached=$(jq -c --arg s "$sha" --arg r "$rules" 'select(.sha == $s and .rules == $r) | .result + {cached: true}' "$cf" 2>/dev/null) && [[ -n $cached ]]; then
+    jq -c --argjson t "$(date +%s)" '.checked = $t' "$cf" > "$cf.tmp.$$" 2>/dev/null && chmod 0600 "$cf.tmp.$$" && mv -f "$cf.tmp.$$" "$cf" 2>/dev/null || rm -f "$cf.tmp.$$" 2>/dev/null
+    printf '%s\n' "$cached"; return 0
+  fi
+
+  # 3. Лёгкий частичный fetch во временный каталог
+  tmp=$(mktemp -d) || { _detect_fail fetch "$norm"; return; }
+  DG_DIR=$tmp
+  _detect_scan "$url" "$tmp" "$vis"; rc=$?
+  DG_DIR=''; rm -rf "$tmp"
+  if (( rc != 0 )); then _detect_fail "$DT_ERR" "$norm"; return; fi
+  out=$(_detect_json "$norm" "$vis" "")
+  _detect_cache_put "$norm" "$sha" "$rules" "$vis" "$out"
+  printf '%s\n' "$out"
+}
+
+_detect_scan() { # url tmp vis → 0; при ошибке DT_ERR = access | network | nofilter | timeout | fetch
+  local url=$1 tmp=$2 pid errf="$2/.fetch.err" line i n k oid path depth rec sel=() soids=() max=${DETECT_MAX_FILES:-50} cap=${DETECT_MAX_BYTES:-1048576}
+  local -a lp lo
+  ST_SRC=() ST_VERS=() DT_UNKNOWN=() DT_ERR=fetch
+  _dgit init -q >/dev/null 2>&1 || return 1
+  _dgit remote add origin "$url" >/dev/null 2>&1 || return 1
+  : > "$errf"
+  _dgit fetch --quiet --depth 1 --filter=blob:none --no-tags origin HEAD 2>"$errf" >/dev/null & pid=$!
+  while kill -0 "$pid" 2>/dev/null; do
+    if grep -q 'filtering not recognized\|does not support filter' "$errf" 2>/dev/null; then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; DT_ERR=nofilter; return 1; fi
+    if (( $(_dleft) <= 0 )); then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; DT_ERR=timeout; return 1; fi
+    sleep 0.1
+  done
+  wait "$pid" || { DT_ERR=$(_dclass "$(cat "$errf" 2>/dev/null)"); return 1; }
+  grep -q 'filtering not recognized\|does not support filter' "$errf" 2>/dev/null && { DT_ERR=nofilter; return 1; }
+
+  # Список путей (без размеров: ls-tree -l в частичном клоне скачал бы все файлы), сначала мелкие каталоги
+  lp=() lo=()
+  while IFS=$'\t' read -r depth path oid; do lp+=("$path"); lo+=("$oid"); done < <(
+    _dgit ls-tree -r -z FETCH_HEAD 2>/dev/null | tr '\0\n' '\n\001' | awk -F'\t' '
+      { split($1, m, " "); if (m[2] != "blob" || index($2, "\001") > 0) next; p = $2; d = gsub(/\//, "/", p); printf "%d\t%s\t%s\n", d, $2, m[3] }' | sort -s -n -k1,1)
+  (( ${#lp[@]} )) || return 0
+  local -a rule_of_file=()
+  for (( i = 0; i < ${#lp[@]}; i++ )); do
+    (( i % 2000 == 1999 && $(_dleft) <= 0 )) && { DT_ERR=timeout; return 1; }
+    local rr=() j
+    for j in "${!DT_R_MATCH[@]}"; do
+      _dmatch "${DT_R_MATCH[j]}" "${lp[i]}" || continue
+      if [[ ${DT_R_RE[j]} == - ]]; then _dmark "${DT_R_STACK[j]}" "${lp[i]}"; else rr+=("$j"); fi
+    done
+    if (( ${#rr[@]} && ${#sel[@]} < max )); then sel+=("$i"); rule_of_file[i]="${rr[*]}"; soids+=("${lo[i]}"); fi
+  done
+  (( ${#sel[@]} )) || return 0
+
+  # Только выбранные файлы: один запрос по SHA, затем чтение с ограничением размера
+  printf '%s\n' "${soids[@]}" | _dgit fetch --quiet --no-tags --no-write-fetch-head --recurse-submodules=no --filter=blob:none --stdin --refmap= origin >/dev/null 2>&1
+  local sz
+  for i in "${sel[@]}"; do
+    (( $(_dleft) > 0 )) || { DT_ERR=timeout; return 1; }
+    sz=$(_dgit cat-file -s "${lo[i]}" 2>/dev/null) || continue
+    (( sz <= cap )) || continue
+    _detect_read_file "${lp[i]}" "${rule_of_file[i]}" < <(_dgit cat-file blob "${lo[i]}" 2>/dev/null)
+  done
+  return 0
+}
+
+_detect_read_file() { # путь «номера правил» < содержимое
+  local path=$1 ids=($2) line j done_first=() mm
+  while IFS= read -r line || [[ -n $line ]]; do
+    line=${line%$'\r'}
+    for j in "${ids[@]}"; do
+      [[ ${DT_R_MODE[j]} == first && -n ${done_first[j]:-} ]] && continue
+      if [[ $line =~ ${DT_R_RE[j]} ]]; then
+        mm=${BASH_REMATCH[1]}
+        _dmark "${DT_R_STACK[j]}" "$path"
+        _dtokens "${DT_R_STACK[j]}" "$mm" "${DT_R_MODE[j]}"
+        done_first[j]=1
+      fi
+    done
+  done
+  return 0
+}
+
+# ── вывод для меню ──
+# Одна строка: «Проиндексировано, выбрано N инструментов (из кеша). Не распознано: node 12».
+detect_report() {
+  local json=$1 err n=${2:-} cached unk
+  err=$(jq -r '.error // empty' <<<"$json" 2>/dev/null)
+  if [[ -n $err ]]; then
+    case $err in
+      access) err=$(_t detect.err_access) ;; network) err=$(_t detect.err_network) ;; nofilter) err=$(_t detect.err_nofilter) ;;
+      timeout) err=$(_t detect.err_timeout) ;; tools) err=$(_t detect.err_tools) ;; *) err=$(_t detect.err_fetch) ;;
+    esac
+    _t detect.fail "$err"; return 0
+  fi
+  [[ -n $n ]] || n=$(jq '.stacks | length' <<<"$json")
+  cached=$(jq -r 'if .cached then (if .offline then "off" else "yes" end) else "" end' <<<"$json")
+  printf '%s' "$(_t detect.done "$n")"
+  case $cached in yes) printf ' %s' "$(_t detect.cached)" ;; off) printf ' %s' "$(_t detect.cached_offline)" ;; esac
+  unk=$(jq -r '.unknown | join(", ")' <<<"$json")
+  [[ -n $unk ]] && printf ' %s' "$(_t detect.unknown "$unk")"
+  return 0
+}
+
+# Заменяет выбор найденным: все пункты снимаются, найденные отмечаются; у стеков с версиями — найденные версии, по умолчанию старшая.
+# Нужны объявленные меню SEL, STACK_KEYS и (для версий) VER_OPTS, VER_SEL, VER_DEF. Базовая группа вне SEL и остаётся включённой.
+detect_select() {
+  local json=$1 k key vers def
+  declare -A found=() fv=() fd=()
+  while IFS='|' read -r key vers def; do
+    [[ -n $key ]] || continue; found[$key]=1; fv[$key]=$vers; fd[$key]=$def
+  done < <(jq -r '.stacks[] | [.key, (.versions | join(" ")), (.default // "")] | join("|")' <<<"$json")
+  DT_COUNT=0
+  for k in "${STACK_KEYS[@]}"; do
+    if [[ -n ${found[$k]:-} ]]; then
+      SEL[$k]=1; DT_COUNT=$((DT_COUNT + 1))
+      if [[ -n ${VER_OPTS[$k]:-} ]]; then
+        if [[ -n ${fv[$k]} ]]; then VER_SEL[$k]=${fv[$k]}; [[ $k == dotnetall ]] || VER_DEF[$k]=${fd[$k]}
+        elif [[ $k != dotnetall && -n ${VER_DEF[$k]:-} && ${VER_DEF[$k]} != - ]]; then VER_SEL[$k]=${VER_DEF[$k]}; fi
+      fi
+    else SEL[$k]=0; fi
+  done
+  return 0
+}
+
+DT_JSON='' DT_MSG='' DT_COUNT=0
+detect_apply() { # ссылка [токен] — выбор меняется только при успехе; DT_MSG — итоговая строка
+  local url=$1 tok=${2:-${RUNNER_API_TOKEN:-}} rc
+  DT_JSON=$(RUNNER_API_TOKEN=$tok detect_run "$url"); rc=$?
+  DT_COUNT=0
+  (( rc == 0 )) && detect_select "$DT_JSON"
+  DT_MSG=$(detect_report "$DT_JSON" "$DT_COUNT")
+  return 0
+}

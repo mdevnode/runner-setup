@@ -674,6 +674,7 @@ function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [strin
 
 # ---------- ссылка на репозиторий и токен self-hosted раннера ----------
 . "$PSScriptRoot\Forge.ps1"
+. "$PSScriptRoot\Detect.ps1"   # определение стека по репозиторию (детектор), data\docs\installer-flow.md
 # -Repo: из ссылки или owner/repo — URL регистрации, имя и папка (если не заданы явно). Возвращает разобранную ссылку или $null.
 function Resolve-RepoParams([string]$Repo, [string]$Plat, [Collections.IDictionary]$Bound, [ref]$Url, [ref]$Name, [ref]$Folder) {
     if (-not $Repo) { return $null }

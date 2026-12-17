@@ -1,0 +1,64 @@
+# Правила определения стека репозитория по файлам: единый источник для linux/detect.sh и windows/Detect.ps1 (код правил не содержит).
+# Rules for detecting a repository's stack from its files: single source for linux/detect.sh and windows/Detect.ps1.
+# Поля разделены табуляцией; пустые строки и строки с # пропускаются. Сопоставление без учёта регистра.
+# match   что искать в списке файлов репозитория: маска имени файла (без «/» — по имени, с «/» — по полному пути от корня; «*» — любые символы, в том числе «/»);
+#         несколько масок через «|». Файлов с содержимым читается не больше 50, не больше 1 МБ каждый; правила без содержимого (regex «-») файлов не читают.
+# stack   ключ стека из stacks.tsv (для стеков с версиями — ключ из versions.tsv: pythons, node, jdks, go, dotnetall); нет у ОС — правило пропускается.
+# regex   «-» — достаточно наличия файла; иначе регулярное выражение с ровно одной группой захвата — это текст версии (без «|» вне скобок и без «#»);
+#         версия выбирается из текста по versions.tsv: «20.11.1» → «20», «3.12.4» → «3.12», «1.8» (JDK) → «8»; не из каталога — «не распознано».
+# mode    first — первое совпадение в файле; all — все строки и все числа в них (матрицы workflow); none — без содержимого (с «-»).
+# match	stack	regex	mode
+package.json	node	-	none
+package.json	node	"node" *: *"([^"]+)"	first
+.nvmrc	node	^v?([0-9][0-9.]*)	first
+.node-version	node	^v?([0-9][0-9.]*)	first
+.tool-versions	node	^nodejs +v?([0-9][0-9.]*)	first
+*/workflows/*.y*ml	node	node-version: *(.*)$	all
+pyproject.toml|requirements*.txt|setup.py|setup.cfg|Pipfile|poetry.lock|tox.ini|.python-version	pythons	-	none
+pyproject.toml	pythons	requires-python *= *"([^"]+)"	first
+pyproject.toml	pythons	^python *= *"([^"]+)"	first
+Pipfile	pythons	python_version *= *"([^"]+)"	first
+setup.py	pythons	python_requires *= *["']([^"']+)["']	first
+.python-version	pythons	^([0-9][0-9.]*)	first
+runtime.txt	pythons	^python-([0-9][0-9.]*)	first
+.tool-versions	pythons	^python +([0-9][0-9.]*)	first
+*/workflows/*.y*ml	pythons	python-version: *(.*)$	all
+go.mod|go.work	go	-	none
+go.mod	go	^go +([0-9][0-9.]*)	first
+.tool-versions	go	^golang +([0-9][0-9.]*)	first
+*/workflows/*.y*ml	go	go-version: *(.*)$	all
+pom.xml|mvnw	java	-	none
+pom.xml	jdks	<java[.]version>([^<]+)<	first
+pom.xml	jdks	<maven[.]compiler[.]source>([^<]+)<	first
+pom.xml	jdks	<maven[.]compiler[.]release>([^<]+)<	first
+build.gradle*|settings.gradle*|gradlew	gradle	-	none
+build.gradle*	jdks	JavaVersion[.]VERSION_([0-9_]+)	first
+build.gradle*	jdks	JavaLanguageVersion[.]of[(]([0-9]+)[)]	first
+build.gradle*	jdks	sourceCompatibility *= *.?([0-9][0-9.]*)	first
+.java-version	jdks	^([0-9][0-9.]*)	first
+.sdkmanrc	jdks	^java *= *([0-9][0-9.]*)	first
+*/workflows/*.y*ml	jdks	java-version: *(.*)$	all
+*.csproj|*.fsproj|*.vbproj|*.sln	dotnetall	-	none
+*.csproj|*.fsproj|*.vbproj	dotnetall	<TargetFramework>net([0-9][0-9.]*)<	first
+global.json	dotnetall	-	none
+global.json	dotnetall	"version" *: *"([0-9][0-9.]*)	first
+*/workflows/*.y*ml	dotnetall	dotnet-version: *(.*)$	all
+Cargo.toml|rust-toolchain|rust-toolchain.toml	rust	-	none
+Gemfile|*.gemspec|.ruby-version	ruby	-	none
+composer.json	php	-	none
+Dockerfile*|*.dockerfile|docker-compose*.y*ml|compose.y*ml	docker	-	none
+*.tf	terraform	-	none
+*.kt	kotlin	-	none
+Package.swift	swift	-	none
+pubspec.yaml	flutter	-	none
+AndroidManifest.xml	android	-	none
+*.cabal|stack.yaml	haskell	-	none
+mix.exs|rebar.config	erlang	-	none
+build.zig	zig	-	none
+.gitlab-ci.yml|Dockerfile*|docker-compose*.y*ml|*/workflows/*.y*ml	pythons	python:([0-9][0-9.]*)	first
+.gitlab-ci.yml|Dockerfile*|docker-compose*.y*ml|*/workflows/*.y*ml	node	node:([0-9][0-9.]*)	first
+.gitlab-ci.yml|Dockerfile*|docker-compose*.y*ml|*/workflows/*.y*ml	go	golang:([0-9][0-9.]*)	first
+.gitlab-ci.yml|Dockerfile*|docker-compose*.y*ml|*/workflows/*.y*ml	jdks	eclipse-temurin:([0-9][0-9.]*)	first
+.gitlab-ci.yml|Dockerfile*|docker-compose*.y*ml|*/workflows/*.y*ml	jdks	openjdk:([0-9][0-9.]*)	first
+.gitlab-ci.yml|Dockerfile*|docker-compose*.y*ml|*/workflows/*.y*ml	dotnetall	dotnet/sdk:([0-9][0-9.]*)	first
+.gitlab-ci.yml|Dockerfile*|docker-compose*.y*ml|*/workflows/*.y*ml	dotnetall	dotnet/aspnet:([0-9][0-9.]*)	first
