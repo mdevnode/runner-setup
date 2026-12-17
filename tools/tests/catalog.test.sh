@@ -13,6 +13,9 @@ bad=$(cat_rows packages.tsv | awk -F'\t' 'NF != 3 { print $1; exit }'); chk 'pac
 bad=$(cat_rows versions.tsv | awk -F'\t' 'NF != 12 { print $1; exit }'); chk 'versions.tsv: 12 столбцов' "$bad" ''
 bad=$(cat_rows packages.tsv | awk -F'\t' 'seen[$1]++ { print $1; exit }'); chk 'packages.tsv: ключи без повторов' "$bad" ''
 bad=$(cat_rows versions.tsv | awk -F'\t' 'seen[$1]++ { print $1; exit }'); chk 'versions.tsv: ключи без повторов' "$bad" ''
+bad=$(cat_rows state.tsv | awk -F'\t' 'NF != 7 { print $1; exit }'); chk 'state.tsv: 7 столбцов' "$bad" ''
+bad=$(cat_rows state.tsv | awk -F'\t' 'seen[$1 FS $2]++ || $2 !~ /^(linux|windows)$/ { print $1 " " $2; exit }'); chk 'state.tsv: ОС linux|windows, ключ и ОС без повторов' "$bad" ''
+bad=$(cat_rows state.tsv | awk -F'\t' 'NR == FNR { k[$1] = 1; next } !($1 in k) { print $1; exit }' <(cat_rows packages.tsv) -); chk 'state.tsv: каждый ключ есть в packages.tsv' "$bad" ''
 bad=$(cat_rows packages.tsv | awk -F'\t' '$2 !~ /^(sys|own|tc|runner)$/ { print $1; exit }'); chk 'packages.tsv: where — sys|own|tc|runner' "$bad" ''
 # индекс размеров sizes.tsv (его пишет tools/refresh-sizes.sh) и источники
 bad=$(cat_rows sizes.tsv | awk -F'\t' '$4 == "-" && ($2 !~ /^(-|\*)$/ || $5 != "-" || $6 !~ /^[0-9]+$/) { print $1; exit }'); chk 'sizes.tsv: оценка — источник «-», версия «-» или «*», размер в inst_kb' "$bad" ''

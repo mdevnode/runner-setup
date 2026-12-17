@@ -225,7 +225,9 @@ tools_space_init() { # один раз на шаг: каталог размер�
 key_size() { # $1 ключ, $2 — число версий (по умолчанию — отмеченные в меню)
   local k=$1 n=${2:-} v vs=() t=0 ok=1 c=${SZ_CHECK[$1]:-}
   KS_MB=0 KS_DL="" KS_EST=0 KS_HAVE=0
-  [[ -n $c && $c != - ]] && command -v "$c" >/dev/null 2>&1 && KS_HAVE=1
+  KS_NOTE=''
+  if tool_state "$k"; then (( TS_INSTALLED )) && { KS_HAVE=1; KS_NOTE=$(ts_note); }   # установщик, затем команда (state.tsv)
+  else [[ -n $c && $c != - ]] && command -v "$c" >/dev/null 2>&1 && KS_HAVE=1; fi
   if [[ -z $n ]]; then n=0; if has_vers "$k"; then vs=(${VER_SEL[$k]}); n=${#vs[@]}; (( n )) || n=1; fi; fi
   KS_MB=$(( ${SZ_MEAS[$k]:-${SZ_BASE[$k]:-0}} + n * ${SZ_PERV[$k]:-0} ))
   if [[ -z ${SZ_MEAS[$k]:-} ]] && (( KS_MB > 0 )); then KS_EST=1; fi
@@ -313,7 +315,7 @@ group_screen() { # $1 номер группы: раскрытый список
       for ((n = i; n < i + 1 + two && n < ${#keys[@]}; n++)); do
         k=${keys[n]}; [[ ${SEL[$k]} -eq 1 ]] && m="${GR}x${RS}" || m=' '
         lbl=${STACK_LABEL[$k]}; has_vers "$k" && lbl+=" · $(ver_summary "$k")"
-        key_size "$k"; if (( KS_HAVE )); then sz=$(_t menu.sz_installed); else sz=$(sz_text); fi
+        key_size "$k"; if (( KS_HAVE )); then sz=${KS_NOTE:-$(_t menu.sz_installed)}; else sz=$(sz_text); fi
         [[ -n $sz ]] && lbl="$(_pad "$lbl" $((colw - 13 - ${#sz}))) · $sz"   # размер всегда виден: обрезается название
         line+="$(printf '  %2d) [%s] ' $((n + 1)) "$m")$(_pad "$lbl" $((colw - 10)))"
       done
@@ -539,7 +541,7 @@ _tools_row() {
           sz=$(group_size "$g"); [[ -n $sz ]] && R_NOTE+=" · $sz" ;;
     k:*)  k=${r##*:}; if [[ ${SEL[$k]:-0} -ne 1 ]]; then R_MARK="    [ ]"; elif ver_partial "$k"; then R_MARK="    [+]"; else R_MARK="    [x]"; fi; R_TEXT=${STACK_LABEL[$k]}
           if has_vers "$k"; then if (( ${EXPK[$k]:-0} )); then R_TEXT="v $R_TEXT"; else R_TEXT="> $R_TEXT"; fi; R_TEXT+=" · $(ver_summary "$k")"; fi
-          key_size "$k"; if (( KS_HAVE )); then R_NOTE=$(_t menu.sz_installed); else R_NOTE=$(sz_text); fi ;;
+          key_size "$k"; if (( KS_HAVE )); then R_NOTE=${KS_NOTE:-$(_t menu.sz_installed)}; else R_NOTE=$(sz_text); fi ;;
     v:*)  k=${r#v:*:}; v=${k#*:}; k=${k%%:*}
           if ver_on "$k" "$v"; then R_MARK="        [x]"; else R_MARK="        [ ]"; fi; R_TEXT="${VER_NAME[$k]} $v"
           [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && R_NOTE="* $(_t menu.default)"

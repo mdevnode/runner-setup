@@ -1,0 +1,10 @@
+# Состояние инструментов (data/docs/INDEX.md, «Определение состояния инструментов»): сначала установщик, затем команда и её вывод.
+# Читают linux/catalog.sh (tool_state) и windows/Common.ps1 (Get-ToolState). Ключи без строки определяются по столбцу check из packages.tsv.
+# key	os	installer	command	version_args	version_regex	probe_args
+# installer: пакеты (Linux, через пробел; к ним добавляются пакеты группы ключа из manifest-*.tsv) или id winget (Windows); - — нет
+# command + version_args: команда и её ключи для версии; version_regex — ERE, берётся первое совпадение (для разбора версии); - — без разбора версии
+# probe_args: ключи команды, по успеху которых служба считается отвечающей (docker info); - — не проверяется
+docker	linux	docker-ce docker.io moby-engine docker-engine	docker	--version	[0-9]+(\.[0-9]+)+	info
+podman	linux	podman	podman	--version	[0-9]+(\.[0-9]+)+	info
+docker	windows	Docker.DockerDesktop	docker	--version	[0-9]+(\.[0-9]+)+	info
+podman	windows	RedHat.Podman	podman	--version	[0-9]+(\.[0-9]+)+	info
