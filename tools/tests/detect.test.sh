@@ -133,11 +133,20 @@ detect_run https://git.mock/pub >/dev/null
 echo "== список репозиториев для меню"
 cat > "$T/bin/curl" <<'EOC'
 #!/usr/bin/env bash
-# Поддельный curl: API организации acme (GitHub); токен приходит через stdin (-K -), в аргументах его быть не должно
-cfg=""; [[ " $* " == *" -K "* ]] && cfg=$(cat); echo "ARGS=$*" >> "$MOCK_LOG"
-[[ $* == *"/orgs/acme/repos"* ]] || exit 22
-[[ $cfg == *"Bearer $MOCK_TOKEN"* || -z $cfg ]] || exit 22
-echo '[{"full_name":"acme/api"},{"full_name":"acme/web"}]'
+# Поддельный curl (API GitHub): токен приходит через stdin (-K -), в аргументах его быть не должно. Умеет -o ФАЙЛ и -w '%{http_code}'.
+cfg=""; [[ " $* " == *" -K "* ]] && cfg=$(cat); out=''; prev=''
+for a in "$@"; do [[ $prev == -o ]] && out=$a; prev=$a; done
+url=${*: -1}; echo "CURL=${url%%\?*}" >> "$MOCK_LOG"
+tok=no; [[ $cfg == *"Bearer $MOCK_TOKEN"* ]] && tok=yes
+code=200; body='[]'
+case $url in
+  *page=[2-5]*) ;;
+  */orgs/acme/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/api"},{"full_name":"acme/web"}]'; else body='[{"full_name":"acme/api"}]'; fi ;;
+  */user/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/mine","owner":{"login":"Acme"}},{"full_name":"other/x","owner":{"login":"other"}}]'; else code=401; body='{"message":"Requires authentication"}'; fi ;;
+  */orgs/locked/repos*) code=403; body='{"message":"Forbidden"}' ;;
+  */orgs/*|*/users/*) code=404; body='{"message":"Not Found"}' ;;
+esac
+printf '%s' "$body" > "$out"; printf '%s' "$code"
 EOC
 chmod +x "$T/bin/curl"
 detect_list github https://git.mock pub repo https://git.mock/pub ''
@@ -148,11 +157,20 @@ detect_list github https://git.mock priv repo https://git.mock/priv "$MOCK_TOKEN
 check "приватная с токеном: пункт найден" "${DT_LIST[0]%%$'\t'*}" "github:priv"
 detect_list github https://git.mock nope repo https://git.mock/nope "$MOCK_TOKEN"
 check "нет такого репозитория: ничего не найдено" "${#DT_LIST[@]}" 0
+detect_list github https://api.mock acme org https://api.mock/acme ''
+check "организация без токена: только публичные" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/api,"
 detect_list github https://api.mock acme org https://api.mock/acme "$MOCK_TOKEN"
-check "организация: список через API" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/api,github:acme/web,"
-check "организация: ссылка на репозиторий" "${DT_LIST[0]#*$'\t'}" "https://api.mock/acme/api"
+check "организация с токеном: закрытые и репозитории аккаунта владельца (чужие отфильтрованы)" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/api,github:acme/mine,github:acme/web,"
+check "ссылка на репозиторий в списке" "${DT_LIST[0]#*$'\t'}" "https://api.mock/acme/api"
+check "диагностика без токена: есть коды HTTP" "$(printf '%s\n' "${DT_DIAG[@]}" | grep -c 'HTTP 200')" 4
+check "диагностика не содержит токен" "$(printf '%s\n' "${DT_DIAG[@]}" | grep -c "$MOCK_TOKEN")" 0
+detect_list github https://api.mock locked org https://api.mock/locked "$MOCK_TOKEN"
+check "403: пусто и признак auth" "${#DT_LIST[@]},$DT_LIST_ERR" "0,auth"
+check "403: код виден в диагностике" "$(printf '%s\n' "${DT_DIAG[@]}" | grep -c 'orgs/locked/repos page=1: HTTP 403')" 1
 detect_list github https://api.mock other org https://api.mock/other ''
-check "организация без репозиториев: ничего не найдено" "${#DT_LIST[@]}" 0
+check "ничего нет (404): пусто, не auth" "${#DT_LIST[@]},$DT_LIST_ERR" "0,none"
+detect_list github https://git.mock priv repo https://git.mock/priv ''
+check "приватный репозиторий без токена: признак auth" "${#DT_LIST[@]},$DT_LIST_ERR" "0,auth"
 check "токен API не в командной строке curl" "$(grep -c "$MOCK_TOKEN" "$MOCK_LOG" | awk '{print ($1>0)?"in-argv":"clean"}')" clean
 
 echo "== замена выбора меню"

@@ -597,8 +597,11 @@ step_detect() {
     tui_busy "$(_t detect.checking)" detect_list "$RP_PLAT" "$RP_SERVER" "$RP_PATH" "$RP_KIND" "$RP_URL" "$DT_TOKEN"
     items=()
     for i in "${!DT_LIST[@]}"; do items+=("$((i + 1))|${DT_LIST[i]%%$'\t'*}||"); done
-    (( ${#DT_LIST[@]} )) || items+=("0|$(_t detect.nothing_found)||")
+    if (( ! ${#DT_LIST[@]} )); then
+      case $DT_LIST_ERR in auth) items+=("0|$(_t detect.no_access)||") ;; net) items+=("0|$(_t detect.no_network)||") ;; *) items+=("0|$(_t detect.nothing_found)||") ;; esac
+    fi
     items+=("b|$(_t detect.back)||")
+    UI_INFO=("${DT_DIAG[@]}")   # что ответил сервер (без токена): можно сверить самому
     ui_menu "=3" "$(_t detect.repos)" 1 "${items[@]}" || continue
     key=$MENU_KEY
     [[ $key == b || $key == 0 ]] && continue

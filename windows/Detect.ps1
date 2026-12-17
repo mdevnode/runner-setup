@@ -364,29 +364,65 @@ function Invoke-DetectApply([string]$Url, [string]$Token = '') {
 
 # Список доступных репозиториев для меню: объекты Name («сервис:автор/репозиторий») и Url.
 # Репозиторий: сама ссылка, если она читается (публичная — без токена, приватная — с токеном; git ls-remote). Организация или группа:
-# её репозитории через API площадки (токен только в заголовке запроса), для публичной организации токен не нужен.
-function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$Kind, [string]$Url, [string]$Token = '') {
-    $script:DetDeadline = [DateTime]::UtcNow.AddSeconds(30)
-    if (-not $Token) { $Token = [string]$env:RUNNER_API_TOKEN }
-    if ($Kind -ne 'org') {
-        $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
-        if ($o.Code -ne 0 -and $Token) {
-            $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$Token"))
-            $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base (($Server -replace '^([A-Za-z]+://[^/]+).*$', '$1') + '/')
-        }
-        if ($o.Code -eq 0) { return [pscustomobject]@{ Name = "${Plat}:$Path"; Url = $Url } }
-        return
-    }
-    $eps = switch ($Plat) {
-        'github' { $b = $(if ($Server -match '^https?://github\.com$') { 'https://api.github.com' } else { "$Server/api/v3" }); @("$b/orgs/$Path/repos?per_page=100", "$b/users/$Path/repos?per_page=100") }
-        'gitlab' { @("$Server/api/v4/groups/$([uri]::EscapeDataString($Path))/projects?include_subgroups=true&per_page=100") }
-        default { @("$Server/api/v1/orgs/$Path/repos?limit=50") }
-    }
+# её репозитории через API площадки (токен только в заголовке запроса; для публичной организации токен не нужен).
+# С токеном GitHub и Gitea дополнительно читают /user/repos (репозитории аккаунта, в том числе закрытые) и оставляют принадлежащие этому владельцу.
+# Страницы читаются, пока они не пусты (до 5). Диагностика без токена: $script:DtDiag (по строке на запрос), $script:DtListErr — auth (401/403), net или none.
+$script:DtDiag = New-Object -TypeName System.Collections.Generic.List[string]; $script:DtListErr = 'none'
+function Get-DetectPages([string]$Url, [string]$Token, [string]$Owner = '') {   # имена репозиториев со всех страниц
     $h = @{ Accept = 'application/json'; 'User-Agent' = 'runner-setup' }
     if ($Token) { $h['Authorization'] = "Bearer $Token" }
-    foreach ($e in $eps) {
-        try { $r = Invoke-RestMethod -Uri $e -Headers $h -TimeoutSec 20 -Method Get } catch { continue }
-        $names = @($r | ForEach-Object -Process { if ($_.full_name) { $_.full_name } elseif ($_.path_with_namespace) { $_.path_with_namespace } })
-        if ($names.Count) { foreach ($n in $names) { [pscustomobject]@{ Name = "${Plat}:$n"; Url = "$Server/$n" } }; return }
+    $sep = $(if ($Url.Contains('?')) { '&' } else { '?' })
+    for ($pg = 1; $pg -le 5; $pg++) {
+        $code = 0; $names = @()
+        try {
+            $r = Invoke-WebRequest -UseBasicParsing -Uri "$Url${sep}page=$pg" -Headers $h -TimeoutSec 20 -Method Get
+            $code = [int]$r.StatusCode
+            $items = @(ConvertFrom-Json -InputObject ([string]$r.Content))
+            foreach ($i in $items) {
+                if ($Owner -and ([string]$i.owner.login).ToLowerInvariant() -ne $Owner.ToLowerInvariant()) { continue }
+                if ($i.full_name) { $names += [string]$i.full_name } elseif ($i.path_with_namespace) { $names += [string]$i.path_with_namespace }
+            }
+        } catch {
+            if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
+        }
+        $script:DtDiag.Add("GET $($Url -replace '\?.*$', '') page=${pg}: HTTP $code, $($names.Count)")
+        if ($code -in 401, 403) { $script:DtListErr = 'auth' }
+        if ($code -eq 0 -and $script:DtListErr -eq 'none') { $script:DtListErr = 'net' }
+        if ($code -ne 200 -or -not $names.Count) { break }
+        $names
     }
+}
+function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$Kind, [string]$Url, [string]$Token = '') {
+    $script:DetDeadline = [DateTime]::UtcNow.AddSeconds(30)
+    $script:DtDiag.Clear(); $script:DtListErr = 'none'
+    if (-not $Token) { $Token = [string]$env:RUNNER_API_TOKEN }
+    $script:DtDiag.Add("token: $(if ($Token) { 'yes' } else { 'no' })")
+    if ($Kind -ne 'org') {
+        $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
+        if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote без токена: ok'); return [pscustomobject]@{ Name = "${Plat}:$Path"; Url = $Url } }
+        $script:DtDiag.Add('git ls-remote без токена: нет доступа')
+        if (-not $Token) { $script:DtListErr = 'auth'; return }
+        $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$Token"))
+        $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base (($Server -replace '^([A-Za-z]+://[^/]+).*$', '$1') + '/')
+        if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote с токеном: ok'); return [pscustomobject]@{ Name = "${Plat}:$Path"; Url = $Url } }
+        $script:DtDiag.Add('git ls-remote с токеном: нет доступа'); $script:DtListErr = 'auth'
+        return
+    }
+    $names = @()
+    switch ($Plat) {
+        'github' {
+            $b = $(if ($Server -match '^https?://github\.com$') { 'https://api.github.com' } else { "$Server/api/v3" })
+            $names += @(Get-DetectPages "$b/orgs/$Path/repos?per_page=100" $Token)
+            if (-not $names.Count) { $names += @(Get-DetectPages "$b/users/$Path/repos?per_page=100" $Token) }
+            if ($Token) { $names += @(Get-DetectPages "$b/user/repos?affiliation=owner,collaborator,organization_member&per_page=100" $Token $Path) }
+        }
+        'gitlab' { $names += @(Get-DetectPages "$Server/api/v4/groups/$([uri]::EscapeDataString($Path))/projects?include_subgroups=true&per_page=100" $Token) }
+        default {
+            $names += @(Get-DetectPages "$Server/api/v1/orgs/$Path/repos?limit=50" $Token)
+            if ($Token) { $names += @(Get-DetectPages "$Server/api/v1/user/repos?limit=50" $Token $Path) }
+        }
+    }
+    $names = @($names | Where-Object -FilterScript { $_ } | Sort-Object -Unique)
+    if ($names.Count) { $script:DtListErr = 'none' }
+    foreach ($n in $names) { [pscustomobject]@{ Name = "${Plat}:$n"; Url = "$Server/$n" } }
 }

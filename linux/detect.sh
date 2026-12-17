@@ -328,32 +328,65 @@ detect_apply() { # ссылка [токен] — выбор меняется т�
 # Список доступных репозиториев для меню: DT_LIST — строки «сервис:автор/репозиторий<TAB>ссылка».
 #   detect_list ПЛОЩАДКА СЕРВЕР ПУТЬ ВИД(repo|org) ССЫЛКА [ТОКЕН]
 # Репозиторий: сама ссылка, если она читается (публичная — без токена, приватная — с токеном; git ls-remote). Организация или группа:
-# её репозитории через API площадки (токен — из stdin curl, не из командной строки), для публичной организации токен не нужен.
-DT_LIST=()
+# её репозитории через API площадки (токен — из stdin curl, не из командной строки; для публичной организации токен не нужен).
+# С токеном GitHub и Gitea дополнительно читают /user/repos (репозитории аккаунта, в том числе закрытые) и оставляют принадлежащие этому владельцу:
+# ссылка на личный аккаунт без этого показала бы только публичные. Страницы читаются, пока они не пусты (до 5).
+# Диагностика без токена: DT_DIAG — по строке на запрос («GET адрес без параметров: HTTP код, N»), DT_LIST_ERR — auth (401/403), net (нет ответа) или none.
+DT_LIST=() DT_DIAG=() DT_LIST_ERR=none DL_TOK='' DL_BODY='' DL_CODE=000
+_dl_get() { # URL → DL_BODY, DL_CODE (токен — из DL_TOK через stdin curl)
+  local f; f=$(mktemp) || { DL_CODE=000; DL_BODY=''; return; }
+  if [[ -n $DL_TOK ]]; then
+    DL_CODE=$(printf 'header = "Authorization: Bearer %s"\n' "$DL_TOK" | curl -sS -K - -o "$f" -w '%{http_code}' -H 'Accept: application/json' -H 'User-Agent: runner-setup' --max-time 20 "$1" 2>/dev/null)
+  else
+    DL_CODE=$(curl -sS -o "$f" -w '%{http_code}' -H 'Accept: application/json' -H 'User-Agent: runner-setup' --max-time 20 "$1" 2>/dev/null)
+  fi
+  [[ $DL_CODE =~ ^[0-9]{3}$ ]] || DL_CODE=000
+  DL_BODY=$(<"$f"); rm -f "$f"
+}
+_dl_pages() { # URL [владелец-для-фильтра] → имена в DL_NAMES; результат запросов — в DT_DIAG
+  local u=$1 own=${2:-} pg n sep='?' c
+  [[ $u == *\?* ]] && sep='&'
+  for pg in 1 2 3 4 5; do
+    _dl_get "$u${sep}page=$pg"
+    n=$(jq -r --arg o "$own" '.[]? | select($o == "" or ((.owner.login // "") | ascii_downcase) == ($o | ascii_downcase)) | (.full_name // .path_with_namespace // empty)' <<<"$DL_BODY" 2>/dev/null)
+    c=0; [[ -n $n ]] && c=$(grep -c . <<<"$n")
+    DT_DIAG+=("GET ${u%%\?*} page=$pg: HTTP $DL_CODE, $c")
+    [[ $DL_CODE == 401 || $DL_CODE == 403 ]] && DT_LIST_ERR=auth
+    [[ $DL_CODE == 000 && $DT_LIST_ERR == none ]] && DT_LIST_ERR=net
+    [[ $DL_CODE == 200 && -n $n ]] || break
+    DL_NAMES+=$'\n'"$n"
+  done
+}
 detect_list() {
-  local plat=$1 srv=$2 path=$3 kind=$4 url=$5 tok=${6:-${RUNNER_API_TOKEN:-}} out b names='' n
-  DT_LIST=(); DG_END=$(( SECONDS + 30 )); DG_HDR=''; DG_DIR=''; DG_BASE=${srv%%://*}://${srv#*://}/
-  command -v git >/dev/null 2>&1 || return 0
+  local plat=$1 srv=$2 path=$3 kind=$4 url=$5 b out n names
+  DL_TOK=${6:-${RUNNER_API_TOKEN:-}}; DL_NAMES=''
+  DT_LIST=() DT_DIAG=() DT_LIST_ERR=none
+  DG_END=$(( SECONDS + 30 )); DG_HDR=''; DG_DIR=''; DG_BASE=${srv%%://*}://${srv#*://}/
+  DT_DIAG+=("token: $([[ -n $DL_TOK ]] && echo yes || echo no)")
   if [[ $kind != org ]]; then
-    out=$(_dgit_t ls-remote "$url" HEAD) || {
-      [[ -n $tok ]] || return 0
-      DG_HDR="Authorization: Basic $(printf 'x-access-token:%s' "$tok" | base64 -w0)"
-      out=$(_dgit_t ls-remote "$url" HEAD) || return 0; }
+    command -v git >/dev/null 2>&1 || return 0
+    if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote без токена: ok")
+    else
+      DT_DIAG+=("git ls-remote без токена: нет доступа")
+      if [[ -z $DL_TOK ]]; then DT_LIST_ERR=auth; return 0; fi
+      DG_HDR="Authorization: Basic $(printf 'x-access-token:%s' "$DL_TOK" | base64 -w0)"
+      out=$(_dgit_t ls-remote "$url" HEAD) || { DT_DIAG+=("git ls-remote с токеном: нет доступа"); DT_LIST_ERR=auth; return 0; }
+      DT_DIAG+=("git ls-remote с токеном: ok")
+    fi
     DT_LIST=("$plat:$path"$'\t'"$url"); return 0
   fi
-  command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
-  local -a eps=() hdr=()
+  command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { DT_DIAG+=("нет curl или jq"); return 0; }
   case $plat in
-    github) b=$([[ ${srv#*://} == github.com ]] && echo https://api.github.com || echo "$srv/api/v3"); eps=("$b/orgs/$path/repos?per_page=100" "$b/users/$path/repos?per_page=100") ;;
-    gitlab) eps=("$srv/api/v4/groups/${path//\//%2F}/projects?include_subgroups=true&per_page=100") ;;
-    gitea)  eps=("$srv/api/v1/orgs/$path/repos?limit=50") ;;
+    github) b=$([[ ${srv#*://} == github.com ]] && echo https://api.github.com || echo "$srv/api/v3")
+            _dl_pages "$b/orgs/$path/repos?per_page=100"
+            [[ -n $DL_NAMES ]] || _dl_pages "$b/users/$path/repos?per_page=100"
+            [[ -z $DL_TOK ]] || _dl_pages "$b/user/repos?affiliation=owner,collaborator,organization_member&per_page=100" "$path" ;;
+    gitlab) _dl_pages "$srv/api/v4/groups/${path//\//%2F}/projects?include_subgroups=true&per_page=100" ;;
+    gitea)  _dl_pages "$srv/api/v1/orgs/$path/repos?limit=50"
+            [[ -z $DL_TOK ]] || _dl_pages "$srv/api/v1/user/repos?limit=50" "$path" ;;
   esac
-  for b in "${eps[@]}"; do
-    out=$(if [[ -n $tok ]]; then printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -fsS -K - -H 'Accept: application/json' -H 'User-Agent: runner-setup' --max-time 20 "$b" 2>/dev/null
-          else curl -fsS -H 'Accept: application/json' -H 'User-Agent: runner-setup' --max-time 20 "$b" 2>/dev/null; fi) || continue
-    names=$(jq -r '.[] | (.full_name // .path_with_namespace // empty)' <<<"$out" 2>/dev/null) || continue
-    [[ -n $names ]] && break
-  done
+  names=$(printf '%s\n' "$DL_NAMES" | grep . | sort -u)
+  [[ -n $names ]] && DT_LIST_ERR=none
   while IFS= read -r n; do [[ -n $n ]] && DT_LIST+=("$plat:$n"$'\t'"$srv/$n"); done <<<"$names"
   return 0
 }

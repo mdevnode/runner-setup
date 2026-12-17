@@ -630,8 +630,9 @@ function Step-Detect {
         $w.DtToken = [string](Get-FieldValue 0)
         $list = @(Invoke-TuiBusy (T detect.checking) { Get-DetectList -Plat $rp.Plat -Server $rp.Server -Path $rp.Path -Kind $rp.Kind -Url $rp.Url -Token $w.DtToken })
         $items = @(); for ($i = 0; $i -lt $list.Count; $i++) { $items += "$($i + 1)|$($list[$i].Name)||" }
-        if (-not $list.Count) { $items += "0|$(T detect.nothing_found)||" }
+        if (-not $list.Count) { $items += "0|$(switch ($script:DtListErr) { 'auth' { T detect.no_access } 'net' { T detect.no_network } default { T detect.nothing_found } })||" }
         $items += "b|$(T detect.back)||"
+        foreach ($d in $script:DtDiag) { $script:UiInfo.Add($d) }   # что ответил сервер (без токена): можно сверить самому
         if (-not (Invoke-Menu '=3' (T detect.repos) '1' $items)) { continue }
         if ($script:MenuKey -in 'b', '0') { continue }
         $pick = $list[[int]$script:MenuKey - 1]
