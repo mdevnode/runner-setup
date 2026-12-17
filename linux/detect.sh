@@ -289,19 +289,55 @@ detect_report() {
   cached=$(jq -r 'if .cached then (if .offline then "off" else "yes" end) else "" end' <<<"$json")
   printf '%s' "$(_t detect.done "$n")"
   case $cached in yes) printf ' %s' "$(_t detect.cached)" ;; off) printf ' %s' "$(_t detect.cached_offline)" ;; esac
-  unk=$(jq -r '.unknown | join(", ")' <<<"$json")
+  if (( ${#DT_UNK_TXT[@]} )); then unk=${DT_UNK_TXT[0]}; local x; for x in "${DT_UNK_TXT[@]:1}"; do unk+=", $x"; done
+  else unk=$(jq -r '.unknown | join(", ")' <<<"$json"); fi
   [[ -n $unk ]] && printf ' %s' "$(_t detect.unknown "$unk")"
   return 0
 }
 
 # Заменяет выбор найденным: все пункты снимаются, найденные отмечаются; у стеков с версиями — найденные версии, по умолчанию старшая.
 # Нужны объявленные меню SEL, STACK_KEYS и (для версий) VER_OPTS, VER_SEL, VER_DEF. Базовая группа вне SEL и остаётся включённой.
+# Версия вне каталога: ближайшая из каталога (для стека с мажорными версиями — в пределах двух мажорных, для «мажор.минор» — в пределах двух
+# минорных при том же мажорном; при равенстве — старшая), иначе рекомендуемая (версия по умолчанию меню, а без неё — старшая из каталога).
+#   detect_suggest КЛЮЧ ТЕКСТ СПИСОК_КАТАЛОГА [ПО_УМОЛЧАНИЮ] → «nearest ВЕРСИЯ» или «recommended ВЕРСИЯ»; код 1 — у стека нет каталога
+detect_suggest() {
+  local k=$1 t=${2//_/.} opts=$3 def=${4:-} o maj min om on d best='' bestd=999999 two=0 re='^[0-9]+$' last=''
+  [[ -n ${opts// /} && $opts != - ]] || return 1
+  [[ $k == jdks && $t == 1.* ]] && t=${t#1.}
+  for o in $opts; do [[ $o == *.* && ${o#*.} != 0* ]] && two=1; done
+  maj=${t%%.*}; min=0; [[ $t == *.* ]] && { min=${t#*.}; min=${min%%.*}; }
+  if [[ $maj =~ $re && $min =~ $re ]]; then
+    for o in $(printf '%s\n' $opts | sort -V); do
+      om=${o%%.*}; on=0; [[ $o == *.* ]] && { on=${o#*.}; on=${on%%.*}; }
+      if (( two )); then (( om == maj )) || continue; d=$(( on > min ? on - min : min - on )); (( d <= 2 )) || continue
+      else d=$(( om > maj ? om - maj : maj - om )); (( d <= 2 )) || continue; fi
+      (( d <= bestd )) && { bestd=$d; best=$o; }
+    done
+    [[ -n $best ]] && { printf 'nearest %s' "$best"; return 0; }
+  fi
+  if [[ -z $def || $def == - ]]; then def=$(printf '%s\n' $opts | sort -V | tail -n 1); fi
+  printf 'recommended %s' "$def"
+}
+DT_UNK_TXT=()   # «не распознано» с пояснением, что выбрано вместо (заполняет detect_select, читает detect_report)
 detect_select() {
-  local json=$1 k key vers def
+  local json=$1 k key vers def u t sug picked kind
   declare -A found=() fv=() fd=()
+  DT_UNK_TXT=()
   while IFS='|' read -r key vers def; do
     [[ -n $key ]] || continue; found[$key]=1; fv[$key]=$vers; fd[$key]=$def
   done < <(jq -r '.stacks[] | [.key, (.versions | join(" ")), (.default // "")] | join("|")' <<<"$json")
+  # версии вне каталога: вместо потерянных — ближайшие из каталога или рекомендуемая
+  while IFS= read -r u; do
+    [[ -n $u ]] || continue
+    key=${u%% *}; t=${u#* }; DT_UNK_TXT+=("$u")
+    [[ -n ${found[$key]:-} && -n ${VER_OPTS[$key]:-} ]] || continue
+    sug=$(detect_suggest "$key" "$t" "${VER_OPTS[$key]}" "${VER_DEF[$key]:-}") || continue
+    kind=${sug%% *}; picked=${sug#* }
+    [[ " ${fv[$key]} " == *" $picked "* ]] || fv[$key]=$(printf '%s\n' ${fv[$key]} "$picked" | sort -V | tr '\n' ' ')
+    fv[$key]=${fv[$key]% }
+    [[ -n ${fd[$key]} ]] || fd[$key]=$(printf '%s\n' ${fv[$key]} | sort -V | tail -n 1)
+    if [[ $kind == nearest ]]; then DT_UNK_TXT[-1]=$(_t detect.sugg_nearest "$u" "$picked"); else DT_UNK_TXT[-1]=$(_t detect.sugg_recommended "$u" "$picked"); fi
+  done < <(jq -r '.unknown[]?' <<<"$json")
   DT_COUNT=0
   for k in "${STACK_KEYS[@]}"; do
     if [[ -n ${found[$k]:-} ]]; then
@@ -319,7 +355,7 @@ DT_JSON='' DT_MSG='' DT_COUNT=0 DT_TOKEN=''   # DT_TOKEN — токен из м�
 detect_apply() { # ссылка [токен] — выбор меняется только при успехе; DT_MSG — итоговая строка
   local url=$1 tok=${2:-${RUNNER_API_TOKEN:-}} rc
   DT_JSON=$(RUNNER_API_TOKEN=$tok detect_run "$url"); rc=$?
-  DT_COUNT=0
+  DT_COUNT=0 DT_UNK_TXT=()
   (( rc == 0 )) && detect_select "$DT_JSON"
   DT_MSG=$(detect_report "$DT_JSON" "$DT_COUNT")
   return 0

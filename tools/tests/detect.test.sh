@@ -222,6 +222,26 @@ check "версия вне каталога не попадает в выбор"
 _dadd_ver node 99
 check "повтор не дублируется" "${#DT_UNKNOWN[@]}" 3
 
+echo "== версия вне каталога: ближайшая или рекомендуемая"
+check "node 28 при 18…26: ближайшая 26" "$(detect_suggest node 28 '18 20 22 24 26' 24)" "nearest 26"
+check "node 21 между 20 и 22: при равенстве старшая" "$(detect_suggest node 21 '18 20 22 24 26' 24)" "nearest 22"
+check "node 12: слишком далеко — рекомендуемая по умолчанию" "$(detect_suggest node 12 '18 20 22 24 26' 24)" "recommended 24"
+check "python 3.15 при …3.14: ближайшая 3.14" "$(detect_suggest pythons 3.15.0 '3.9 3.10 3.11 3.12 3.13 3.14' 3.12)" "nearest 3.14"
+check "python 3.99: другой минор слишком далеко — рекомендуемая" "$(detect_suggest pythons 3.99 '3.9 3.10 3.11 3.12 3.13 3.14' 3.12)" "recommended 3.12"
+check "python 4.0: другой мажорный — рекомендуемая" "$(detect_suggest pythons 4.0 '3.12 3.13' 3.12)" "recommended 3.12"
+check "go 1.21 при 1.23…1.27: ближайшая 1.23" "$(detect_suggest go 1.21 '1.23 1.24 1.25 1.26 1.27' 1.26)" "nearest 1.23"
+check "jdk 1.7 → 7: ближайшая 8" "$(detect_suggest jdks 1.7 '8 11 17 21 25' 17)" "nearest 8"
+check ".NET 12 при 8.0…11.0: ближайшая 11.0" "$(detect_suggest dotnetall 12 '6.0 8.0 9.0 10.0 11.0' -)" "nearest 11.0"
+check "нет версии по умолчанию: старшая из каталога" "$(detect_suggest node 1 '18 20 22' -)" "recommended 22"
+check "не число: рекомендуемая" "$(detect_suggest node latest '18 20 22' 20)" "recommended 20"
+check "у стека нет каталога: код 1" "$(detect_suggest rust 1.80 '' ''; echo "rc=$?")" "rc=1"
+declare -A SEL=() VER_OPTS=([node]='18 20 22 24 26' [go]='1.25 1.26') VER_SEL=() VER_DEF=([node]=24 [go]=1.26)
+STACK_KEYS=(node go)
+detect_select '{"stacks":[{"key":"node","versions":[],"source":"package.json"},{"key":"go","versions":["1.25"],"default":"1.25","source":"go.mod"}],"unknown":["node 28","go 1.99"]}'
+check "версии вне каталога добавлены к выбору" "${VER_SEL[node]}|${VER_SEL[go]}" "26|1.25 1.26"
+check "по умолчанию: старшая найденная, а без найденных — выбранная" "${VER_DEF[node]}|${VER_DEF[go]}" "26|1.25"
+check "в сообщении видно, что выбрано вместо" "$(detect_report '{"stacks":[],"unknown":["node 28","go 1.99"]}' 2)" "Проиндексировано, выбрано инструментов: 2. Не распознано: node 28 (выбрана ближайшая: 26), go 1.99 (выбрана рекомендуемая: 1.26)."
+
 detect_list gitlab https://gl.mock g org https://gl.mock/g "$MOCK_TOKEN"
 check "GitLab: все проекты токена, internal — приватный" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")$(printf '%s,' "${DT_LIST[@]##*$'\t'}")" "gitlab:g/p,gitlab:g/q,private,public,"
 
@@ -233,7 +253,7 @@ VER_OPTS=([node]="18 20 22 24 26" [pythons]="3.9 3.10 3.11 3.12" [jdks]="8 11 17
 VER_SEL=([node]="22 24" [pythons]="3.9 3.12" [jdks]="8 11 17 21" [go]="1.25 1.26" [dotnetall]="8.0 9.0"); VER_DEF=([node]=24 [pythons]=3.12 [jdks]=17 [go]=1.26)
 detect_select "$(detect_run https://git.mock/pub)"
 check "найденное отмечено, остальное снято" "${SEL[node]}${SEL[pythons]}${SEL[jdks]}${SEL[go]}${SEL[docker]}${SEL[rust]}${SEL[ruby]}${SEL[dotnetall]}" 11111110
-check "версии заменены найденными" "${VER_SEL[node]}|${VER_SEL[pythons]}|${VER_SEL[jdks]}" "20|3.10 3.11 3.12|8"
+check "версии заменены найденными" "${VER_SEL[node]}|${VER_SEL[pythons]}|${VER_SEL[jdks]}" "20 24|3.10 3.11 3.12|8"
 check "по умолчанию — старшая найденная" "${VER_DEF[node]}|${VER_DEF[pythons]}|${VER_DEF[jdks]}" "20|3.12|8"
 check "нет версий в каталоге: остаётся версия по умолчанию меню" "${VER_SEL[go]}" "1.26"
 check "число отмеченных" "$DT_COUNT" 7
