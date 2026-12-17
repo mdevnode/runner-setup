@@ -211,21 +211,55 @@ tui_list_move() {
 }
 
 MENU_ITEMS=()
-_menu_row() { local IFS='|' k t n o; read -r k t n o <<<"${MENU_ITEMS[$1]}"; R_TEXT=$t; R_NOTE=$n; [[ $o == off ]] && R_OFF=1; [[ $k == '-' ]] && R_HEAD=1; [[ $k != '-' ]] && R_MARK="$k)"; R_MC=$T_DM; return 0; }
+MENU_DISP=() MENU_NBUF=""
+menu_number() {
+  local i k n=0
+  MENU_DISP=()
+  for i in "$@"; do k=${i%%|*}; if [[ $k =~ ^[1-9][0-9]*$ ]]; then n=$(( n + 1 )); MENU_DISP+=("$n"); else MENU_DISP+=("$k"); fi; done
+  return 0
+}
+menu_disp_index() {
+  local i
+  MENU_IDX=-1
+  for i in "${!MENU_DISP[@]}"; do [[ ${MENU_DISP[i]} != - && ${MENU_DISP[i]} == "$1" ]] && { MENU_IDX=$i; return 0; }; done
+  return 1
+}
+menu_disp_longer() {
+  local d
+  for d in "${MENU_DISP[@]}"; do [[ $d != "$1" && $d == "$1"* && $d =~ ^[0-9]+$ ]] && return 0; done
+  return 1
+}
+menu_digit() {
+  local c=$1 b
+  for b in "$MENU_NBUF$c" "$c"; do
+    [[ $b =~ ^[1-9][0-9]*$ ]] || continue
+    if menu_disp_index "$b"; then
+      if menu_disp_longer "$b"; then MENU_NBUF=$b; MENU_DIGIT=move; else MENU_NBUF=""; MENU_DIGIT=pick; fi
+      return 0
+    fi
+  done
+  MENU_NBUF=""; MENU_DIGIT=""
+  return 1
+}
+_menu_row() { local IFS='|' k t n o; read -r k t n o <<<"${MENU_ITEMS[$1]}"; R_TEXT=$t; R_NOTE=$n; [[ $o == off ]] && R_OFF=1; [[ $k == '-' ]] && R_HEAD=1; [[ $k != '-' ]] && R_MARK="${MENU_DISP[$1]})"; R_MC=$T_DM; return 0; }
 _menu_key() {
-  local i k o
   case $KEY in
-    ENTER) return 1 ;;
-    ESC) return 2 ;;
-    CHAR) for i in "${!MENU_ITEMS[@]}"; do IFS='|' read -r k _ _ o <<<"${MENU_ITEMS[i]}"
-            if [[ $k == "$KCH" && $o != off ]]; then CUR=$i; return 1; fi; done ;;
+    ENTER) MENU_NBUF=""; return 1 ;;
+    ESC) MENU_NBUF=""; return 2 ;;
+    CHAR) if [[ $KCH == [0-9] ]] && menu_digit "$KCH"; then
+            CUR=$MENU_IDX; [[ $MENU_DIGIT == pick ]] && return 1; return 0
+          fi
+          MENU_NBUF=""
+          menu_disp_index "$KCH" && { CUR=$MENU_IDX; return 1; } ;;
+    *) MENU_NBUF="" ;;
   esac
   return 0
 }
 tui_menu() {
   local def=${1:-} i k start=0
-  shift; MENU_ITEMS=()
+  shift; MENU_ITEMS=(); MENU_NBUF=""
   for i in "$@"; do [[ $i == *'|off' ]] || MENU_ITEMS+=("$i"); done
+  menu_number "${MENU_ITEMS[@]}"
   for i in "${!MENU_ITEMS[@]}"; do k=${MENU_ITEMS[i]%%|*}; [[ $k == "$def" ]] && start=$i; done
   [[ -z $TUI_FOOT ]] && TUI_FOOT="$(_t tui.v_move_enter_next)"
   if tui_list _menu_row ${#MENU_ITEMS[@]} _menu_key "$start" && (( CUR >= 0 && CUR < ${#MENU_ITEMS[@]} )); then MENU_KEY=${MENU_ITEMS[CUR]%%|*}; TUI_FOOT=""; return 0; fi

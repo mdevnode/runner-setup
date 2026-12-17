@@ -317,18 +317,57 @@ function Get-MenuItemKey([string[]]$Items, $Index) {
     if ($n -eq 0 -or [int]$Index -lt 0 -or [int]$Index -ge $n) { return $null }
     return ([string]@($Items)[[int]$Index]).Split('|')[0]
 }
+function Get-MenuNumbers([string[]]$Items) {
+    $n = 0
+    $disp = New-Object -TypeName System.Collections.Generic.List[string]
+    foreach ($it in @($Items)) {
+        $k = ([string]$it).Split('|')[0]
+        if ($k -match '^[1-9][0-9]*$') { $n++; $disp.Add([string]$n) } else { $disp.Add($k) }
+    }
+    return ,[string[]]$disp.ToArray()
+}
+function Get-MenuDispIndex([string[]]$Disp, [string]$Value) {
+    for ($i = 0; $i -lt @($Disp).Count; $i++) { if ($Disp[$i] -ne '-' -and $Disp[$i] -eq $Value) { return $i } }
+    return -1
+}
+function Test-MenuDispLonger([string[]]$Disp, [string]$Value) {
+    foreach ($d in @($Disp)) { if ($d -ne $Value -and $d -match '^[0-9]+$' -and $d.StartsWith($Value)) { return $true } }
+    return $false
+}
+function Resolve-MenuDigit([string[]]$Disp, [string]$Buf, [string]$Ch) {
+    foreach ($b in "$Buf$Ch", $Ch) {
+        if ($b -notmatch '^[1-9][0-9]*$') { continue }
+        $i = Get-MenuDispIndex $Disp $b
+        if ($i -ge 0) {
+            if (Test-MenuDispLonger $Disp $b) { return @{ Index = $i; Buf = $b; Pick = $false } }
+            return @{ Index = $i; Buf = ''; Pick = $true }
+        }
+    }
+    return $null
+}
 function Show-TuiMenu([string]$Default, [string[]]$Items) {
     $script:MenuItems = @($Items | Where-Object -FilterScript { $_ -notlike '*|off' })
+    $script:MenuDisp = Get-MenuNumbers $script:MenuItems
+    $script:MenuBuf = ''
     $start = 0
     for ($i = 0; $i -lt $script:MenuItems.Count; $i++) { if ($script:MenuItems[$i].Split('|')[0] -eq $Default) { $start = $i } }
     if (-not $script:TuiFoot) { $script:TuiFoot = T tui.v_move_enter_next }
     $row = { param($i) $p = $script:MenuItems[$i].Split('|'); $k = $p[0]
-        @{ Mark = $(if ($k -ne '-') { "$k)" } else { '' }); MC = 'D'; Text = $p[1]; Note = $(if ($p.Count -gt 2) { $p[2] } else { '' }); Head = ($k -eq '-') } }
+        @{ Mark = $(if ($k -ne '-') { "$($script:MenuDisp[$i]))" } else { '' }); MC = 'D'; Text = $p[1]; Note = $(if ($p.Count -gt 2) { $p[2] } else { '' }); Head = ($k -eq '-') } }
     $keys = {
         switch ($script:Key) {
-            'ENTER' { return 1 }
-            'ESC' { return 2 }
-            'CHAR' { for ($i = 0; $i -lt $script:MenuItems.Count; $i++) { if ($script:MenuItems[$i].Split('|')[0] -eq $script:KCh) { $script:Cur = $i; return 1 } } }
+            'ENTER' { $script:MenuBuf = ''; return 1 }
+            'ESC' { $script:MenuBuf = ''; return 2 }
+            'CHAR' {
+                if ($script:KCh -match '^[0-9]$') {
+                    $d = Resolve-MenuDigit $script:MenuDisp $script:MenuBuf $script:KCh
+                    if ($d) { $script:Cur = $d.Index; $script:MenuBuf = $d.Buf; if ($d.Pick) { return 1 }; return 0 }
+                }
+                $script:MenuBuf = ''
+                $i = Get-MenuDispIndex $script:MenuDisp $script:KCh
+                if ($i -ge 0) { $script:Cur = $i; return 1 }
+            }
+            default { $script:MenuBuf = '' }
         }
         return 0
     }

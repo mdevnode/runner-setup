@@ -412,7 +412,7 @@ UI_INFO=()
 _plain_head() { if [[ $1 == =* ]]; then echo; echo "${B}$2${RS}"; else header "$1" "$2"; fi
   local l; for l in "${UI_INFO[@]}"; do hint "$l"; done; return 0; }
 ui_menu() {
-  local step=$1 title=$2 def=$3 it k t n o valid=" "
+  local step=$1 title=$2 def=$3 k
   shift 3
   if (( TUI )); then
     TUI_STEP=${step#=}; TUI_TITLE=$title; TUI_INFO=(); for k in "${UI_INFO[@]}"; do tui_info_add "$k"; done; UI_INFO=()
@@ -420,16 +420,27 @@ ui_menu() {
     TUI_INFO=(); return 1
   fi
   _plain_head "$step" "$title"; UI_INFO=()
-  for it in "$@"; do
-    IFS='|' read -r k t n o <<<"$it"
-    [[ $o == off ]] && continue
-    if [[ $k == - ]]; then echo "${B}$t${RS}"; continue; fi
-    valid+="$k "; echo "  $k) $t${n:+ ${D}($n)${RS}}"
-  done
+  plain_menu "$def" "$@"
   [[ $step == =* ]] || { echo; hr; }
+  plain_menu_ask
+}
+plain_menu() {
+  local def=$1 it k t n o i
+  shift; PM_ITEMS=(); PM_DEF=""
+  for it in "$@"; do [[ $it == *'|off' ]] || PM_ITEMS+=("$it"); done
+  menu_number "${PM_ITEMS[@]}"
+  for i in "${!PM_ITEMS[@]}"; do
+    IFS='|' read -r k t n o <<<"${PM_ITEMS[i]}"
+    if [[ $k == - ]]; then echo "${B}$t${RS}"; continue; fi
+    [[ -n $def && $k == "$def" ]] && PM_DEF=${MENU_DISP[i]}
+    echo "  ${MENU_DISP[i]}) $t${n:+ ${D}($n)${RS}}"
+  done
+  return 0
+}
+plain_menu_ask() {
   while :; do
-    if [[ -n $def ]]; then ask "$(_t menu.choice)" "$def"; else ask_required "$(_t menu.choice)"; fi
-    [[ $valid == *" $REPLY "* ]] && { MENU_KEY=$REPLY; return 0; }
+    if [[ -n $PM_DEF ]]; then ask "$(_t menu.choice)" "$PM_DEF"; else ask_required "$(_t menu.choice)"; fi
+    if menu_disp_index "$REPLY"; then MENU_KEY=${PM_ITEMS[MENU_IDX]%%|*}; return 0; fi
     warn "$(_t menu.unknown_option): $REPLY"
   done
 }
@@ -1352,29 +1363,28 @@ pg_ask() {
 }
 row() { printf '  %s%s%s %s\n' "$D" "$(_pad "$1" 14)" "$RS" "$2"; }
 step_summary() {
-  local r
+  local r items
   summary_rows
+  items=("r|> $(_t menu.run)||" \
+    "1|$(_t menu.start_over)||" \
+    "2|$(_t menu.change_user_directory)||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
+    "3|$(_t menu.change_tools)||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
+    "4|$(_t menu.change_token_registration)||$([[ $ACTION == prepare || $ACTION == install || $ACTION == uninst || $ACTION == purge || ( $ACTION == remove && $SYS != 1 ) ]] && echo off)" \
+    "l|$( (( MENU_LIC_AUTO )) && echo '[x]' || echo '[ ]') $(_t menu.automatically_accept_license_terms)||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
+    "0|$(_t menu.cancel)||")
   if (( TUI )); then
     UI_INFO=(); TUI_INFO=()
     for r in "${SR[@]}"; do tui_fit "${r%%|*}" 14; tui_fit "$T_DM$FIT$T_0 ${r#*|}" $(( TUI_IW + ${#T_DM} + ${#T_0} )); TUI_INFO+=("$FIT"); done
     TUI_STEP=5; TUI_TITLE="$(_t menu.review_settings)"
     TUI_FOOT="$(_t menu.v_move_enter_select)"
-    if ! tui_menu r "r|> $(_t menu.run)||" \
-         "1|$(_t menu.start_over)||" \
-         "2|$(_t menu.change_user_directory)||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
-         "3|$(_t menu.change_tools)||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
-         "4|$(_t menu.change_token_registration)||$([[ $ACTION == prepare || $ACTION == install || $ACTION == uninst || $ACTION == purge || ( $ACTION == remove && $SYS != 1 ) ]] && echo off)" \
-         "l|$( (( MENU_LIC_AUTO )) && echo '[x]' || echo '[ ]') $(_t menu.automatically_accept_license_terms)||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
-         "0|$(_t menu.cancel)||"; then TUI_INFO=(); SUM_CHOICE=back; return 0; fi
+    if ! tui_menu r "${items[@]}"; then TUI_INFO=(); SUM_CHOICE=back; return 0; fi
     TUI_INFO=()
   else
     header 5 "$(_t menu.review_settings)"
     for r in "${SR[@]}"; do row "${r%%|*}" "${r#*|}"; done
     echo; hr
-    hint "$(_t menu.enter_run_2_user)"
-    [[ $ACTION != remove ]] && hint "$(_t menu.l_automatically_accept_license): $( (( MENU_LIC_AUTO )) && _t menu.on || _t menu.off)"
-    ask "$(_t menu.choice)" "$(_t menu.run_2)"
-    case $REPLY in запустить|run|y|Y|д|Д|"") MENU_KEY=r ;; *) MENU_KEY=$REPLY ;; esac
+    plain_menu r "${items[@]}"
+    plain_menu_ask
   fi
   case $MENU_KEY in
     r) SUM_CHOICE=run ;; 0) SUM_CHOICE=cancel ;; 1) SUM_CHOICE=restart ;;
