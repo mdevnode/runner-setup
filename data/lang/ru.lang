@@ -191,6 +191,7 @@ env.unknown_argument=Неизвестный аргумент
 env.unsupported_architecture=неподдерживаемая архитектура
 env.user_not_found=Пользователь не найден
 env.user_or_user_profile=Пользователь или его профиль не найден
+env.user_profile_failed=Не удалось создать профиль пользователя
 env.user_profile_created=Создан профиль пользователя
 env.uv_not_found_restart=uv не найден — перезапустите оболочку: uv python install pypy3.10 pypy3.11; uv tool install poetry
 env.version_not_found_go=версия не найдена на go.dev
