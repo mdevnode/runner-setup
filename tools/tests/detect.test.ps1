@@ -1,0 +1,153 @@
+﻿# Проверка детектора стека репозитория (windows/Detect.ps1) на тех же репозиториях и тех же случаях, что tools/tests/detect.test.sh:
+#   pwsh -NoProfile -File tools/tests/detect.test.ps1
+# Сеть не нужна: заготовку (локальные bare-репозитории и обёртку над git) создаёт tools/tests/detect.fixture.sh, поэтому нужны bash и git
+# (в Windows они есть в составе Git for Windows). Нет bash или git — проверка пропускается.
+$ErrorActionPreference = 'Stop'
+$root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
+if (-not (Get-Command -Name bash -ErrorAction SilentlyContinue) -or -not (Get-Command -Name git -ErrorAction SilentlyContinue)) { Write-Host -Object 'SKIP нужны bash и git'; exit 0 }
+. (Join-Path -Path $root -ChildPath 'windows\Detect.ps1')
+$script:fail = 0
+function Test-Check([string]$Name, $Got, $Want) {
+    if ([string]$Got -ceq [string]$Want) { Write-Host -Object "ok   $Name" } else { Write-Host -Object "FAIL ${Name}: получено «$Got», ожидалось «$Want»"; $script:fail = 1 }
+}
+function Get-Ver($r, [string]$Key) { $s = @($r.stacks | Where-Object -FilterScript { $_.key -eq $Key }); if ($s.Count) { return (@($s[0].versions) -join ',') }; return '<нет>' }
+function Get-Src($r, [string]$Key) { $s = @($r.stacks | Where-Object -FilterScript { $_.key -eq $Key }); if ($s.Count) { return $s[0].source }; return '<нет>' }
+
+$T = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('rs-dt-' + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Force -Path $T | Out-Null
+try {
+    & bash (Join-Path -Path $PSScriptRoot -ChildPath 'detect.fixture.sh') $T | Out-Null
+    $env:MOCK_SRV = Join-Path -Path $T -ChildPath 'srv'; $env:MOCK_LOG = Join-Path -Path $T -ChildPath 'git.log'
+    $env:REAL_GIT = (Get-Command -Name git -CommandType Application | Select-Object -First 1).Source
+    $env:MOCK_TOKEN = 'ghp_SECRET_TOKEN_123'; $env:MOCK_PRIVATE = 'priv'; $env:RS_DETECT_CACHE = Join-Path -Path $T -ChildPath 'cache'
+    $env:GIT_CONFIG_GLOBAL = '/dev/null'; $env:GIT_CONFIG_SYSTEM = '/dev/null'
+    $env:PATH = (Join-Path -Path $T -ChildPath 'bin') + [System.IO.Path]::PathSeparator + $env:PATH
+    Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue
+    $log = { Get-Content -LiteralPath $env:MOCK_LOG -Encoding UTF8 }
+
+    Write-Host -Object '== нормализация ссылки'
+    Test-Check 'схема, логин, .git, регистр хоста' (Get-DetectNormUrl 'https://user:pw@GitHub.com/Owner/Name.git/') 'github.com/Owner/Name'
+
+    Write-Host -Object '== публичный репозиторий без токена'
+    $r = Invoke-RepoDetect -Url 'https://git.mock/pub'
+    Test-Check 'видимость' $r.visibility 'public'
+    Test-Check 'ошибки нет' $r.error ''
+    Test-Check 'репозиторий' $r.repo 'git.mock/pub'
+    Test-Check 'node из engines' (Get-Ver $r 'Node') '20'
+    Test-Check 'python: матрица из workflow' (Get-Ver $r 'Pythons') '3.10,3.11,3.12'
+    Test-Check 'python: по умолчанию старшая' (@($r.stacks | Where-Object -FilterScript { $_.key -eq 'Pythons' })[0].default) '3.12'
+    Test-Check 'jdk: 1.8 -> 8' (Get-Ver $r 'Jdks') '8'
+    Test-Check 'docker из вложенного Dockerfile' (Get-Src $r 'Docker') 'svc/api/Dockerfile'
+    Test-Check 'maven (java) по pom.xml' (Get-Src $r 'Java') 'svc/pom.xml'
+    Test-Check 'rust по Cargo.toml' (Get-Src $r 'Rust') 'Cargo.toml'
+    Test-Check 'go найден, версии нет (1.21 вне каталога)' (Get-Ver $r 'Go') ''
+    Test-Check 'не распознано' ((@($r.unknown) | Sort-Object) -join ', ') 'go 1.21, node 12'
+    Test-Check 'не из кеша' $r.cached $false
+    Test-Check 'токен не нужен: заголовок не отправлялся' @(& $log | Where-Object -FilterScript { $_ -match 'AUTH=ok' }).Count 0
+    Test-Check 'ls-tree без -l' @(& $log | Where-Object -FilterScript { $_ -match 'ls-tree.* -l' }).Count 0
+    Test-Check 'два запроса fetch: дерево без файлов и выбранные файлы' @(& $log | Where-Object -FilterScript { $_ -match '^fetch ' }).Count 2
+
+    Write-Host -Object '== кеш'
+    $d = $env:RS_DETECT_CACHE
+    $f = (Get-ChildItem -LiteralPath $d -Filter '*.json' | Select-Object -First 1).FullName
+    $c = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($f))
+    Test-Check 'в кеше: ссылка, SHA, правила' "$($c.repo),$($c.sha.Length),$($c.rules.Length)" 'git.mock/pub,40,16'
+    $before = @(& $log | Where-Object -FilterScript { $_ -match '^fetch ' }).Count
+    $r2 = Invoke-RepoDetect -Url 'https://git.mock/pub'
+    Test-Check 'второй запуск из кеша' $r2.cached $true
+    Test-Check 'из кеша: тот же результат' @($r2.stacks).Count @($r.stacks).Count
+    Test-Check 'из кеша: fetch не выполнялся' @(& $log | Where-Object -FilterScript { $_ -match '^fetch ' }).Count $before
+    Set-Content -LiteralPath (Join-Path -Path $T -ChildPath 'w/pub/Gemfile') -Value 'x'
+    & git -C (Join-Path -Path $T -ChildPath 'w/pub') add -A; & git -C (Join-Path -Path $T -ChildPath 'w/pub') -c user.name=t -c user.email=t@t commit -q -m new; & git -C (Join-Path -Path $T -ChildPath 'w/pub') push -q origin main
+    $r3 = Invoke-RepoDetect -Url 'https://git.mock/pub'
+    Test-Check 'новый коммит: кеш не подходит' $r3.cached $false
+    Test-Check 'новый коммит: найден Ruby' (Get-Src $r3 'Ruby') 'Gemfile'
+    $rt = Join-Path -Path $T -ChildPath 'rules'; New-Item -ItemType Directory -Force -Path (Join-Path -Path $rt -ChildPath 'data') | Out-Null
+    Copy-Item -LiteralPath (Join-Path -Path $root -ChildPath 'data\catalog') -Destination (Join-Path -Path $rt -ChildPath 'data') -Recurse
+    Add-Content -LiteralPath (Join-Path -Path $rt -ChildPath 'data/catalog/detect.tsv') -Value '# изменено'
+    $saved = $script:DetectRoot; $script:DetectRoot = $rt
+    $r4 = Invoke-RepoDetect -Url 'https://git.mock/pub'
+    $script:DetectRoot = $saved
+    Test-Check 'правила изменились: кеш недействителен' $r4.cached $false
+
+    Write-Host -Object '== приватный репозиторий'
+    $r = Invoke-RepoDetect -Url 'https://git.mock/priv'; Test-Check 'без токена: access' $r.error 'access'
+    $env:RUNNER_API_TOKEN = 'wrong'; $r = Invoke-RepoDetect -Url 'https://git.mock/priv'; Test-Check 'неверный токен: access' $r.error 'access'
+    $env:RUNNER_API_TOKEN = $env:MOCK_TOKEN
+    $r = Invoke-RepoDetect -Url 'https://git.mock/priv'
+    Test-Check 'с токеном: видимость' $r.visibility 'private'
+    Test-Check 'с токеном: node 22' (Get-Ver $r 'Node') '22'
+    Test-Check 'с токеном: go 1.25' (Get-Ver $r 'Go') '1.25'
+    Test-Check 'заголовок авторизации ушёл' (@(& $log | Where-Object -FilterScript { $_ -match 'AUTH=ok' }).Count -gt 0) $true
+    Test-Check 'токен не в командной строке git' @(& $log | Where-Object -FilterScript { $_ -match [regex]::Escape($env:MOCK_TOKEN) }).Count 0
+    Test-Check 'токена нет в кеше' @(Get-ChildItem -LiteralPath $d -Filter '*.json' | Where-Object -FilterScript { [System.IO.File]::ReadAllText($_.FullName).Contains($env:MOCK_TOKEN) }).Count 0
+    $r = Invoke-RepoDetect -Url 'https://git.mock/priv'; Test-Check 'приватный из кеша после проверки доступа' $r.cached $true
+    Remove-Item -Path Env:\RUNNER_API_TOKEN
+    $r = Invoke-RepoDetect -Url 'https://git.mock/priv'; Test-Check 'кеш приватного без токена не отдаётся' $r.error 'access'
+    $env:RUNNER_API_TOKEN = $env:MOCK_TOKEN; Set-Content -LiteralPath $env:MOCK_LOG -Value ''
+    $null = Invoke-RepoDetect -Url 'https://git.mock/pub'
+    Test-Check 'публичному токен не отправляется' @(& $log | Where-Object -FilterScript { $_ -match 'AUTH=ok' }).Count 0
+    Remove-Item -Path Env:\RUNNER_API_TOKEN
+
+    Write-Host -Object '== сеть, тайм-аут, сервер без частичного клона, пустой репозиторий'
+    $env:MOCK_OFFLINE = '1'
+    $r = Invoke-RepoDetect -Url 'https://git.mock/pub'; Test-Check 'нет сети: запись кеша' "$($r.cached),$($r.offline)" 'True,True'
+    $f = (Get-ChildItem -LiteralPath $d -Filter '*.json' | Where-Object -FilterScript { [System.IO.File]::ReadAllText($_.FullName) -match '"repo":"git.mock/pub"' } | Select-Object -First 1).FullName
+    $c = ConvertFrom-Json -InputObject ([System.IO.File]::ReadAllText($f)); $c.checked = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds() - 31 * 86400
+    [System.IO.File]::WriteAllText($f, (ConvertTo-Json -InputObject $c -Depth 8 -Compress))
+    $r = Invoke-RepoDetect -Url 'https://git.mock/pub'; Test-Check 'нет сети, запись старше 30 дней: network' $r.error 'network'
+    $r = Invoke-RepoDetect -Url 'https://git.mock/never-seen'; Test-Check 'нет сети и нет записи: network' $r.error 'network'
+    Remove-Item -Path Env:\MOCK_OFFLINE
+    $r = Invoke-RepoDetect -Url 'https://git.mock/missing'; Test-Check 'репозитория нет: access' $r.error 'access'
+    $r = Invoke-RepoDetect -Url 'https://git.mock/plain'; Test-Check 'сервер без --filter: nofilter' $r.error 'nofilter'
+    $env:MOCK_SLOW = '1'; $env:DETECT_TIMEOUT = '2'
+    $sw = [Diagnostics.Stopwatch]::StartNew(); $r = Invoke-RepoDetect -Url 'https://git.mock/slow'; $sw.Stop()
+    Test-Check 'тайм-аут: ошибка timeout' $r.error 'timeout'
+    Test-Check 'тайм-аут сработал вовремя' ($sw.Elapsed.TotalSeconds -le 6) $true
+    Remove-Item -Path Env:\MOCK_SLOW, Env:\DETECT_TIMEOUT
+    $r = Invoke-RepoDetect -Url 'https://git.mock/empty'; Test-Check 'пустой репозиторий: без ошибки, без стеков' "$($r.error),$(@($r.stacks).Count)" ',0'
+
+    Write-Host -Object '== лимиты файлов'
+    Get-ChildItem -LiteralPath $d -Filter '*.json' | Remove-Item -Force
+    $env:DETECT_MAX_FILES = '1'; $r = Invoke-RepoDetect -Url 'https://git.mock/lim'; Remove-Item -Path Env:\DETECT_MAX_FILES
+    Test-Check 'не больше N файлов: читается ближайший к корню' (Get-Ver $r 'Node') '22'
+    Test-Check 'не больше N файлов: python только по наличию' (Get-Ver $r 'Pythons') ''
+    Get-ChildItem -LiteralPath $d -Filter '*.json' | Remove-Item -Force
+    $env:DETECT_MAX_BYTES = '2000'; $r = Invoke-RepoDetect -Url 'https://git.mock/lim'; Remove-Item -Path Env:\DETECT_MAX_BYTES
+    Test-Check 'файл больше предела не читается' (Get-Ver $r 'Pythons') '3.12'
+    Get-ChildItem -LiteralPath $d -Filter '*.json' | Remove-Item -Force
+
+    Write-Host -Object '== очистка кеша старше 90 дней'
+    Set-Content -LiteralPath (Join-Path -Path $d -ChildPath 'old.json') -Value '{}'; (Get-Item -LiteralPath (Join-Path -Path $d -ChildPath 'old.json')).LastWriteTimeUtc = [DateTime]::UtcNow.AddDays(-100)
+    Set-Content -LiteralPath (Join-Path -Path $d -ChildPath 'fresh.json') -Value '{}'
+    $null = Invoke-RepoDetect -Url 'https://git.mock/pub'
+    Test-Check 'старше 90 дней удалена, свежая осталась' "$(Test-Path -LiteralPath (Join-Path -Path $d -ChildPath 'old.json')),$(Test-Path -LiteralPath (Join-Path -Path $d -ChildPath 'fresh.json'))" 'False,True'
+
+    Write-Host -Object '== замена выбора меню'
+    $script:Stacks = [ordered]@{ Node = 'Node'; Pythons = 'Py'; Jdks = 'JDK'; Go = 'Go'; Docker = 'Docker'; Rust = 'Rust'; Ruby = 'Ruby'; Dotnetall = 'Net' }
+    $script:Sel = @{}; foreach ($k in $script:Stacks.Keys) { $script:Sel[$k] = $true }
+    $script:VerOpts = [ordered]@{ Node = '18 20 22 24 26'; Pythons = '3.9 3.10 3.11 3.12'; Jdks = '8 11 17 21'; Go = '1.25 1.26'; Dotnetall = '8 9' }
+    $script:VerSel = @{ Node = @('22', '24'); Pythons = @('3.9', '3.12'); Jdks = @('8', '11', '17', '21'); Go = @('1.25', '1.26'); Dotnetall = @('8', '9') }
+    $script:VerDef = @{ Node = '24'; Pythons = '3.12'; Jdks = '17'; Go = '1.26'; Dotnetall = '' }
+    $r = Invoke-RepoDetect -Url 'https://git.mock/pub'
+    $n = Set-DetectedSelection $r
+    Test-Check 'найденное отмечено, остальное снято' (($script:Stacks.Keys | ForEach-Object -Process { if ($script:Sel[$_]) { 1 } else { 0 } }) -join '') '11111110'
+    Test-Check 'версии заменены найденными' "$($script:VerSel['Node'] -join ' ')|$($script:VerSel['Pythons'] -join ' ')|$($script:VerSel['Jdks'] -join ' ')" '20|3.10 3.11 3.12|8'
+    Test-Check 'по умолчанию — старшая найденная' "$($script:VerDef['Node'])|$($script:VerDef['Pythons'])|$($script:VerDef['Jdks'])" '20|3.12|8'
+    Test-Check 'нет версий в каталоге: остаётся версия по умолчанию меню' ($script:VerSel['Go'] -join ' ') '1.26'
+    Test-Check 'число отмеченных' $n 7
+
+    Write-Host -Object '== итоговое сообщение'
+    $env:MENU_LANG = 'ru'
+    Invoke-DetectApply -Url 'https://git.mock/pub'
+    Test-Check 'успех: одна строка' (@($script:DtMsg -split "`n").Count) 1
+    Test-Check 'успех: начало' $script:DtMsg.StartsWith('Проиндексировано, выбрано инструментов: ') $true
+    Invoke-DetectApply -Url 'https://git.mock/priv'
+    Test-Check 'приватный без токена: сообщение об ошибке' ($script:DtMsg -like 'Индексация не удалась: *Выбор инструментов не изменён.') $true
+    Invoke-DetectApply -Url 'https://git.mock/priv' -Token $env:MOCK_TOKEN
+    Test-Check 'токен аргументом работает' ($script:DtMsg -like 'Проиндексировано*') $true
+    Test-Check 'токен не остался в окружении' ([string]$env:RUNNER_API_TOKEN) ''
+} finally {
+    Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue
+}
+exit $script:fail

@@ -8,6 +8,7 @@
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/linux   # скрипты лежат в linux/ рядом с этим меню
 source "$DIR/common.sh"
 source "$DIR/tui.sh"
+source "$DIR/detect.sh"   # определение стека по репозиторию (детектор), data/docs/installer-flow.md
 require_root
 
 # Ошибка во время TUI: сначала вернуть обычный экран, иначе сообщение пропадёт вместе с ним
@@ -288,6 +289,7 @@ tools_space_lines() {
   nd=$(_mb "$dl"); (( dlbad )) && nd=$(_t menu.sz_atleast "$nd"); (( dl == 0 )) && nd=$(_t menu.sz_unknown)
   SP_LINES+=("N$(_t menu.sz_total "$( (( est )) && echo "~")$(_mb "$inst")" "$nd" "$(_mb "$tmpmb")")")
   [[ -n $SZ_MSG ]] && SP_LINES+=("D$SZ_MSG")
+  [[ -n $DT_MSG ]] && SP_LINES+=("D$DT_MSG")
   for m in "${!need_m[@]}"; do
     res=$(( ${SP_TOT[$m]:-0} * RS_RESERVE_PCT / 100 )); need=$(( ${need_m[$m]} + res )); fr=${SP_FREE[$m]:-0}
     if (( need > fr )); then SP_BAD=1; w="R"; nd=$(_t menu.sz_short "$(_mb $(( need - fr )))"); else w="G"; nd=$(_t menu.sz_ok); fi
@@ -370,7 +372,7 @@ sel_save() {
 }
 sel_init() { [[ -z ${SEL[docker]:-} ]] && { set_all 1; sel_load; }; return 0; }   # по умолчанию отмечено всё (Full package), затем — сохранённый выбор
 choose_env() { # шаг «Инструменты»
-  local g line n mark total=${#STACK_KEYS[@]} msg=""
+  local g line n mark total=${#STACK_KEYS[@]} msg=$DT_MSG
   build_groups; tools_space_init
   sel_init
   while :; do
@@ -577,6 +579,7 @@ _tools_key() {
 step_tools() {
   build_groups
   sel_init
+  if (( DT_ON && DT_PENDING )); then DT_PENDING=0; tui_busy "$(_t detect.busy)" detect_apply "$DT_URL" "$DT_TOKEN"; fi   # результат заменяет выбор, одна строка DT_MSG
   if (( TUI )); then
     TUI_STEP=3; TUI_TITLE="$(_t menu.tool_set)"; TUI_INFO=()
     tools_space_init; tools_info
@@ -588,17 +591,28 @@ step_tools() {
       TUI_FOOT=""; TUI_INFO=()
       step_scope && break
     done
-    sel_save; env_args
+    DT_MSG=""; sel_save; env_args
     return 0
   fi
   while :; do choose_env || return 1; step_scope && break; done
-  sel_save; env_args
+  DT_MSG=""; sel_save; env_args
 }
 
 # ───────────────────────── шаги мастера ─────────────────────────
 # Путь «по ссылке»: ссылка на репозиторий или организацию (owner/repo, ORG) -> площадка, сервер, имя раннера, папка.
 # Выход: REPO (однозначная ссылка RP_URL — её получает скрипт раннера), REPO_MODE=1, SYS, RP_* (RP_KIND repo|org).
-_chk_repo() { repo_parse "${FV[0]}" "${FV[1]}" "$( (( ${FV[2]:-0} )) && echo org)" && return 0; FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; }
+# Определение стека по репозиторию (детектор): галочка, для организации — ссылка на один из репозиториев, токен (только для приватного). Поля 3–5 формы.
+DT_ON=0 DT_REPO='' DT_TOKEN='' DT_URL='' DT_PENDING=0
+_repo_show() { case $1 in 4) (( ${FV[3]:-0} && ${FV[2]:-0} )) ;; 5) (( ${FV[3]:-0} )) ;; *) return 0 ;; esac; }
+_chk_repo() {
+  if ! repo_parse "${FV[0]}" "${FV[1]}" "$( (( ${FV[2]:-0} )) && echo org)"; then FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; fi
+  if (( ${FV[3]:-0} && ${FV[2]:-0} )); then   # организация: стек определяется по одному из её репозиториев
+    if ! repo_parse "${FV[4]}" "${FV[1]}"; then FORM_ERR=$(_t detect.wrong_link "$RP_ERR"); FORM_FOCUS=4; return 1; fi
+    if [[ $RP_KIND != repo ]]; then FORM_ERR=$(_t detect.wrong_link "${FV[4]}"); FORM_FOCUS=4; return 1; fi
+    repo_parse "${FV[0]}" "${FV[1]}" org
+  fi
+  return 0
+}
 step_repo() { # код 1 — назад
   while :; do
     form_reset
@@ -606,10 +620,17 @@ step_repo() { # код 1 — назад
       "https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG"
     form_add choice "$(_t menu.service)" "${REPO_HINT:-auto}" 0 "$(_t menu.auto_from_link_short)" "auto/github/gitlab/gitea"
     form_add bool "$(_t menu.organization)" "${REPO_ORG:-0}" 0 "$(_t menu.organization_gitlab_group_runner)"
-    FORM_CHECK=_chk_repo
+    form_add bool "$(_t detect.field)" "$DT_ON" 0 "$(_t detect.field_hint)"
+    form_add text "$(_t detect.org_repo)" "$DT_REPO" 0 "$(_t detect.org_repo_hint)"
+    form_add secret "$(_t detect.token)" "$DT_TOKEN" 0 "$(_t detect.token_hint)"
+    FORM_CHECK=_chk_repo FORM_SHOW=_repo_show
     ui_form 1 "$(_t menu.repository_or_organization)" || return 1
-    REPO_IN=${FV[0]}; REPO_HINT=${FV[1]}; REPO_ORG=${FV[2]:-0}; FV=()
+    REPO_IN=${FV[0]}; REPO_HINT=${FV[1]}; REPO_ORG=${FV[2]:-0}; DT_ON=${FV[3]:-0}; DT_REPO=${FV[4]:-}; DT_TOKEN=${FV[5]:-}; FV=()
+    DT_URL=''; DT_PENDING=0
+    if (( DT_ON && REPO_ORG )); then repo_parse "$DT_REPO" "$REPO_HINT" && DT_URL=$RP_URL; fi
     repo_parse "$REPO_IN" "$REPO_HINT" "$( (( REPO_ORG )) && echo org)" || continue
+    (( DT_ON && ! REPO_ORG )) && DT_URL=$RP_URL
+    [[ -n $DT_URL ]] && DT_PENDING=1 || DT_ON=0
     REPO=$RP_URL
     REPO_MODE=1; R_NAME=$RP_NAME; R_URL=$RP_URL; R_FOLDER=$RP_NAME
     case $RP_PLAT in github) SYS=1 ;; gitlab) SYS=2 ;; gitea) SYS=3 ;; esac
@@ -1056,20 +1077,20 @@ step_register_repo() {
   case $SYS in
     1) ghn=""; tui_busy "$(_t menu.checking_gh_login)" gh_logged_in "$RP_SERVER" && ghn=" $(_t menu.gh_logged_now_you)"
        UI_INFO=("$(_t menu.token_can_obtained_two)$ghn")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gh $tok_hint"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-$DT_TOKEN}" 0 "$pat_gh $tok_hint"
        form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t menu.only_without_personal_access)"
        form_add text "$(_t menu.labels_comma_separated)" "${R_LABELS:-}" 0 "$(_t menu.optional_self_hosted_os)"
        form_add bool "$(_t menu.ephemeral_one_off)" "${R_EPH:-0}" 0 "$(eph_hint)"
        form_add bool "$(_t menu.pass_docker_sock)" "${R_SOCK:-0}" 0 "$sock_hint"
        form_add text "$(_t menu.runner_group)" "${R_GROUP:-}" 0 "$(_t menu.optional_organization_only_group)" ;;
     2) UI_INFO=("$(_t menu.two_ways_fill_one)")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gl $tok_hint"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-$DT_TOKEN}" 0 "$pat_gl $tok_hint"
        form_add secret "$(tok_field manual) (glrt-...)" "${RUNNER_TOKEN:-}" 0 "$(_t menu.only_without_personal_access_2)"
        form_add choice "Executor" "${R_EXEC:-shell}" 0 "$(_t menu.shell_jobs_host_docker)" "shell/docker"
        form_add text "$(_t menu.default_docker_image)" "${R_IMAGE:-alpine:latest}" 0 ""
        form_add bool "$(_t menu.pass_docker_sock)" "${R_SOCK:-0}" 0 "$(_t menu.docker_executor_container_needs)" ;;
     3) UI_INFO=("$(_t menu.token_can_obtained_two)")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gt $tok_hint"
+       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-$DT_TOKEN}" 0 "$pat_gt $tok_hint"
        form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t menu.only_without_personal_access_3)"
        form_add text "$(_t menu.labels)" "${R_LABELS:-}" 0 "$(_t menu.optional_required_labels_are) ubuntu-latest:docker://node:20-bookworm"
        form_add bool "$(_t menu.ephemeral_one_off)" "${R_EPH:-0}" 0 "$(eph_hint)"
