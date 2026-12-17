@@ -78,7 +78,7 @@ sudo ./linux/github-runner.sh install --repo https://github.com/owner/repo      
 | [runners.md](data/docs/runners.md) | раннер по ссылке на репозиторий или организацию, токены, одноразовые раннеры, метки, пользователь и каталог |
 | [licenses-and-input.md](data/docs/licenses-and-input.md) | лицензии сторонних компаний и всё, где установка ждёт вашего ввода |
 | [menu.md](data/docs/menu.md) | меню и полноэкранный режим (TUI), WSL |
-| [installer-flow.md](data/docs/installer-flow.md) | порядок шагов установщика от запуска до итога, место детектора стека по ссылке, открытые вопросы |
+| [installer-flow.md](data/docs/installer-flow.md) | порядок шагов установщика от запуска до итога, индексация репозитория и автовыбор стека, решения владельца |
 | [platforms.md](data/docs/platforms.md) | запуск без меню: Linux и Windows |
 | [maintenance.md](data/docs/maintenance.md) | для кого ставить, место на диске, удаление, логи |
 | [hosted-image-comparison.md](data/docs/hosted-image-comparison.md) | сравнение с образами GitHub-hosted |
