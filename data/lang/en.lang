@@ -526,6 +526,7 @@ menu.optional_organization_only_group=Optional, organization only: a group from 
 menu.optional_required_labels_are=Optional; required labels are added automatically, e.g.
 menu.optional_self_hosted_os=Optional. self-hosted, OS, architecture and docker are added automatically.
 menu.or_needed=A {1} or a {2} is needed
+menu.org_ambiguous=A GitLab link like group/project is ambiguous: if it is a group (subgroup), tick "Organization", otherwise press Continue again
 menu.organization=Organization
 menu.organization_2=organization
 menu.organization_access=Organization access

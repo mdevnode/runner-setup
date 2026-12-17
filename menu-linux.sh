@@ -642,15 +642,25 @@ step_tools() {
 # ───────────────────────── шаги мастера ─────────────────────────
 # Путь «по ссылке»: ссылка на репозиторий или организацию (owner/repo, ORG) -> площадка, сервер, имя раннера, папка.
 # Выход: REPO (однозначная ссылка RP_URL — её получает скрипт раннера), REPO_MODE=1, SYS, RP_* (RP_KIND repo|org).
-_chk_repo() { repo_parse "${FV[0]}" "${FV[1]}" "$( (( ${FV[2]:-0} )) && echo org)" && return 0; FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; }
+# Галочка «Организация» не показывается сразу: тип определяется по ссылке (один сегмент, /orgs/ORG, /groups/ГРУППА — организация). Неоднозначна
+# только ссылка GitLab вида группа/проект (подгруппа или проект): при «Продолжить» поле появляется и спрашивает, второй «Продолжить» принимает выбор.
+REPO_AMBIG_FOR=''
+_repo_show() { [[ $1 != 2 ]] || [[ ${FV[0]} == "$REPO_AMBIG_FOR" ]]; }
+_chk_repo() {
+  if ! repo_parse "${FV[0]}" "${FV[1]}" "$( (( ${FV[2]:-0} )) && echo org)"; then FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; fi
+  if [[ $RP_PLAT == gitlab && $RP_KIND == repo && ${FV[0]} != */groups/* && ${FV[0]} != "$REPO_AMBIG_FOR" ]]; then
+    REPO_AMBIG_FOR=${FV[0]}; FORM_ERR=$(_t menu.org_ambiguous); FORM_FOCUS=2; return 1
+  fi
+  return 0
+}
 step_repo() { # код 1 — назад
   while :; do
-    form_reset
+    form_reset; REPO_AMBIG_FOR=''; (( REPO_ORG )) && REPO_AMBIG_FOR=${REPO_IN:-}
     form_add text "$(_t menu.repository_or_organization_link)" "${REPO_IN:-}" 1 \
       "https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG"
     form_add choice "$(_t menu.service)" "${REPO_HINT:-auto}" 0 "$(_t menu.auto_from_link_short)" "auto/github/gitlab/gitea"
     form_add bool "$(_t menu.organization)" "${REPO_ORG:-0}" 0 "$(_t menu.organization_gitlab_group_runner)"
-    FORM_CHECK=_chk_repo
+    FORM_CHECK=_chk_repo FORM_SHOW=_repo_show
     ui_form 1 "$(_t menu.repository_or_organization)" || return 1
     REPO_IN=${FV[0]}; REPO_HINT=${FV[1]}; REPO_ORG=${FV[2]:-0}; FV=()
     repo_parse "$REPO_IN" "$REPO_HINT" "$( (( REPO_ORG )) && echo org)" || continue

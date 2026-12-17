@@ -526,6 +526,7 @@ menu.optional_organization_only_group=Необязательно, только �
 menu.optional_required_labels_are=Необязательно; обязательные метки добавятся сами, напр.
 menu.optional_self_hosted_os=Необязательно. self-hosted, ОС, архитектура и docker добавятся сами.
 menu.or_needed=Нужен {1} или {2}
+menu.org_ambiguous=Ссылка GitLab вида группа/проект неоднозначна: если это группа (подгруппа), отметьте «Организация», иначе нажмите «Продолжить» ещё раз
 menu.organization=Организация
 menu.organization_2=организация
 menu.organization_access=Доступ к организации

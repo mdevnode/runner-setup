@@ -667,10 +667,16 @@ function Step-Repo {
         Add-FormField text (T menu.repository_or_organization_link) ([string]$w.RepoRef) -Required -Hint 'https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG'
         Add-FormField choice (T menu.service) $(if ($w.RepoHint) { $w.RepoHint } else { 'auto' }) -Options 'auto/github/gitlab/gitea' -Hint (T menu.auto_from_link_short)
         Add-FormField bool (T menu.organization) ([bool]$w.RepoOrg) -Hint (T menu.organization_gitlab_group_runner)
+        # Галочка «Организация» не показывается сразу: тип определяется по ссылке; неоднозначна только ссылка GitLab вида группа/проект
+        $script:AmbigFor = $(if ($w.RepoOrg) { [string]$w.RepoRef } else { '' })
+        $script:FormShow = { param($i) ($i -ne 2) -or ([string]$script:Fields[0].Value -eq $script:AmbigFor) }
         $script:FormCheck = {
             $r = ConvertFrom-RepoRef ([string]$script:Fields[0].Value) ([string]$script:Fields[1].Value) $(if ($script:Fields[2].Value) { 'org' } else { '' })
-            if ($r.Ok) { return $true }
-            $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false
+            if (-not $r.Ok) { $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false }
+            if ($r.Plat -eq 'gitlab' -and $r.Kind -eq 'repo' -and ([string]$script:Fields[0].Value) -notlike '*/groups/*' -and [string]$script:Fields[0].Value -ne $script:AmbigFor) {
+                $script:AmbigFor = [string]$script:Fields[0].Value; $script:FormErr = T menu.org_ambiguous; $script:FormFocus = 2; return $false
+            }
+            return $true
         }
         if (-not (Invoke-Form '1' (T menu.repository_or_organization))) { return $false }
         $w.RepoRef = [string](Get-FieldValue 0); $w.RepoHint = [string](Get-FieldValue 1); $w.RepoOrg = [bool](Get-FieldValue 2)
