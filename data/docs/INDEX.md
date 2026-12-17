@@ -101,6 +101,7 @@
 
 - Стеки: `--ключ` / `-Ключ` по одному на стек (полный список — `prepare-env.sh --help`, справка в начале `Prepare-Env.ps1`, таблица в README). `--full` / `-Full` — все.
 - Версии (Linux): `--python 3.9,3.12` (= `--pythons`), `--node 22,24`, `--java 8,17` (= `--jdks`), `--go 1.25,1.26`, `--dotnet 8.0,10.0` (= `--dotnetall`); версия по умолчанию — `--python-default`, `--node-default`, `--java-default`, `--go-default` (`--python-default system` оставляет системный Python). Без списка `--node`, `--go`, `--java`, `--dotnet` работают как раньше.
+- Пункты Java в меню: `java` / `Java` — «Maven (JDK 17 ставится, если другой JDK не выбран)» (`stack.java`, `stack.win.java`): не второй JDK, а Maven, который тянет JDK 17 только когда пункт «JDK Temurin (несколько версий)» (`jdks` / `Jdks`) не выбран; с выбранным `jdks` ставится один Maven.
 - Версии (Windows): `-PythonVersion`, `-NodeVersion`, `-JavaVersion`, `-GoVersion`, `-DotnetVersion` (строка через запятую) и `-PythonDefault`, `-NodeDefault`, `-JavaDefault`, `-GoDefault`.
 - Лицензии: `--accept-licenses` / `-AcceptLicenses` — принимать условия сторонних компаний без вопроса (по умолчанию выключено: вопрос на шаге, без терминала — отклонение и пропуск). Список условий и флагов — раздел README «Лицензионные соглашения сторонних компаний».
 - Кэш инструментов: `AGENT_TOOLSDIRECTORY` (Linux `/opt/hostedtoolcache`, Windows `C:\hostedtoolcache\windows`); раскладка `<Инструмент>/<версия>/<arch>` + `<arch>.complete`.
