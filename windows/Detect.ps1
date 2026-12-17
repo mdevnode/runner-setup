@@ -415,27 +415,31 @@ function Invoke-DetectApply([string]$Url, [string]$Token = '') {
 # её репозитории через API площадки (токен только в заголовке запроса; для публичной организации токен не нужен).
 # С токеном GitHub и Gitea дополнительно читают /user/repos (репозитории аккаунта, в том числе закрытые) и оставляют принадлежащие этому владельцу.
 # Страницы читаются, пока они не пусты (до 5). Диагностика без токена: $script:DtDiag (по строке на запрос), $script:DtListErr — auth (401/403), net или none.
-$script:DtDiag = New-Object -TypeName System.Collections.Generic.List[string]; $script:DtListErr = 'none'; $script:DtTokCode = 0
-function Get-DetectPages([string]$Url, [string]$Token, [string]$Owner = '') {   # имена репозиториев со всех страниц
+$script:DtDiag = New-Object -TypeName System.Collections.Generic.List[string]; $script:DtListErr = 'none'; $script:DtTokCode = 0; $script:DtSummary = New-Object -TypeName System.Collections.Generic.List[string]; $script:DtTokUser = ''; $script:DtFirst = 0
+function Get-DetectPages([string]$Url, [string]$Token, [string]$OwnerHint = '') {   # строки «имя<TAB>видимость<TAB>тип владельца» со всех страниц; $script:DtFirst — код первой страницы
     $h = @{ Accept = 'application/json'; 'User-Agent' = 'runner-setup' }
     if ($Token) { $h['Authorization'] = "Bearer $Token" }
     $sep = $(if ($Url.Contains('?')) { '&' } else { '?' })
+    $script:DtFirst = 0
     for ($pg = 1; $pg -le 5; $pg++) {
         $code = 0; $names = @()
         try {
             $r = Invoke-WebRequest -UseBasicParsing -Uri "$Url${sep}page=$pg" -Headers $h -TimeoutSec 20 -Method Get
             $code = [int]$r.StatusCode
-            $items = @(ConvertFrom-Json -InputObject ([string]$r.Content))
+            $parsed = ConvertFrom-Json -InputObject ([string]$r.Content)
+            $items = @($parsed | ForEach-Object -Process { $_ })   # Windows PowerShell отдаёт массив одним объектом: разворачиваем, иначе репозитории склеятся в одну строку
             foreach ($i in $items) {
-                if ($Owner -and ([string]$i.owner.login).ToLowerInvariant() -ne $Owner.ToLowerInvariant()) { continue }
                 $nm = $(if ($i.full_name) { [string]$i.full_name } elseif ($i.path_with_namespace) { [string]$i.path_with_namespace } else { '' })
                 if (-not $nm) { continue }
                 $vis = $(if (($i.private -eq $true) -or (@('private', 'internal') -contains [string]$i.visibility)) { 'private' } else { 'public' })
-                $names += "$nm`t$vis"
+                $ok = ([string]$(if ($i.owner.type) { $i.owner.type } elseif ($i.namespace.kind) { $i.namespace.kind } else { '' })).ToLowerInvariant()
+                $kd = $(if ($ok -eq 'user') { 'user' } elseif ($ok) { 'org' } elseif ($OwnerHint) { $OwnerHint } else { '-' })
+                $names += "$nm`t$vis`t$kd"
             }
         } catch {
             if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
         }
+        if ($pg -eq 1) { $script:DtFirst = $code }
         $script:DtDiag.Add("GET $($Url -replace '\?.*$', '') page=${pg}: HTTP $code, $($names.Count)")
         if ($code -in 401, 403) { $script:DtListErr = 'auth' }
         if ($code -eq 0 -and $script:DtListErr -eq 'none') { $script:DtListErr = 'net' }
@@ -461,23 +465,23 @@ function Test-DetectToken([string]$Plat, [string]$Server, [string]$Token) {
 # Поле токена пустое — ищется только публичное; токен введён — он сначала проверяется, не прошёл — ничего не ищется ($script:DtListErr = 'token').
 function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$Kind, [string]$Url, [string]$Token = '') {
     $script:DetDeadline = [DateTime]::UtcNow.AddSeconds(30)
-    $script:DtDiag.Clear(); $script:DtListErr = 'none'
+    $script:DtDiag.Clear(); $script:DtListErr = 'none'; $script:DtSummary.Clear(); $script:DtTokUser = ''; $orgCode = 0
     if ($Token) {
         $t = Test-DetectToken $Plat $Server $Token
         if (-not $t.Ok) { $script:DtDiag.Add("token: yes, проверка: HTTP $($t.Code)"); $script:DtListErr = 'token'; $script:DtTokCode = $t.Code; return }
-        $script:DtDiag.Add("token: yes, проверка: HTTP 200 ($($t.User))")
+        $script:DtDiag.Add("token: yes, проверка: HTTP 200 ($($t.User))"); $script:DtTokUser = [string]$t.User
     } else { $script:DtDiag.Add('token: no (поиск только публичных)') }
     $names = @()
     if ($Kind -ne 'org') {
         $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
-        if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote без токена: ok'); $names += "$Path`tcurrent" }
+        if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote без токена: ok'); $names += "$Path`tcurrent`t-`tpublic" }
         else {
             $script:DtDiag.Add('git ls-remote без токена: нет доступа')
             if (-not $Token) { $script:DtListErr = 'auth'; return }
             $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$Token"))
             $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base (($Server -replace '^([A-Za-z]+://[^/]+).*$', '$1') + '/')
             # ссылка закрыта и с токеном недоступна — остальные репозитории токена всё равно показываются
-            if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote с токеном: ok'); $names += "$Path`tcurrent" }
+            if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote с токеном: ok'); $names += "$Path`tcurrent`t-`tprivate" }
             else { $script:DtDiag.Add('git ls-remote с токеном: нет доступа') }
         }
     }
@@ -486,29 +490,88 @@ function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$
             'github' {
                 $b = $(if ($Server -match '^https?://github\.com$') { 'https://api.github.com' } else { "$Server/api/v3" })
                 if ($Kind -eq 'org') {
-                    $names += @(Get-DetectPages "$b/orgs/$Path/repos?per_page=100" $Token)
-                    if (-not $names.Count) { $names += @(Get-DetectPages "$b/users/$Path/repos?per_page=100" $Token) }
+                    $org = @(Get-DetectPages "$b/orgs/$Path/repos?per_page=100" $Token); $orgCode = $script:DtFirst
+                    if (-not $org.Count) { $org = @(Get-DetectPages "$b/users/$Path/repos?per_page=100" $Token) }
+                    $names += $org
                 }
                 if ($Token) { $names += @(Get-DetectPages "$b/user/repos?visibility=all&affiliation=owner,collaborator,organization_member&per_page=100" $Token) }
             }
             'gitlab' {
-                if ($Kind -eq 'org') { $names += @(Get-DetectPages "$Server/api/v4/groups/$([uri]::EscapeDataString($Path))/projects?include_subgroups=true&per_page=100" $Token) }
+                if ($Kind -eq 'org') { $names += @(Get-DetectPages "$Server/api/v4/groups/$([uri]::EscapeDataString($Path))/projects?include_subgroups=true&per_page=100" $Token 'org'); $orgCode = $script:DtFirst }
                 if ($Token) { $names += @(Get-DetectPages "$Server/api/v4/projects?membership=true&per_page=100" $Token) }
             }
             default {
-                if ($Kind -eq 'org') { $names += @(Get-DetectPages "$Server/api/v1/orgs/$Path/repos?limit=50" $Token) }
+                if ($Kind -eq 'org') { $names += @(Get-DetectPages "$Server/api/v1/orgs/$Path/repos?limit=50" $Token 'org'); $orgCode = $script:DtFirst }
                 if ($Token) { $names += @(Get-DetectPages "$Server/api/v1/user/repos?limit=50" $Token) }
             }
         }
     }
-    # одно имя — одна строка (без учёта регистра), приватные первыми
+    # тип владельца (user / org) берётся из ответов платформы; у «текущего репозитория» — по другим строкам того же владельца
+    $okind = @{}
+    foreach ($e in @($names | Where-Object -FilterScript { $_ })) {
+        $p = ([string]$e).Split("`t")
+        if ($p.Count -gt 2 -and $p[2] -ne '-') { $okind[$p[0].Split('/')[0].ToLowerInvariant()] = $p[2] }
+    }
+    # одно имя — одна строка (без учёта регистра, первая выигрывает), приватные первыми
     $seen = @{}; $rows = @()
     foreach ($e in @($names | Where-Object -FilterScript { $_ })) {
-        $parts = ([string]$e).Split("`t"); $k = $parts[0].ToLowerInvariant()
+        $p = ([string]$e).Split("`t"); $k = $p[0].ToLowerInvariant()
         if ($seen.ContainsKey($k)) { continue }
-        $seen[$k] = $true; $rows += [pscustomobject]@{ N = $parts[0]; V = $parts[1] }
+        $seen[$k] = $true
+        $own = $p[0].Split('/')[0].ToLowerInvariant()
+        $kd = $(if ($p.Count -gt 2 -and $p[2] -ne '-') { $p[2] } elseif ($Kind -eq 'org' -and $own -eq $Path.Split('/')[-1].ToLowerInvariant()) { 'org' } elseif ($okind.ContainsKey($own)) { $okind[$own] } else { 'user' })
+        $rows += [pscustomobject]@{ N = $p[0]; V = $p[1]; K = $kd; R = $(if ($p.Count -gt 3 -and $p[3]) { $p[3] } else { $p[1] }) }
     }
     $rows = @($rows | Sort-Object -Property @{ Expression = { $_.V } }, @{ Expression = { $_.N } })
     if ($rows.Count) { $script:DtListErr = 'none' }
-    foreach ($x in $rows) { [pscustomobject]@{ Name = "${Plat}:$($x.N)"; Url = "$Server/$($x.N)"; Vis = $x.V } }
+    $list = @($rows | ForEach-Object -Process { [pscustomobject]@{ Name = "${Plat}:$($_.N)"; Url = "$Server/$($_.N)"; Vis = $_.V; Kind = $_.K; Real = $_.R } })
+    # человеческий разбор ответа для меню; сырые коды HTTP остаются в $script:DtDiag (для журнала)
+    if ($script:DtTokUser) { $script:DtSummary.Add((T detect.sum_token $script:DtTokUser)) }
+    if ($list.Count) {
+        $np = @($list | Where-Object -FilterScript { $_.Real -eq 'private' }).Count
+        $script:DtSummary.Add((T detect.sum_found ([string]$list.Count) ([string]$np) ([string]($list.Count - $np))))
+    }
+    if ($Kind -eq 'org' -and $Token) {
+        $po = $Path.Split('/')[-1]
+        $norg = @($list | Where-Object -FilterScript { $_.Name.Substring($_.Name.IndexOf(':') + 1).Split('/')[0] -eq $po }).Count
+        if ($norg) { $script:DtSummary.Add((T detect.sum_org $po ([string]$norg))) }
+        elseif ($orgCode -in 401, 403) { $script:DtSummary.Add((T detect.sum_org_denied $po)) }
+        else { $script:DtSummary.Add((T detect.sum_org_empty $po)) }
+    }
+    return $list
+}
+# Несколько репозиториев сразу (выбор галочками): стеки и версии объединяются, «не распознано» тоже; не прочитавшиеся считаются в $script:DtFailed
+function Merge-DetectResults($Results) {
+    $by = [ordered]@{}; $unk = @()
+    foreach ($r in @($Results)) {
+        foreach ($s in @($r.stacks)) {
+            $k = [string]$s.key
+            if (-not $by.Contains($k)) { $by[$k] = @{ Source = [string]$s.source; Vers = @() } }
+            $by[$k].Vers += @($s.versions)
+        }
+        $unk += @($r.unknown)
+    }
+    $stacks = @()
+    foreach ($k in $by.Keys) {
+        $v = @($by[$k].Vers | Where-Object -FilterScript { $_ } | Select-Object -Unique | Sort-Object -Property @{ Expression = { [version]($(if ($_ -match '^\d+$') { "$_.0" } else { $_ })) } })
+        $stacks += [pscustomobject][ordered]@{ key = $k; versions = $v; default = $(if ($v.Count) { [string]$v[$v.Count - 1] } else { '' }); source = $by[$k].Source }
+    }
+    return [pscustomobject][ordered]@{ repo = (@($Results | ForEach-Object -Process { $_.repo }) -join ', '); visibility = ''; stacks = $stacks; unknown = @($unk | Select-Object -Unique); error = $null; cached = (@($Results | Where-Object -FilterScript { -not $_.cached }).Count -eq 0); offline = $false }
+}
+$script:DtFailed = 0
+function Invoke-DetectApplyMany([string[]]$Urls, [string]$Token = '') {
+    $old = $env:RUNNER_API_TOKEN
+    if ($Token) { $env:RUNNER_API_TOKEN = $Token } else { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue }
+    $ok = @(); $first = $null; $script:DtFailed = 0; $script:DtUnkTxt.Clear()
+    try {
+        foreach ($u in $Urls) {
+            $r = Invoke-RepoDetect -Url $u
+            if ($r.error) { $script:DtFailed++; if (-not $first) { $first = $r } } else { $ok += $r }
+        }
+    } finally { if ($null -eq $old) { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue } else { $env:RUNNER_API_TOKEN = $old } }
+    if (-not $ok.Count) { $script:DtMsg = Get-DetectReport $first; return }
+    $res = $(if ($ok.Count -eq 1) { $ok[0] } else { Merge-DetectResults $ok })
+    $n = Set-DetectedSelection $res
+    $script:DtMsg = Get-DetectReport $res $n
+    if ($script:DtFailed) { $script:DtMsg += ' ' + (T detect.partial ([string]$script:DtFailed)) }
 }

@@ -137,8 +137,8 @@ try {
     # HTTP к платформе подменён: проверка токена проходит, API отдаёт приватные и публичные репозитории
     function Test-DetectToken([string]$Plat, [string]$Server, [string]$Token) { [pscustomobject]@{ Ok = ($Token -eq $env:MOCK_TOKEN); Code = 401; User = 'me' } }
     function Get-DetectPages([string]$Url, [string]$Token, [string]$Owner = '') {
-        if ($Url -like '*/user/repos*') { return @("acme/mine`tprivate", "other/x`tpublic") }
-        if ($Url -like '*/orgs/acme/repos*') { return @("acme/api`tpublic", "acme/web`tprivate") }
+        if ($Url -like '*/user/repos*') { return @("acme/mine`tprivate`torg", "other/x`tpublic`tuser") }
+        if ($Url -like '*/orgs/acme/repos*') { $script:DtFirst = 200; return @("acme/api`tpublic`torg", "acme/web`tprivate`torg") }
     }
     $l = @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'pub' -Kind 'repo' -Url 'https://git.mock/pub')
     Test-Check 'публичная ссылка без токена: один пункт' ($l.Name -join ',') 'github:pub'
@@ -149,6 +149,9 @@ try {
     Test-Check 'видимость пунктов' ($l.Vis -join ',') 'current,private,public'
     $l = @(Get-DetectList -Plat 'github' -Server 'https://api.mock' -Path 'acme' -Kind 'org' -Url 'https://api.mock/acme' -Token $env:MOCK_TOKEN)
     Test-Check 'организация с токеном: приватные, затем публичные' "$($l.Name -join ',')|$($l.Vis -join ',')" 'github:acme/mine,github:acme/web,github:acme/api,github:other/x|private,private,public,public'
+    Test-Check 'тип владельца: org и user' (($l | ForEach-Object -Process { $_.Kind }) -join ',') 'org,org,org,user'
+    Test-Check 'человеческий разбор: токен, итог, организация' ($script:DtSummary -join '|') 'Токен принят, аккаунт me.|Найдено репозиториев: 4 (приватных 2, публичных 2).|Организация acme: доступ есть, репозиториев 3.'
+    Test-Check 'в разборе нет сырых кодов' (@($script:DtSummary | Where-Object -FilterScript { $_ -match 'HTTP|http' }).Count) 0
     Test-Check 'нет такого репозитория: ссылка пропущена, остальные репозитории токена показаны' @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'nope' -Kind 'repo' -Url 'https://git.mock/nope' -Token $env:MOCK_TOKEN).Count 2
     Test-Check 'неверный токен: пусто, признак token' "$(@(Get-DetectList -Plat 'github' -Server 'https://api.mock' -Path 'acme' -Kind 'org' -Url 'https://api.mock/acme' -Token 'wrong').Count),$script:DtListErr" '0,token'
 
@@ -188,6 +191,15 @@ try {
     Test-Check 'версии вне каталога добавлены к выбору' "$($script:VerSel['Node'] -join ' ')|$($script:VerSel['Go'] -join ' ')" '26|1.25 1.26'
     Test-Check 'по умолчанию' "$($script:VerDef['Node'])|$($script:VerDef['Go'])" '26|1.25'
     Test-Check 'в сообщении видно, что выбрано вместо' (Get-DetectReport $res 2) 'Проиндексировано, выбрано инструментов: 2. Не распознано: node 28 (выбрана ближайшая: 26), go 1.99 (выбрана рекомендуемая: 1.26).'
+
+    Write-Host -Object '== несколько репозиториев сразу'
+    $m = Merge-DetectResults @([pscustomobject]@{ repo = 'a'; stacks = @([pscustomobject]@{ key = 'node'; versions = @('20'); default = '20'; source = 'p.json' }); unknown = @('go 1.1'); cached = $false }, [pscustomobject]@{ repo = 'b'; stacks = @([pscustomobject]@{ key = 'node'; versions = @('22', '20'); default = '22'; source = 'q.json' }, [pscustomobject]@{ key = 'go'; versions = @(); default = ''; source = 'go.mod' }); unknown = @('go 1.1'); cached = $false })
+    Test-Check 'объединение: стеки и версии без дублей' "$(($m.stacks | ForEach-Object -Process { $_.key }) -join ',')|$($m.stacks[0].versions -join ',')|$($m.stacks[0].default)|$($m.unknown -join ',')" 'node,go|20,22|22|go 1.1'
+    $script:Stacks = [ordered]@{ Node = 'Node'; Go = 'Go' }; $script:Sel = @{}; $script:VerOpts = [ordered]@{ Node = '18 20 22 24 26'; Go = '1.25 1.26' }; $script:VerSel = @{}; $script:VerDef = @{ Node = '24'; Go = '1.26' }
+    Invoke-DetectApplyMany -Urls @('https://git.mock/pub', 'https://git.mock/plain')
+    Test-Check 'один репозиторий не прочитался: остальное применено, в сообщении видно' "$script:DtFailed,$($script:DtMsg -like '*Не удалось проверить репозиториев: 1.')" '1,True'
+    Invoke-DetectApplyMany -Urls @('https://git.mock/plain')
+    Test-Check 'ни один не прочитался: сообщение об ошибке' ($script:DtMsg -like 'Индексация не удалась*') $true
 
     Write-Host -Object '== итоговое сообщение'
     $env:MENU_LANG = 'ru'

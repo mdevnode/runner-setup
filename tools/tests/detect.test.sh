@@ -141,9 +141,9 @@ tok=no; [[ $cfg == *"Bearer $MOCK_TOKEN"* ]] && tok=yes
 code=200; body='[]'
 case $url in
   *page=[2-5]*) ;;
-  */orgs/acme/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/api","private":false},{"full_name":"acme/web","private":true}]'; else body='[{"full_name":"acme/api","private":false}]'; fi ;;
+  */orgs/acme/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/api","private":false,"owner":{"type":"Organization"}},{"full_name":"acme/web","private":true,"owner":{"type":"Organization"}}]'; else body='[{"full_name":"acme/api","private":false,"owner":{"type":"Organization"}}]'; fi ;;
   */user) if [[ $tok == yes ]]; then body='{"login":"me"}'; else code=401; body='{}'; fi ;;
-  */user/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/mine","private":true,"owner":{"login":"Acme"}},{"full_name":"other/x","private":false,"owner":{"login":"other"}}]'; else code=401; body='{"message":"Requires authentication"}'; fi ;;
+  */user/repos*) if [[ $tok == yes ]]; then body='[{"full_name":"acme/mine","private":true,"owner":{"login":"Acme","type":"Organization"}},{"full_name":"other/x","private":false,"owner":{"login":"other","type":"User"}}]'; else code=401; body='{"message":"Requires authentication"}'; fi ;;
   */api/v4/projects*) if [[ $tok == yes ]]; then body='[{"path_with_namespace":"g/p","visibility":"internal"},{"path_with_namespace":"g/q","visibility":"public"}]'; else code=401; fi ;;
   */orgs/locked/repos*) code=403; body='{"message":"Forbidden"}' ;;
   */orgs/*|*/users/*) code=404; body='{"message":"Not Found"}' ;;
@@ -153,20 +153,20 @@ EOC
 chmod +x "$T/bin/curl"
 detect_list github https://git.mock pub repo https://git.mock/pub ''
 check "публичная ссылка без токена: один пункт" "${DT_LIST[*]%%$'\t'*}" "github:pub"
-check "публичная ссылка: текущий репозиторий" "${DT_LIST[0]##*$'\t'}" "current"
+check "публичная ссылка: текущий репозиторий" "$(printf '%s' "${DT_LIST[0]}" | cut -f3)" "current"
 detect_list github https://git.mock priv repo https://git.mock/priv ''
 check "приватная без токена: ничего не найдено" "${#DT_LIST[@]}" 0
 detect_list github https://git.mock priv repo https://git.mock/priv "$MOCK_TOKEN"
 check "ссылка на репозиторий — первым пунктом «текущий», затем приватные и публичные" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:priv,github:acme/mine,github:other/x,"
-check "видимость пунктов" "$(printf '%s,' "${DT_LIST[@]##*$'\t'}")" "current,private,public,"
+check "видимость пунктов" "$(printf '%s\n' "${DT_LIST[@]}" | cut -f3 | tr '\n' ',')" "current,private,public,"
 detect_list github https://git.mock nope repo https://git.mock/nope "$MOCK_TOKEN"
 check "нет такого репозитория: ссылка пропущена, остальные репозитории токена показаны" "${#DT_LIST[@]},$DT_LIST_ERR" "2,none"
 detect_list github https://api.mock acme org https://api.mock/acme ''
 check "организация без токена: только публичные" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/api,"
 detect_list github https://api.mock acme org https://api.mock/acme "$MOCK_TOKEN"
 check "организация с токеном: все доступные по токену, приватные первыми, затем публичные" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/mine,github:acme/web,github:acme/api,github:other/x,"
-check "видимость: сначала приватные" "$(printf '%s,' "${DT_LIST[@]##*$'\t'}")" "private,private,public,public,"
-check "организация без токена: пометка публичный" "$(detect_list github https://api.mock acme org https://api.mock/acme ''; printf '%s' "${DT_LIST[0]##*$'\t'}")" "public"
+check "видимость: сначала приватные" "$(printf '%s\n' "${DT_LIST[@]}" | cut -f3 | tr '\n' ',')" "private,private,public,public,"
+check "организация без токена: пометка публичный" "$(detect_list github https://api.mock acme org https://api.mock/acme ''; printf '%s' "$(printf '%s' "${DT_LIST[0]}" | cut -f3)")" "public"
 detect_list github https://api.mock acme org https://api.mock/acme "$MOCK_TOKEN"
 check "ссылка на репозиторий в списке" "$(printf '%s' "${DT_LIST[0]#*$'\t'}" | cut -f1)" "https://api.mock/acme/mine"
 check "диагностика без токена: есть коды HTTP" "$(printf '%s\n' "${DT_DIAG[@]}" | grep -c 'HTTP 200')" 5
@@ -242,8 +242,27 @@ check "версии вне каталога добавлены к выбору" 
 check "по умолчанию: старшая найденная, а без найденных — выбранная" "${VER_DEF[node]}|${VER_DEF[go]}" "26|1.25"
 check "в сообщении видно, что выбрано вместо" "$(detect_report '{"stacks":[],"unknown":["node 28","go 1.99"]}' 2)" "Проиндексировано, выбрано инструментов: 2. Не распознано: node 28 (выбрана ближайшая: 26), go 1.99 (выбрана рекомендуемая: 1.26)."
 
+detect_list github https://api.mock acme org https://api.mock/acme "$MOCK_TOKEN"
+check "тип владельца: org / user (в списке и в пункте)" "$(printf '%s\n' "${DT_LIST[@]}" | cut -f4 | tr '\n' ',')" "org,org,org,user,"
+check "человеческий разбор: токен, итог, организация" "$(printf '%s|' "${DT_SUMMARY[@]}")" "Токен принят, аккаунт me.|Найдено репозиториев: 4 (приватных 2, публичных 2).|Организация acme: доступ есть, репозиториев 3.|"
+check "в разборе нет сырых кодов и адресов" "$(printf '%s' "${DT_SUMMARY[*]}" | grep -c 'HTTP\|http')" 0
+detect_list github https://api.mock locked org https://api.mock/locked "$MOCK_TOKEN"
+check "403 у организации: понятная фраза, что делать" "${DT_SUMMARY[-1]}" "Нет доступа к организации locked: одобрите токен у владельца организации."
+detect_list github https://api.mock ghost org https://api.mock/ghost "$MOCK_TOKEN"
+check "организация без репозиториев: понятная фраза" "${DT_SUMMARY[-1]%% (*}" "Организация ghost: репозиториев не найдено"
+detect_list github https://git.mock priv repo https://git.mock/priv "$MOCK_TOKEN"
+check "репозиторий по ссылке — «текущий», тип по владельцу" "$(printf '%s' "${DT_LIST[0]}" | cut -f1,3,4,5 | tr '\t' ' ')" "github:priv current user private"
+echo "== несколько репозиториев сразу"
+unset RUNNER_API_TOKEN
+merged=$(detect_merge "$(detect_run https://git.mock/pub)" "$(detect_run https://git.mock/pub)")
+check "объединение одинаковых: стеки не дублируются" "$(j "$merged" '.stacks|length')" "$(j "$(detect_run https://git.mock/pub)" '.stacks|length')"
+check "объединение: версии не дублируются" "$(j "$merged" '.stacks[]|select(.key=="node")|.versions|join(",")')" 20
+detect_apply_many "" https://git.mock/pub https://git.mock/plain
+check "один репозиторий не прочитался: остальное применено, в сообщении видно" "$DT_FAILED,$(grep -c 'Не удалось проверить репозиториев: 1' <<<"$DT_MSG")" "1,1"
+detect_apply_many "" https://git.mock/plain
+check "ни один не прочитался: сообщение об ошибке" "$(grep -c 'не удалась\|Индексация' <<<"$DT_MSG")" 1
 detect_list gitlab https://gl.mock g org https://gl.mock/g "$MOCK_TOKEN"
-check "GitLab: все проекты токена, internal — приватный" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")$(printf '%s,' "${DT_LIST[@]##*$'\t'}")" "gitlab:g/p,gitlab:g/q,private,public,"
+check "GitLab: все проекты токена, internal — приватный" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")$(printf '%s\n' "${DT_LIST[@]}" | cut -f3 | tr '\n' ',')" "gitlab:g/p,gitlab:g/q,private,public,"
 
 echo "== замена выбора меню"
 declare -A SEL=() VER_OPTS=() VER_SEL=() VER_DEF=()

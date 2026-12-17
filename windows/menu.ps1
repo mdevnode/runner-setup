@@ -619,6 +619,26 @@ function Select-ToolsTui {
 # Определение стека по ссылке на репозиторий (как «индекс размеров», но выбор автоматический): отдельное меню — токен и кнопка «Проверить»,
 # ниже список доступных репозиториев «сервис:автор/репозиторий» (для публичной ссылки без токена — сама ссылка; ничего нет — ошибка «ничего не найдено»).
 # Выбранный репозиторий индексируется, результат заменяет выбор (Invoke-DetectApply), итог — одна строка $script:DtMsg.
+# Список доступных репозиториев: группы «Приватные» и «Публичные» (сразу раскрыты, как группы в «Инструментах») под отдельным нераскрываемым первым пунктом «Текущий репозиторий: автор/репозиторий»,
+# у каждого репозитория своя строка с галочкой: «user  автор/репозиторий». Enter — определить стек по отмеченным (ничего не отмечено — по строке под курсором).
+$script:DrList = @(); $script:DrSel = @{}; $script:DrExp = @{}; $script:DrRows = @()
+function Get-DrGroupLabel([string]$G) { switch ($G) { 'priv' { T detect.grp_private } default { T detect.grp_public } } }
+function Get-DrMembers([string]$G) {
+    $v = switch ($G) { 'cur' { 'current' } 'priv' { 'private' } default { 'public' } }
+    return @(0..($script:DrList.Count - 1) | Where-Object -FilterScript { $_ -ge 0 -and $script:DrList[$_].Vis -eq $v })
+}
+function Update-DrRows {
+    $rows = @()
+    foreach ($i in @(Get-DrMembers 'cur')) { $rows += "c:$i" }   # «Текущий репозиторий: …» — отдельный пункт без группы, всегда первый
+    foreach ($g in 'priv', 'pub') {
+        $m = @(Get-DrMembers $g); if (-not $m.Count) { continue }
+        $rows += "g:$g"
+        if ($script:DrExp[$g] -ne $false) { foreach ($i in $m) { $rows += "r:$i" } }
+    }
+    $rows += 'go'
+    $script:DrRows = $rows
+}
+function Get-DrSelCount { return @($script:DrSel.Keys | Where-Object -FilterScript { $script:DrSel[$_] }).Count }
 function Step-Detect {
     $w = $script:W; $rp = $w.Repo
     while ($true) {
@@ -631,20 +651,88 @@ function Step-Detect {
             if (-not $tk) { return $true }
             $t = Test-DetectToken $rp.Plat $rp.Server $tk
             if ($t.Ok) { return $true }
-            $script:FormErr = T detect.token_bad ([string]$t.Code); $script:FormFocus = 0; return $false
+            $script:FormErr = T detect.token_bad; $script:FormFocus = 0; return $false
         }
         if (-not (Invoke-Form '=3' (T detect.title))) { return }
         $w.DtToken = [string](Get-FieldValue 0)
-        $list = @(Invoke-TuiBusy (T detect.checking) { Get-DetectList -Plat $rp.Plat -Server $rp.Server -Path $rp.Path -Kind $rp.Kind -Url $rp.Url -Token $w.DtToken })
-        $items = @(); for ($i = 0; $i -lt $list.Count; $i++) { $items += "$($i + 1)|$($list[$i].Name)  [$(switch ($list[$i].Vis) { 'current' { T detect.vis_current } 'private' { T detect.vis_private } default { T detect.vis_public } })]||" }
-        if (-not $list.Count) { $items += "0|$(switch ($script:DtListErr) { 'auth' { T detect.no_access } 'net' { T detect.no_network } default { T detect.nothing_found } })||" }
-        $items += "b|$(T detect.back)||"
-        foreach ($d in $script:DtDiag) { $script:UiInfo.Add($d) }   # что ответил сервер (без токена): можно сверить самому
-        if (-not (Invoke-Menu '=3' (T detect.repos) '1' $items)) { continue }
-        if ($script:MenuKey -in 'b', '0') { continue }
-        $pick = $list[[int]$script:MenuKey - 1]
+        $script:DrList = @(Invoke-TuiBusy (T detect.checking) { Get-DetectList -Plat $rp.Plat -Server $rp.Server -Path $rp.Path -Kind $rp.Kind -Url $rp.Url -Token $w.DtToken })
+        $msg = switch ($script:DtListErr) { 'token' { T detect.token_bad } 'auth' { T detect.no_access } 'net' { T detect.no_network } default { T detect.nothing_found } }
+        $script:DrSel = @{}; $script:DrExp = @{}
+        $urls = @()
+        if ($script:Tui -and $script:DrList.Count) {
+            $script:TuiStep = 3; $script:TuiTitle = T detect.repos
+            $script:TuiInfo.Clear(); foreach ($l in $script:DtSummary) { Add-TuiInfo $l }
+            $script:TuiFoot = T detect.pick_hint
+            Update-DrRows
+            $row = { param($i)
+                $r = $script:DrRows[$i]
+                if ($r.StartsWith('g:')) {
+                    $g = $r.Substring(2); $m = @(Get-DrMembers $g); $n = @($m | Where-Object -FilterScript { $script:DrSel[$_] }).Count
+                    $mk = $(if ($n -eq $m.Count) { 'x' } elseif ($n) { '~' } else { ' ' })
+                    return @{ Mark = "[$mk]"; Text = "$(if ($script:DrExp[$g] -ne $false) { 'v' } else { '>' }) $(Get-DrGroupLabel $g)"; Note = [string]$m.Count }
+                }
+                if ($r -eq 'go') { return @{ Mark = ''; Text = (T detect.go ([string](Get-DrSelCount))) } }
+                if ($r.StartsWith('c:')) { $i1 = [int]$r.Substring(2); return @{ Mark = $(if ($script:DrSel[$i1]) { '[x]' } else { '[ ]' }); Text = (T detect.current_item $script:DrList[$i1].Name.Substring($script:DrList[$i1].Name.IndexOf(':') + 1)) } }
+                $i2 = [int]$r.Substring(2); $e = $script:DrList[$i2]
+                $kd = $(if ($e.Kind -eq 'org') { T detect.kind_org } else { T detect.kind_user })
+                $vs = switch ($e.Vis) { 'private' { T detect.vis_private } 'public' { T detect.vis_public } default { T detect.vis_current } }
+                return @{ Mark = $(if ($script:DrSel[$i2]) { '    [x]' } else { '    [ ]' }); Text = ('{0,-4}  {1}' -f $kd, $e.Name.Substring($e.Name.IndexOf(':') + 1)); Note = $vs }
+            }
+            $keys = {
+                $r = $script:DrRows[$script:Cur]
+                switch ($script:Key) {
+                    'ENTER' {
+                        if (($r.StartsWith('r:') -or $r.StartsWith('c:')) -and (Get-DrSelCount) -eq 0) { $script:DrSel[[int]$r.Substring(2)] = $true; return 1 }
+                        if ($r -eq 'go' -and (Get-DrSelCount) -eq 0) { return 0 }
+                        if ($r.StartsWith('g:')) { return 0 }
+                        return 1
+                    }
+                    'ESC' { return 2 }
+                    'SPACE' {
+                        if ($r.StartsWith('r:') -or $r.StartsWith('c:')) { $i3 = [int]$r.Substring(2); $script:DrSel[$i3] = -not $script:DrSel[$i3] }
+                        elseif ($r.StartsWith('g:')) {
+                            $m = @(Get-DrMembers $r.Substring(2)); $all = (@($m | Where-Object -FilterScript { -not $script:DrSel[$_] }).Count -eq 0)
+                            foreach ($i4 in $m) { $script:DrSel[$i4] = -not $all }
+                        }
+                        elseif ($r -eq 'go') { return 1 }
+                    }
+                    'RIGHT' { if ($r.StartsWith('g:')) { $script:DrExp[$r.Substring(2)] = $true; Update-DrRows; $script:ListN = $script:DrRows.Count } }
+                    'LEFT' {
+                        $g = ''
+                        if ($r.StartsWith('g:')) { $g = $r.Substring(2) }
+                        elseif ($r.StartsWith('r:')) { $g = switch ($script:DrList[[int]$r.Substring(2)].Vis) { 'current' { 'cur' } 'private' { 'priv' } default { 'pub' } } }
+                        if ($g) { $script:DrExp[$g] = $false; Update-DrRows; $script:ListN = $script:DrRows.Count; $ix = [array]::IndexOf($script:DrRows, "g:$g"); if ($ix -ge 0) { $script:Cur = $ix } }
+                    }
+                    'CHAR' {
+                        if ($script:KCh -in 'a', 'A', 'ф', 'Ф') {
+                            $all = (@(0..($script:DrList.Count - 1) | Where-Object -FilterScript { -not $script:DrSel[$_] }).Count -eq 0)
+                            foreach ($i5 in 0..($script:DrList.Count - 1)) { $script:DrSel[$i5] = -not $all }
+                        }
+                    }
+                }
+                return 0
+            }
+            $ok = Show-TuiList $row $script:DrRows.Count $keys 0
+            $script:TuiFoot = ''; $script:TuiInfo.Clear()
+            if (-not $ok) { continue }
+            $urls = @(0..($script:DrList.Count - 1) | Where-Object -FilterScript { $script:DrSel[$_] } | ForEach-Object -Process { $script:DrList[$_].Url })
+            if (-not $urls.Count) { continue }
+        } else {
+            $items = @(); for ($i = 0; $i -lt $script:DrList.Count; $i++) {
+                $e = $script:DrList[$i]
+                $kd = $(if ($e.Kind -eq 'org') { T detect.kind_org } else { T detect.kind_user })
+                $vs = switch ($e.Vis) { 'private' { T detect.vis_private } 'public' { T detect.vis_public } default { T detect.vis_current } }
+                $items += ('{0}|{1,-4}  {2}  [{3}]||' -f ($i + 1), $kd, $e.Name.Substring($e.Name.IndexOf(':') + 1), $vs)
+            }
+            if (-not $script:DrList.Count) { $items += "0|$msg||" }
+            $items += "b|$(T detect.back)||"
+            foreach ($d in $script:DtSummary) { $script:UiInfo.Add($d) }
+            if (-not (Invoke-Menu '=3' (T detect.repos) '1' $items)) { continue }
+            if ($script:MenuKey -in 'b', '0') { continue }
+            $urls = @($script:DrList[[int]$script:MenuKey - 1].Url)
+        }
         Initialize-Groups
-        Invoke-TuiBusy (T detect.busy) { Invoke-DetectApply -Url $pick.Url -Token $w.DtToken }
+        Invoke-TuiBusy (T detect.busy) { Invoke-DetectApplyMany -Urls $urls -Token $w.DtToken }
         return
     }
 }

@@ -361,6 +361,28 @@ detect_apply() { # ссылка [токен] — выбор меняется т�
   return 0
 }
 
+# Несколько репозиториев сразу (выбор галочками): стеки и версии объединяются, «не распознано» — тоже; не прочитавшиеся репозитории считаются в DT_FAILED.
+#   detect_merge JSON...  → один JSON (как у detect_run)
+detect_merge() {
+  jq -sc '{repo: (map(.repo) | join(", ")), visibility: "", stacks: ([.[].stacks[]] | group_by(.key) | map({key: .[0].key, versions: ([.[].versions[]] | unique | sort_by(split(".") | map(tonumber? // 0))), source: .[0].source} | . + (if (.versions | length) > 0 then {default: .versions[-1]} else {} end))), unknown: ([.[].unknown[]] | unique), error: null, cached: (all(.[]; .cached // false))}' < <(printf '%s\n' "$@")
+}
+DT_FAILED=0
+detect_apply_many() { # токен ссылка...
+  local tok=$1 u js rc first='' ok=(); shift
+  DT_COUNT=0 DT_UNK_TXT=() DT_FAILED=0
+  for u in "$@"; do
+    js=$(RUNNER_API_TOKEN=$tok detect_run "$u"); rc=$?
+    if (( rc == 0 )); then ok+=("$js"); else DT_FAILED=$((DT_FAILED + 1)); [[ -n $first ]] || first=$js; fi
+  done
+  if (( ${#ok[@]} == 0 )); then DT_JSON=$first
+  elif (( ${#ok[@]} == 1 )); then DT_JSON=${ok[0]}
+  else DT_JSON=$(detect_merge "${ok[@]}"); fi
+  (( ${#ok[@]} )) && detect_select "$DT_JSON"
+  DT_MSG=$(detect_report "$DT_JSON" "$DT_COUNT")
+  (( DT_FAILED && ${#ok[@]} )) && DT_MSG+=" $(_t detect.partial "$DT_FAILED")"
+  return 0
+}
+
 # Список доступных репозиториев для меню: DT_LIST — строки «сервис:автор/репозиторий<TAB>ссылка».
 #   detect_list ПЛОЩАДКА СЕРВЕР ПУТЬ ВИД(repo|org) ССЫЛКА [ТОКЕН]
 # Репозиторий: сама ссылка, если она читается (публичная — без токена, приватная — с токеном; git ls-remote). Организация или группа:
@@ -380,14 +402,14 @@ _dl_get() { # URL → DL_BODY, DL_CODE (токен — из DL_TOK через st
   [[ $DL_CODE =~ ^[0-9]{3}$ ]] || DL_CODE=000
   DL_BODY=$(<"$f"); rm -f "$f"
 }
-_dl_pages() { # URL [владелец-для-фильтра] → имена в DL_NAMES; результат запросов — в DT_DIAG
-  local u=$1 own=${2:-} pg n sep='?' c
+_dl_pages() { # URL [владелец-для-фильтра] [тип-владельца-по-умолчанию: user|org] → строки «имя<TAB>видимость<TAB>тип» в DL_NAMES; DL_FIRST — код первой страницы; запросы — в DT_DIAG (журнал)
+  local u=$1 own=${2:-} hint=${3:-} pg n sep='?' c; DL_FIRST=000
   [[ $u == *\?* ]] && sep='&'
   for pg in 1 2 3 4 5; do
     _dl_get "$u${sep}page=$pg"
-    n=$(jq -r --arg o "$own" '.[]? | select($o == "" or ((.owner.login // "") | ascii_downcase) == ($o | ascii_downcase)) | ((.full_name // .path_with_namespace // empty) + "\t" + (if (.private == true) or ((.visibility // "") == "private") or ((.visibility // "") == "internal") then "private" else "public" end))' <<<"$DL_BODY" 2>/dev/null)
+    n=$(jq -r --arg o "$own" --arg h "$hint" '.[]? | select($o == "" or ((.owner.login // "") | ascii_downcase) == ($o | ascii_downcase)) | ((.full_name // .path_with_namespace // empty) + "\t" + (if (.private == true) or ((.visibility // "") == "private") or ((.visibility // "") == "internal") then "private" else "public" end) + "\t" + (((.owner.type // .namespace.kind // "") | ascii_downcase) as $k | if $k == "user" then "user" elif $k == "" then (if $h == "" then "-" else $h end) else "org" end))' <<<"$DL_BODY" 2>/dev/null)
     c=0; [[ -n $n ]] && c=$(grep -c . <<<"$n")
-    DT_DIAG+=("GET ${u%%\?*} page=$pg: HTTP $DL_CODE, $c")
+    DT_DIAG+=("GET ${u%%\?*} page=$pg: HTTP $DL_CODE, $c"); [[ $pg == 1 ]] && DL_FIRST=$DL_CODE
     [[ $DL_CODE == 401 || $DL_CODE == 403 ]] && DT_LIST_ERR=auth
     [[ $DL_CODE == 000 && $DT_LIST_ERR == none ]] && DT_LIST_ERR=net
     [[ $DL_CODE == 200 && -n $n ]] || break
@@ -415,7 +437,7 @@ detect_token_check() { # ПЛОЩАДКА СЕРВЕР ТОКЕН
 detect_list() {
   local plat=$1 srv=$2 path=$3 kind=$4 url=$5 b out
   DL_TOK=${6:-}; DL_NAMES=''
-  DT_LIST=() DT_DIAG=() DT_LIST_ERR=none DT_TOK_STATE=none
+  DT_LIST=() DT_DIAG=() DT_LIST_ERR=none DT_TOK_STATE=none DT_SUMMARY=() DT_ORG_CODE=000
   if [[ -n $DL_TOK ]]; then
     if detect_token_check "$plat" "$srv" "$DL_TOK"; then DT_TOK_STATE=ok; DT_DIAG+=("token: yes, проверка: HTTP 200 (${DT_TOK_USER:-?})")
     else DT_TOK_STATE=bad; DT_LIST_ERR=token; DT_DIAG+=("token: yes, проверка: HTTP $DT_TOK_CODE"); return 0; fi
@@ -423,34 +445,61 @@ detect_list() {
   DG_END=$(( SECONDS + 30 )); DG_HDR=''; DG_DIR=''; DG_BASE=${srv%%://*}://${srv#*://}/
   if [[ $kind != org ]]; then
     command -v git >/dev/null 2>&1 || return 0
-    if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote без токена: ok"); DL_NAMES=$path$'\tcurrent'
+    if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote без токена: ok"); DL_NAMES=$path$'\tcurrent\t-\tpublic'
     else
       DT_DIAG+=("git ls-remote без токена: нет доступа")
       if [[ -z $DL_TOK ]]; then DT_LIST_ERR=auth; return 0; fi
       DG_HDR="Authorization: Basic $(printf 'x-access-token:%s' "$DL_TOK" | base64 -w0)"
       # ссылка закрыта и с токеном недоступна — остальные репозитории токена всё равно показываются
-      if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote с токеном: ok"); DL_NAMES=$path$'\tcurrent'
+      if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote с токеном: ok"); DL_NAMES=$path$'\tcurrent\t-\tprivate'
       else DT_DIAG+=("git ls-remote с токеном: нет доступа"); fi
     fi
-    if [[ -z $DL_TOK ]]; then _dl_finish "$plat" "$srv"; return 0; fi
+    if [[ -z $DL_TOK ]]; then _dl_finish "$plat" "$srv" "$path" "$kind"; return 0; fi
   fi
-  command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { DT_DIAG+=("нет curl или jq"); _dl_finish "$plat" "$srv"; return 0; }
+  command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { DT_DIAG+=("нет curl или jq"); _dl_finish "$plat" "$srv" "$path" "$kind"; return 0; }
   case $plat in
     github) b=$([[ ${srv#*://} == github.com ]] && echo https://api.github.com || echo "$srv/api/v3")
-            [[ $kind != org ]] || { _dl_pages "$b/orgs/$path/repos?per_page=100"
+            [[ $kind != org ]] || { _dl_pages "$b/orgs/$path/repos?per_page=100"; DT_ORG_CODE=$DL_FIRST
               [[ -n $DL_NAMES ]] || _dl_pages "$b/users/$path/repos?per_page=100"; }
             [[ -z $DL_TOK ]] || _dl_pages "$b/user/repos?visibility=all&affiliation=owner,collaborator,organization_member&per_page=100" ;;
-    gitlab) [[ $kind != org ]] || _dl_pages "$srv/api/v4/groups/${path//\//%2F}/projects?include_subgroups=true&per_page=100"
+    gitlab) [[ $kind != org ]] || { _dl_pages "$srv/api/v4/groups/${path//\//%2F}/projects?include_subgroups=true&per_page=100" '' org; DT_ORG_CODE=$DL_FIRST; }
             [[ -z $DL_TOK ]] || _dl_pages "$srv/api/v4/projects?membership=true&per_page=100" ;;
-    gitea)  [[ $kind != org ]] || _dl_pages "$srv/api/v1/orgs/$path/repos?limit=50"
+    gitea)  [[ $kind != org ]] || { _dl_pages "$srv/api/v1/orgs/$path/repos?limit=50" '' org; DT_ORG_CODE=$DL_FIRST; }
             [[ -z $DL_TOK ]] || _dl_pages "$srv/api/v1/user/repos?limit=50" ;;
   esac
-  _dl_finish "$plat" "$srv"
+  _dl_finish "$plat" "$srv" "$path" "$kind"
   return 0
 }
-_dl_finish() { # ПЛОЩАДКА СЕРВЕР: DL_NAMES («имя<TAB>private|public») → DT_LIST «пункт<TAB>ссылка<TAB>видимость», сначала приватные
-  local n v names
-  names=$(printf '%s\n' "$DL_NAMES" | grep . | sort -u -f -t$'\t' -k1,1 | sort -t$'\t' -k2,2 -k1,1)
+_dl_finish() { # ПЛОЩАДКА СЕРВЕР ПУТЬ ВИД: DL_NAMES («имя<TAB>видимость<TAB>тип<TAB>настоящая видимость») → DT_LIST «пункт<TAB>ссылка<TAB>видимость<TAB>тип<TAB>настоящая видимость», сначала приватные
+  local n v kd rv names o; declare -A okind=()
+  names=$(printf '%s\n' "$DL_NAMES" | grep .)
+  while IFS=$'\t' read -r n v kd rv; do [[ -n $n && $kd != - && -n $kd ]] && okind[${n%%/*}]=$kd; done <<<"${names,,}"
+  names=$(printf '%s\n' "$names" | sort -u -f -t$'\t' -k1,1 | sort -t$'\t' -k2,2 -k1,1)
   [[ -n $names ]] && DT_LIST_ERR=none
-  while IFS=$'\t' read -r n v; do [[ -n $n ]] && DT_LIST+=("$1:$n"$'\t'"$2/$n"$'\t'"$v"); done <<<"$names"
+  while IFS=$'\t' read -r n v kd rv; do
+    [[ -n $n ]] || continue
+    o=${n%%/*}; o=${o,,}
+    if [[ -z $kd || $kd == - ]]; then
+      if [[ $4 == org && $o == "$(printf '%s' "${3##*/}" | tr '[:upper:]' '[:lower:]')" ]]; then kd=org; else kd=${okind[$o]:-user}; fi
+    fi
+    DT_LIST+=("$1:$n"$'\t'"$2/$n"$'\t'"$v"$'\t'"$kd"$'\t'"${rv:-$v}")
+  done <<<"$names"
+  _dl_summary "$3" "$4"
+}
+# Человеческий разбор ответа для меню (DT_SUMMARY, по строке на мысль); сырые коды HTTP остаются только в DT_DIAG (для журнала)
+DT_SUMMARY=() DT_ORG_CODE=000
+_dl_summary() { # путь вид
+  local path=$1 kind=$2 e np=0 nu=0 n=${#DT_LIST[@]} norg=0 x po
+  DT_SUMMARY=()
+  [[ $DT_TOK_STATE == ok ]] && DT_SUMMARY+=("$(_t detect.sum_token "${DT_TOK_USER:-?}")")
+  for e in "${DT_LIST[@]}"; do
+    if [[ ${e##*$'\t'} == private ]]; then np=$((np + 1)); else nu=$((nu + 1)); fi
+    x=${e%%$'\t'*}; x=${x#*:}; x=${x%%/*}; po=${path##*/}; [[ ${x,,} == "${po,,}" ]] && norg=$((norg + 1))
+  done
+  (( n )) && DT_SUMMARY+=("$(_t detect.sum_found "$n" "$np" "$nu")")
+  if [[ $kind == org && -n $DL_TOK ]]; then
+    if (( norg )); then DT_SUMMARY+=("$(_t detect.sum_org "${path##*/}" "$norg")")
+    elif [[ $DT_ORG_CODE == 401 || $DT_ORG_CODE == 403 ]]; then DT_SUMMARY+=("$(_t detect.sum_org_denied "${path##*/}")")
+    else DT_SUMMARY+=("$(_t detect.sum_org_empty "${path##*/}")"); fi
+  fi
 }

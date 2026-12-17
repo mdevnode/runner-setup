@@ -590,10 +590,69 @@ _tools_key() {
 _chk_detect_token() {
   [[ -n ${FV[0]} ]] || return 0
   if detect_token_check "$RP_PLAT" "$RP_SERVER" "${FV[0]}"; then return 0; fi
-  FORM_ERR=$(_t detect.token_bad "$DT_TOK_CODE"); FORM_FOCUS=0; return 1
+  FORM_ERR=$(_t detect.token_bad); FORM_FOCUS=0; return 1
+}
+# Список доступных репозиториев: группы «Приватные» и «Публичные» (сразу раскрыты, как группы в «Инструментах») под отдельным нераскрываемым первым пунктом «Текущий репозиторий: автор/репозиторий»,
+# у каждого репозитория своя строка с галочкой: «user  автор/репозиторий». Enter — определить стек по отмеченным (ничего не отмечено — по строке под курсором).
+DR=(); declare -A DSEL=() DEXP=()
+_dr_kind() { local i=$1 f; f=${DT_LIST[i]#*$'\t'}; f=${f#*$'\t'}; f=${f#*$'\t'}; f=${f%%$'\t'*}; [[ $f == org ]] && _t detect.kind_org || _t detect.kind_user; }
+_dr_vis() { local f=${DT_LIST[$1]#*$'\t'}; f=${f#*$'\t'}; printf '%s' "${f%%$'\t'*}"; }
+_dr_name() { local f=${DT_LIST[$1]%%$'\t'*}; printf '%s' "${f#*:}"; }
+_dr_url() { local f=${DT_LIST[$1]#*$'\t'}; printf '%s' "${f%%$'\t'*}"; }
+_dr_label() { local g=$1; case $g in priv) _t detect.grp_private ;; *) _t detect.grp_public ;; esac; }
+_dr_members() { local g=$1 i v; DRM=(); for i in "${!DT_LIST[@]}"; do v=$(_dr_vis "$i"); [[ $v == current && $g == cur || $v == private && $g == priv || $v == public && $g == pub ]] && DRM+=("$i"); done; }
+detect_rows() {
+  local g i
+  DR=()
+  _dr_members cur; for i in "${DRM[@]}"; do DR+=("c:$i"); done   # «Текущий репозиторий: …» — отдельный пункт без группы, всегда первый
+  for g in priv pub; do
+    _dr_members "$g"; (( ${#DRM[@]} )) || continue
+    DR+=("g:$g")
+    (( ${DEXP[$g]:-1} )) && for i in "${DRM[@]}"; do DR+=("r:$i"); done
+  done
+  DR+=(go)
+  TUI_N=${#DR[@]}
+}
+_dr_selcount() { local n=0 i; for i in "${!DSEL[@]}"; do (( ${DSEL[$i]} )) && n=$((n + 1)); done; echo "$n"; }
+_dr_row() {
+  local r=${DR[$1]} g i n m
+  R_MC=$T_G
+  case $r in
+    g:*) g=${r#g:}; _dr_members "$g"; n=0; for i in "${DRM[@]}"; do (( ${DSEL[$i]:-0} )) && n=$((n + 1)); done
+         if (( n == ${#DRM[@]} )); then m=x; elif (( n )); then m='~'; else m=' '; fi
+         R_MARK="[$m]"; if (( ${DEXP[$g]:-1} )); then R_TEXT="v $(_dr_label "$g")"; else R_TEXT="> $(_dr_label "$g")"; fi; R_NOTE=${#DRM[@]} ;;
+    c:*) i=${r#c:}; if (( ${DSEL[$i]:-0} )); then R_MARK="[x]"; else R_MARK="[ ]"; fi
+         R_TEXT=$(_t detect.current_item "$(_dr_name "$i")") ;;
+    r:*) i=${r#r:}; if (( ${DSEL[$i]:-0} )); then R_MARK="    [x]"; else R_MARK="    [ ]"; fi
+         R_TEXT=$(printf '%-4s  %s' "$(_dr_kind "$i")" "$(_dr_name "$i")"); R_NOTE=$(case $(_dr_vis "$i") in private) _t detect.vis_private ;; public) _t detect.vis_public ;; *) _t detect.vis_current ;; esac) ;;
+    go) R_TEXT=$(_t detect.go "$(_dr_selcount)") ;;
+  esac
+  return 0
+}
+_dr_key() {
+  local r=${DR[CUR]} g i
+  case $KEY in
+    ENTER) if [[ $r == [rc]:* && $(_dr_selcount) == 0 ]]; then DSEL[${r:2}]=1; return 1; fi
+           [[ $r == go && $(_dr_selcount) == 0 ]] && return 0
+           [[ $r == g:* ]] && return 0
+           return 1 ;;
+    ESC) return 2 ;;
+    SPACE) case $r in
+             [rc]:*) i=${r:2}; DSEL[$i]=$(( 1 - ${DSEL[$i]:-0} )) ;;
+             g:*) g=${r#g:}; _dr_members "$g"; local all=1; for i in "${DRM[@]}"; do (( ${DSEL[$i]:-0} )) || all=0; done
+                  for i in "${DRM[@]}"; do DSEL[$i]=$(( 1 - all )); done ;;
+             go) return 1 ;;
+           esac ;;
+    RIGHT) [[ $r == g:* ]] && { DEXP[${r#g:}]=1; detect_rows; } ;;
+    LEFT) if [[ $r == g:* ]]; then DEXP[${r#g:}]=0; detect_rows
+          elif [[ $r == r:* ]]; then i=${r#r:}; g=$(_dr_vis "$i"); [[ $g == current ]] && g=cur; [[ $g == private ]] && g=priv; [[ $g == public ]] && g=pub; DEXP[$g]=0; detect_rows
+            for i in "${!DR[@]}"; do [[ ${DR[i]} == "g:$g" ]] && CUR=$i; done; fi ;;
+    CHAR) case $KCH in a|A|ф|Ф) _dr_members cur; local all=1; for i in "${!DT_LIST[@]}"; do (( ${DSEL[$i]:-0} )) || all=0; done; for i in "${!DT_LIST[@]}"; do DSEL[$i]=$(( 1 - all )); done ;; esac ;;
+  esac
+  return 0
 }
 step_detect() {
-  local items i key vis url
+  local items i key url urls=() vis msg
   while :; do
     form_reset
     UI_INFO=("$(_t detect.menu_info "$(repo_target_desc)")")
@@ -602,22 +661,30 @@ step_detect() {
     ui_form "=3" "$(_t detect.title)" || return 1
     DT_TOKEN=${FV[0]}; FV=()
     tui_busy "$(_t detect.checking)" detect_list "$RP_PLAT" "$RP_SERVER" "$RP_PATH" "$RP_KIND" "$RP_URL" "$DT_TOKEN"
-    items=()
-    for i in "${!DT_LIST[@]}"; do
-      vis=${DT_LIST[i]##*$'\t'}
-      items+=("$((i + 1))|${DT_LIST[i]%%$'\t'*}  [$(case $vis in current) _t detect.vis_current ;; private) _t detect.vis_private ;; *) _t detect.vis_public ;; esac)]||")
-    done
-    if (( ! ${#DT_LIST[@]} )); then
-      case $DT_LIST_ERR in token) items+=("0|$(_t detect.token_bad "$DT_TOK_CODE")||") ;; auth) items+=("0|$(_t detect.no_access)||") ;; net) items+=("0|$(_t detect.no_network)||") ;; *) items+=("0|$(_t detect.nothing_found)||") ;; esac
+    case $DT_LIST_ERR in token) msg=$(_t detect.token_bad) ;; auth) msg=$(_t detect.no_access) ;; net) msg=$(_t detect.no_network) ;; *) msg=$(_t detect.nothing_found) ;; esac
+    DSEL=(); DEXP=()
+    if (( TUI && ${#DT_LIST[@]} )); then
+      TUI_STEP=3; TUI_TITLE=$(_t detect.repos); TUI_INFO=(); for key in "${DT_SUMMARY[@]}"; do tui_info_add "$key"; done
+      TUI_FOOT=$(_t detect.pick_hint); detect_rows
+      if ! tui_list _dr_row "$TUI_N" _dr_key 0; then TUI_FOOT=""; TUI_INFO=(); continue; fi
+      TUI_FOOT=""; TUI_INFO=()
+      urls=(); for i in "${!DT_LIST[@]}"; do (( ${DSEL[$i]:-0} )) && urls+=("$(_dr_url "$i")"); done
+      (( ${#urls[@]} )) || continue
+    else
+      items=()
+      for i in "${!DT_LIST[@]}"; do
+        vis=$(_dr_vis "$i")
+        items+=("$((i + 1))|$(printf '%-4s  %s' "$(_dr_kind "$i")" "$(_dr_name "$i")")  [$(case $vis in current) _t detect.vis_current ;; private) _t detect.vis_private ;; *) _t detect.vis_public ;; esac)]||")
+      done
+      (( ${#DT_LIST[@]} )) || items+=("0|$msg||")
+      items+=("b|$(_t detect.back)||")
+      UI_INFO=("${DT_SUMMARY[@]}")
+      ui_menu "=3" "$(_t detect.repos)" 1 "${items[@]}" || continue
+      key=$MENU_KEY
+      [[ $key == b || $key == 0 ]] && continue
+      urls=("$(_dr_url "$((key - 1))")")
     fi
-    items+=("b|$(_t detect.back)||")
-    UI_INFO=(); [[ $DT_TOK_STATE == ok ]] && UI_INFO+=("$(_t detect.token_ok "${DT_TOK_USER:-?}")")
-    UI_INFO+=("${DT_DIAG[@]}")   # что ответил сервер (без токена): можно сверить самому
-    ui_menu "=3" "$(_t detect.repos)" 1 "${items[@]}" || continue
-    key=$MENU_KEY
-    [[ $key == b || $key == 0 ]] && continue
-    url=${DT_LIST[key-1]#*$'\t'}; url=${url%%$'\t'*}
-    tui_busy "$(_t detect.busy)" detect_apply "$url" "$DT_TOKEN"
+    tui_busy "$(_t detect.busy)" detect_apply_many "$DT_TOKEN" "${urls[@]}"
     return 0
   done
 }
