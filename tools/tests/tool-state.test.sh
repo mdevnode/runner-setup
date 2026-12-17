@@ -70,4 +70,13 @@ printf '#!/bin/sh\necho "Terraform v1.9.5"; echo "on linux_amd64"\n' > "$T/bin/t
 PKGS=''; run cloud;     chk "kubectl: версия 1.31.0 (первое совпадение)" "$TS_INSTALLED,$TS_VERSION,$TS_SOURCE" "1,1.31.0,command"
 run terraform; chk "terraform: версия 1.9.5" "$TS_VERSION" "1.9.5"
 run aws; chk "aws без команды: не установлен" "$TS_INSTALLED" 0
+
+echo "== языки: версия из вывода (stderr, нестандартные форматы)"
+printf '#!/bin/sh\necho "javac 17.0.9" >&2\n' > "$T/bin/javac"; printf '#!/bin/sh\necho "Lua 5.4.6  Copyright (C) 1994-2023 Lua.org, PUC-Rio"\n' > "$T/bin/lua"
+printf '#!/bin/sh\necho "This is perl 5, version 36, subversion 0 (v5.36.0) built for x86_64-linux"\n' > "$T/bin/perl"
+chmod +x "$T/bin/javac" "$T/bin/lua" "$T/bin/perl"
+run java; chk "javac -version (вывод в stderr): 17.0.9" "$TS_VERSION" "17.0.9"
+run lua;  chk "lua -v: 5.4.6" "$TS_VERSION" "5.4.6"
+run perl; chk "perl -v: 5.36.0 (первое совпадение с точкой)" "$TS_VERSION" "5.36.0"
+run rust; chk "rustc нет: не установлен" "$TS_INSTALLED" 0
 exit $fail
