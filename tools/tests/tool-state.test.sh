@@ -63,4 +63,11 @@ RS_LOG=$T/log/test.log; mkdir -p "$T/log"; : > "$RS_LOG"; export RS_LOG
 mkdock ok; PKGS='docker-ce'; run docker
 chk "в лог записана одна строка state: docker" "$(grep -c 'state: docker = стоит' "$RS_LOG")" 1
 tool_state docker; chk "повторный запрос берётся из кеша (строка не дублируется)" "$(grep -c 'state: docker' "$RS_LOG")" 1
+
+echo "== облачные CLI (kubectl, terraform): версия из вывода"
+printf '#!/bin/sh\necho "Client Version: v1.31.0"; echo "Kustomize Version: v5.4.2"\n' > "$T/bin/kubectl"; chmod +x "$T/bin/kubectl"
+printf '#!/bin/sh\necho "Terraform v1.9.5"; echo "on linux_amd64"\n' > "$T/bin/terraform"; chmod +x "$T/bin/terraform"
+PKGS=''; run cloud;     chk "kubectl: версия 1.31.0 (первое совпадение)" "$TS_INSTALLED,$TS_VERSION,$TS_SOURCE" "1,1.31.0,command"
+run terraform; chk "terraform: версия 1.9.5" "$TS_VERSION" "1.9.5"
+run aws; chk "aws без команды: не установлен" "$TS_INSTALLED" 0
 exit $fail

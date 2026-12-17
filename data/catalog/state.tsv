@@ -8,3 +8,26 @@ docker	linux	docker-ce docker.io moby-engine docker-engine	docker	--version	[0-9
 podman	linux	podman	podman	--version	[0-9]+(\.[0-9]+)+	info
 docker	windows	Docker.DockerDesktop	docker	--version	[0-9]+(\.[0-9]+)+	info
 podman	windows	RedHat.Podman	podman	--version	[0-9]+(\.[0-9]+)+	info
+cloud	linux	-	kubectl	version --client	[0-9]+(\.[0-9]+)+	-
+terraform	linux	-	terraform	version	[0-9]+(\.[0-9]+)+	-
+aws	linux	-	aws	--version	[0-9]+(\.[0-9]+)+	-
+azure	linux	-	az	--version	[0-9]+(\.[0-9]+)+	-
+gh	linux	-	gh	--version	[0-9]+(\.[0-9]+)+	-
+packer	linux	-	packer	version	[0-9]+(\.[0-9]+)+	-
+gcloud	linux	-	gcloud	--version	[0-9]+(\.[0-9]+)+	-
+bicep	linux	-	bicep	--version	[0-9]+(\.[0-9]+)+	-
+azcopy	linux	-	azcopy	--version	[0-9]+(\.[0-9]+)+	-
+sam	linux	-	sam	--version	[0-9]+(\.[0-9]+)+	-
+pulumi	linux	-	pulumi	version	[0-9]+(\.[0-9]+)+	-
+codeql	linux	-	codeql	version	[0-9]+(\.[0-9]+)+	-
+cloud	windows	Kubernetes.kubectl	kubectl	version --client	[0-9]+(\.[0-9]+)+	-
+terraform	windows	Hashicorp.Terraform	terraform	version	[0-9]+(\.[0-9]+)+	-
+aws	windows	Amazon.AWSCLI	aws	--version	[0-9]+(\.[0-9]+)+	-
+azure	windows	Microsoft.AzureCLI	az	--version	[0-9]+(\.[0-9]+)+	-
+gh	windows	GitHub.cli	gh	--version	[0-9]+(\.[0-9]+)+	-
+packer	windows	Hashicorp.Packer	packer	version	[0-9]+(\.[0-9]+)+	-
+gcloud	windows	Google.CloudSDK	gcloud	--version	[0-9]+(\.[0-9]+)+	-
+bicep	windows	Microsoft.Bicep	bicep	--version	[0-9]+(\.[0-9]+)+	-
+azcopy	windows	Microsoft.Azure.AZCopy.10	azcopy	--version	[0-9]+(\.[0-9]+)+	-
+sam	windows	Amazon.SAM-CLI	sam	--version	[0-9]+(\.[0-9]+)+	-
+pulumi	windows	Pulumi.Pulumi	pulumi	version	[0-9]+(\.[0-9]+)+	-
