@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-HERE=$(cd "$(dirname "$0")/../.." && pwd)
+HERE=$(cd "$(dirname "$0")/../../.." && pwd)
 export LC_ALL=C.UTF-8 MENU_LANG=ru
 command -v git >/dev/null && command -v jq >/dev/null || { echo "SKIP нужны git и jq"; exit 0; }
 source "$HERE/linux/detect.sh"
@@ -12,7 +12,7 @@ check() {
 }
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-source "$HERE/tools/tests/detect.fixture.sh" "$T"
+source "$HERE/tools/shared/detect.fixture.sh" "$T"
 export PATH="$T/bin:$PATH"
 fetches() { grep -c '^fetch ' "$MOCK_LOG"; }
 j() { jq -r "$2" <<<"$1"; }

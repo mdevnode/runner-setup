@@ -331,7 +331,7 @@ function Get-ToolsSpaceLines {
     return $lines
 }
 function Update-SizeIndex {
-    $f = Join-Path -Path (Split-Path -Path $script:WinDir -Parent) -ChildPath 'tools\Refresh-Sizes.ps1'
+    $f = Join-Path -Path $script:WinDir -ChildPath 'tools\Refresh-Sizes.ps1'
     if (-not (Test-Path -LiteralPath $f)) { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_noscript); return }
     $o = @(& $f 6>$null | ForEach-Object -Process { [string]$_ }) -join ' '
     if ($o -match 'error=nowrite') { $script:SzMsg = T menu.sz_refresh_fail (T menu.sz_refresh_nowrite); return }

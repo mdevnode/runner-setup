@@ -1,5 +1,5 @@
 $ErrorActionPreference = 'Stop'
-$root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
+$root = Split-Path -Path (Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent) -Parent
 $files = @(Get-ChildItem -LiteralPath (Join-Path -Path $root -ChildPath 'windows') -Filter '*.ps1' -File)
 $defined = @{}; $calls = @{}
 foreach ($f in $files) {

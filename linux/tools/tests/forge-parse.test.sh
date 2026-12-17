@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-source "$(dirname "$0")/../../linux/forge.sh"
+source "$(dirname "$0")/../../../linux/forge.sh"
 repo_probe_plat() { :; }
 fail=0
 ok()  {

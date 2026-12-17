@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 export LC_ALL=C.UTF-8
-cd "$(dirname "$0")/../.."
+cd "$(dirname "$0")/../../.."
 BAN='…|§|━|→|•|✓|✔|✗|✘|●|○|▸|▶|►|★|☆|[\x{2800}-\x{28FF}]'
 out=$(for f in menu-linux.sh linux/*.sh windows/*.ps1 docker/*/entrypoint.* data/lang/*.lang; do
   awk -v f="$f" '

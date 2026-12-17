@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 export MENU_LANG=ru RS_LOG=
 source "$ROOT/linux/common.sh"
 set +e

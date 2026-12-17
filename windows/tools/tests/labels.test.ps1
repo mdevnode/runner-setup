@@ -1,14 +1,14 @@
 ﻿$ErrorActionPreference = 'Stop'
 $env:MENU_LANG = 'ru'
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Lang.ps1')
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Labels.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\Lang.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\Labels.ps1')
 $script:Fail = 0
 function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
     if ($Got -ceq $Want) { Write-Output -InputObject "ok   $Name" } else { Write-Output -InputObject "FAIL ${Name}: '$Got' != '$Want'"; $script:Fail = 1 }
 }
 $env:PROCESSOR_ARCHITECTURE = 'AMD64'
 $a = Get-ArchLabel
-foreach ($line in [System.IO.File]::ReadAllLines((Join-Path -Path $PSScriptRoot -ChildPath 'labels.cases.tsv'))) {
+foreach ($line in [System.IO.File]::ReadAllLines((Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\tools\shared\labels.cases.tsv'))) {
     if (-not $line -or $line.StartsWith('#')) { continue }
     $f = $line.Split("`t")
     $usr = $(if ($f[4] -eq '-') { '' } else { $f[4].Replace('{arch_lc}', $a.ToLowerInvariant()) })

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-source "$(dirname "$0")/../../linux/common.sh" >/dev/null 2>&1
+source "$(dirname "$0")/../../../linux/common.sh" >/dev/null 2>&1
 set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }

@@ -2,7 +2,7 @@
 $tmp = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "rs-test-$PID"
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
 foreach ($v in 'ProgramData', 'TEMP', 'USERPROFILE', 'SystemDrive') { if (-not [Environment]::GetEnvironmentVariable($v)) { [Environment]::SetEnvironmentVariable($v, $tmp) } }
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Common.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\Common.ps1')
 $script:Fail = 0
 function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
     if ($Got -ceq $Want) { Write-Output -InputObject "ok   $Name" } else { Write-Output -InputObject "FAIL ${Name}: '$Got' != '$Want'"; $script:Fail = 1 }

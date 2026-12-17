@@ -1,8 +1,8 @@
 ﻿$ErrorActionPreference = 'Stop'
 $env:MENU_LANG = 'ru'
 if (-not $env:ProgramData) { $env:ProgramData = [System.IO.Path]::GetTempPath() }
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Lang.ps1')
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Common.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\Lang.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\Common.ps1')
 $script:Fail = 0
 function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
     if ($Got -ceq $Want) { Write-Output -InputObject "ok   $Name" } else { Write-Output -InputObject "FAIL ${Name}: '$Got' != '$Want'"; $script:Fail = 1 }

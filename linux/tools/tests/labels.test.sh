@@ -3,7 +3,7 @@ set -u
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export RS_STATE=$T/state RS_LOG_DIR=$T/log
 HERE=$(cd "$(dirname "$0")" && pwd)
-source "$HERE/../../linux/common.sh"
+source "$HERE/../../../linux/common.sh"
 set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }
@@ -14,7 +14,7 @@ while IFS=$'\t' read -r name forge os mode usr want; do
   [[ $usr == - ]] && usr=""; usr=${usr//\{arch_lc\}/${A,,}}
   want=${want//\{arch\}/$A}; want=${want//\{default\}/$(labels_rule default "$forge" "$os")}
   chk "$name" "$(runner_labels "$forge" "$os" "$mode" "$usr")" "$want"
-done < "$HERE/labels.cases.tsv"
+done < "$HERE/../../../tools/shared/labels.cases.tsv"
 
 chk 'arch x86_64'   "$(host_arch_label x86_64)"  X64
 chk 'arch AMD64'    "$(host_arch_label AMD64)"   X64

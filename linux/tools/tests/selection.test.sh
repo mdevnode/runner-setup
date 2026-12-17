@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -u
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 source "$ROOT/linux/common.sh"
 set +e
 fail=0

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-ROOT=$(cd "$(dirname "$0")/../.." && pwd)
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
 export MENU_LANG=ru RS_STATE=$T/state RS_LOG_DIR=$T/log RS_LOG=
 mkdir -p "$RS_STATE" "$T/bin"

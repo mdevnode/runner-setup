@@ -1,13 +1,13 @@
-# Индекс размеров пакетов (КБ, вверх) без скачивания: собирает tools/refresh-sizes.sh по data/catalog/size-sources.tsv. Менять руками не нужно.
-# Package size index (KB, rounded up), collected without downloading: tools/refresh-sizes.sh.
+# Индекс размеров пакетов (КБ, вверх) без скачивания: собирает linux/tools/refresh-sizes.sh по data/catalog/size-sources.tsv. Менять руками не нужно.
+# Package size index (KB, rounded up), collected without downloading: linux/tools/refresh-sizes.sh.
 # Поля через табуляцию. Источник «-» — оценка (не замер): меню помечает её «~». Строки-оценки скрипт не трогает и дописывает в конец; замер заменяет оценку.
 # Оценка: version «-» — база (на ОС), «*» — за каждую версию из списка (--python 3.9,3.12 …), размер — в inst_kb. Замер: «-» в поле — нет данных.
 # key      пакет (как в packages.tsv; там же где ставится и команда проверки)
 # version  версия, для которой взят размер (последняя на дату проверки), «-» — без версии
 # os       linux | windows
-# source   откуда размер (см. шапку tools/refresh-sizes.sh)
+# source   откуда размер (см. шапку linux/tools/refresh-sizes.sh)
 # dl_kb    размер загрузки (архив/пакет), КБ
-# inst_kb  размер на диске после установки, КБ (apt; zip/xz-архивы — по каталогу архива, tools/archive-size.py)
+# inst_kb  размер на диске после установки, КБ (apt; zip/xz-архивы — по каталогу архива, linux/tools/archive-size.py)
 # date     дата проверки (UTC)
 # key	version	os	source	dl_kb	inst_kb	date
 node	18	linux	node	23449	154930	2026-12-13

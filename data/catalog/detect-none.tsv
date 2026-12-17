@@ -1,6 +1,6 @@
 # Пункты меню, для которых у репозитория нет характерных файлов: детектор их не отмечает (остаются как были).
 # Menu items with no characteristic repository files: the detector does not select them.
-# Каждый ключ из stacks.tsv обязан быть либо здесь, либо в detect.tsv (проверяет tools/tests/detect.test.sh); новый пункт меню без правила и без строки здесь — ошибка теста.
+# Каждый ключ из stacks.tsv обязан быть либо здесь, либо в detect.tsv (проверяет linux/tools/tests/detect.test.sh); новый пункт меню без правила и без строки здесь — ошибка теста.
 # key	причина (RU)	reason (EN)
 androidextra	эмулятор, платформы и build-tools Android: по файлам репозитория не определяются (нужны версии SDK из окружения)	Android emulator, platforms and build-tools: not derivable from repository files
 azcopy	копирование в хранилище Azure: у репозитория нет характерных файлов	AzCopy: no characteristic repository files
