@@ -270,7 +270,13 @@ function Invoke-TuiInterrupt {
 #              Off ($true — строка недоступна, курсор её пропускает), Head ($true — заголовок раздела).
 #   KeyFn    — читает $script:Key/$script:KCh/$script:Cur; возвращает 0 — продолжить, 1 — готово, 2 — назад.
 #   Над списком — строки $script:TuiInfo. Результат: $true (готово) или $false (назад); позиция — $script:Cur.
+# Вложенный список (например, репозитории из «Инструментов») не должен ломать внешний: состояние списка сохраняется и возвращается.
 function Show-TuiList([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [int]$Start = 0) {
+    $sv = @{ N = $script:ListN; Cur = $script:Cur; Fn = $script:RowFn }
+    try { return (Show-TuiListCore $RowFn $N $KeyFn $Start) }
+    finally { $script:ListN = $sv.N; $script:Cur = $sv.Cur; $script:RowFn = $sv.Fn; $script:RowCache = @{} }
+}
+function Show-TuiListCore([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [int]$Start = 0) {
     $script:ListN = $N; $script:Cur = $Start; $script:RowFn = $RowFn; $script:RowCache = @{}   # строки зависят только от состояния, которое меняют клавиши KeyFn: кэш сбрасывается после каждого их вызова
     Set-ListCursor 1
     $top = 0

@@ -651,7 +651,14 @@ _dr_key() {
   esac
   return 0
 }
+# Вложенный список не должен ломать внешний (дерево «Инструментов»): TUI_N, CUR и подвал возвращаются на место.
 step_detect() {
+  local n=$TUI_N c=${CUR:-0} f=${TUI_FOOT:-} rc=0
+  _step_detect_run || rc=$?
+  TUI_N=$n CUR=$c TUI_FOOT=$f
+  return $rc
+}
+_step_detect_run() {
   local items i key url urls=() vis msg
   while :; do
     form_reset

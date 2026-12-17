@@ -51,8 +51,16 @@ function Get-DetectRulesVer {
 # ── git: токен только через окружение дочернего процесса, не в аргументах ──
 function ConvertTo-DetectArg([string]$a) { if ($a -match '[\s"]' -or $a -eq '') { return ('"' + $a.Replace('"', '\"') + '"') }; return $a }
 # Код ошибки по тексту git: access | network | nofilter | fetch
+# Последняя непустая строка вывода git без токенов (для сообщения об ошибке: что именно ответил сервер)
+$script:DetectDetail = ''
+function Get-DetectDetail([string]$Text) {
+    $l = @(($Text -split "`n") | ForEach-Object -Process { $_.Trim() } | Where-Object -FilterScript { $_ })
+    if (-not $l.Count) { return '' }
+    $s = [regex]::Replace([string]$l[-1], '(x-access-token:|Bearer |Basic )[^ @"]+', '$1***')
+    return $s.Substring(0, [Math]::Min(160, $s.Length))
+}
 function Get-DetectErrorClass([string]$Text) {
-    if ($Text -match 'could not read Username|Authentication failed|Invalid username or password|Access denied|not found|error: 40[134]|Permission denied|Repository not found|does not exist') { return 'access' }
+    if ($Text -match 'could not read Username|Authentication failed|Invalid username or password|Access denied|not found|error: 40[134]|Permission denied|denied to|Repository not found|does not exist') { return 'access' }
     if ($Text -match 'Could not resolve|Failed to connect|Connection timed out|Connection refused|Connection reset|Network is unreachable|SSL|unable to access|Operation timed out') { return 'network' }
     if ($Text -match 'filtering not recognized|does not support filter') { return 'nofilter' }
     return 'fetch'
@@ -176,7 +184,9 @@ function New-DetectResult([string]$Repo, [string]$Vis, [string]$Err, $St, $Stack
         }
     }
     $unknown = @(); if ($St) { $unknown = @($St.Unknown) }
-    return [pscustomobject][ordered]@{ repo = $Repo; visibility = $Vis; stacks = @($stacks); unknown = $unknown; error = $(if ($Err) { $Err } else { $null }); cached = $false; offline = $false }
+    $res = [pscustomobject][ordered]@{ repo = $Repo; visibility = $Vis; stacks = @($stacks); unknown = $unknown; error = $(if ($Err) { $Err } else { $null }); cached = $false; offline = $false }
+    if ($Err -and $script:DetectDetail) { $res | Add-Member -NotePropertyName detail -NotePropertyValue $script:DetectDetail }
+    return $res
 }
 function New-DetectState { return @{ Src = @{}; Vers = @{}; Unknown = (New-Object -TypeName System.Collections.Generic.List[string]) } }
 
@@ -220,7 +230,7 @@ function ConvertTo-DetectCached($Result, [bool]$Offline) {
 function Invoke-RepoDetect([string]$Url) {
     $norm = Get-DetectNormUrl $Url
     $secs = 60; if ($env:DETECT_TIMEOUT) { $secs = [int]$env:DETECT_TIMEOUT }
-    $script:DetDeadline = [DateTime]::UtcNow.AddSeconds($secs)
+    $script:DetDeadline = [DateTime]::UtcNow.AddSeconds($secs); $script:DetectDetail = ''
     if (-not (Get-Command -Name git -CommandType Application -ErrorAction SilentlyContinue)) { return (New-DetectResult $norm '' 'tools' $null $null) }
     $rl = Import-DetectRules; $rules = Get-DetectRulesVer
     $cf = Get-DetectCacheFile $norm
@@ -232,12 +242,12 @@ function Invoke-RepoDetect([string]$Url) {
     $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
     if ($o.Code -eq 0) { $vis = 'public' }
     else {
-        $err = $(if ($o.Timeout) { 'timeout' } else { Get-DetectErrorClass ($o.Err + $o.Out) })
+        $err = $(if ($o.Timeout) { 'timeout' } else { Get-DetectErrorClass ($o.Err + $o.Out) }); $script:DetectDetail = Get-DetectDetail ($o.Err + $o.Out)
         $tok = [string]$env:RUNNER_API_TOKEN
         if ($err -eq 'access' -and $tok) {
             $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$tok"))
             $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base $base
-            if ($o.Code -eq 0) { $vis = 'private' } else { $err = $(if ($o.Timeout) { 'timeout' } else { Get-DetectErrorClass ($o.Err + $o.Out) }); $hdr = '' }
+            if ($o.Code -eq 0) { $vis = 'private' } else { $err = $(if ($o.Timeout) { 'timeout' } else { Get-DetectErrorClass ($o.Err + $o.Out) }); $script:DetectDetail = Get-DetectDetail ($o.Err + $o.Out); $hdr = '' }
         }
     }
     if (-not $vis) {
@@ -276,13 +286,13 @@ function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]
     $cap = 1048576; if ($env:DETECT_MAX_BYTES) { $cap = [int]$env:DETECT_MAX_BYTES }
     $g = @{ WorkDir = $Tmp; Header = $Header; Base = $Base }
     $o = Invoke-DetectGit -GitArgs @('init', '-q') @g
-    if ($o.Code -ne 0) { $res.Err = 'fetch'; return $res }
+    if ($o.Code -ne 0) { $res.Err = 'fetch'; $script:DetectDetail = Get-DetectDetail $o.Err; return $res }
     $o = Invoke-DetectGit -GitArgs @('remote', 'add', 'origin', $Url) @g
-    if ($o.Code -ne 0) { $res.Err = 'fetch'; return $res }
+    if ($o.Code -ne 0) { $res.Err = 'fetch'; $script:DetectDetail = Get-DetectDetail $o.Err; return $res }
     $o = Invoke-DetectGit -GitArgs @('fetch', '--quiet', '--depth', '1', '--filter=blob:none', '--no-tags', 'origin', 'HEAD') @g -WatchFilter
     if ($o.NoFilter) { $res.Err = 'nofilter'; return $res }
     if ($o.Timeout) { $res.Err = 'timeout'; return $res }
-    if ($o.Code -ne 0) { $res.Err = Get-DetectErrorClass $o.Err; return $res }
+    if ($o.Code -ne 0) { $res.Err = Get-DetectErrorClass $o.Err; $script:DetectDetail = Get-DetectDetail $o.Err; return $res }
 
     # Список путей (без размеров: ls-tree -l в частичном клоне скачал бы все файлы), сначала мелкие каталоги
     $o = Invoke-DetectGit -GitArgs @('ls-tree', '-r', '-z', 'FETCH_HEAD') @g
@@ -328,6 +338,7 @@ function Get-DetectReport($Result, [int]$Count = -1) {
             'access' { T detect.err_access } 'network' { T detect.err_network } 'nofilter' { T detect.err_nofilter }
             'timeout' { T detect.err_timeout } 'tools' { T detect.err_tools } default { T detect.err_fetch }
         }
+        if ($Result.detail) { $why = "$why (git: $($Result.detail))" }
         return (T detect.fail $why)
     }
     if ($Count -lt 0) { $Count = @($Result.stacks).Count }

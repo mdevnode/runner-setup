@@ -573,12 +573,12 @@ function Select-ToolsTui {
     $keys = {
         $r = $script:TRows[$script:Cur]
         switch ($script:Key) {
-            'ENTER' { if ($r -eq 'refresh') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex }; Update-ToolsInfo; return 0 }; if ($r -eq 'detect') { Step-Detect; $script:TuiStep = 3; $script:TuiTitle = T menu.tool_set; Update-ToolsInfo; return 0 }; return 1 }
+            'ENTER' { if ($r -eq 'refresh') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex }; Update-ToolsInfo; return 0 }; if ($r -eq 'detect') { Step-Detect; $script:TuiStep = 3; $script:TuiTitle = T menu.tool_set; $script:TuiFoot = T menu.space_toggle_expand_d; Update-ToolsInfo; return 0 }; return 1 }
             'ESC' { return 2 }
             'SPACE' {
                 if ($r -eq 'cache') { $script:CacheOn = -not $script:CacheOn }
                 elseif ($r -eq 'refresh') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex } }
-                elseif ($r -eq 'detect') { Step-Detect; $script:TuiStep = 3; $script:TuiTitle = T menu.tool_set }
+                elseif ($r -eq 'detect') { Step-Detect; $script:TuiStep = 3; $script:TuiTitle = T menu.tool_set; $script:TuiFoot = T menu.space_toggle_expand_d }
                 elseif ($r -eq 'full') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
                 elseif ($r.StartsWith('g:')) { Switch-Group $r.Substring(2) }
                 elseif ($r.StartsWith('k:')) { $k = $r.Split('|')[1]; $script:Sel[$k] = -not $script:Sel[$k] }
@@ -598,7 +598,7 @@ function Select-ToolsTui {
                 if ($script:KCh -in 'd', 'D', 'в', 'В', '*') { if ($r.StartsWith('v:')) { $p = $r.Split('|'); Set-DefaultVersion $p[1] $p[2] } }
                 elseif ($script:KCh -in 'c', 'C', 'с', 'С') { $script:CacheOn = -not $script:CacheOn }
                 elseif ($script:KCh -in 'u', 'U', 'г', 'Г') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex } }
-                elseif ($script:KCh -in 'i', 'I', 'ш', 'Ш') { Step-Detect; $script:TuiStep = 3; $script:TuiTitle = T menu.tool_set }
+                elseif ($script:KCh -in 'i', 'I', 'ш', 'Ш') { Step-Detect; $script:TuiStep = 3; $script:TuiTitle = T menu.tool_set; $script:TuiFoot = T menu.space_toggle_expand_d }
                 elseif ($script:KCh -in 'a', 'A', 'ф', 'Ф') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
                 elseif ($script:KCh -in '+', '=') { foreach ($g in $script:Groups.Keys) { $script:Exp[$g] = $true }; Update-ToolRows }
                 elseif ($script:KCh -in '-', '_') {

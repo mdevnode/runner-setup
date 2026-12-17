@@ -47,10 +47,13 @@ _dgit() { # git с запретом вопросов и помощников у�
 }
 _dgit_t() { local l; l=$(_dleft); (( l > 0 )) || return 124; DG_T=$l _dgit "$@" 2>&1; }   # вывод и ошибки вместе, не дольше оставшегося времени
 
+# Последняя непустая строка вывода git без токенов (для сообщения об ошибке: что именно ответил сервер)
+DT_DETAIL=''
+_ddetail() { printf '%s' "$1" | grep -v '^[[:space:]]*$' | tail -n 1 | sed -E 's/(x-access-token:|Bearer |Basic )[^ @"]+/\1***/g' | cut -c1-160; }
 # Код ошибки по тексту git: access | network | nofilter | fetch
 _dclass() {
   case $1 in
-    *'could not read Username'*|*'Authentication failed'*|*'Invalid username or password'*|*'Access denied'*|*'not found'*|*'error: 40'[134]*|*'Permission denied'*|*'Repository not found'*|*'does not exist'*) echo access ;;
+    *'could not read Username'*|*'Authentication failed'*|*'Invalid username or password'*|*'Access denied'*|*'not found'*|*'error: 40'[134]*|*'Permission denied'*|*'denied to'*|*'Repository not found'*|*'does not exist'*) echo access ;;
     *'Could not resolve'*|*'Failed to connect'*|*'Connection timed out'*|*'Connection refused'*|*'Connection reset'*|*'Network is unreachable'*|*'SSL'*|*'unable to access'*|*'Operation timed out'*) echo network ;;
     *'filtering not recognized'*|*'does not support filter'*|*'filter'*'not supported'*) echo nofilter ;;
     *) echo fetch ;;
@@ -131,11 +134,11 @@ _detect_json() { # репозиторий видимость ошибка → JS
     rows+="$k"$'\t'"${ST_SRC[$k]}"$'\t'"$vers"$'\t'"${vers##* }"$'\n'
   done
   for v in "${DT_UNKNOWN[@]}"; do unk+="$v"$'\n'; done
-  jq -cn --arg repo "$1" --arg vis "$2" --arg err "$3" --arg rows "$rows" --arg unk "$unk" '{
+  jq -cn --arg repo "$1" --arg vis "$2" --arg err "$3" --arg rows "$rows" --arg unk "$unk" --arg det "$DT_DETAIL" '{
     repo: $repo, visibility: $vis,
     stacks: ($rows | split("\n") | map(select(length > 0) | split("\t") | {key: .[0], versions: (.[2] | split(" ") | map(select(length > 0))), source: .[1]} + (if .[3] != "" then {default: .[3]} else {} end))),
     unknown: ($unk | split("\n") | map(select(length > 0))),
-    error: (if $err == "" then null else $err end), cached: false}'
+    error: (if $err == "" then null else $err end), cached: false} + (if $err != "" and $det != "" then {detail: $det} else {} end)'
 }
 _detect_fail() { # КОД ссылка → JSON с ошибкой, код 1
   ST_SRC=() ST_VERS=() DT_UNKNOWN=()
@@ -164,6 +167,7 @@ detect_run() {
 }
 _detect_main() {
   local url=$1 norm sha='' vis='' rules cf cached out rc err tmp
+  DT_DETAIL=''
   command -v git >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { _detect_fail tools "$url"; return; }
   norm=$(detect_norm_url "$url")
   DG_END=$(( SECONDS + ${DETECT_TIMEOUT:-60} ))
@@ -175,11 +179,11 @@ _detect_main() {
   out=$(_dgit_t ls-remote "$url" HEAD); rc=$?
   if (( rc == 0 )); then vis=public
   else
-    err=$(_dclass "$out"); (( rc == 124 )) && err=timeout
+    err=$(_dclass "$out"); (( rc == 124 )) && err=timeout; DT_DETAIL=$(_ddetail "$out")
     if [[ $err == access && -n ${RUNNER_API_TOKEN:-} ]]; then
       DG_HDR="Authorization: Basic $(printf 'x-access-token:%s' "$RUNNER_API_TOKEN" | base64 -w0)"
       out=$(_dgit_t ls-remote "$url" HEAD); rc=$?
-      if (( rc == 0 )); then vis=private; else err=$(_dclass "$out"); (( rc == 124 )) && err=timeout; DG_HDR=''; fi
+      if (( rc == 0 )); then vis=private; else err=$(_dclass "$out"); (( rc == 124 )) && err=timeout; DT_DETAIL=$(_ddetail "$out"); DG_HDR=''; fi
     fi
   fi
   if [[ -z $vis ]]; then
@@ -223,7 +227,7 @@ _detect_scan() { # url tmp vis → 0; при ошибке DT_ERR = access | netw
     if (( $(_dleft) <= 0 )); then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; DT_ERR=timeout; return 1; fi
     sleep 0.1
   done
-  wait "$pid" || { DT_ERR=$(_dclass "$(cat "$errf" 2>/dev/null)"); return 1; }
+  wait "$pid" || { DT_ERR=$(_dclass "$(cat "$errf" 2>/dev/null)"); DT_DETAIL=$(_ddetail "$(cat "$errf" 2>/dev/null)"); return 1; }
   grep -q 'filtering not recognized\|does not support filter' "$errf" 2>/dev/null && { DT_ERR=nofilter; return 1; }
 
   # Список путей (без размеров: ls-tree -l в частичном клоне скачал бы все файлы), сначала мелкие каталоги
@@ -276,13 +280,15 @@ _detect_read_file() { # путь «номера правил» < содержи�
 # ── вывод для меню ──
 # Одна строка: «Проиндексировано, выбрано N инструментов (из кеша). Не распознано: node 12».
 detect_report() {
-  local json=$1 err n=${2:-} cached unk
+  local json=$1 err n=${2:-} cached unk det
   err=$(jq -r '.error // empty' <<<"$json" 2>/dev/null)
   if [[ -n $err ]]; then
     case $err in
       access) err=$(_t detect.err_access) ;; network) err=$(_t detect.err_network) ;; nofilter) err=$(_t detect.err_nofilter) ;;
       timeout) err=$(_t detect.err_timeout) ;; tools) err=$(_t detect.err_tools) ;; *) err=$(_t detect.err_fetch) ;;
     esac
+    det=$(jq -r '.detail // empty' <<<"$json" 2>/dev/null)
+    [[ -n $det ]] && err+=" (git: $det)"
     _t detect.fail "$err"; return 0
   fi
   [[ -n $n ]] || n=$(jq '.stacks | length' <<<"$json")
