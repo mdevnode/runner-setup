@@ -373,11 +373,14 @@ detect_merge() {
   jq -sc '{repo: (map(.repo) | join(", ")), visibility: "", stacks: ([.[].stacks[]] | group_by(.key) | map({key: .[0].key, versions: ([.[].versions[]] | unique | sort_by(split(".") | map(tonumber? // 0))), source: .[0].source} | . + (if (.versions | length) > 0 then {default: .versions[-1]} else {} end))), unknown: ([.[].unknown[]] | unique), error: null, cached: (all(.[]; .cached // false))}' < <(printf '%s\n' "$@")
 }
 DT_FAILED=0
+# Запись об индексации в общий лог установки (без токена): что искали, ответ площадки, итог.
+_dlog() { declare -F _log_init >/dev/null || return 0; _log_init; printf '%s detect: %s\n' "$(date +%F\ %T)" "$*" >> "$RS_LOG" 2>/dev/null || true; }
 detect_apply_many() { # токен ссылка...
   local tok=$1 u js rc first='' ok=(); shift
   DT_COUNT=0 DT_UNK_TXT=() DT_FAILED=0
   for u in "$@"; do
     js=$(RUNNER_API_TOKEN=$tok detect_run "$u"); rc=$?
+    _dlog "repo=$u rc=$rc token=$([[ -n $tok ]] && echo yes || echo no) result=$(printf '%s' "$js" | tr '\n' ' ' | cut -c1-600)"
     if (( rc == 0 )); then ok+=("$js"); else DT_FAILED=$((DT_FAILED + 1)); [[ -n $first ]] || first=$js; fi
   done
   if (( ${#ok[@]} == 0 )); then DT_JSON=$first
@@ -386,6 +389,8 @@ detect_apply_many() { # токен ссылка...
   (( ${#ok[@]} )) && detect_select "$DT_JSON"
   DT_MSG=$(detect_report "$DT_JSON" "$DT_COUNT")
   (( DT_FAILED && ${#ok[@]} )) && DT_MSG+=" $(_t detect.partial "$DT_FAILED")"
+  local d; for d in "${DT_DIAG[@]}"; do _dlog "list: $d"; done
+  _dlog "итог: $DT_MSG"
   return 0
 }
 

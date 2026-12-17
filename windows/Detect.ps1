@@ -570,6 +570,10 @@ function Merge-DetectResults($Results) {
     return [pscustomobject][ordered]@{ repo = (@($Results | ForEach-Object -Process { $_.repo }) -join ', '); visibility = ''; stacks = $stacks; unknown = @($unk | Select-Object -Unique); error = $null; cached = (@($Results | Where-Object -FilterScript { -not $_.cached }).Count -eq 0); offline = $false }
 }
 $script:DtFailed = 0
+# Запись об индексации в общий лог установки (без токена): что искали, ответ площадки, итог.
+function Write-DetectLog([string]$Text) {
+    try { Add-Content -Path (Get-InstallLog) -Value ('{0:yyyy-MM-dd HH:mm:ss} detect: {1}' -f (Get-Date), $Text) -Encoding UTF8 } catch { $null = $_ }
+}
 function Invoke-DetectApplyMany([string[]]$Urls, [string]$Token = '') {
     $old = $env:RUNNER_API_TOKEN
     if ($Token) { $env:RUNNER_API_TOKEN = $Token } else { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue }
@@ -577,12 +581,15 @@ function Invoke-DetectApplyMany([string[]]$Urls, [string]$Token = '') {
     try {
         foreach ($u in $Urls) {
             $r = Invoke-RepoDetect -Url $u
+            Write-DetectLog ("repo=$u token=$(if ($Token) { 'yes' } else { 'no' }) error=$($r.error) detail=$($r.detail) stacks=$(@($r.stacks | ForEach-Object -Process { $_.key }) -join ',') unknown=$(@($r.unknown) -join ',')")
             if ($r.error) { $script:DtFailed++; if (-not $first) { $first = $r } } else { $ok += $r }
         }
     } finally { if ($null -eq $old) { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue } else { $env:RUNNER_API_TOKEN = $old } }
-    if (-not $ok.Count) { $script:DtMsg = Get-DetectReport $first; return }
+    foreach ($d in $script:DtDiag) { Write-DetectLog "list: $d" }
+    if (-not $ok.Count) { $script:DtMsg = Get-DetectReport $first; Write-DetectLog "итог: $($script:DtMsg)"; return }
     $res = $(if ($ok.Count -eq 1) { $ok[0] } else { Merge-DetectResults $ok })
     $n = Set-DetectedSelection $res
     $script:DtMsg = Get-DetectReport $res $n
     if ($script:DtFailed) { $script:DtMsg += ' ' + (T detect.partial ([string]$script:DtFailed)) }
+    Write-DetectLog "итог: $($script:DtMsg)"
 }
