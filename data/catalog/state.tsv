@@ -76,3 +76,9 @@ vcpkg	windows	-	vcpkg	version	[0-9]+(\.[0-9]+)+	-
 golangci	windows	GolangCI.golangci-lint	golangci-lint	--version	[0-9]+(\.[0-9]+)+	-
 imagemagick	windows	ImageMagick.ImageMagick	magick	-version	[0-9]+(\.[0-9]+)+	-
 latex	windows	MiKTeX.MiKTeX	latex	--version	[0-9]+(\.[0-9]+)+	-
+redis	linux	redis-server redis	redis-server	--version	[0-9]+(\.[0-9]+)+	-
+mongodb	linux	mongodb-org	mongod	--version	[0-9]+(\.[0-9]+)+	-
+rabbitmq	linux	rabbitmq-server	rabbitmqctl	version	[0-9]+(\.[0-9]+)+	-
+redis	windows	-	redis-server	--version	[0-9]+(\.[0-9]+)+	-
+mongodb	windows	MongoDB.Server	mongod	--version	[0-9]+(\.[0-9]+)+	-
+rabbitmq	windows	-	rabbitmqctl	version	[0-9]+(\.[0-9]+)+	-
