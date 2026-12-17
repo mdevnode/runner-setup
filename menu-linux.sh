@@ -469,6 +469,7 @@ ui_form() {
     TUI_INFO=(); return 1
   fi
   _plain_head "$step" "$title"; UI_INFO=()
+  [[ -n ${FORM_ERR0:-} ]] && warn "$FORM_ERR0"; FORM_ERR0=""
   while :; do
     for i in "${!FL[@]}"; do
       _form_vis "$i" || continue
@@ -676,7 +677,7 @@ step_detect() {
   return $rc
 }
 _step_detect_run() {
-  local items i key url urls=() vis msg
+  local items i key url urls=() vis msg why
   while :; do
     form_reset
     UI_INFO=("$(_t detect.menu_info "$(repo_target_desc)")")
@@ -687,6 +688,8 @@ _step_detect_run() {
     tui_busy "$(_t detect.checking)" detect_list "$RP_PLAT" "$RP_SERVER" "$RP_PATH" "$RP_KIND" "$RP_URL" "$DT_TOKEN"
     case $DT_LIST_ERR in token) msg=$(_t detect.token_bad) ;; auth) msg=$(_t detect.no_access) ;; net) msg=$(_t detect.no_network) ;; *) msg=$(_t detect.nothing_found) ;; esac
     DSEL=(); DEXP=()
+    # ничего не найдено: описание причины внизу формы, возврат к «Инструментам» только по Esc
+    if (( ! ${#DT_LIST[@]} )); then FORM_ERR0=$msg; continue; fi
     if (( TUI && ${#DT_LIST[@]} )); then
       TUI_STEP=3; TUI_TITLE=$(_t detect.repos); TUI_INFO=(); for key in "${DT_SUMMARY[@]}"; do tui_info_add "$key"; done
       TUI_FOOT=$(_t detect.pick_hint); detect_rows
@@ -710,6 +713,9 @@ _step_detect_run() {
     fi
     tui_busy "$(_t detect.busy)" detect_apply_many "$DT_TOKEN" "${urls[@]}"
     _dt_mark_set "${urls[@]}"
+    # индексация не удалась: причина внизу формы, выбор не меняется; выход — Esc
+    why=$(detect_why "$DT_JSON")
+    if [[ -n $why ]]; then FORM_ERR0=$(_t detect.index_failed "$why"); continue; fi
     return 0
   done
 }

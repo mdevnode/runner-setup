@@ -110,6 +110,7 @@ detect.err_fetch=git could not get the repository data (the server returned an e
 detect.err_hash=git could not read the repository: the hash format (SHA-1 or SHA-256) did not match the server, and retrying with the other format did not help
 detect.mark_ok=chosen from repository {1}, tools: {2}
 detect.mark_ok_many=chosen from repositories ({1}), tools: {2}
+detect.index_failed=Indexing failed: {1}. Fix the link or the token and press Check, or leave with Esc
 detect.mark_fail=last attempt failed: {1}
 detect.err_network=cannot reach the repository server
 detect.err_nofilter=the server does not support partial clone

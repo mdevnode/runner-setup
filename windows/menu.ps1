@@ -485,6 +485,7 @@ function Invoke-Form([string]$Step, [string]$Title) {
         $script:TuiInfo.Clear(); return $ok
     }
     Show-PlainHead $Step $Title
+    if ($script:FormErr0) { Write-Warn $script:FormErr0; $script:FormErr0 = '' }
     while ($true) {
         for ($i = 0; $i -lt $script:Fields.Count; $i++) {
             if (-not (Test-FieldVisible $i)) { continue }
@@ -677,6 +678,8 @@ function Step-Detect {
         $msg = switch ($script:DtListErr) { 'token' { T detect.token_bad } 'auth' { T detect.no_access } 'net' { T detect.no_network } default { T detect.nothing_found } }
         $script:DrSel = @{}; $script:DrExp = @{}
         $urls = @()
+        # ничего не найдено: описание причины внизу формы, возврат к «Инструментам» только по Esc
+        if (-not $script:DrList.Count) { $script:FormErr0 = $msg; continue }
         if ($script:Tui -and $script:DrList.Count) {
             $script:TuiStep = 3; $script:TuiTitle = T detect.repos
             $script:TuiInfo.Clear(); foreach ($l in $script:DtSummary) { Add-TuiInfo $l }
@@ -752,6 +755,9 @@ function Step-Detect {
         Initialize-Groups
         Invoke-TuiBusy (T detect.busy) { Invoke-DetectApplyMany -Urls $urls -Token $w.DtToken }
         Set-DtMark $urls
+        # индексация не удалась: причина внизу формы, выбор не меняется; выход — Esc
+        $why = Get-DetectWhy $script:DtLast
+        if ($why) { $script:FormErr0 = T detect.index_failed $why; continue }
         return
     }
 }
