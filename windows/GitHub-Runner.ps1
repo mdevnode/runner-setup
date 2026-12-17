@@ -90,11 +90,18 @@ switch ($Action) {
                 if ($RunAs -eq 'User') { $cfg += @('--windowslogonaccount',$ServiceUser) }
                 if ($Ephemeral) { $cfg += '--ephemeral' }
                 Write-Step 'Регистрирую раннер и устанавливаю службу'
-                Push-Location -Path $Dir
                 $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
                 if ($ServiceUser -and $ServicePassword) { $env:ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD = $ServicePassword }
-                try { & .\config.cmd @cfg; if ($LASTEXITCODE) { throw "config.cmd завершился с кодом $LASTEXITCODE" } }
-                finally { Pop-Location; Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN, Env:\ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD -ErrorAction SilentlyContinue }
+                $since = Get-Date
+                try { $r = Invoke-Logged -Exe (Join-Path -Path $Dir -ChildPath 'config.cmd') -Arguments $cfg -TimeoutSec $script:ConfigTimeoutSec -StallSec $script:ConfigStallSec -BeatSec 30 }
+                finally { Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN, Env:\ACTIONS_RUNNER_INPUT_WINDOWSLOGONPASSWORD -ErrorAction SilentlyContinue }
+                if ($r.Code) {
+                    Write-CmdResult 'fail' $r
+                    if ($r.Code -eq 124) { Write-Warn (T runner.config_timed_out (Format-Duration $script:ConfigTimeoutSec)) }
+                    Write-RunnerServiceDiag -Dir $Dir -Since $since
+                    throw (T runner.config_failed "$($r.Code)" (Get-InstallLog))
+                }
+                Write-CmdResult 'ok' $r
                 if ($RunAs -ne 'User') {
                     $sf = Join-Path -Path $Dir -ChildPath '.service'
                     $svc = $(if (Test-Path -LiteralPath $sf) { (Get-Content -LiteralPath $sf -TotalCount 1).Trim() } else { @(Get-CimInstance -ClassName Win32_Service | Where-Object -FilterScript { $_.PathName -like "*$Dir\*" })[0].Name })

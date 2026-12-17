@@ -687,11 +687,13 @@ if (Section 'Installers' 'NSIS, Inno Setup, WiX (MSI/EXE)') {
 Save-Snapshot; Dismount-ScopeHive
 Write-Summary
 if ($script:WingetFailed.Count -gt 0) {
-    Write-Warn ("Не установлено пакетов: {0} из-за ошибок winget:" -f $script:WingetFailed.Count)
+    Write-Warn (T env.packages_not_installed_winget "$($script:WingetFailed.Count)")
     foreach ($id in $script:WingetFailed) { Write-Host -Object "      - $id" -ForegroundColor Yellow }
-    Write-Warn ('Повторите позже или установите вручную: winget install --exact --source winget --id <Id>')
-    Write-Step 'Завершено с ошибками. Перезапустите оболочку, чтобы обновился PATH (и перезагрузите хост, если ставились Build Tools или Docker).'
-} else {
-    Write-Step 'Готово. Перезапустите оболочку, чтобы обновился PATH (и перезагрузите хост, если ставились Build Tools или Docker).'
+    Write-Warn (T env.retry_or_install_manually)
+}
+switch ($script:SumVerdict) {
+    'fail'  { Write-Warn (T env.finished_step_failed) }
+    'warn'  { Write-Warn (T env.finished_with_warnings) }
+    default { Write-Step (T env.finished_ok) }
 }
 if ($script:WingetRebootNeeded) { Write-Warn 'Часть пакетов требует перезагрузки хоста для завершения установки.' }

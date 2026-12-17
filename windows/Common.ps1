@@ -111,6 +111,8 @@ function Stop-ProcessTree([int]$Id) {
     if (Get-Command -Name taskkill.exe -CommandType Application -ErrorAction SilentlyContinue) { [void](Invoke-NativeText { & taskkill.exe /PID $Id /T /F }) }
     else { Stop-Process -Id $Id -Force -ErrorAction SilentlyContinue }
 }
+$script:ConfigTimeoutSec = 600
+$script:ConfigStallSec = 300
 function Invoke-Logged([string]$Exe, [string[]]$Arguments = @(), [string]$Show = '', [string[]]$InputLines = @(), [int]$TimeoutSec = 0, [int]$StallSec = 0, [int]$BeatSec = 60) {
     if (-not $Show) { $Show = Format-CommandLine $Exe $Arguments }
     Write-Host -Object "$($script:Indent)" -NoNewline; Write-Host -Object '$ ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object $Show
@@ -300,6 +302,16 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
     Write-ActNote $Flag
     return $true
 }
+function Format-SummaryCounts([hashtable]$Counts, [int]$FailedPackages = 0) {
+    $line = '  {0}: {1}: {2} · {3}: {4} · {5}: {6} · {7}: {8} · {9}: {10}' -f (T common.summary_steps), (T common.installed), $Counts.ok, (T common.present), $Counts.present, (T common.warnings), $Counts.warn, (T common.failed_2), $Counts.fail, (T common.skipped), $Counts.skipped
+    if ($FailedPackages -gt 0) { $line += ' · ' + (T common.summary_packages_failed "$FailedPackages") }
+    return $line
+}
+function Get-EnvVerdict([hashtable]$Counts, [int]$FailedPackages = 0) {
+    if ($Counts.fail -gt 0) { return 'fail' }
+    if ($FailedPackages -gt 0 -or $Counts.warn -gt 0) { return 'warn' }
+    return 'ok'
+}
 function Write-Summary {
     Close-Section
     if ($script:SumRows.Count -eq 0) { return }
@@ -321,10 +333,11 @@ function Write-Summary {
         Write-Host -Object (' ' + (Format-Duration $r.Seconds))
     }
     $cnt.skipped += [Math]::Max(0, $script:PlanTotal - $script:SumRows.Count)
-    Write-Host -Object ('  {0}: {1} · {2}: {3} · {4}: {5} · {6}: {7} · {8}: {9}' -f (T common.installed), $cnt.ok, (T common.present), $cnt.present, (T common.warnings), $cnt.warn, (T common.failed_2), $cnt.fail, (T common.skipped), $cnt.skipped)
+    Write-Host -Object (Format-SummaryCounts -Counts $cnt -FailedPackages $script:WingetFailed.Count)
     Write-LicSummary
     Write-Host -Object "  $(T common.full_log) $(Get-InstallLog)" -ForegroundColor DarkGray
     $script:SumRows.Clear()
+    $script:SumVerdict = Get-EnvVerdict -Counts $cnt -FailedPackages $script:WingetFailed.Count
 }
 
 function Assert-Admin {
@@ -381,8 +394,7 @@ $script:DockerSubdirs = @('docker', 'docker-win')
 function Get-DockerSubdir([string]$ContainerOs) { if ($ContainerOs -eq 'Windows') { 'docker-win' } else { 'docker' } }
 function Get-RunnerBase([string]$Dir) { if ((Split-Path -Path $Dir -Leaf) -in $script:DockerSubdirs) { Split-Path -Path $Dir -Parent } else { $Dir } }
 function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [bool]$Docker, [bool]$Remove, [string]$ContainerOs = 'Linux') {
-    $home_ = $env:USERPROFILE
-    if ($User -and -not (Test-BuiltinAccount $User)) { $home_ = Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($User.Split('\')[-1]) }
+    $home_ = Get-AccountHome $User
     if ($Dir) { $base = if ($Dir.StartsWith('~')) { $home_ + $Dir.Substring(1) } else { $Dir } }
     elseif ($Folder) { $base = Join-Path -Path $home_ -ChildPath "git-runner\$(Get-RunnerId '' $Folder)\$Platform" }
     else      { $base = Join-Path -Path $home_ -ChildPath 'runner' }
@@ -394,6 +406,48 @@ function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [st
     return $base
 }
 
+function Format-ServiceDiag($Service, [object[]]$Events = @(), [string]$LogName = '', [string[]]$LogLines = @()) {
+    $out = New-Object -TypeName System.Collections.Generic.List[string]
+    $out.Add((T runner.service_diag))
+    if ($Service) { $out.Add('  ' + (T runner.service_diag_state "$($Service.Name)" "$($Service.State)" "$($Service.StartName)" "$($Service.ExitCode)")) }
+    else { $out.Add('  ' + (T runner.service_diag_missing)) }
+    if ($Events.Count) {
+        $out.Add('  ' + (T runner.service_diag_events))
+        foreach ($e in $Events) { $out.Add(('    {0} {1}: {2}' -f ([datetime]$e.TimeCreated).ToString('HH:mm:ss'), $e.Id, ([string]$e.Message -split "`r?`n")[0]).TrimEnd()) }
+    }
+    if ($LogLines.Count) {
+        $out.Add('  ' + (T runner.service_diag_runner_log $LogName))
+        foreach ($l in $LogLines) { $out.Add("    $($l.Trim())") }
+    }
+    return ,$out.ToArray()
+}
+function Get-RunnerServiceDiag([string]$Dir, [datetime]$Since) {
+    $sf = Join-Path -Path $Dir -ChildPath '.service'
+    $name = $(if (Test-Path -LiteralPath $sf) { (Get-Content -LiteralPath $sf -TotalCount 1).Trim() } else { '' })
+    $all = @(Get-CimInstance -ClassName Win32_Service -ErrorAction SilentlyContinue)
+    $svc = $(if ($name) { $all | Where-Object -FilterScript { $_.Name -eq $name } } else { $all | Where-Object -FilterScript { $_.PathName -like "*$Dir\*" } }) | Select-Object -First 1
+    $ev = New-Object -TypeName System.Collections.Generic.List[object]
+    if ($svc) {
+        $keys = @($svc.Name, $svc.DisplayName) | Where-Object -FilterScript { $_ }
+        foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'System'; ProviderName = 'Service Control Manager'; StartTime = $Since } -ErrorAction SilentlyContinue)) {
+            $m = [string]$e.Message
+            if (@($keys | Where-Object -FilterScript { $m.Contains($_) }).Count) { $ev.Add($e) }
+        }
+    }
+    foreach ($e in @(Get-WinEvent -FilterHashtable @{ LogName = 'Application'; ProviderName = 'ActionsRunnerService'; StartTime = $Since } -ErrorAction SilentlyContinue)) { $ev.Add($e) }
+    $evs = @($ev | Sort-Object -Property TimeCreated | Select-Object -Last 8)
+    $log = Get-ChildItem -Path (Join-Path -Path $Dir -ChildPath '_diag\*.log') -File -ErrorAction SilentlyContinue | Sort-Object -Property LastWriteTime | Select-Object -Last 1
+    $lines = @()
+    if ($log) { $lines = @(Get-Content -LiteralPath $log.FullName -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_ -match '\bERR\b|Exception' } | Select-Object -Last 10) }
+    $ln = $(if ($log) { $log.FullName } else { '' })
+    return (Format-ServiceDiag -Service $svc -Events $evs -LogName $ln -LogLines $lines)
+}
+function Write-RunnerServiceDiag([string]$Dir, [datetime]$Since) {
+    foreach ($l in (Get-RunnerServiceDiag -Dir $Dir -Since $Since)) {
+        Write-Host -Object "$($script:Indent)$l" -ForegroundColor Yellow
+        Write-LogLine $l
+    }
+}
 function Grant-DirAccess([string]$Path, [string]$User, [string]$Rights = 'F') {
     if (-not $User -or $User -match '^(NT AUTHORITY\\)?(SYSTEM|LocalSystem)$') { return }
     $ic = @(Invoke-NativeText { & icacls.exe $Path /grant "${User}:(OI)(CI)$Rights" /T /C })
@@ -1062,6 +1116,13 @@ public static extern int CreateProfile(string pszUserSid, string pszUserName, Sy
 }
 function Get-UserProfileDir([string]$Sid) {
     (Get-ItemProperty -LiteralPath "HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\$Sid" -ErrorAction SilentlyContinue).ProfileImagePath
+}
+function Get-AccountHome([string]$User) {
+    if (-not $User -or (Test-BuiltinAccount $User)) { return $env:USERPROFILE }
+    $p = ''
+    try { $p = Get-UserProfileDir (Get-UserSid $User) } catch { $p = '' }
+    if ($p) { return [Environment]::ExpandEnvironmentVariables($p) }
+    return (Join-Path -Path "$env:SystemDrive\Users" -ChildPath ($User.Split('\')[-1]))
 }
 function Get-ScopeEnvKey {
     $sid = $script:ScopeTarget
