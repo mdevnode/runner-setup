@@ -284,7 +284,7 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 
 ## Определение состояния инструментов: что проверяется сейчас и чем заменить
 
-Состояние «уже установлено» (столбец `check` в `data/catalog/packages.tsv`, читают `linux/catalog.sh` и `Get-KeySize` в `windows/menu.ps1`) сейчас — только **наличие команды в PATH** (`command -v` / `Get-Command`) либо ничего (`-`). Такая проверка ошибается в обе стороны: заглушка (как `wsl.exe` без компонента) считается установленной, а инструмент, поставленный в каталог вне PATH, — нет; для `-` пункт вообще никогда не помечается. Подход из WSL (PR #86): состояние определяется по **реальной команде и её выводу** (код возврата + разбор вывода без зависимости от языка), версия берётся из того же вывода. Ниже — текущая проверка по группам и предложенная замена; внедрять по одной группе отдельными PR (порядок — по строкам таблицы). Команды предложены по документации инструментов и ещё не проверены на живых установках.
+Состояние «уже установлено» (столбец `check` в `data/catalog/packages.tsv`, читают `linux/catalog.sh` и `Get-KeySize` в `windows/menu.ps1`) сейчас — только **наличие команды в PATH** (`command -v` / `Get-Command`) либо ничего (`-`). Такая проверка ошибается в обе стороны: заглушка (как `wsl.exe` без компонента) считается установленной, а инструмент, поставленный в каталог вне PATH, — нет; для `-` пункт вообще никогда не помечается. Подход из WSL (PR #86): **первым** источником служит реальная команда и её вывод (код возврата + разбор вывода без зависимости от языка), версия берётся из того же вывода. Ниже — текущая проверка по группам и предложенная замена источника 1; решение владельца — **гибридный порядок** (команда → путь → журнал), он описан после таблицы; внедрять по одной группе отдельными PR (порядок — по строкам таблицы). Команды предложены по документации инструментов и ещё не проверены на живых установках.
 
 | Группа (ключи) | Сейчас | Предлагается (команда → что считается «установлено», версия) |
 |---|---|---|
@@ -299,5 +299,33 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 | Службы и БД: `databases` (`-`), `webservers` (`-`), `redis` (`redis-server`), `mongodb` (`mongod`), `rabbitmq` (`-`) | команда есть в PATH; для остальных не проверяется | `psql --version`, `mysql --version`, `sqlite3 --version`, `redis-server --version`, `mongod --version`, `rabbitmqctl version`, `nginx -v` / `apache2 -v` / `httpd -v`; состояние службы (запущена / выключена) — отдельно: `systemctl is-active`, `Get-Service` |
 | Только Windows: `wsl`, `buildtools`, `vs`, `mingw`, `chocolatey` (`choco`), `wix3`, `windowssdk`, `sqltools`, `cosmosdb`, `servicefabric`, `installers`, `homebrew` (`brew`, Linux) | `wsl` — **сделано** (PR #86: `wsl --status` и `wsl -l -v`); `chocolatey` — команда в PATH; остальные не проверяются | `vswhere -products * -format json` (Visual Studio и Build Tools с компонентами); `gcc --version` из каталога MinGW; `choco --version`; `candle -?` / каталог WiX; каталог `Windows Kits\10` и `Get-ItemProperty` из реестра `Installed Roots`; `sqlcmd -?`; эмулятор Cosmos DB — `CosmosDB.Emulator.exe` по реестру; `brew --version` |
 | Раннеры: `runner-github`, `runner-gitlab`, `runner-gitea`, `runner-work` | `-` (смотрит реестр раннеров и каталог установки) | остаётся по реестру раннеров (`manifest-*.tsv`) и состоянию службы: `systemctl is-active` / `Get-Service`; версия — `<каталог>/run.sh --version` и аналоги |
+
+### Гибридный порядок (решение владельца)
+
+Состояние каждого инструмента определяется **тремя источниками подряд, до первого ответа**, и результат всегда помнит, откуда он взят:
+
+1. **Команда** (`command`): реальный запуск и разбор вывода — код возврата 0, версия, статус (таблица выше). Самый надёжный источник: он видит и то, что поставлено руками или другим установщиком.
+2. **Путь** (`path`): если команды в PATH нет — файлы и записи в известных местах: каталог установки, кэш инструментов (`<Инструмент>/<версия>/<arch>` + `<arch>.complete`), реестр (`App Paths`, `Installed Roots`, `Uninstall`), служба. Находит инструмент, поставленный вне PATH (Android SDK, MinGW, WiX, драйверы).
+3. **Журнал установки** (`log`): только если первые два ничего не дали — записи `manifest-*.tsv` наших установок и данные установщика (`winget list`, `choco list --local-only`, `dpkg -s`, `rpm -q`). Самый слабый источник: пакет мог быть удалён вручную, поэтому такой результат помечается «по журналу» и не отменяет установку, если шаг явно выбран.
+
+В меню и выводе у состояния показывается источник: «уже установлено, WSL 2 (команда)», «Android SDK (путь)», «MinGW (журнал)»; в логе — строка `state: ключ = стоит|нет, версия, источник, проверенная команда или путь`. Версии, которых нет в выводе первого источника, остаются неизвестными, а не берутся из журнала.
+
+Запасные источники по группам (после команды из таблицы выше):
+
+| Группа | Путь / реестр (источник 2) | Журнал установщика (источник 3) |
+|---|---|---|
+| Контейнеры | `/var/run/docker.sock`, служба `docker`; Windows: `HKLM\SOFTWARE\Docker Inc.\Docker Desktop`, `Docker Desktop.exe` | `dpkg -s docker-ce`, `winget list Docker.DockerDesktop` |
+| Версионные стеки в кэше | каталог кэша инструментов и `<arch>.complete` | `manifest-*.tsv` |
+| Языки с одной версией | `/usr/lib/jvm`, `/usr/local/go`, `~/.cargo/bin`, `/opt/<имя>`; Windows: `Uninstall` и `App Paths` | `dpkg -s`, `rpm -q`, `winget list` |
+| Облачные и инфраструктурные CLI | `/usr/local/bin`, `/opt/<имя>`, `~/.local/bin`; Windows: `%ProgramFiles%\<имя>` | `manifest-*.tsv`, `winget list` |
+| Сборка и тесты | `/opt/<имя>`, `$GRADLE_HOME`, `C:\<имя>` | `manifest-*.tsv`, `winget list`, `choco list` |
+| Node/Python-инструменты | `npm root -g`, `~/.local/pipx/venvs`, каталог nvm; модули — `$env:PSModulePath` | `manifest-*.tsv` |
+| Android | `$ANDROID_HOME`, `$ANDROID_SDK_ROOT`, `~/Android/Sdk`, `C:\Android` | `manifest-*.tsv` |
+| Браузеры и драйверы | `/usr/bin/google-chrome`, `/opt/google/chrome`; Windows: `App Paths` (`chrome.exe`, `msedge.exe`), `%ProgramFiles%\Mozilla Firefox` | `dpkg -s`, `winget list` |
+| Службы и БД | `/etc/<служба>`, `/var/lib/<служба>`, `systemctl list-unit-files`; Windows: `Get-Service` | `dpkg -s`, `choco list` |
+| Только Windows | `vswhere.exe` (`%ProgramFiles(x86)%\Microsoft Visual Studio\Installer`), `HKLM\SOFTWARE\Microsoft\Windows Kits\Installed Roots`, `C:\ProgramData\chocolatey`, `C:\mingw64`, `%ProgramFiles(x86)%\WiX Toolset` | `winget list`, `choco list --local-only` |
+| Раннеры | реестр раннеров и каталог установки, служба | `manifest-*.tsv` |
+
+Внедрение: одна функция на ОС — `tool_state ключ` (Linux, `linux/catalog.sh`) / `Get-ToolState -Key` (Windows, `windows/Common.ps1`) — возвращает `{ Installed; Version; Source = command|path|log }`; столбец `check` в `packages.tsv` задаёт команду источника 1, пути и журнал выводятся из `methods.tsv` и реестра установок. Раскатка по группам отдельными PR в порядке таблицы; WSL (PR #86) — готовый образец источника 1 (источники 2 и 3 для него: реестр `Lxss` и `dism /online /get-featureinfo`).
 
 Общие правила замены: проверка = запуск команды с таймаутом 10 с, код возврата 0 и непустой вывод; версия и «стоит ли выбранная версия» — из вывода; вывод в UTF-16 (`wsl`) и локализованный вывод разбираются по признакам, не зависящим от языка; результат кешируется на время запуска меню (как `HaveCache`) и сбрасывается после установки; поле `check` в `packages.tsv` остаётся именем команды или получает префикс `@` для особого разбора (`@wsl` уже так работает), результат попадает в то же «уже установлено» и в сумму места.
