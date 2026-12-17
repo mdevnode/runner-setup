@@ -161,10 +161,33 @@ try {
     $r = Invoke-RepoDetect -Url 'https://git.mock/pub'
     $n = Set-DetectedSelection $r
     Test-Check 'найденное отмечено, остальное снято' (($script:Stacks.Keys | ForEach-Object -Process { if ($script:Sel[$_]) { 1 } else { 0 } }) -join '') '11111110'
-    Test-Check 'версии заменены найденными' "$($script:VerSel['Node'] -join ' ')|$($script:VerSel['Pythons'] -join ' ')|$($script:VerSel['Jdks'] -join ' ')" '20|3.10 3.11 3.12|8'
+    Test-Check 'версии заменены найденными' "$($script:VerSel['Node'] -join ' ')|$($script:VerSel['Pythons'] -join ' ')|$($script:VerSel['Jdks'] -join ' ')" '20 24|3.10 3.11 3.12|8'
     Test-Check 'по умолчанию — старшая найденная' "$($script:VerDef['Node'])|$($script:VerDef['Pythons'])|$($script:VerDef['Jdks'])" '20|3.12|8'
     Test-Check 'нет версий в каталоге: остаётся версия по умолчанию меню' ($script:VerSel['Go'] -join ' ') '1.26'
     Test-Check 'число отмеченных' $n 7
+
+    Write-Host -Object '== версия вне каталога: ближайшая или рекомендуемая'
+    $env:MENU_LANG = 'ru'
+    function Get-Sg([string]$k, [string]$v, [string]$o, [string]$d) { $x = Get-DetectSuggestion $k $v $o $d; if ($x) { "$($x.Kind) $($x.Version)" } else { 'none' } }
+    Test-Check 'node 28 при 18…26: ближайшая 26' (Get-Sg 'node' '28' '18 20 22 24 26' '24') 'nearest 26'
+    Test-Check 'node 21: при равенстве старшая' (Get-Sg 'node' '21' '18 20 22 24 26' '24') 'nearest 22'
+    Test-Check 'node 12: слишком далеко — рекомендуемая' (Get-Sg 'node' '12' '18 20 22 24 26' '24') 'recommended 24'
+    Test-Check 'python 3.15 при …3.14' (Get-Sg 'pythons' '3.15.0' '3.9 3.10 3.11 3.12 3.13 3.14' '3.12') 'nearest 3.14'
+    Test-Check 'python 3.99: слишком далеко' (Get-Sg 'pythons' '3.99' '3.9 3.10 3.11 3.12 3.13 3.14' '3.12') 'recommended 3.12'
+    Test-Check 'python 4.0: другой мажорный' (Get-Sg 'pythons' '4.0' '3.12 3.13' '3.12') 'recommended 3.12'
+    Test-Check 'go 1.21 при 1.23…1.27' (Get-Sg 'go' '1.21' '1.23 1.24 1.25 1.26 1.27' '1.26') 'nearest 1.23'
+    Test-Check 'jdk 1.7 → 7: ближайшая 8' (Get-Sg 'jdks' '1.7' '8 11 17 21 25' '17') 'nearest 8'
+    Test-Check '.NET 12 при 8.0…11.0' (Get-Sg 'dotnetall' '12' '6.0 8.0 9.0 10.0 11.0' '-') 'nearest 11.0'
+    Test-Check 'нет версии по умолчанию: старшая из каталога' (Get-Sg 'node' '1' '18 20 22' '-') 'recommended 22'
+    Test-Check 'не число: рекомендуемая' (Get-Sg 'node' 'latest' '18 20 22' '20') 'recommended 20'
+    Test-Check 'у стека нет каталога' (Get-Sg 'rust' '1.80' '' '') 'none'
+    $script:Stacks = [ordered]@{ Node = 'Node'; Go = 'Go' }
+    $script:Sel = @{}; $script:VerOpts = [ordered]@{ Node = '18 20 22 24 26'; Go = '1.25 1.26' }; $script:VerSel = @{}; $script:VerDef = @{ Node = '24'; Go = '1.26' }
+    $res = [pscustomobject]@{ stacks = @([pscustomobject]@{ key = 'node'; versions = @(); default = ''; source = 'package.json' }, [pscustomobject]@{ key = 'go'; versions = @('1.25'); default = '1.25'; source = 'go.mod' }); unknown = @('node 28', 'go 1.99'); error = $null; cached = $false }
+    $null = Set-DetectedSelection $res
+    Test-Check 'версии вне каталога добавлены к выбору' "$($script:VerSel['Node'] -join ' ')|$($script:VerSel['Go'] -join ' ')" '26|1.25 1.26'
+    Test-Check 'по умолчанию' "$($script:VerDef['Node'])|$($script:VerDef['Go'])" '26|1.25'
+    Test-Check 'в сообщении видно, что выбрано вместо' (Get-DetectReport $res 2) 'Проиндексировано, выбрано инструментов: 2. Не распознано: node 28 (выбрана ближайшая: 26), go 1.99 (выбрана рекомендуемая: 1.26).'
 
     Write-Host -Object '== итоговое сообщение'
     $env:MENU_LANG = 'ru'

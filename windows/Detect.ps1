@@ -333,22 +333,69 @@ function Get-DetectReport($Result, [int]$Count = -1) {
     if ($Count -lt 0) { $Count = @($Result.stacks).Count }
     $t = T detect.done ([string]$Count)
     if ($Result.cached) { $t += ' ' + $(if ($Result.offline) { T detect.cached_offline } else { T detect.cached }) }
-    $u = @($Result.unknown) -join ', '
+    $items = $(if ($script:DtUnkTxt.Count) { @($script:DtUnkTxt) } else { @($Result.unknown) })
+    $u = $items -join ', '
     if ($u) { $t += ' ' + (T detect.unknown $u) }
     return $t
 }
 # Заменяет выбор найденным: все пункты снимаются, найденные отмечаются; у стеков с версиями — найденные версии, по умолчанию старшая.
 # Нужны $script:Sel, $script:Stacks и (для версий) $script:VerOpts, VerSel, VerDef меню. Базовая группа вне Sel и остаётся включённой.
+# Версия вне каталога: ближайшая из каталога (для стека с мажорными версиями — в пределах двух мажорных, для «мажор.минор» — в пределах двух
+# минорных при том же мажорном; при равенстве — старшая), иначе рекомендуемая (версия по умолчанию меню, а без неё — старшая из каталога).
+# Возвращает @{ Kind = 'nearest'|'recommended'; Version = ... } или $null, если у стека нет каталога.
+function Get-DetectSuggestion([string]$Key, [string]$Text, [string]$Opts, [string]$Default = '') {
+    $list = @($Opts -split ' ' | Where-Object -FilterScript { $_ -and $_ -ne '-' })
+    if (-not $list.Count) { return $null }
+    $t = $Text.Replace('_', '.')
+    if ($Key -eq 'jdks' -and $t.StartsWith('1.')) { $t = $t.Substring(2) }
+    $sorted = @($list | Sort-Object -Property @{ Expression = { [version]($(if ($_ -match '^\d+$') { "$_.0" } else { $_ })) } })
+    $two = $false; foreach ($o in $list) { if ($o.Contains('.') -and -not $o.Substring($o.IndexOf('.') + 1).StartsWith('0')) { $two = $true } }
+    $parts = $t.Split('.')
+    if ($parts[0] -match '^\d+$' -and ($parts.Count -lt 2 -or $parts[1] -match '^\d+$')) {
+        $maj = [int]$parts[0]; $min = $(if ($parts.Count -gt 1) { [int]$parts[1] } else { 0 })
+        $best = ''; $bestd = [int]::MaxValue
+        foreach ($o in $sorted) {
+            $op = ([string]$o).Split('.'); $om = [int]$op[0]; $on = $(if ($op.Count -gt 1) { [int]$op[1] } else { 0 })
+            if ($two) { if ($om -ne $maj) { continue }; $d = [Math]::Abs($on - $min) } else { $d = [Math]::Abs($om - $maj) }
+            if ($d -le 2 -and $d -le $bestd) { $bestd = $d; $best = [string]$o }
+        }
+        if ($best) { return @{ Kind = 'nearest'; Version = $best } }
+    }
+    $def = $(if ($Default -and $Default -ne '-') { $Default } else { [string]$sorted[$sorted.Count - 1] })
+    return @{ Kind = 'recommended'; Version = $def }
+}
+$script:DtUnkTxt = New-Object -TypeName System.Collections.Generic.List[string]   # «не распознано» с пояснением, что выбрано вместо
 function Set-DetectedSelection($Result) {
     $found = @{}; foreach ($s in @($Result.stacks)) { $found[([string]$s.key).ToLowerInvariant()] = $s }
     $n = 0
+    $script:DtUnkTxt.Clear()
+    # версии вне каталога: вместо потерянных — ближайшие из каталога или рекомендуемая
+    $extra = @{}
+    foreach ($u in @($Result.unknown)) {
+        $key = ([string]$u).Split(' ')[0]; $txt = ([string]$u).Substring($key.Length + 1)
+        $mk = @($script:Stacks.Keys | Where-Object -FilterScript { $_.ToLowerInvariant() -eq $key.ToLowerInvariant() }) | Select-Object -First 1
+        $line = [string]$u
+        if ($mk -and $found[$key.ToLowerInvariant()] -and $script:VerOpts.Contains($mk)) {
+            $sg = Get-DetectSuggestion $key $txt ([string]$script:VerOpts[$mk]) ([string]$script:VerDef[$mk])
+            if ($sg) {
+                if (-not $extra[$mk]) { $extra[$mk] = @() }
+                $extra[$mk] += $sg.Version
+                $line = $(if ($sg.Kind -eq 'nearest') { T detect.sugg_nearest $u $sg.Version } else { T detect.sugg_recommended $u $sg.Version })
+            }
+        }
+        $script:DtUnkTxt.Add($line)
+    }
     foreach ($k in @($script:Stacks.Keys)) {
         $s = $found[$k.ToLowerInvariant()]
         if (-not $s) { $script:Sel[$k] = $false; continue }
         $script:Sel[$k] = $true; $n++
         if (-not $script:VerOpts.Contains($k)) { continue }
         $v = @($s.versions)
-        if ($v.Count) { $script:VerSel[$k] = $v; if ($k -ne 'Dotnetall') { $script:VerDef[$k] = [string]$s.default } }
+        if ($extra[$k]) {
+            $v = @(@($v) + @($extra[$k]) | Select-Object -Unique | Sort-Object -Property @{ Expression = { [version]($(if ($_ -match '^\d+$') { "$_.0" } else { $_ })) } })
+            $dflt = $(if ($s.default) { [string]$s.default } else { [string]$v[$v.Count - 1] })
+        } else { $dflt = [string]$s.default }
+        if ($v.Count) { $script:VerSel[$k] = $v; if ($k -ne 'Dotnetall') { $script:VerDef[$k] = $dflt } }
         elseif ($k -ne 'Dotnetall' -and $script:VerDef[$k]) { $script:VerSel[$k] = @($script:VerDef[$k]) }
     }
     return $n
@@ -358,6 +405,7 @@ function Invoke-DetectApply([string]$Url, [string]$Token = '') {
     $old = $env:RUNNER_API_TOKEN
     if ($Token) { $env:RUNNER_API_TOKEN = $Token }
     try { $r = Invoke-RepoDetect -Url $Url } finally { if ($null -eq $old) { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue } else { $env:RUNNER_API_TOKEN = $old } }
+    $script:DtUnkTxt.Clear()
     $n = -1; if (-not $r.error) { $n = Set-DetectedSelection $r }
     $script:DtMsg = Get-DetectReport $r $n
 }
