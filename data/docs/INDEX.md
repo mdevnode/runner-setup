@@ -255,5 +255,5 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 - Размеры winget-пакетов Windows (`InstallerUrl` по манифесту) и остальных ключей: нужен запуск `tools/refresh-sizes.sh` с доступом к `winget-pkgs` или на Windows; пока оценка `~`.
 - Шаги с логикой (Base, BuildTools, Dotnet, Kotlin/Ant/Sbt, Buildcache, Erlang, Sqltools) остаются кодом, без записи в `methods.tsv`.
 - Недельное обновление каталога и фоновая подгрузка версий отложены до настройки self-hosted раннера (решение владельца).
-- Правило «индекс в `docs/INDEX.md`» (инструкции проекта) расходится с фактом: индекс лежит в `data/docs/INDEX.md` (после PR #64); ждёт решения владельца.
+- Решено владельцем: индекс остаётся в `data/docs/INDEX.md` (правило про `docs/INDEX.md` читать как этот путь).
 - Расхождение .NET (Linux `8.0`, Windows `8`) оставлено как известное ограничение (решение владельца).
