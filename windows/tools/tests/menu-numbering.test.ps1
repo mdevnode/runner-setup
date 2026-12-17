@@ -8,7 +8,7 @@ $tk = $null; $er = $null
 $tui = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path -Path $root -ChildPath 'windows\Tui.ps1'), [ref]$tk, [ref]$er)
 $menu = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path -Path $root -ChildPath 'windows\menu.ps1'), [ref]$tk, [ref]$er)
 function Get-Fn($Ast, [string]$Name) { $Ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $Name }, $true) }
-foreach ($name in 'Get-MenuNumbers', 'Get-MenuDispIndex', 'Test-MenuDispLonger', 'Resolve-MenuDigit', 'Get-MenuItemKey', 'Show-TuiMenu') { . ([scriptblock]::Create((Get-Fn $tui $name).Extent.Text)) }
+foreach ($name in 'Get-MenuNumbers', 'Get-MenuDispIndex', 'Get-MenuItemKey', 'Show-TuiMenu') { . ([scriptblock]::Create((Get-Fn $tui $name).Extent.Text)) }
 foreach ($name in 'Write-PlainMenu', 'Read-PlainMenu') { . ([scriptblock]::Create((Get-Fn $menu $name).Extent.Text)) }
 function T([string]$Key) { $Key }
 $script:TuiFoot = 'x'
@@ -70,11 +70,9 @@ Write-Host -Object '== выбор цифрой'
 $long = @(1..12 | ForEach-Object -Process { "$_|item $_||" }) + @('b|back||')
 Test-Check 'длинный список: номера 1–12' (Get-Shown $long) '1 2 3 4 5 6 7 8 9 10 11 12 b'
 Test-Check 'длинный список: 5 выбирает сразу' (Invoke-Press $long @('5')) '5'
-Test-Check 'длинный список: 1 только ставит курсор' (Invoke-Press $long @('1')) '-:0'
-Test-Check 'длинный список: 1 и 2 — пункт 12' (Invoke-Press $long @('1', '2')) '12'
-Test-Check 'длинный список: 1 и 0 — пункт 10' (Invoke-Press $long @('1', '0')) '10'
-Test-Check 'длинный список: 1 и Enter — пункт 1' (Invoke-Press $long @('1', 'ENTER')) '1'
-Test-Check 'длинный список: 1 и 7 — нет «17», выбран 7' (Invoke-Press $long @('1', '7')) '7'
+Test-Check 'длинный список: 1 выбирает сразу, без ожидания второй цифры' (Invoke-Press $long @('1')) '1'
+Test-Check 'длинный список: 9 выбирает пункт 9' (Invoke-Press $long @('9')) '9'
+Test-Check 'длинный список: 0 не выбирает пункт 10' (Invoke-Press $long @('0')) '-:-1'
 Test-Check 'длинный список: буква b' (Invoke-Press $long @('b')) 'b'
 $short = @('1|a||', '2|b||off', '3|c||', '0|back||')
 Test-Check 'скрытый пункт не оставляет пропуска' (Get-Shown $short) '1 2 0'

@@ -34,7 +34,7 @@ shown() {
 }
 press() {
   local c
-  MENU_NBUF=""; CUR=-1; RC=0
+  CUR=-1; RC=0
   for c in "$@"; do
     if [[ $c == ENTER ]]; then KEY=ENTER; else KEY=CHAR; KCH=$c; fi
     RC=0; _menu_key || RC=$?
@@ -90,11 +90,9 @@ fin=$(grep -o 'tui_menu 1 "1|$(_t tui.back_to_main_menu)[^|]*||" "2|[^"]*" "l|[^
 shown "1|a||" "2|b||" "3|c||" "4|d||" "5|e||" "6|f||" "7|g||" "8|h||" "9|i||" "10|j||" "11|k||" "12|l||" "b|back||"
 chk 'длинный список: номера 1–12' "$SHOWN" '1 2 3 4 5 6 7 8 9 10 11 12 b'
 press 5; chk 'длинный список: 5 выбирает сразу' "$PICKED" 5
-press 1; chk 'длинный список: 1 только ставит курсор (ждёт вторую цифру)' "$RC:$CUR" 0:0
-press 1 2; chk 'длинный список: 1 и 2 — пункт 12' "$PICKED" 12
-press 1 0; chk 'длинный список: 1 и 0 — пункт 10' "$PICKED" 10
-press 1 ENTER; chk 'длинный список: 1 и Enter — пункт 1' "$PICKED" 1
-press 1 7; chk 'длинный список: 1 и 7 — нет «17», выбран 7' "$PICKED" 7
+press 1; chk 'длинный список: 1 выбирает сразу, без ожидания второй цифры' "$PICKED" 1
+press 9; chk 'длинный список: 9 выбирает пункт 9' "$PICKED" 9
+press 0; chk 'длинный список: 0 не выбирает пункт 10' "$RC" 0
 press b; chk 'длинный список: буква b' "$PICKED" b
 shown "1|a||" "2|b||" "3|c||" "0|back||"
 press 0; chk 'короткий список: 0 — свой пункт' "$PICKED" 0
