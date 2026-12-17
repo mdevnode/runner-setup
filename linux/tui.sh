@@ -333,7 +333,7 @@ tui_busy() { local rc=0; tui_busy_start "$1"; shift; "$@" || rc=$?; tui_busy_sto
 # FORM_SHOW (если задана) — функция i -> 0, если поле i сейчас нужно показать (например, «образ» только при executor docker).
 # tui_form "Заголовок" -> код 0 (Продолжить) или 1 (Esc).
 FL=() FT=() FV=() FO=() FR=() FH=()
-FORM_CHECK="" FORM_SHOW="" FORM_ERR="" FORM_FOCUS=-1 FORM_BTN=""
+FORM_CHECK="" FORM_SHOW="" FORM_ERR="" FORM_ERR0="" FORM_FOCUS=-1 FORM_BTN=""
 _form_vis() { [[ -z $FORM_SHOW ]] || $FORM_SHOW "$1"; }
 tui_form() {
   local title=$1 n=${#FL[@]} f=0 i lw=0 vw v shown row vis=() ninfo req opts o k j
@@ -343,7 +343,7 @@ tui_form() {
   (( lw > TUI_IW / 2 )) && lw=$(( TUI_IW / 2 ))
   vw=$(( TUI_IW - lw - 3 ))
   [[ -z $FORM_BTN ]] && FORM_BTN="$(_t tui.continue)"
-  FORM_ERR=""
+  FORM_ERR=${FORM_ERR0:-}; FORM_ERR0=""   # FORM_ERR0 — ошибка, с которой форма открывается заново (например, индексация не удалась)
   while :; do
     # видимые поля + кнопка
     vis=(); for (( i = 0; i < n; i++ )); do _form_vis "$i" && vis+=("$i"); done; vis+=(-1)

@@ -401,7 +401,7 @@ function Show-TuiMessage([string]$Title, [string[]]$Paragraphs) {
 # $script:FormCheck — scriptblock проверки ($true — всё верно; иначе задайте $script:FormErr и $script:FormFocus),
 # $script:FormShow — scriptblock param($i) -> $true, если поле i сейчас показывать.
 $script:Fields = New-Object -TypeName System.Collections.Generic.List[object]
-$script:FormCheck = $null; $script:FormShow = $null; $script:FormErr = ''; $script:FormFocus = -1
+$script:FormCheck = $null; $script:FormShow = $null; $script:FormErr = ''; $script:FormErr0 = ''; $script:FormFocus = -1   # FormErr0 — ошибка, с которой форма открывается заново (например, индексация не удалась)
 function Reset-Form { $script:FormBtn = ''; $script:Fields.Clear(); $script:FormCheck = $null; $script:FormShow = $null; $script:FormErr = ''; $script:FormFocus = -1; $script:TuiInfo.Clear() }
 function Add-FormField([string]$Type, [string]$Label, $Value = '', [switch]$Required, [string]$Hint = '', [string]$Options = '') {
     if ($Type -eq 'bool') { $Value = [bool]$Value } else { $Value = [string]$Value }
@@ -414,7 +414,7 @@ function Show-TuiForm([string]$Title) {
     foreach ($x in $script:Fields) { if ($x.Label.Length + 2 -gt $lw) { $lw = $x.Label.Length + 2 } }
     $lw = [Math]::Min($lw, [int]($script:IW / 2))
     $btn = $(if ($script:FormBtn) { $script:FormBtn } else { T tui.continue })
-    $script:FormErr = ''
+    $script:FormErr = $script:FormErr0; $script:FormErr0 = ''
     while ($true) {
         $vw = $script:IW - $lw - 3
         $vis = @(for ($i = 0; $i -lt $n; $i++) { if (Test-FieldVisible $i) { $i } }) + @(-1)
