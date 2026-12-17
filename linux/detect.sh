@@ -329,8 +329,9 @@ detect_apply() { # ссылка [токен] — выбор меняется т�
 #   detect_list ПЛОЩАДКА СЕРВЕР ПУТЬ ВИД(repo|org) ССЫЛКА [ТОКЕН]
 # Репозиторий: сама ссылка, если она читается (публичная — без токена, приватная — с токеном; git ls-remote). Организация или группа:
 # её репозитории через API площадки (токен — из stdin curl, не из командной строки; для публичной организации токен не нужен).
-# С токеном GitHub и Gitea дополнительно читают /user/repos (репозитории аккаунта, в том числе закрытые) и оставляют принадлежащие этому владельцу:
-# ссылка на личный аккаунт без этого показала бы только публичные. Страницы читаются, пока они не пусты (до 5).
+# С токеном дополнительно читаются ВСЕ репозитории, доступные по нему (GitHub и Gitea /user/repos, GitLab /projects?membership=true), без фильтра по владельцу;
+# каждый пункт помечен видимостью: private (закрытый или internal) или public, приватные идут первыми. DT_LIST — «пункт<TAB>ссылка<TAB>видимость».
+# Страницы читаются, пока они не пусты (до 5, то есть не больше 500 репозиториев на запрос).
 # Диагностика без токена: DT_DIAG — по строке на запрос («GET адрес без параметров: HTTP код, N»), DT_LIST_ERR — auth (401/403), net (нет ответа) или none.
 DT_LIST=() DT_DIAG=() DT_LIST_ERR=none DT_TOK_STATE=none DL_TOK='' DL_BODY='' DL_CODE=000
 _dl_get() { # URL → DL_BODY, DL_CODE (токен — из DL_TOK через stdin curl)
@@ -348,7 +349,7 @@ _dl_pages() { # URL [владелец-для-фильтра] → имена в D
   [[ $u == *\?* ]] && sep='&'
   for pg in 1 2 3 4 5; do
     _dl_get "$u${sep}page=$pg"
-    n=$(jq -r --arg o "$own" '.[]? | select($o == "" or ((.owner.login // "") | ascii_downcase) == ($o | ascii_downcase)) | (.full_name // .path_with_namespace // empty)' <<<"$DL_BODY" 2>/dev/null)
+    n=$(jq -r --arg o "$own" '.[]? | select($o == "" or ((.owner.login // "") | ascii_downcase) == ($o | ascii_downcase)) | ((.full_name // .path_with_namespace // empty) + "\t" + (if (.private == true) or ((.visibility // "") == "private") or ((.visibility // "") == "internal") then "private" else "public" end))' <<<"$DL_BODY" 2>/dev/null)
     c=0; [[ -n $n ]] && c=$(grep -c . <<<"$n")
     DT_DIAG+=("GET ${u%%\?*} page=$pg: HTTP $DL_CODE, $c")
     [[ $DL_CODE == 401 || $DL_CODE == 403 ]] && DT_LIST_ERR=auth
@@ -376,7 +377,7 @@ detect_token_check() { # ПЛОЩАДКА СЕРВЕР ТОКЕН
 # Поле токена пустое — ищется только публичное (git ls-remote без токена, API без токена). Токен введён — он сначала проверяется;
 # не прошёл проверку — ничего не ищется (публичный поиск не запускается), DT_LIST_ERR=token.
 detect_list() {
-  local plat=$1 srv=$2 path=$3 kind=$4 url=$5 b out n names
+  local plat=$1 srv=$2 path=$3 kind=$4 url=$5 b out
   DL_TOK=${6:-}; DL_NAMES=''
   DT_LIST=() DT_DIAG=() DT_LIST_ERR=none DT_TOK_STATE=none
   if [[ -n $DL_TOK ]]; then
@@ -386,28 +387,34 @@ detect_list() {
   DG_END=$(( SECONDS + 30 )); DG_HDR=''; DG_DIR=''; DG_BASE=${srv%%://*}://${srv#*://}/
   if [[ $kind != org ]]; then
     command -v git >/dev/null 2>&1 || return 0
-    if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote без токена: ok")
+    if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote без токена: ok"); DL_NAMES=$path$'\tpublic'
     else
       DT_DIAG+=("git ls-remote без токена: нет доступа")
       if [[ -z $DL_TOK ]]; then DT_LIST_ERR=auth; return 0; fi
       DG_HDR="Authorization: Basic $(printf 'x-access-token:%s' "$DL_TOK" | base64 -w0)"
-      out=$(_dgit_t ls-remote "$url" HEAD) || { DT_DIAG+=("git ls-remote с токеном: нет доступа"); DT_LIST_ERR=auth; return 0; }
-      DT_DIAG+=("git ls-remote с токеном: ok")
+      # ссылка закрыта и с токеном недоступна — остальные репозитории токена всё равно показываются
+      if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote с токеном: ok"); DL_NAMES=$path$'\tprivate'
+      else DT_DIAG+=("git ls-remote с токеном: нет доступа"); fi
     fi
-    DT_LIST=("$plat:$path"$'\t'"$url"); return 0
+    if [[ -z $DL_TOK ]]; then _dl_finish "$plat" "$srv"; return 0; fi
   fi
-  command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { DT_DIAG+=("нет curl или jq"); return 0; }
+  command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { DT_DIAG+=("нет curl или jq"); _dl_finish "$plat" "$srv"; return 0; }
   case $plat in
     github) b=$([[ ${srv#*://} == github.com ]] && echo https://api.github.com || echo "$srv/api/v3")
-            _dl_pages "$b/orgs/$path/repos?per_page=100"
-            [[ -n $DL_NAMES ]] || _dl_pages "$b/users/$path/repos?per_page=100"
-            [[ -z $DL_TOK ]] || _dl_pages "$b/user/repos?affiliation=owner,collaborator,organization_member&per_page=100" "$path" ;;
-    gitlab) _dl_pages "$srv/api/v4/groups/${path//\//%2F}/projects?include_subgroups=true&per_page=100" ;;
-    gitea)  _dl_pages "$srv/api/v1/orgs/$path/repos?limit=50"
-            [[ -z $DL_TOK ]] || _dl_pages "$srv/api/v1/user/repos?limit=50" "$path" ;;
+            [[ $kind != org ]] || { _dl_pages "$b/orgs/$path/repos?per_page=100"
+              [[ -n $DL_NAMES ]] || _dl_pages "$b/users/$path/repos?per_page=100"; }
+            [[ -z $DL_TOK ]] || _dl_pages "$b/user/repos?visibility=all&affiliation=owner,collaborator,organization_member&per_page=100" ;;
+    gitlab) [[ $kind != org ]] || _dl_pages "$srv/api/v4/groups/${path//\//%2F}/projects?include_subgroups=true&per_page=100"
+            [[ -z $DL_TOK ]] || _dl_pages "$srv/api/v4/projects?membership=true&per_page=100" ;;
+    gitea)  [[ $kind != org ]] || _dl_pages "$srv/api/v1/orgs/$path/repos?limit=50"
+            [[ -z $DL_TOK ]] || _dl_pages "$srv/api/v1/user/repos?limit=50" ;;
   esac
-  names=$(printf '%s\n' "$DL_NAMES" | grep . | sort -u)
-  [[ -n $names ]] && DT_LIST_ERR=none
-  while IFS= read -r n; do [[ -n $n ]] && DT_LIST+=("$plat:$n"$'\t'"$srv/$n"); done <<<"$names"
+  _dl_finish "$plat" "$srv"
   return 0
+}
+_dl_finish() { # ПЛОЩАДКА СЕРВЕР: DL_NAMES («имя<TAB>private|public») → DT_LIST «пункт<TAB>ссылка<TAB>видимость», сначала приватные
+  local n v names
+  names=$(printf '%s\n' "$DL_NAMES" | grep . | sort -u -f -t$'\t' -k1,1 | sort -t$'\t' -k2,2 -k1,1)
+  [[ -n $names ]] && DT_LIST_ERR=none
+  while IFS=$'\t' read -r n v; do [[ -n $n ]] && DT_LIST+=("$1:$n"$'\t'"$2/$n"$'\t'"$v"); done <<<"$names"
 }

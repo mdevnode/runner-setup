@@ -380,7 +380,10 @@ function Get-DetectPages([string]$Url, [string]$Token, [string]$Owner = '') {   
             $items = @(ConvertFrom-Json -InputObject ([string]$r.Content))
             foreach ($i in $items) {
                 if ($Owner -and ([string]$i.owner.login).ToLowerInvariant() -ne $Owner.ToLowerInvariant()) { continue }
-                if ($i.full_name) { $names += [string]$i.full_name } elseif ($i.path_with_namespace) { $names += [string]$i.path_with_namespace }
+                $nm = $(if ($i.full_name) { [string]$i.full_name } elseif ($i.path_with_namespace) { [string]$i.path_with_namespace } else { '' })
+                if (-not $nm) { continue }
+                $vis = $(if (($i.private -eq $true) -or (@('private', 'internal') -contains [string]$i.visibility)) { 'private' } else { 'public' })
+                $names += "$nm`t$vis"
             }
         } catch {
             if ($_.Exception.Response) { $code = [int]$_.Exception.Response.StatusCode }
@@ -416,32 +419,48 @@ function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$
         if (-not $t.Ok) { $script:DtDiag.Add("token: yes, проверка: HTTP $($t.Code)"); $script:DtListErr = 'token'; $script:DtTokCode = $t.Code; return }
         $script:DtDiag.Add("token: yes, проверка: HTTP 200 ($($t.User))")
     } else { $script:DtDiag.Add('token: no (поиск только публичных)') }
+    $names = @()
     if ($Kind -ne 'org') {
         $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
-        if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote без токена: ok'); return [pscustomobject]@{ Name = "${Plat}:$Path"; Url = $Url } }
-        $script:DtDiag.Add('git ls-remote без токена: нет доступа')
-        if (-not $Token) { $script:DtListErr = 'auth'; return }
-        $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$Token"))
-        $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base (($Server -replace '^([A-Za-z]+://[^/]+).*$', '$1') + '/')
-        if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote с токеном: ok'); return [pscustomobject]@{ Name = "${Plat}:$Path"; Url = $Url } }
-        $script:DtDiag.Add('git ls-remote с токеном: нет доступа'); $script:DtListErr = 'auth'
-        return
-    }
-    $names = @()
-    switch ($Plat) {
-        'github' {
-            $b = $(if ($Server -match '^https?://github\.com$') { 'https://api.github.com' } else { "$Server/api/v3" })
-            $names += @(Get-DetectPages "$b/orgs/$Path/repos?per_page=100" $Token)
-            if (-not $names.Count) { $names += @(Get-DetectPages "$b/users/$Path/repos?per_page=100" $Token) }
-            if ($Token) { $names += @(Get-DetectPages "$b/user/repos?affiliation=owner,collaborator,organization_member&per_page=100" $Token $Path) }
-        }
-        'gitlab' { $names += @(Get-DetectPages "$Server/api/v4/groups/$([uri]::EscapeDataString($Path))/projects?include_subgroups=true&per_page=100" $Token) }
-        default {
-            $names += @(Get-DetectPages "$Server/api/v1/orgs/$Path/repos?limit=50" $Token)
-            if ($Token) { $names += @(Get-DetectPages "$Server/api/v1/user/repos?limit=50" $Token $Path) }
+        if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote без токена: ok'); $names += "$Path`tpublic" }
+        else {
+            $script:DtDiag.Add('git ls-remote без токена: нет доступа')
+            if (-not $Token) { $script:DtListErr = 'auth'; return }
+            $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$Token"))
+            $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base (($Server -replace '^([A-Za-z]+://[^/]+).*$', '$1') + '/')
+            # ссылка закрыта и с токеном недоступна — остальные репозитории токена всё равно показываются
+            if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote с токеном: ok'); $names += "$Path`tprivate" }
+            else { $script:DtDiag.Add('git ls-remote с токеном: нет доступа') }
         }
     }
-    $names = @($names | Where-Object -FilterScript { $_ } | Sort-Object -Unique)
-    if ($names.Count) { $script:DtListErr = 'none' }
-    foreach ($n in $names) { [pscustomobject]@{ Name = "${Plat}:$n"; Url = "$Server/$n" } }
+    if ($Kind -eq 'org' -or $Token) {
+        switch ($Plat) {
+            'github' {
+                $b = $(if ($Server -match '^https?://github\.com$') { 'https://api.github.com' } else { "$Server/api/v3" })
+                if ($Kind -eq 'org') {
+                    $names += @(Get-DetectPages "$b/orgs/$Path/repos?per_page=100" $Token)
+                    if (-not $names.Count) { $names += @(Get-DetectPages "$b/users/$Path/repos?per_page=100" $Token) }
+                }
+                if ($Token) { $names += @(Get-DetectPages "$b/user/repos?visibility=all&affiliation=owner,collaborator,organization_member&per_page=100" $Token) }
+            }
+            'gitlab' {
+                if ($Kind -eq 'org') { $names += @(Get-DetectPages "$Server/api/v4/groups/$([uri]::EscapeDataString($Path))/projects?include_subgroups=true&per_page=100" $Token) }
+                if ($Token) { $names += @(Get-DetectPages "$Server/api/v4/projects?membership=true&per_page=100" $Token) }
+            }
+            default {
+                if ($Kind -eq 'org') { $names += @(Get-DetectPages "$Server/api/v1/orgs/$Path/repos?limit=50" $Token) }
+                if ($Token) { $names += @(Get-DetectPages "$Server/api/v1/user/repos?limit=50" $Token) }
+            }
+        }
+    }
+    # одно имя — одна строка (без учёта регистра), приватные первыми
+    $seen = @{}; $rows = @()
+    foreach ($e in @($names | Where-Object -FilterScript { $_ })) {
+        $parts = ([string]$e).Split("`t"); $k = $parts[0].ToLowerInvariant()
+        if ($seen.ContainsKey($k)) { continue }
+        $seen[$k] = $true; $rows += [pscustomobject]@{ N = $parts[0]; V = $parts[1] }
+    }
+    $rows = @($rows | Sort-Object -Property @{ Expression = { $_.V } }, @{ Expression = { $_.N } })
+    if ($rows.Count) { $script:DtListErr = 'none' }
+    foreach ($x in $rows) { [pscustomobject]@{ Name = "${Plat}:$($x.N)"; Url = "$Server/$($x.N)"; Vis = $x.V } }
 }

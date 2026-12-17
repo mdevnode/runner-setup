@@ -636,7 +636,7 @@ function Step-Detect {
         if (-not (Invoke-Form '=3' (T detect.title))) { return }
         $w.DtToken = [string](Get-FieldValue 0)
         $list = @(Invoke-TuiBusy (T detect.checking) { Get-DetectList -Plat $rp.Plat -Server $rp.Server -Path $rp.Path -Kind $rp.Kind -Url $rp.Url -Token $w.DtToken })
-        $items = @(); for ($i = 0; $i -lt $list.Count; $i++) { $items += "$($i + 1)|$($list[$i].Name)||" }
+        $items = @(); for ($i = 0; $i -lt $list.Count; $i++) { $items += "$($i + 1)|$($list[$i].Name)  [$(if ($list[$i].Vis -eq 'private') { T detect.vis_private } else { T detect.vis_public })]||" }
         if (-not $list.Count) { $items += "0|$(switch ($script:DtListErr) { 'auth' { T detect.no_access } 'net' { T detect.no_network } default { T detect.nothing_found } })||" }
         $items += "b|$(T detect.back)||"
         foreach ($d in $script:DtDiag) { $script:UiInfo.Add($d) }   # что ответил сервер (без токена): можно сверить самому
