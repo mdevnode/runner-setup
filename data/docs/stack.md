@@ -118,5 +118,5 @@
 - Без списка флаги ставят одну версию (`--node` — текущий LTS, `--go` — последний Go, `--java` — OpenJDK 17 + Maven); `--pythons`, `--jdks`, `--dotnetall` без списка ставят набор по умолчанию из таблицы. `--full` / `-Full` тоже ставит эти наборы.
 - В меню у этих стеков рядом показаны выбранные версии (`3.9 3.10 … ★3.12`). В полноэкранном режиме `→` на стеке раскрывает список версий, `Пробел` отмечает версию, `d` делает её версией по умолчанию; в режиме «вопрос — ответ» в открытой группе `vN` открывает версии стека N (номер — отметить, `dN` — по умолчанию).
 
-Сопоставление нашего стека с образами GitHub-hosted раннеров (Ubuntu 24.04, Windows Server 2025): [data/docs/hosted-image-comparison.md](data/docs/hosted-image-comparison.md). Карта файлов, флагов и точек входа: [docs/INDEX.md](docs/INDEX.md).
+Сопоставление нашего стека с образами GitHub-hosted раннеров (Ubuntu 24.04, Windows Server 2025): [data/docs/hosted-image-comparison.md](data/docs/hosted-image-comparison.md). Карта файлов, флагов и точек входа: [data/docs/INDEX.md](INDEX.md).
 
