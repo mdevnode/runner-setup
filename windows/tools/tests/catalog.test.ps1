@@ -1,8 +1,8 @@
 ﻿$ErrorActionPreference = 'Stop'
 $env:MENU_LANG = 'ru'
 if (-not $env:ProgramData) { $env:ProgramData = [System.IO.Path]::GetTempPath() }
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Lang.ps1')
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Common.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\Lang.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\Common.ps1')
 $script:Fail = 0
 function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
     if ($Got -ceq $Want) { Write-Output -InputObject "ok   $Name" } else { Write-Output -InputObject "FAIL ${Name}: '$Got' != '$Want'"; $script:Fail = 1 }
@@ -57,7 +57,7 @@ Test-Eq -Name 'Windows: пункты без повторов' -Got (@($win | Gro
 Test-Eq -Name 'Windows: первый и последний пункт' -Got "$($win[0][1]) $($win[-1][1])" -Want 'Node Wsl'
 Test-Eq -Name 'Windows: подпись и группа BuildTools' -Got (($win | Where-Object -FilterScript { $_[1] -eq 'BuildTools' } | ForEach-Object -Process { "$($_[3]) / $($_[2])" })) -Want 'Visual Studio Build Tools (MSVC) / build'
 foreach ($s in $vs) { if (-not ($win | Where-Object -FilterScript { $_[1] -eq $s.Key })) { Write-Output -InputObject "FAIL Windows: у стека версий $($s.Key) нет пункта в меню"; $script:Fail = 1 } }
-$ru = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\data\lang\ru.lang'))
+$ru = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\data\lang\ru.lang'))
 foreach ($r in $win) { if ($r[3].StartsWith('@') -and $ru -notmatch "(?m)^$([regex]::Escape($r[3].Substring(1)))=") { Write-Output -InputObject "FAIL Windows: нет ключа $($r[3]) в data/lang/ru.lang"; $script:Fail = 1 } }
 
 $mt = @(Get-CatalogRows -Name 'methods.tsv')
@@ -67,7 +67,7 @@ Test-Eq -Name 'methods.tsv: id winget и choco' -Got (@($mt | Where-Object -Filt
 $mw = @($mt | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[2] -eq 'winget' })
 Test-Eq -Name 'methods.tsv: число строк winget' -Got $mw.Count -Want '63'
 Test-Eq -Name 'methods.tsv: строк choco (запасные)' -Got (@($mt | Where-Object -FilterScript { $_[2] -eq 'choco' }).Count) -Want '35'
-$used = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Prepare-Env.ps1')), "Install-Catalog '([A-Za-z0-9]+)'") | ForEach-Object -Process { $_.Groups[1].Value } | Sort-Object -Unique)
+$used = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\Prepare-Env.ps1')), "Install-Catalog '([A-Za-z0-9]+)'") | ForEach-Object -Process { $_.Groups[1].Value } | Sort-Object -Unique)
 $have = @($mw | ForEach-Object -Process { $_[1] } | Sort-Object -Unique)
 Test-Eq -Name 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' -Got (($used -join ',') -ceq ($have -join ',')).ToString() -Want 'True'
 Test-Eq -Name 'шагов из каталога' -Got $have.Count -Want '39'
@@ -81,7 +81,7 @@ Test-Eq -Name 'LicDb: mssdk без ссылки' -Got (($script:LicDb | Where-Ob
 Test-Eq -Name 'LicDb: флаги android' -Got (($script:LicDb | Where-Object -FilterScript { $_.Id -eq 'android' }).Flags) -Want 'Android Ndk Androidextra'
 Test-Eq -Name 'ActDb: действия Windows' -Got ((@($script:ActDb) | ForEach-Object -Process { $_.Id }) -join ' ') -Want 'wsl docker vs scopeuser'
 
-$pe = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Prepare-Env.ps1'))
+$pe = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\Prepare-Env.ps1'))
 $a0 = $pe.IndexOf('function Install-Item'); $b0 = $pe.IndexOf("`n}`n", $pe.IndexOf('function Install-Catalog')) + 3
 $script:Calls = New-Object -TypeName System.Collections.Generic.List[string]
 $script:WingetFailed = New-Object -TypeName System.Collections.Generic.List[string]

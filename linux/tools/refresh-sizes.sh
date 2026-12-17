@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 #
 set -u
-HERE=$(cd "$(dirname "$0")/.." && pwd); CAT=$HERE/data/catalog
+HERE=$(cd "$(dirname "$0")/../.." && pwd); CAT=$HERE/data/catalog
 SRC=${SIZE_SOURCES:-$CAT/size-sources.tsv}; OUT=${SIZE_OUT:-$CAT/sizes.tsv}
 only=""; dry=0
 while (( $# )); do case $1 in --only) only=$2; shift 2 ;; --dry-run) dry=1; shift ;; *) echo "неизвестный параметр: $1" >&2; exit 2 ;; esac; done
@@ -12,7 +12,7 @@ mb() { awk -v b="${1:-0}" 'BEGIN { if (b <= 0) { print "-"; exit } m = b / 1024;
 head_size() {
   curl -sIL --max-time 40 --retry 2 "$1" 2>/dev/null | tr -d '\r' | awk 'tolower($1) == "content-length:" { n = $2 } /^HTTP/ { if ($2 != 200 && $2 !~ /^3/) n = "" } END { print n }'
 }
-arc_inst() { command -v python3 >/dev/null 2>&1 && python3 "$HERE/tools/archive-size.py" "$1" "$2" 2>/dev/null; return 0; }
+arc_inst() { command -v python3 >/dev/null 2>&1 && python3 "$HERE/linux/tools/archive-size.py" "$1" "$2" 2>/dev/null; return 0; }
 out3() { printf '%s|%s|%s\n' "${1:-}" "${2:-}" "${3:-}"; }
 sz_http()   { local u t=0 b; for u in $1; do b=$(head_size "$u"); [[ -n $b ]] || return 1; t=$((t + b)); done; out3 "$t" "$([[ $# -eq 1 && $1 == *.zip ]] && arc_inst zip "$1")"; }
 sz_node()   { local v b f="linux-x64.tar.xz"; [[ $OSN == windows ]] && f="win-x64.zip"
@@ -42,11 +42,11 @@ old_row() { [[ -f $OUT ]] && awk -F'\t' -v k="$1" -v v="$2" -v o="$3" '/^[[:spac
 if (( ! dry )); then touch "$OUT" 2>/dev/null && [[ -w $OUT ]] || { echo "error=nowrite"; exit 3; }; fi
 tmp=$(mktemp); miss=(); n_upd=0; n_kept=0; n_all=0
 {
-  printf '# Индекс размеров пакетов (КБ, вверх) без скачивания: собирает tools/refresh-sizes.sh по data/catalog/size-sources.tsv. Менять руками не нужно.\n'
-  printf '# Package size index (KB, rounded up), collected without downloading: tools/refresh-sizes.sh.\n'
+  printf '# Индекс размеров пакетов (КБ, вверх) без скачивания: собирает linux/tools/refresh-sizes.sh по data/catalog/size-sources.tsv. Менять руками не нужно.\n'
+  printf '# Package size index (KB, rounded up), collected without downloading: linux/tools/refresh-sizes.sh.\n'
   printf '# Поля через табуляцию. Источник «-» — оценка (не замер): меню помечает её «~». Строки-оценки скрипт не трогает и дописывает в конец; замер заменяет оценку.\n# Оценка: version «-» — база (на ОС), «*» — за каждую версию из списка (--python 3.9,3.12 …), размер — в inst_kb. Замер: «-» в поле — нет данных.\n'
   printf '# key      пакет (как в packages.tsv; там же где ставится и команда проверки)\n# version  версия, для которой взят размер (последняя на дату проверки), «-» — без версии\n# os       linux | windows\n'
-  printf '# source   откуда размер (см. шапку tools/refresh-sizes.sh)\n# dl_kb    размер загрузки (архив/пакет), КБ\n# inst_kb  размер на диске после установки, КБ (apt; zip/xz-архивы — по каталогу архива, tools/archive-size.py)\n# date     дата проверки (UTC)\n'
+  printf '# source   откуда размер (см. шапку linux/tools/refresh-sizes.sh)\n# dl_kb    размер загрузки (архив/пакет), КБ\n# inst_kb  размер на диске после установки, КБ (apt; zip/xz-архивы — по каталогу архива, linux/tools/archive-size.py)\n# date     дата проверки (UTC)\n'
   printf '# key\tversion\tos\tsource\tdl_kb\tinst_kb\tdate\n'
 } > "$tmp"
 while IFS=$'\t' read -r key ver os source ref; do

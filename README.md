@@ -86,7 +86,7 @@ sudo ./linux/github-runner.sh install --repo https://github.com/owner/repo      
 | [hosted-image-comparison.md](data/docs/hosted-image-comparison.md) | сравнение с образами GitHub-hosted |
 | [INDEX.md](data/docs/INDEX.md) | карта репозитория: файлы, флаги, точки входа, тексты (`data/lang/`), ограничения |
 
-Для разработчиков: тесты лежат в [tools/tests](tools/tests) (`bash tools/tests/lang.test.sh`, `pwsh -NoProfile -File tools/tests/catalog.test.ps1`), тексты интерфейса — в [data/lang](data/lang), данные каталога — в [data/catalog](data/catalog).
+Для разработчиков: тесты лежат в [linux/tools/tests](linux/tools/tests) и [windows/tools/tests](windows/tools/tests) (`bash linux/tools/tests/lang.test.sh`, `pwsh -NoProfile -File windows/tools/tests/catalog.test.ps1`), тексты интерфейса — в [data/lang](data/lang), данные каталога — в [data/catalog](data/catalog).
 
 ## Безопасность
 

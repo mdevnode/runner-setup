@@ -1,11 +1,11 @@
-# Источники размеров без скачивания (читает tools/refresh-sizes.sh и пишет data/catalog/sizes.tsv). Sources for the size index.
+# Источники размеров без скачивания (читает linux/tools/refresh-sizes.sh и пишет data/catalog/sizes.tsv). Sources for the size index.
 # Поля через табуляцию; пустые строки и строки с # пропускаются; «-» — пусто.
 # key      пакет (как в packages.tsv); строка описывает ВСЮ установку ключа (или одну версию из его списка), а не часть: для ключей, где
 #          скачивается несколько компонентов, из них не все доступны без скачивания, строки нет — меню берёт оценку из packages.tsv.
 # version  версия из меню (Node.js 22, Go 1.25), «-» — без версии (в sizes.tsv будет подставлена найденная последняя)
 # os       linux | windows
 # source   http | node | go | hashi | k8s | gradle | npm | pypi | apt
-# ref      параметр источника (см. шапку tools/refresh-sizes.sh)
+# ref      параметр источника (см. шапку linux/tools/refresh-sizes.sh)
 # key	version	os	source	ref
 node	18	linux	node	18
 node	20	linux	node	20

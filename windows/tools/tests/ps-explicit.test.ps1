@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = 'Stop'
-$root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
+$root = Split-Path -Path (Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent) -Parent
 $files = Get-ChildItem -Path $root -Recurse -Filter '*.ps1' | Where-Object -FilterScript { $_.FullName -notmatch '[\\/]\.git[\\/]' }
 $winAliases = 'ac', 'cat', 'clear', 'cp', 'cpp', 'curl', 'diff', 'echo', 'kill', 'ls', 'man', 'mount', 'mv', 'ps', 'rm', 'rmdir',
     'sc', 'sleep', 'sort', 'start', 'tee', 'type', 'wget', 'write'

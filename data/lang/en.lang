@@ -1,7 +1,7 @@
 # English texts of Runner Setup (menus, install progress, Linux and Windows scripts).
 # Format: KEY=value, one line per text; \n is a newline, \t a tab, \\ a backslash
 # (a single \ before any other character stays as is). {1}, {2} … are values from the code. Spaces at the ends of a value matter.
-# New language: copy this file to lang/CODE.lang and translate the values; keep the keys. Check with tools/tests/lang.test.sh.
+# New language: copy this file to lang/CODE.lang and translate the values; keep the keys. Check with linux/tools/tests/lang.test.sh.
 lang.name=English
 act.linux.docker=After Docker is installed, users in the docker group must log out and in again (or restart the runner service), otherwise docker does not work without sudo
 act.linux.scopeuser=User only: the user must open a new session (log in again) and the runner service must restart to pick up PATH and variables
@@ -676,7 +676,7 @@ menu.sz_refresh=Load size index
 menu.sz_refresh_busy=Loading size index
 menu.sz_refresh_done=Size index updated: {1} of {2}; {3} kept their old values (source did not answer).
 menu.sz_refresh_fail=Size index not loaded: {1}
-menu.sz_refresh_noscript=tools/ is missing (not a full copy of the repository)
+menu.sz_refresh_noscript=the tools/ folder next to the scripts is missing (not a full copy of the repository)
 menu.sz_refresh_missing={1} items have no size in the index yet and keep the ~ estimate.
 menu.sz_refresh_nonet=no answer from the sources
 menu.sz_refresh_note=reads headers only, downloads no packages

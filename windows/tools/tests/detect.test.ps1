@@ -1,5 +1,5 @@
 ﻿$ErrorActionPreference = 'Stop'
-$root = Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent
+$root = Split-Path -Path (Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent) -Parent
 if (-not (Get-Command -Name bash -ErrorAction SilentlyContinue) -or -not (Get-Command -Name git -ErrorAction SilentlyContinue)) { Write-Host -Object 'SKIP нужны bash и git'; exit 0 }
 . (Join-Path -Path $root -ChildPath 'windows\Detect.ps1')
 $script:fail = 0
@@ -12,7 +12,7 @@ function Get-Src($r, [string]$Key) { $s = @($r.stacks | Where-Object -FilterScri
 $T = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('rs-dt-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $T | Out-Null
 try {
-    & bash (Join-Path -Path $PSScriptRoot -ChildPath 'detect.fixture.sh') $T | Out-Null
+    & bash (Join-Path -Path $root -ChildPath 'tools/shared/detect.fixture.sh') $T | Out-Null
     $env:MOCK_SRV = Join-Path -Path $T -ChildPath 'srv'; $env:MOCK_LOG = Join-Path -Path $T -ChildPath 'git.log'
     $env:REAL_GIT = (Get-Command -Name git -CommandType Application | Select-Object -First 1).Source
     $env:MOCK_TOKEN = 'ghp_SECRET_TOKEN_123'; $env:MOCK_PRIVATE = 'priv'; $env:RS_DETECT_CACHE = Join-Path -Path $T -ChildPath 'cache'

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 set -u
-HERE=$(cd "$(dirname "$0")/../.." && pwd); cd "$HERE" || exit 1
+HERE=$(cd "$(dirname "$0")/../../.." && pwd); cd "$HERE" || exit 1
 export LC_ALL=C.UTF-8
 fail=0
 bad() { echo "FAIL $*"; fail=1; }

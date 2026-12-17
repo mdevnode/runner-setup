@@ -1,8 +1,8 @@
 $ErrorActionPreference = 'Stop'
-. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\windows\Forge.ps1')
+. (Join-Path -Path $PSScriptRoot -ChildPath '..\..\Forge.ps1')
 function Get-RepoPlatByProbe([string]$Server) { return '' }
 $fail = 0
-$lines = Get-Content -Path (Join-Path -Path $PSScriptRoot -ChildPath 'forge-parse.test.sh') -Encoding UTF8
+$lines = Get-Content -Path (Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\linux\tools\tests\forge-parse.test.sh') -Encoding UTF8
 foreach ($line in $lines) {
     if ($line -notmatch '^(ok|bad) ') { continue }
     $words = @([regex]::Matches($line, "'[^']*'|\S+") | ForEach-Object -Process { $v = $_.Value; if ($v.StartsWith("'")) { $v.Trim("'") } else { $v } })

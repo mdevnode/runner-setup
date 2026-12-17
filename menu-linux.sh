@@ -245,8 +245,8 @@ SZ_MSG=""
 sizes_refresh() {
   local out n_u n_t n_k
   if ! command -v curl >/dev/null 2>&1 || ! command -v jq >/dev/null 2>&1; then SZ_MSG=$(_t menu.sz_refresh_fail "curl, jq"); return 0; fi
-  [[ -f $DIR/../tools/refresh-sizes.sh ]] || { SZ_MSG=$(_t menu.sz_refresh_fail "$(_t menu.sz_refresh_noscript)"); return 0; }
-  out=$(bash "$DIR/../tools/refresh-sizes.sh" 2>/dev/null) || { SZ_MSG=$(_t menu.sz_refresh_fail "$([[ $out == error=nowrite ]] && _t menu.sz_refresh_nowrite || _t menu.sz_refresh_nonet)"); return 0; }
+  [[ -f $DIR/tools/refresh-sizes.sh ]] || { SZ_MSG=$(_t menu.sz_refresh_fail "$(_t menu.sz_refresh_noscript)"); return 0; }
+  out=$(bash "$DIR/tools/refresh-sizes.sh" 2>/dev/null) || { SZ_MSG=$(_t menu.sz_refresh_fail "$([[ $out == error=nowrite ]] && _t menu.sz_refresh_nowrite || _t menu.sz_refresh_nonet)"); return 0; }
   [[ $out =~ updated=([0-9]+)\ kept=([0-9]+)\ total=([0-9]+)(\ missing=([0-9]+))? ]] || { SZ_MSG=$(_t menu.sz_refresh_fail "$(_t menu.sz_refresh_nonet)"); return 0; }
   n_u=${BASH_REMATCH[1]} n_k=${BASH_REMATCH[2]} n_t=${BASH_REMATCH[3]}
   SZ_MSG=$(_t menu.sz_refresh_done "$n_u" "$n_t" "$n_k")
