@@ -2,7 +2,7 @@
 .SYNOPSIS  Gitea / Forgejo Actions runner (act_runner) на Windows: нативно (задача планировщика) или в Docker-контейнере.
 .EXAMPLE
   .\Gitea-Runner.ps1 -Action Install (-Repo ССЫЛКА|owner/repo | -Url https://gitea.example.com) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Folder NAME] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "a,b"] [-Ephemeral] [-DockerSocket]
+        [-Dir PATH | -Folder NAME] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "a,b"] [-Ephemeral | -Once] [-DockerSocket]
   .\Gitea-Runner.ps1 -Action Remove [-Purge] [-Local] [-Dir PATH | -Folder NAME]
 .NOTES
   -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
@@ -16,6 +16,7 @@
   с предупреждением); User — -ServiceUser с паролем (текущий пользователь не рекомендуется). Docker-режим: задача от SYSTEM.
   -Ephemeral: одно задание на регистрацию (act_runner 0.2.12+); задача регистрирует раннер заново перед каждым заданием,
   в Docker-режиме — каждый раз новый контейнер. Кэша между заданиями нет.
+  -Once: одно задание, затем снятие с регистрации (без повторной регистрации).
   -DockerSocket: в Docker-режиме пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
   Метки: обязательные (self-hosted, ОС, архитектура, docker в контейнере) + -Labels; без -Labels — метки по умолчанию из data\labels.tsv
   (Windows: windows:host, Linux-контейнер: образы ubuntu-*).
@@ -36,6 +37,7 @@ param(
     [ValidateSet('','Virtual','System','User')][string]$RunAs = '',
     [string]$ServicePasswordFile = '',
     [switch]$Ephemeral,
+    [switch]$Once,
     [switch]$DockerSocket,
     [switch]$AcceptLicenses,
     [switch]$Purge,
@@ -47,6 +49,7 @@ param(
 $exe = 'C:\act_runner\act_runner.exe'
 $task = "act_runner-$id"
 $etask = "act_runner-eph-$id"
+if ($Once) { $Ephemeral = [switch]$false }
 
 switch ($Action) {
     'Install' {
@@ -70,6 +73,7 @@ switch ($Action) {
             Push-Location -Path $Dir
             try { & $exe generate-config | Out-File -Encoding utf8 -FilePath config.yaml; Clear-ActConfigLabels -Path (Join-Path -Path $Dir -ChildPath 'config.yaml') } finally { Pop-Location }
             $reg = @('register','--no-interactive','--instance',$Url,'--name',$Name,'--labels',$Labels,'--config',"$Dir\config.yaml")
+            if ($Once) { $reg += '--ephemeral' }
             if ($Ephemeral) {
                 Write-Step (T runner.ephemeral_runner_task_registers "$etask")
                 $body = @"
@@ -112,6 +116,7 @@ switch ($Action) {
             $img = $(if ($win) { 'gitea-runner-win' } else { 'gitea/act_runner:latest' })
             $kv = @("GITEA_INSTANCE_URL=$Url", "GITEA_RUNNER_NAME=$Name", "GITEA_RUNNER_LABELS=$Labels")
             if ($Ephemeral) { Install-EphemeralContainer $etask $Dir $container $img ($kv + 'GITEA_RUNNER_EPHEMERAL=1') 'GITEA_RUNNER_REGISTRATION_TOKEN' $sock $sec }
+            elseif ($Once) { Start-RunnerContainer $Dir $container $img ($kv + @("GITEA_RUNNER_REGISTRATION_TOKEN=$Token", 'GITEA_RUNNER_EPHEMERAL=1')) $sock $win 'no' }
             else { Start-RunnerContainer $Dir $container $img ($kv + "GITEA_RUNNER_REGISTRATION_TOKEN=$Token") $sock $win }
         }
     }

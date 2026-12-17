@@ -3,7 +3,7 @@
 #
 #   sudo ./gitea-runner.sh install (--repo ССЫЛКА|owner/repo | --url https://gitea.example.com) [--token TOKEN] \
 #        [--mode native|docker] [--user act_runner] [--dir PATH | --folder NAME] \
-#        [--name NAME] [--labels "ubuntu-latest:docker://node:20-bookworm"] [--ephemeral] [--docker-socket]
+#        [--name NAME] [--labels "ubuntu-latest:docker://node:20-bookworm"] [--ephemeral | --once] [--docker-socket]
 #   sudo ./gitea-runner.sh remove [--purge] [--local] [--user ..] [--dir PATH | --folder NAME]
 #
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/gitea; Docker-файлы — в подпапке docker.
@@ -14,12 +14,14 @@
 # (переменной окружения у register нет): он виден в списке процессов на секунды регистрации; на экране и в логах маскируется.
 # --ephemeral: одно задание на регистрацию (act_runner 0.2.12+, на старом Gitea — режим «одно задание»); служба systemd
 #   регистрирует раннер заново перед каждым заданием, в Docker-режиме — каждый раз новый контейнер.
+# --once: одно задание, затем раннер снимается с регистрации (без повторной регистрации, служба не перезапускается).
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
-EPHEMERAL=0
-runner_opt() { case $1 in --labels) LABELS=$2; OPT_N=2 ;; --ephemeral) EPHEMERAL=1; OPT_N=1 ;; esac; }
+EPHEMERAL=0; ONCE=0
+runner_opt() { case $1 in --labels) LABELS=$2; OPT_N=2 ;; --ephemeral) EPHEMERAL=1; OPT_N=1 ;; --once) ONCE=1; OPT_N=1 ;; esac; }
 runner_init gitea act_runner "$@"
+(( ONCE )) && EPHEMERAL=0
 BIN=/usr/local/bin/act_runner
 UNIT_NAME="act_runner-$RUNNER_ID"; UNIT=/etc/systemd/system/$UNIT_NAME.service
 EPH_UNIT="act_runner-eph-$RUNNER_ID"
@@ -49,6 +51,7 @@ case $CMD in
       sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && exec "$2" generate-config > config.yaml' _ "$RUNNER_DIR" "$BIN"
       act_config_clear_labels "$RUNNER_DIR/config.yaml"
       ARGS=(register --no-interactive --instance "$URL" --name "$NAME" --labels "$LABELS")
+      (( ONCE )) && ARGS+=(--ephemeral)
       if [[ $EPHEMERAL -eq 1 ]]; then
         eph_native gitea "cd $(printf '%q' "$RUNNER_DIR")
 t=\$(<.reg-token); rm -f .reg-token
@@ -69,7 +72,7 @@ Wants=network-online.target
 User=$RUNNER_USER
 WorkingDirectory=$RUNNER_DIR
 ExecStart=$BIN daemon --config $RUNNER_DIR/config.yaml
-Restart=always
+Restart=$( (( ONCE )) && echo on-failure || echo always )
 RestartSec=5
 
 [Install]
@@ -84,6 +87,7 @@ UNITEOF
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
       KV=("GITEA_INSTANCE_URL=$URL" "GITEA_RUNNER_NAME=$NAME" "GITEA_RUNNER_LABELS=$LABELS")
       if [[ $EPHEMERAL -eq 1 ]]; then eph_docker gitea gitea/act_runner:latest GITEA_RUNNER_REGISTRATION_TOKEN "${KV[@]}" GITEA_RUNNER_EPHEMERAL=1
+      elif (( ONCE )); then RS_RESTART=no docker_runner gitea/act_runner:latest "${KV[@]}" "GITEA_RUNNER_REGISTRATION_TOKEN=$TOKEN" GITEA_RUNNER_EPHEMERAL=1
       else docker_runner gitea/act_runner:latest "${KV[@]}" "GITEA_RUNNER_REGISTRATION_TOKEN=$TOKEN"; fi
     fi
     ;;
@@ -97,5 +101,5 @@ UNITEOF
     log "$(_t runner.runner_stopped_delete_gitea)"
     runner_purge
     ;;
-  *) sed -n '2,16p' "$0"; exit 1 ;;
+  *) sed -n '2,17p' "$0"; exit 1 ;;
 esac

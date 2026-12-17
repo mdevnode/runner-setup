@@ -1088,29 +1088,43 @@ _reg_show() {
 eph_hint() { _t menu.one_job_per_registration; }
 _repo_reg_show() {
   case $SYS:$1 in
+    2:1) [[ $RP_KIND != org ]] ;;
     2:3) [[ ${FV[2]} == docker ]] ;;
     2:4) [[ ${FV[2]} == docker && $MODE == docker ]] ;;
-    1:4|3:4) [[ $MODE == docker ]] ;;
-    1:5) [[ $RP_KIND == org ]] ;;
+    1:2) [[ $RP_KIND == org ]] ;;
+    3:2) return 1 ;;
+    1:3|3:3) [[ $(rtype_token "$(rtype_key "${FV[0]}")" "$RP_KIND") == runner ]] ;;
+    1:4|3:4) [[ $(rtype_token "$(rtype_key "${FV[0]}")" "$RP_KIND") == pat ]] ;;
+    1:5|3:5) [[ $MODE == docker ]] ;;
     *) return 0 ;;
   esac
 }
 _chk_repo_reg() { tui_busy "$(if [[ $RP_KIND == org ]]; then _t menu.checking_organization_access; else _t menu.checking_repository_access; fi)" _check_repo_access; }
 _check_repo_access() {
-  local kind eph=0
-  [[ $SYS != 2 ]] && eph=${FV[3]:-0}
-  RUNNER_API_TOKEN=${FV[0]} RUNNER_TOKEN=${FV[1]}
+  local kind tok=runner focus=0
+  if [[ $SYS == 2 ]]; then
+    RUNNER_API_TOKEN=${FV[0]} RUNNER_TOKEN=${FV[1]}
+    [[ $RP_KIND == org ]] && { tok=pat; RUNNER_TOKEN=''; }
+  else
+    tok=$(rtype_token "$(rtype_key "${FV[0]}")" "$RP_KIND")
+    if [[ $tok == pat ]]; then RUNNER_API_TOKEN=${FV[4]} RUNNER_TOKEN=''; focus=4; else RUNNER_API_TOKEN='' RUNNER_TOKEN=${FV[3]}; focus=3; fi
+  fi
+  if [[ $SYS != 2 && $tok == runner && -z $RUNNER_TOKEN ]]; then
+    FORM_ERR=$(_t menu.type_needs_token "$(tok_runner)"); FORM_FOCUS=$focus; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1
+  fi
   kind=$(forge_auth_kind "$RP_PLAT" "$RP_SERVER")
+  [[ $tok == pat && $kind == reg ]] && kind=''
   if [[ -z $kind ]]; then
-    FORM_ERR=$(case $SYS in 1) _t menu.gh_login_gh_auth "$(tok_pat)" "$(tok_runner)" ;;
-                            *) _t menu.or_needed "$(tok_pat)" "$(tok_runner)" ;; esac)
-    FORM_FOCUS=0; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1
+    FORM_ERR=$(case $SYS:$tok:$RP_KIND in
+                 1:pat:org) _t menu.org_needs_pat_gh "$(tok_pat)" ;;
+                 *:pat:org) _t menu.org_needs_pat "$(tok_pat)" ;;
+                 1:pat:*)   _t menu.auto_type_needs_pat_gh "$(tok_pat)" ;;
+                 *:pat:*)   _t menu.type_needs_token "$(tok_pat)" ;;
+                 1:*)       _t menu.gh_login_gh_auth "$(tok_pat)" "$(tok_runner)" ;;
+                 *)         _t menu.or_needed "$(tok_pat)" "$(tok_runner)" ;; esac)
+    FORM_FOCUS=$focus; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1
   fi
-  if [[ $SYS == 1 && $eph == 1 && $kind == reg ]]; then
-    FORM_ERR=$(_t menu.ephemeral_github_runner_needs)
-    FORM_FOCUS=0; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1
-  fi
-  if [[ $kind != reg ]] && ! tui_busy "$(_t menu.checking_access)" forge_check "$RP_PLAT" "$RP_SERVER" "$RP_PATH"; then FORM_ERR=$RP_ERR; FORM_FOCUS=0; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1; fi
+  if [[ $kind != reg ]] && ! tui_busy "$(_t menu.checking_access)" forge_check "$RP_PLAT" "$RP_SERVER" "$RP_PATH"; then FORM_ERR=$RP_ERR; FORM_FOCUS=$focus; unset RUNNER_API_TOKEN RUNNER_TOKEN; return 1; fi
   unset RUNNER_API_TOKEN RUNNER_TOKEN
   return 0
 }
@@ -1129,41 +1143,46 @@ step_register_repo() {
   fi
   form_reset
   case $SYS in
-    1) ghn=""; tui_busy "$(_t menu.checking_gh_login)" gh_logged_in "$RP_SERVER" && ghn=" $(_t menu.gh_logged_now_you)"
-       UI_INFO=("$(_t menu.token_can_obtained_two)$ghn")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gh $tok_hint"
-       form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t menu.only_without_personal_access)"
-       form_add text "$(_t menu.labels_comma_separated)" "${R_LABELS:-}" 0 "$(_t menu.optional_self_hosted_os)"
-       form_add bool "$(_t menu.ephemeral_one_off)" "${R_EPH:-0}" 0 "$(eph_hint)"
-       form_add bool "$(_t menu.pass_docker_sock)" "${R_SOCK:-0}" 0 "$sock_hint"
-       form_add text "$(_t menu.runner_group)" "${R_GROUP:-}" 0 "$(_t menu.optional_organization_only_group)" ;;
-    2) UI_INFO=("$(_t menu.two_ways_fill_one)")
+    1|3) if [[ $SYS == 1 ]]; then
+         ghn=""; tui_busy "$(_t menu.checking_gh_login)" gh_logged_in "$RP_SERVER" && ghn=" $(_t menu.gh_logged_now_you)"
+         form_add choice "$(_t menu.runner_type)" "$(rtype_label "${R_TYPE:-persistent}")" 0 "$(_t menu.runner_type_hint "$(tok_runner)" "$(tok_pat)")" "$(rtype_opts)"
+         form_add text "$(_t menu.labels_comma_separated)" "${R_LABELS:-}" 0 "$(_t menu.optional_self_hosted_os)"
+         form_add text "$(_t menu.runner_group)" "${R_GROUP:-}" 0 "$(_t menu.optional_organization_only_group)"
+         form_add secret "$(tok_runner)" "${RUNNER_TOKEN:-}" 1 "$(_t menu.runner_token_where_github) $tok_hint"
+         form_add secret "$(tok_pat)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gh $(if [[ $RP_KIND == org ]]; then _t menu.pat_or_gh_login_org; else _t menu.pat_or_gh_login; fi)$ghn $tok_hint"
+       else
+         form_add choice "$(_t menu.runner_type)" "$(rtype_label "${R_TYPE:-persistent}")" 0 "$(_t menu.runner_type_hint "$(tok_runner)" "$(tok_pat)")" "$(rtype_opts)"
+         form_add text "$(_t menu.labels)" "${R_LABELS:-}" 0 "$(_t menu.optional_required_labels_are) ubuntu-latest:docker://node:20-bookworm"
+         form_add text "$(_t menu.runner_group)" "" 0 ""
+         form_add secret "$(tok_runner)" "${RUNNER_TOKEN:-}" 1 "$(_t menu.runner_token_where_gitea) $tok_hint"
+         form_add secret "$(tok_pat)" "${RUNNER_API_TOKEN:-}" 1 "$pat_gt $tok_hint"
+       fi
+       form_add bool "$(_t menu.pass_docker_sock)" "${R_SOCK:-0}" 0 "$sock_hint" ;;
+    2) if [[ $RP_KIND == org ]]; then UI_INFO=("$(_t menu.group_needs_pat)"); else UI_INFO=("$(_t menu.two_ways_fill_one)"); fi
        form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gl $tok_hint"
        form_add secret "$(tok_field manual) (glrt-...)" "${RUNNER_TOKEN:-}" 0 "$(_t menu.only_without_personal_access_2)"
        form_add choice "Executor" "${R_EXEC:-shell}" 0 "$(_t menu.shell_jobs_host_docker)" "shell/docker"
        form_add text "$(_t menu.default_docker_image)" "${R_IMAGE:-alpine:latest}" 0 ""
        form_add bool "$(_t menu.pass_docker_sock)" "${R_SOCK:-0}" 0 "$(_t menu.docker_executor_container_needs)" ;;
-    3) UI_INFO=("$(_t menu.token_can_obtained_two)")
-       form_add secret "$(tok_field auto)" "${RUNNER_API_TOKEN:-}" 0 "$pat_gt $tok_hint"
-       form_add secret "$(tok_field manual)" "${RUNNER_TOKEN:-}" 0 "$(_t menu.only_without_personal_access_3)"
-       form_add text "$(_t menu.labels)" "${R_LABELS:-}" 0 "$(_t menu.optional_required_labels_are) ubuntu-latest:docker://node:20-bookworm"
-       form_add bool "$(_t menu.ephemeral_one_off)" "${R_EPH:-0}" 0 "$(eph_hint)"
-       form_add bool "$(_t menu.pass_docker_sock)" "${R_SOCK:-0}" 0 "$sock_hint" ;;
   esac
   FORM_SHOW=_repo_reg_show FORM_CHECK=_chk_repo_reg
   ui_form 4 "$(if [[ $RP_KIND == org ]]; then _t menu.organization_access; else _t menu.repository_access; fi) · $RP_PATH" || return 1
   unset RUNNER_API_TOKEN RUNNER_TOKEN
-  [[ -n ${FV[0]} ]] && export RUNNER_API_TOKEN=${FV[0]}
-  [[ -n ${FV[1]} ]] && export RUNNER_TOKEN=${FV[1]}
   R_URL=$RP_URL; R_NAME=$RP_NAME; R_LABELS=""; R_EPH=0; R_SOCK=0; R_GROUP=
   REG_ARGS=(--repo "$REPO" --name "$R_NAME")
   case $SYS in
-    1|3) R_LABELS=${FV[2]}; R_EPH=${FV[3]}; R_SOCK=${FV[4]:-0}
+    1|3) R_TYPE=$(rtype_key "${FV[0]}")
+         if [[ $(rtype_token "$R_TYPE" "$RP_KIND") == pat ]]; then [[ -n ${FV[4]} ]] && export RUNNER_API_TOKEN=${FV[4]}
+         else export RUNNER_TOKEN=${FV[3]}; fi
+         R_LABELS=${FV[1]}; R_SOCK=${FV[5]:-0}
          [[ -n $R_LABELS ]] && REG_ARGS+=(--labels "$R_LABELS")
-         R_GROUP=''; [[ $SYS == 1 && $RP_KIND == org ]] && R_GROUP=${FV[5]:-}
+         [[ $SYS == 1 && $RP_KIND == org ]] && R_GROUP=${FV[2]:-}
          [[ -n $R_GROUP ]] && REG_ARGS+=(--group "$R_GROUP")
-         (( R_EPH )) && REG_ARGS+=(--ephemeral) ;;
-    2)   R_EXEC=${FV[2]}; R_IMAGE=${FV[3]}; R_SOCK=${FV[4]}
+         [[ $R_TYPE == auto ]] && R_EPH=1
+         [[ -n $(rtype_args "$R_TYPE") ]] && REG_ARGS+=("$(rtype_args "$R_TYPE")") ;;
+    2)   [[ -n ${FV[0]} ]] && export RUNNER_API_TOKEN=${FV[0]}
+         [[ -n ${FV[1]} && $RP_KIND != org ]] && export RUNNER_TOKEN=${FV[1]}
+         R_EXEC=${FV[2]}; R_IMAGE=${FV[3]}; R_SOCK=${FV[4]}
          REG_ARGS+=(--executor "$R_EXEC"); [[ $R_EXEC == docker ]] && REG_ARGS+=(--image "$R_IMAGE") ;;
   esac
   [[ $MODE == docker ]] && (( R_SOCK )) && { [[ $SYS != 2 || $R_EXEC == docker ]]; } && REG_ARGS+=(--docker-socket)
@@ -1276,7 +1295,7 @@ summary_rows() {
              [[ -n ${R_GROUP:-} ]] && SR+=("$(_t menu.runner_group)|$R_GROUP")
              local forge; forge=$(sys_forge)
              SR+=("$(labels_title "$forge")|$(runner_labels "$forge" Linux "$MODE" "") $(_t menu.your_own_after_environment)")
-             (( ${R_EPH:-0} )) && SR+=("Ephemeral|$(_t menu.yes_new_registration_every)") ;;
+             [[ -n ${R_TYPE:-} ]] && SR+=("$(_t menu.runner_type)|$(rtype_label "$R_TYPE")") ;;
   esac
   if [[ $ACTION == install || $ACTION == prepare ]]; then
     SR+=("$(_t menu.scope)|$([[ ${SCOPE_ARGS[1]:-all} == user ]] && echo "$(_t menu.user_only) ${SCOPE_ARGS[3]} (~/.local)" || _t menu.all_users_2)")
@@ -1385,7 +1404,7 @@ run_wizard() {
       summary)  step_summary
                 case $SUM_CHOICE in
                   run) return 0 ;;
-                  cancel|restart) unset RUNNER_TOKEN RUNNER_API_TOKEN RUNNER_USER_PASSWORD; R_URL=; R_NAME=; R_LABELS=; R_EPH=0; R_GROUP=; REPO=; REPO_IN=; REPO_ORG=0; RP_KIND=; REPO_MODE=0; st=platform ;;
+                  cancel|restart) unset RUNNER_TOKEN RUNNER_API_TOKEN RUNNER_USER_PASSWORD; R_URL=; R_NAME=; R_LABELS=; R_EPH=0; R_TYPE=; R_GROUP=; REPO=; REPO_IN=; REPO_ORG=0; RP_KIND=; REPO_MODE=0; st=platform ;;
                   back) case $ACTION in install) st=tools ;; remove) st=remtoken; [[ $SYS == 1 ]] || st=place ;; prepare) st=tools ;; uninst|purge) st=platform ;; esac; edit=1 ;;
                   place|tools|register|remtoken) st=$SUM_CHOICE; edit=1 ;;
                 esac ;;
@@ -1585,7 +1604,7 @@ run_tui() {
 menu_pass() {
   trap 'pg_abort; tui_stop' EXIT
   trap 'pg_abort; tui_stop; printf "\n%s\n" "$(_t menu.interrupted)" >&2; exit 130' INT
-  R_URL=; R_NAME=; R_LABELS=; MODE=native; REPO=; REPO_IN=; REPO_ORG=0; RP_KIND=; REPO_MODE=0; RP_NAME=; RP_PATH=; RP_SERVER=; ENV_ARGS=(); LIC_ARGS=()
+  R_URL=; R_NAME=; R_LABELS=; R_TYPE=; MODE=native; REPO=; REPO_IN=; REPO_ORG=0; RP_KIND=; REPO_MODE=0; RP_NAME=; RP_PATH=; RP_SERVER=; ENV_ARGS=(); LIC_ARGS=()
   (( TUI )) && tui_start
   run_wizard
   lic_menu_args

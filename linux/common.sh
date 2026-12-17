@@ -22,6 +22,11 @@ _pad() { str_fit "$1" "$2"; printf '%s' "$FIT"; }
 tok_pat()    { _t common.personal_access_token_pat; }
 tok_runner() { _t common.self_hosted_runner_token; }
 tok_field()  { if [[ $1 == auto ]]; then printf '%s: %s' "$(_t common.automatic)" "$(tok_pat)"; else printf '%s: %s' "$(_t common.manual)" "$(tok_runner)"; fi; }
+rtype_label() { case $1 in once) _t common.rtype_once ;; auto) _t common.rtype_auto ;; *) _t common.rtype_persistent ;; esac; }
+rtype_opts()  { printf '%s/%s/%s' "$(rtype_label persistent)" "$(rtype_label once)" "$(rtype_label auto)"; }
+rtype_key()   { local k; for k in persistent once auto; do [[ $1 == "$(rtype_label "$k")" || $1 == "$k" ]] && { printf '%s' "$k"; return 0; }; done; printf persistent; }
+rtype_token() { if [[ $1 == auto || ${2:-} == org ]]; then printf pat; else printf runner; fi; }
+rtype_args()  { case $1 in once) printf '%s' --once ;; auto) printf '%s' --ephemeral ;; esac; }
 source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/store.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/licenses.sh"
@@ -524,7 +529,7 @@ docker_runner() {
   local img=$1; shift
   sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/data"
   write_envfile "$RUNNER_DIR/.env" "$@"
-  run docker run -d --name "$CONTAINER" --restart unless-stopped --env-file "$RUNNER_DIR/.env" -v "$RUNNER_DIR/data:/data" "${SOCK_ARGS[@]}" "$img"
+  run docker run -d --name "$CONTAINER" --restart "${RS_RESTART:-unless-stopped}" --env-file "$RUNNER_DIR/.env" -v "$RUNNER_DIR/data:/data" "${SOCK_ARGS[@]}" "$img"
   write_marker docker "$CONTAINER"; log "Готово: docker logs -f $CONTAINER"
 }
 docker_remove() {

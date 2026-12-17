@@ -2,7 +2,7 @@
 .SYNOPSIS  GitHub Actions self-hosted runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitHub-Runner.ps1 -Action Install (-Repo OWNER/REPO|ССЫЛКА | -Url https://github.com/OWNER/REPO) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Folder NAME] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral] [-DockerSocket] [-ContainerOs Linux|Windows]
+        [-Dir PATH | -Folder NAME] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral | -Once] [-DockerSocket] [-ContainerOs Linux|Windows]
   .\GitHub-Runner.ps1 -Action Remove [-Purge] [-Local] [-Token REMOVE_TOKEN | -Repo ...] [-Dir PATH | -Folder NAME]
 .NOTES
   -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
@@ -15,6 +15,7 @@
   с предупреждением); User — -ServiceUser с паролем (текущий пользователь не рекомендуется). Docker-режим: задача от SYSTEM.
   -Ephemeral: одно задание на регистрацию; задача планировщика регистрирует раннер заново перед каждым заданием (нужен
   личный токен (PAT) или вход gh), в Docker-режиме — каждый раз новый контейнер. Без личного токена (PAT) — одно задание и снятие с регистрации.
+  -Once: одно задание по токену self-hosted раннера, затем снятие с регистрации (без повторной регистрации, даже при входе gh).
   Docker-режим запускает Linux-контейнер (Docker Desktop, режим Linux containers).
 #>
 [CmdletBinding()]
@@ -34,6 +35,7 @@ param(
     [ValidateSet('','Virtual','System','User')][string]$RunAs = '',
     [string]$ServicePasswordFile = '',
     [switch]$Ephemeral,
+    [switch]$Once,
     [switch]$DockerSocket,
     [switch]$AcceptLicenses,
     [switch]$Purge,
@@ -51,7 +53,8 @@ switch ($Action) {
         if (-not $Url) { throw 'Нужен -Url или -Repo' }
         $tg = Get-RegTarget 'github' $ri $Url
         $api = ''
-        if ($Ephemeral) {
+        if ($Once) { $Ephemeral = [switch]$true }
+        if ($Ephemeral -and -not $Once) {
             $api = Get-ForgeApiToken 'github' $tg.Server
             if (-not $api) { Write-Warn (T runner.re_registration_after_each) }
         }
@@ -116,7 +119,7 @@ switch ($Action) {
             $sock = Get-DockerSockArgs ([bool]$DockerSocket) $win -GroupAdd
             $kv = @("RUNNER_URL=$Url", "RUNNER_NAME=$Name", "RUNNER_LABELS=$Labels", "RUNNER_GROUP=$Group")
             if ($api) { Install-EphemeralContainer $task $Dir $container $img ($kv + 'RUNNER_EPHEMERAL=1') 'RUNNER_TOKEN' $sock $sec }
-            else { Start-RunnerContainer $Dir $container $img ($kv + @("RUNNER_TOKEN=$Token", "RUNNER_EPHEMERAL=$([int][bool]$Ephemeral)")) $sock $win }
+            else { Start-RunnerContainer $Dir $container $img ($kv + @("RUNNER_TOKEN=$Token", "RUNNER_EPHEMERAL=$([int][bool]$Ephemeral)")) $sock $win $(if ($Ephemeral) { 'no' } else { 'unless-stopped' }) }
         }
     }
     'Remove' {
