@@ -242,6 +242,18 @@ function Get-GroupMark([string]$g) { $s = Get-GroupState $g; if ($s.On -eq $s.To
 function Switch-Group([string]$g) { $v = ((Get-GroupMark $g) -ne 'x'); foreach ($k in (Get-GroupKeys $g)) { $script:Sel[$k] = $v } }
 function Test-AllSelected { foreach ($k in $script:Stacks.Keys) { if (-not $script:Sel[$k]) { return $false } }; return $true }
 function Get-SelectedCount { @($script:Stacks.Keys | Where-Object -FilterScript { $script:Sel[$_] }).Count }
+# Отметка у пункта «Определить стек по репозиторию»: итог последней попытки (ok — выбрано по репозиторию, fail — не удалась).
+# Остаётся, пока выбор не менялся вручную: при установке запоминается подпись выбора (Get-DtSig), при несовпадении отметка скрывается.
+$script:DtMark = ''; $script:DtMarkTxt = ''; $script:DtMarkSig = ''; $script:DtLast = $null; $script:DtCount = 0
+function Get-DtSig { return (@($script:Stacks.Keys | ForEach-Object -Process { "${_}:$([int][bool]$script:Sel[$_]):$(@($script:VerSel[$_]) -join ' '):$($script:VerDef[$_])" }) -join ';') }
+function Set-DtMark([string[]]$Urls) {
+    $why = Get-DetectWhy $script:DtLast
+    if ($why) { $script:DtMark = 'fail'; $script:DtMarkTxt = T detect.mark_fail $why }
+    elseif ($Urls.Count -eq 1) { $script:DtMark = 'ok'; $script:DtMarkTxt = T detect.mark_ok (Get-DetectNormUrl $Urls[0]) ([string]$script:DtCount) }
+    else { $script:DtMark = 'ok'; $script:DtMarkTxt = T detect.mark_ok_many ([string]$Urls.Count) ([string]$script:DtCount) }
+    $script:DtMarkSig = Get-DtSig
+}
+function Test-DtMark { return ($script:DtMark -and $script:DtMarkSig -eq (Get-DtSig)) }
 function Get-ToolsSummary { if (Test-AllSelected) { "Full package ($(T menu.all) $(Get-SelectedCount)) + $(T menu.base_group_2)" } else { "$(T menu.selected) $(Get-SelectedCount) / $($script:Stacks.Count) + $(T menu.base_group_2)" } }
 
 # ── размеры пунктов и место на диске (data\catalog\packages.tsv + sizes.tsv, см. Initialize-SizeTable в Common.ps1) ──
@@ -395,6 +407,7 @@ function Select-Tools {
         Write-Host -Object ("    c) [{0}] {1} - {2}" -f $(if ($script:CacheOn) { 'x' } else { ' ' }), (T menu.sz_cache), (T menu.sz_cache_note)) -ForegroundColor Gray
         Write-Host -Object "    u) $(T menu.sz_refresh) - $(T menu.sz_refresh_note)" -ForegroundColor Gray
         Write-Host -Object "    i) $(T detect.field) - $(T detect.field_note)" -ForegroundColor Gray
+        if (Test-DtMark) { Write-Host -Object "       $($script:DtMarkTxt)" -ForegroundColor $(if ($script:DtMark -eq 'fail') { 'Red' } else { 'Green' }) }
         Write-Host -Object ''
         Write-Host -Object "  $(T menu.sz_head_pkgs)" -ForegroundColor White
         Write-Host -Object '  [x] ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object (T menu.base_group) -NoNewline; Write-Host -Object (' — ' + (T menu.git_jq_cmake_python)) -ForegroundColor DarkGray
@@ -548,7 +561,10 @@ function Select-ToolsTui {
         if ($r -eq 'hdr:pkgs') { return @{ Head = $true; Text = (T menu.sz_head_pkgs) } }
         if ($r -eq 'cache') { return @{ Mark = $(if ($script:CacheOn) { '[x]' } else { '[ ]' }); Text = (T menu.sz_cache); Note = (T menu.sz_cache_note) } }
         if ($r -eq 'refresh') { return @{ Mark = ''; Text = "> $(T menu.sz_refresh)"; Note = (T menu.sz_refresh_note) } }
-        if ($r -eq 'detect') { return @{ Mark = ''; Text = "> $(T detect.field)"; Note = (T detect.field_note) } }
+        if ($r -eq 'detect') {
+            if (Test-DtMark) { return @{ Mark = $(if ($script:DtMark -eq 'fail') { '[!]' } else { '[+]' }); MC = $(if ($script:DtMark -eq 'fail') { 'R' } else { 'G' }); Text = "> $(T detect.field) · $($script:DtMarkTxt)" } }
+            return @{ Mark = ''; Text = "> $(T detect.field)"; Note = (T detect.field_note) }
+        }
         if ($r -eq 'full') { return @{ Mark = $(if (Test-AllSelected) { '[x]' } else { '[ ]' }); Text = "Full package — $(T menu.all_groups)"; Note = ("$(T menu.selected) $(Get-SelectedCount)/$($script:Stacks.Count)" + $(if (Get-SumText @($script:Stacks.Keys)) { " · $(Get-SumText @($script:Stacks.Keys))" } else { '' })) } }
         if ($r.StartsWith('g:')) {
             $g = $r.Substring(2); $s = Get-GroupState $g
@@ -733,6 +749,7 @@ function Step-Detect {
         }
         Initialize-Groups
         Invoke-TuiBusy (T detect.busy) { Invoke-DetectApplyMany -Urls $urls -Token $w.DtToken }
+        Set-DtMark $urls
         return
     }
 }
