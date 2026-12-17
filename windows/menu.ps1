@@ -757,7 +757,7 @@ function Step-Repo {
         Add-FormField bool (T menu.organization) ([bool]$w.RepoOrg) -Hint (T menu.organization_gitlab_group_runner)
         # Галочка «Организация» не показывается сразу: тип определяется по ссылке; неоднозначна только ссылка GitLab вида группа/проект
         $script:AmbigFor = $(if ($w.RepoOrg) { [string]$w.RepoRef } else { '' })
-        $script:FormShow = { param($i) ($i -ne 2) -or ([string]$script:Fields[0].Value -eq $script:AmbigFor) }
+        $script:FormShow = { param($i) ($i -ne 2) -or ($script:AmbigFor -and ([string]$script:Fields[0].Value -eq $script:AmbigFor)) }
         $script:FormCheck = {
             $r = ConvertFrom-RepoRef ([string]$script:Fields[0].Value) ([string]$script:Fields[1].Value) $(if ($script:Fields[2].Value) { 'org' } else { '' })
             if (-not $r.Ok) { $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false }
