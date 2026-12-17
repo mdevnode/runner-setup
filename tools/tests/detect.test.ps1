@@ -123,6 +123,14 @@ try {
     $null = Invoke-RepoDetect -Url 'https://git.mock/pub'
     Test-Check 'старше 90 дней удалена, свежая осталась' "$(Test-Path -LiteralPath (Join-Path -Path $d -ChildPath 'old.json')),$(Test-Path -LiteralPath (Join-Path -Path $d -ChildPath 'fresh.json'))" 'False,True'
 
+    Write-Host -Object '== список репозиториев для меню'
+    $l = @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'pub' -Kind 'repo' -Url 'https://git.mock/pub')
+    Test-Check 'публичная ссылка без токена: один пункт' ($l.Name -join ',') 'github:pub'
+    Test-Check 'приватная без токена: ничего не найдено' @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'priv' -Kind 'repo' -Url 'https://git.mock/priv').Count 0
+    $l = @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'priv' -Kind 'repo' -Url 'https://git.mock/priv' -Token $env:MOCK_TOKEN)
+    Test-Check 'приватная с токеном: пункт найден' ($l.Name -join ',') 'github:priv'
+    Test-Check 'нет такого репозитория: ничего не найдено' @(Get-DetectList -Plat 'github' -Server 'https://git.mock' -Path 'nope' -Kind 'repo' -Url 'https://git.mock/nope' -Token $env:MOCK_TOKEN).Count 0
+
     Write-Host -Object '== замена выбора меню'
     $script:Stacks = [ordered]@{ Node = 'Node'; Pythons = 'Py'; Jdks = 'JDK'; Go = 'Go'; Docker = 'Docker'; Rust = 'Rust'; Ruby = 'Ruby'; Dotnetall = 'Net' }
     $script:Sel = @{}; foreach ($k in $script:Stacks.Keys) { $script:Sel[$k] = $true }

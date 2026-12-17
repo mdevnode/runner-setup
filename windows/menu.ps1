@@ -394,6 +394,7 @@ function Select-Tools {
         Write-Host -Object "  $(T menu.sz_head_opts)" -ForegroundColor White
         Write-Host -Object ("    c) [{0}] {1} - {2}" -f $(if ($script:CacheOn) { 'x' } else { ' ' }), (T menu.sz_cache), (T menu.sz_cache_note)) -ForegroundColor Gray
         Write-Host -Object "    u) $(T menu.sz_refresh) - $(T menu.sz_refresh_note)" -ForegroundColor Gray
+        Write-Host -Object "    i) $(T detect.field) - $(T detect.field_note)" -ForegroundColor Gray
         Write-Host -Object ''
         Write-Host -Object "  $(T menu.sz_head_pkgs)" -ForegroundColor White
         Write-Host -Object '  [x] ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object (T menu.base_group) -NoNewline; Write-Host -Object (' — ' + (T menu.git_jq_cmake_python)) -ForegroundColor DarkGray
@@ -416,6 +417,7 @@ function Select-Tools {
             elseif ($t -match '^\d+$' -and [int]$t -ge 1 -and [int]$t -le $names.Count) { Show-GroupScreen $names[[int]$t - 1] }
             elseif ($t -in 'c', 'C') { $script:CacheOn = -not $script:CacheOn }
             elseif ($t -in 'u', 'U') { Update-SizeIndex; $msg = $script:SzMsg }
+            elseif ($t -in 'i', 'I') { Step-Detect; $msg = $script:DtMsg }
             elseif ($t -in 'b', 'B') { $msg = (T menu.base_group_cannot_cleared) }
             else { $msg = "$(T menu.unknown_option): $t" }
         }
@@ -520,7 +522,7 @@ function Invoke-HelperTask([string]$Title, [string]$Code, [scriptblock]$Plain) {
 $script:Exp = @{}; $script:ExpK = @{}   # ExpK — раскрытые списки версий у стеков
 function Update-ToolRows {
     $rows = New-Object -TypeName System.Collections.Generic.List[string]
-    $rows.Add('hdr:opts'); $rows.Add('cache'); $rows.Add('refresh'); $rows.Add('hdr:pkgs'); $rows.Add('base'); $rows.Add('full')
+    $rows.Add('hdr:opts'); $rows.Add('cache'); $rows.Add('refresh'); $rows.Add('detect'); $rows.Add('hdr:pkgs'); $rows.Add('base'); $rows.Add('full')
     foreach ($g in $script:Groups.Keys) {
         $rows.Add("g:$g")
         if ($script:Exp[$g]) {
@@ -546,6 +548,7 @@ function Select-ToolsTui {
         if ($r -eq 'hdr:pkgs') { return @{ Head = $true; Text = (T menu.sz_head_pkgs) } }
         if ($r -eq 'cache') { return @{ Mark = $(if ($script:CacheOn) { '[x]' } else { '[ ]' }); Text = (T menu.sz_cache); Note = (T menu.sz_cache_note) } }
         if ($r -eq 'refresh') { return @{ Mark = ''; Text = "> $(T menu.sz_refresh)"; Note = (T menu.sz_refresh_note) } }
+        if ($r -eq 'detect') { return @{ Mark = ''; Text = "> $(T detect.field)"; Note = (T detect.field_note) } }
         if ($r -eq 'full') { return @{ Mark = $(if (Test-AllSelected) { '[x]' } else { '[ ]' }); Text = "Full package — $(T menu.all_groups)"; Note = ("$(T menu.selected) $(Get-SelectedCount)/$($script:Stacks.Count)" + $(if (Get-SumText @($script:Stacks.Keys)) { " · $(Get-SumText @($script:Stacks.Keys))" } else { '' })) } }
         if ($r.StartsWith('g:')) {
             $g = $r.Substring(2); $s = Get-GroupState $g
@@ -570,11 +573,12 @@ function Select-ToolsTui {
     $keys = {
         $r = $script:TRows[$script:Cur]
         switch ($script:Key) {
-            'ENTER' { if ($r -eq 'refresh') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex }; Update-ToolsInfo; return 0 }; return 1 }
+            'ENTER' { if ($r -eq 'refresh') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex }; Update-ToolsInfo; return 0 }; if ($r -eq 'detect') { Step-Detect; $script:TuiStep = 3; $script:TuiTitle = T menu.tool_set; Update-ToolsInfo; return 0 }; return 1 }
             'ESC' { return 2 }
             'SPACE' {
                 if ($r -eq 'cache') { $script:CacheOn = -not $script:CacheOn }
                 elseif ($r -eq 'refresh') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex } }
+                elseif ($r -eq 'detect') { Step-Detect; $script:TuiStep = 3; $script:TuiTitle = T menu.tool_set }
                 elseif ($r -eq 'full') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
                 elseif ($r.StartsWith('g:')) { Switch-Group $r.Substring(2) }
                 elseif ($r.StartsWith('k:')) { $k = $r.Split('|')[1]; $script:Sel[$k] = -not $script:Sel[$k] }
@@ -594,6 +598,7 @@ function Select-ToolsTui {
                 if ($script:KCh -in 'd', 'D', 'в', 'В', '*') { if ($r.StartsWith('v:')) { $p = $r.Split('|'); Set-DefaultVersion $p[1] $p[2] } }
                 elseif ($script:KCh -in 'c', 'C', 'с', 'С') { $script:CacheOn = -not $script:CacheOn }
                 elseif ($script:KCh -in 'u', 'U', 'г', 'Г') { Invoke-TuiBusy (T menu.sz_refresh_busy) { Update-SizeIndex } }
+                elseif ($script:KCh -in 'i', 'I', 'ш', 'Ш') { Step-Detect; $script:TuiStep = 3; $script:TuiTitle = T menu.tool_set }
                 elseif ($script:KCh -in 'a', 'A', 'ф', 'Ф') { $v = -not (Test-AllSelected); foreach ($k in @($script:Stacks.Keys)) { $script:Sel[$k] = $v } }
                 elseif ($script:KCh -in '+', '=') { foreach ($g in $script:Groups.Keys) { $script:Exp[$g] = $true }; Update-ToolRows }
                 elseif ($script:KCh -in '-', '_') {
@@ -611,13 +616,33 @@ function Select-ToolsTui {
     $script:EnvArgs = Get-EnvArgs
     return $true
 }
+# Определение стека по ссылке на репозиторий (как «индекс размеров», но выбор автоматический): отдельное меню — токен и кнопка «Проверить»,
+# ниже список доступных репозиториев «сервис:автор/репозиторий» (для публичной ссылки без токена — сама ссылка; ничего нет — ошибка «ничего не найдено»).
+# Выбранный репозиторий индексируется, результат заменяет выбор (Invoke-DetectApply), итог — одна строка $script:DtMsg.
+function Step-Detect {
+    $w = $script:W; $rp = $w.Repo
+    while ($true) {
+        Reset-Form
+        $script:UiInfo.Add((T detect.menu_info (Get-RepoTargetDesc $rp)))
+        Add-FormField secret (T detect.token) ([string]$w.DtToken) -Hint (T detect.token_hint)
+        $script:FormBtn = T detect.check
+        if (-not (Invoke-Form '=3' (T detect.title))) { return }
+        $w.DtToken = [string](Get-FieldValue 0)
+        $list = @(Invoke-TuiBusy (T detect.checking) { Get-DetectList -Plat $rp.Plat -Server $rp.Server -Path $rp.Path -Kind $rp.Kind -Url $rp.Url -Token $w.DtToken })
+        $items = @(); for ($i = 0; $i -lt $list.Count; $i++) { $items += "$($i + 1)|$($list[$i].Name)||" }
+        if (-not $list.Count) { $items += "0|$(T detect.nothing_found)||" }
+        $items += "b|$(T detect.back)||"
+        if (-not (Invoke-Menu '=3' (T detect.repos) '1' $items)) { continue }
+        if ($script:MenuKey -in 'b', '0') { continue }
+        $pick = $list[[int]$script:MenuKey - 1]
+        Initialize-Groups
+        Invoke-TuiBusy (T detect.busy) { Invoke-DetectApply -Url $pick.Url -Token $w.DtToken }
+        return
+    }
+}
 # Шаг «Инструменты»: в TUI — дерево с чекбоксами, иначе прежний экран с номерами групп. $false — назад.
 function Step-Tools {
     $w = $script:W
-    if ($w.DtOn -and $w.DtPending) {   # определение стека по репозиторию (детектор): результат заменяет выбор, одна строка DtMsg
-        $w.DtPending = $false; Initialize-Groups
-        Invoke-TuiBusy (T detect.busy) { Invoke-DetectApply -Url $w.DtUrl -Token $w.DtToken }
-    }
     while ($true) {
         if ($script:Tui) { if (-not (Select-ToolsTui)) { return $false } } else { Select-Tools }
         if (Step-Scope) { $script:DtMsg = ''; Export-ToolsSelection; $script:EnvArgs = Get-EnvArgs; return $true }
@@ -634,30 +659,15 @@ function Step-Repo {
         Add-FormField text (T menu.repository_or_organization_link) ([string]$w.RepoRef) -Required -Hint 'https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG'
         Add-FormField choice (T menu.service) $(if ($w.RepoHint) { $w.RepoHint } else { 'auto' }) -Options 'auto/github/gitlab/gitea' -Hint (T menu.auto_from_link_short)
         Add-FormField bool (T menu.organization) ([bool]$w.RepoOrg) -Hint (T menu.organization_gitlab_group_runner)
-        # Определение стека по репозиторию (детектор): галочка, для организации — ссылка на один из репозиториев, токен (только для приватного)
-        Add-FormField bool (T detect.field) ([bool]$w.DtOn) -Hint (T detect.field_hint)
-        Add-FormField text (T detect.org_repo) ([string]$w.DtRepo) -Hint (T detect.org_repo_hint)
-        Add-FormField secret (T detect.token) ([string]$w.DtToken) -Hint (T detect.token_hint)
-        $script:FormShow = { param($i) if ($i -eq 4) { return ([bool]$script:Fields[3].Value -and [bool]$script:Fields[2].Value) }; if ($i -eq 5) { return [bool]$script:Fields[3].Value }; return $true }
         $script:FormCheck = {
             $r = ConvertFrom-RepoRef ([string]$script:Fields[0].Value) ([string]$script:Fields[1].Value) $(if ($script:Fields[2].Value) { 'org' } else { '' })
-            if (-not $r.Ok) { $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false }
-            if ($script:Fields[3].Value -and $script:Fields[2].Value) {   # организация: стек определяется по одному из её репозиториев
-                $d = ConvertFrom-RepoRef ([string]$script:Fields[4].Value) ([string]$script:Fields[1].Value) ''
-                if (-not $d.Ok) { $script:FormErr = T detect.wrong_link $d.Err; $script:FormFocus = 4; return $false }
-                if ($d.Kind -ne 'repo') { $script:FormErr = T detect.wrong_link ([string]$script:Fields[4].Value); $script:FormFocus = 4; return $false }
-            }
-            return $true
+            if ($r.Ok) { return $true }
+            $script:FormErr = $r.Err; $script:FormFocus = $(if ($r.Err -like '*GitHub, GitLab*') { 1 } else { 0 }); return $false
         }
         if (-not (Invoke-Form '1' (T menu.repository_or_organization))) { return $false }
         $w.RepoRef = [string](Get-FieldValue 0); $w.RepoHint = [string](Get-FieldValue 1); $w.RepoOrg = [bool](Get-FieldValue 2)
-        $w.DtOn = [bool](Get-FieldValue 3); $w.DtRepo = [string](Get-FieldValue 4); $w.DtToken = [string](Get-FieldValue 5)
-        $w.DtUrl = ''; $w.DtPending = $false
-        if ($w.DtOn -and $w.RepoOrg) { $d = ConvertFrom-RepoRef $w.DtRepo $w.RepoHint ''; if ($d.Ok) { $w.DtUrl = $d.Url } }
         $r = ConvertFrom-RepoRef $w.RepoRef $w.RepoHint $(if ($w.RepoOrg) { 'org' } else { '' })
         if (-not $r.Ok) { continue }
-        if ($w.DtOn -and -not $w.RepoOrg) { $w.DtUrl = $r.Url }
-        if ($w.DtUrl) { $w.DtPending = $true } else { $w.DtOn = $false }
         $w.Repo = $r
         $w.Sys = @{ github = '1'; gitlab = '2'; gitea = '3' }[$r.Plat]
         return $true
