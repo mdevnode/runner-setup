@@ -382,7 +382,7 @@ function Show-TuiMessage([string]$Title, [string[]]$Paragraphs) {
 # $script:FormShow — scriptblock param($i) -> $true, если поле i сейчас показывать.
 $script:Fields = New-Object -TypeName System.Collections.Generic.List[object]
 $script:FormCheck = $null; $script:FormShow = $null; $script:FormErr = ''; $script:FormFocus = -1
-function Reset-Form { $script:Fields.Clear(); $script:FormCheck = $null; $script:FormShow = $null; $script:FormErr = ''; $script:FormFocus = -1; $script:TuiInfo.Clear() }
+function Reset-Form { $script:FormBtn = ''; $script:Fields.Clear(); $script:FormCheck = $null; $script:FormShow = $null; $script:FormErr = ''; $script:FormFocus = -1; $script:TuiInfo.Clear() }
 function Add-FormField([string]$Type, [string]$Label, $Value = '', [switch]$Required, [string]$Hint = '', [string]$Options = '') {
     if ($Type -eq 'bool') { $Value = [bool]$Value } else { $Value = [string]$Value }
     $script:Fields.Add([pscustomobject]@{ Type = $Type; Label = $Label; Value = $Value; Required = [bool]$Required; Hint = $Hint; Options = $Options; Pos = ([string]$Value).Length })
@@ -393,7 +393,7 @@ function Show-TuiForm([string]$Title) {
     $n = $script:Fields.Count; $f = 0; $lw = 0
     foreach ($x in $script:Fields) { if ($x.Label.Length + 2 -gt $lw) { $lw = $x.Label.Length + 2 } }
     $lw = [Math]::Min($lw, [int]($script:IW / 2))
-    $btn = T tui.continue
+    $btn = $(if ($script:FormBtn) { $script:FormBtn } else { T tui.continue })
     $script:FormErr = ''
     while ($true) {
         $vw = $script:IW - $lw - 3

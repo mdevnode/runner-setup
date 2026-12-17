@@ -379,7 +379,8 @@ choose_env() { # шаг «Инструменты»
     header 3 "$(_t menu.tool_set)"
     printf '  %s%s%s\n' "$B" "$(_t menu.sz_head_opts)" "$RS"
     printf '    c) [%s] %s %s— %s%s\n' "$( (( CACHE_ON )) && echo x || echo ' ')" "$(_t menu.sz_cache)" "$D" "$(_t menu.sz_cache_note)" "$RS"
-    printf '    u) %s %s— %s%s\n\n' "$(_t menu.sz_refresh)" "$D" "$(_t menu.sz_refresh_note)" "$RS"
+    printf '    u) %s %s— %s%s\n' "$(_t menu.sz_refresh)" "$D" "$(_t menu.sz_refresh_note)" "$RS"
+    printf '    i) %s %s— %s%s\n\n' "$(_t detect.field)" "$D" "$(_t detect.field_note)" "$RS"
     printf '  %s%s%s\n' "$B" "$(_t menu.sz_head_pkgs)" "$RS"
     printf '  %s[x]%s %s%s%s — %s %s(%s)%s\n' "$D" "$RS" "$B" "$(_t menu.base_group)" "$RS" "$(_t menu.git_jq_build_tools)" "$D" "$(_t menu.enabled_by_default)" "$RS"
     all_selected && mark=x || mark=' '
@@ -399,6 +400,7 @@ choose_env() { # шаг «Инструменты»
       elif [[ $n =~ ^[0-9]+$ && $n -ge 1 && $n -le ${#GROUP_NAMES[@]} ]]; then group_screen $((n - 1))
       elif [[ $n == c || $n == C ]]; then CACHE_ON=$(( 1 - CACHE_ON ))
       elif [[ $n == u || $n == U ]]; then sizes_refresh; msg=$SZ_MSG
+      elif [[ $n == i || $n == I ]]; then step_detect; msg=$DT_MSG
       elif [[ $n == b || $n == B ]]; then msg="$(_t menu.base_group_cannot_cleared)"
       else msg="$(_t menu.unknown_option): $n"; fi
     done
@@ -482,7 +484,7 @@ ui_confirm() {
 TROWS=(); declare -A EXP=() EXPK=()   # EXPK — раскрытые списки версий у стеков
 tools_rows() {
   local g k v
-  TROWS=(hdr:opts cache refresh hdr:pkgs base full)
+  TROWS=(hdr:opts cache refresh detect hdr:pkgs base full)
   for g in "${!GROUP_NAMES[@]}"; do
     TROWS+=("g:$g")
     if (( ${EXP[$g]:-0} )); then for k in ${GROUP_KEYS[$g]}; do
@@ -513,6 +515,7 @@ _tools_row() {
     hdr:pkgs) R_HEAD=1; R_TEXT=$(_t menu.sz_head_pkgs) ;;
     cache) if (( CACHE_ON )); then R_MARK="[x]"; else R_MARK="[ ]"; fi; R_TEXT=$(_t menu.sz_cache); R_NOTE=$(_t menu.sz_cache_note) ;;
     refresh) R_TEXT="> $(_t menu.sz_refresh)"; R_NOTE=$(_t menu.sz_refresh_note) ;;
+    detect) R_TEXT="> $(_t detect.field)"; R_NOTE=$(_t detect.field_note) ;;
     full) if all_selected; then R_MARK="[x]"; else R_MARK="[ ]"; fi
           R_TEXT="Full package — $(_t menu.all_groups)"; R_NOTE="$(_t menu.selected) $(selected_count)/${#STACK_KEYS[@]}"
           tools_total_text && R_NOTE+=" · $TT_TEXT" ;;
@@ -543,12 +546,15 @@ tools_info() {
 _tools_key() {
   local r=${TROWS[CUR]} g k v
   case $KEY in
-    ENTER) if [[ $r == refresh ]]; then tui_busy "$(_t menu.sz_refresh_busy)" sizes_refresh; tools_info; return 0; fi; return 1 ;;
+    ENTER) if [[ $r == refresh ]]; then tui_busy "$(_t menu.sz_refresh_busy)" sizes_refresh; tools_info; return 0; fi
+           if [[ $r == detect ]]; then step_detect; tools_info; return 0; fi
+           return 1 ;;
     ESC) return 2 ;;
     SPACE)
       case $r in
         cache) CACHE_ON=$(( 1 - CACHE_ON )) ;;
         refresh) tui_busy "$(_t menu.sz_refresh_busy)" sizes_refresh ;;
+        detect) step_detect; TUI_STEP=3; TUI_TITLE="$(_t menu.tool_set)" ;;
         full) if all_selected; then set_all 0; else set_all 1; fi ;;
         g:*) group_toggle "${r#g:}" ;;
         k:*) k=${r##*:}; SEL[$k]=$(( 1 - ${SEL[$k]:-0} )) ;;
@@ -567,6 +573,7 @@ _tools_key() {
         a|A|ф|Ф) if all_selected; then set_all 0; else set_all 1; fi ;;
         c|C|с|С) CACHE_ON=$(( 1 - CACHE_ON )) ;;
         u|U|г|Г) tui_busy "$(_t menu.sz_refresh_busy)" sizes_refresh ;;
+        i|I|ш|Ш) step_detect; TUI_STEP=3; TUI_TITLE="$(_t menu.tool_set)" ;;
         +|=) for g in "${!GROUP_NAMES[@]}"; do EXP[$g]=1; done; tools_rows ;;
         -|_) [[ $r == [kv]:* ]] && { g=${r#?:}; r="g:${g%%:*}"; }
              for g in "${!GROUP_NAMES[@]}"; do EXP[$g]=0; done; EXPK=(); tools_rows; _tools_find "$r" ;;
@@ -575,11 +582,34 @@ _tools_key() {
   tools_info
   return 0
 }
+# Определение стека по ссылке на репозиторий (как «индекс размеров», но выбор автоматический): отдельное меню — токен и кнопка «Проверить»,
+# ниже список доступных репозиториев «сервис:автор/репозиторий» (для публичной ссылки без токена — сама ссылка; ничего нет — ошибка «ничего не найдено»).
+# Выбранный репозиторий индексируется, результат заменяет выбор (detect_apply), итог — одна строка DT_MSG.
+step_detect() {
+  local items i key
+  while :; do
+    form_reset
+    UI_INFO=("$(_t detect.menu_info "$(repo_target_desc)")")
+    form_add secret "$(_t detect.token)" "$DT_TOKEN" 0 "$(_t detect.token_hint)"
+    FORM_BTN=$(_t detect.check)
+    ui_form "=3" "$(_t detect.title)" || return 1
+    DT_TOKEN=${FV[0]}; FV=()
+    tui_busy "$(_t detect.checking)" detect_list "$RP_PLAT" "$RP_SERVER" "$RP_PATH" "$RP_KIND" "$RP_URL" "$DT_TOKEN"
+    items=()
+    for i in "${!DT_LIST[@]}"; do items+=("$((i + 1))|${DT_LIST[i]%%$'\t'*}||"); done
+    (( ${#DT_LIST[@]} )) || items+=("0|$(_t detect.nothing_found)||")
+    items+=("b|$(_t detect.back)||")
+    ui_menu "=3" "$(_t detect.repos)" 1 "${items[@]}" || continue
+    key=$MENU_KEY
+    [[ $key == b || $key == 0 ]] && continue
+    tui_busy "$(_t detect.busy)" detect_apply "${DT_LIST[key-1]#*$'\t'}" "$DT_TOKEN"
+    return 0
+  done
+}
 # Шаг «Инструменты»: в TUI — дерево с чекбоксами, иначе прежний экран с номерами групп. Код 1 — назад.
 step_tools() {
   build_groups
   sel_init
-  if (( DT_ON && DT_PENDING )); then DT_PENDING=0; tui_busy "$(_t detect.busy)" detect_apply "$DT_URL" "$DT_TOKEN"; fi   # результат заменяет выбор, одна строка DT_MSG
   if (( TUI )); then
     TUI_STEP=3; TUI_TITLE="$(_t menu.tool_set)"; TUI_INFO=()
     tools_space_init; tools_info
@@ -601,18 +631,7 @@ step_tools() {
 # ───────────────────────── шаги мастера ─────────────────────────
 # Путь «по ссылке»: ссылка на репозиторий или организацию (owner/repo, ORG) -> площадка, сервер, имя раннера, папка.
 # Выход: REPO (однозначная ссылка RP_URL — её получает скрипт раннера), REPO_MODE=1, SYS, RP_* (RP_KIND repo|org).
-# Определение стека по репозиторию (детектор): галочка, для организации — ссылка на один из репозиториев, токен (только для приватного). Поля 3–5 формы.
-DT_ON=0 DT_REPO='' DT_TOKEN='' DT_URL='' DT_PENDING=0
-_repo_show() { case $1 in 4) (( ${FV[3]:-0} && ${FV[2]:-0} )) ;; 5) (( ${FV[3]:-0} )) ;; *) return 0 ;; esac; }
-_chk_repo() {
-  if ! repo_parse "${FV[0]}" "${FV[1]}" "$( (( ${FV[2]:-0} )) && echo org)"; then FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; fi
-  if (( ${FV[3]:-0} && ${FV[2]:-0} )); then   # организация: стек определяется по одному из её репозиториев
-    if ! repo_parse "${FV[4]}" "${FV[1]}"; then FORM_ERR=$(_t detect.wrong_link "$RP_ERR"); FORM_FOCUS=4; return 1; fi
-    if [[ $RP_KIND != repo ]]; then FORM_ERR=$(_t detect.wrong_link "${FV[4]}"); FORM_FOCUS=4; return 1; fi
-    repo_parse "${FV[0]}" "${FV[1]}" org
-  fi
-  return 0
-}
+_chk_repo() { repo_parse "${FV[0]}" "${FV[1]}" "$( (( ${FV[2]:-0} )) && echo org)" && return 0; FORM_ERR=$RP_ERR; FORM_FOCUS=0; [[ $RP_ERR == *GitHub,* ]] && FORM_FOCUS=1; return 1; }
 step_repo() { # код 1 — назад
   while :; do
     form_reset
@@ -620,17 +639,10 @@ step_repo() { # код 1 — назад
       "https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG"
     form_add choice "$(_t menu.service)" "${REPO_HINT:-auto}" 0 "$(_t menu.auto_from_link_short)" "auto/github/gitlab/gitea"
     form_add bool "$(_t menu.organization)" "${REPO_ORG:-0}" 0 "$(_t menu.organization_gitlab_group_runner)"
-    form_add bool "$(_t detect.field)" "$DT_ON" 0 "$(_t detect.field_hint)"
-    form_add text "$(_t detect.org_repo)" "$DT_REPO" 0 "$(_t detect.org_repo_hint)"
-    form_add secret "$(_t detect.token)" "$DT_TOKEN" 0 "$(_t detect.token_hint)"
-    FORM_CHECK=_chk_repo FORM_SHOW=_repo_show
+    FORM_CHECK=_chk_repo
     ui_form 1 "$(_t menu.repository_or_organization)" || return 1
-    REPO_IN=${FV[0]}; REPO_HINT=${FV[1]}; REPO_ORG=${FV[2]:-0}; DT_ON=${FV[3]:-0}; DT_REPO=${FV[4]:-}; DT_TOKEN=${FV[5]:-}; FV=()
-    DT_URL=''; DT_PENDING=0
-    if (( DT_ON && REPO_ORG )); then repo_parse "$DT_REPO" "$REPO_HINT" && DT_URL=$RP_URL; fi
+    REPO_IN=${FV[0]}; REPO_HINT=${FV[1]}; REPO_ORG=${FV[2]:-0}; FV=()
     repo_parse "$REPO_IN" "$REPO_HINT" "$( (( REPO_ORG )) && echo org)" || continue
-    (( DT_ON && ! REPO_ORG )) && DT_URL=$RP_URL
-    [[ -n $DT_URL ]] && DT_PENDING=1 || DT_ON=0
     REPO=$RP_URL
     REPO_MODE=1; R_NAME=$RP_NAME; R_URL=$RP_URL; R_FOLDER=$RP_NAME
     case $RP_PLAT in github) SYS=1 ;; gitlab) SYS=2 ;; gitea) SYS=3 ;; esac

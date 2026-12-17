@@ -361,3 +361,32 @@ function Invoke-DetectApply([string]$Url, [string]$Token = '') {
     $n = -1; if (-not $r.error) { $n = Set-DetectedSelection $r }
     $script:DtMsg = Get-DetectReport $r $n
 }
+
+# Список доступных репозиториев для меню: объекты Name («сервис:автор/репозиторий») и Url.
+# Репозиторий: сама ссылка, если она читается (публичная — без токена, приватная — с токеном; git ls-remote). Организация или группа:
+# её репозитории через API площадки (токен только в заголовке запроса), для публичной организации токен не нужен.
+function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$Kind, [string]$Url, [string]$Token = '') {
+    $script:DetDeadline = [DateTime]::UtcNow.AddSeconds(30)
+    if (-not $Token) { $Token = [string]$env:RUNNER_API_TOKEN }
+    if ($Kind -ne 'org') {
+        $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
+        if ($o.Code -ne 0 -and $Token) {
+            $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$Token"))
+            $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base (($Server -replace '^([A-Za-z]+://[^/]+).*$', '$1') + '/')
+        }
+        if ($o.Code -eq 0) { return [pscustomobject]@{ Name = "${Plat}:$Path"; Url = $Url } }
+        return
+    }
+    $eps = switch ($Plat) {
+        'github' { $b = $(if ($Server -match '^https?://github\.com$') { 'https://api.github.com' } else { "$Server/api/v3" }); @("$b/orgs/$Path/repos?per_page=100", "$b/users/$Path/repos?per_page=100") }
+        'gitlab' { @("$Server/api/v4/groups/$([uri]::EscapeDataString($Path))/projects?include_subgroups=true&per_page=100") }
+        default { @("$Server/api/v1/orgs/$Path/repos?limit=50") }
+    }
+    $h = @{ Accept = 'application/json'; 'User-Agent' = 'runner-setup' }
+    if ($Token) { $h['Authorization'] = "Bearer $Token" }
+    foreach ($e in $eps) {
+        try { $r = Invoke-RestMethod -Uri $e -Headers $h -TimeoutSec 20 -Method Get } catch { continue }
+        $names = @($r | ForEach-Object -Process { if ($_.full_name) { $_.full_name } elseif ($_.path_with_namespace) { $_.path_with_namespace } })
+        if ($names.Count) { foreach ($n in $names) { [pscustomobject]@{ Name = "${Plat}:$n"; Url = "$Server/$n" } }; return }
+    }
+}

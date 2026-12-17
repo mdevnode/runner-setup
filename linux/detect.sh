@@ -315,12 +315,45 @@ detect_select() {
   return 0
 }
 
-DT_JSON='' DT_MSG='' DT_COUNT=0
+DT_JSON='' DT_MSG='' DT_COUNT=0 DT_TOKEN=''   # DT_TOKEN — токен из меню индексации (в памяти меню; предлагается на шаге доступа к репозиторию)
 detect_apply() { # ссылка [токен] — выбор меняется только при успехе; DT_MSG — итоговая строка
   local url=$1 tok=${2:-${RUNNER_API_TOKEN:-}} rc
   DT_JSON=$(RUNNER_API_TOKEN=$tok detect_run "$url"); rc=$?
   DT_COUNT=0
   (( rc == 0 )) && detect_select "$DT_JSON"
   DT_MSG=$(detect_report "$DT_JSON" "$DT_COUNT")
+  return 0
+}
+
+# Список доступных репозиториев для меню: DT_LIST — строки «сервис:автор/репозиторий<TAB>ссылка».
+#   detect_list ПЛОЩАДКА СЕРВЕР ПУТЬ ВИД(repo|org) ССЫЛКА [ТОКЕН]
+# Репозиторий: сама ссылка, если она читается (публичная — без токена, приватная — с токеном; git ls-remote). Организация или группа:
+# её репозитории через API площадки (токен — из stdin curl, не из командной строки), для публичной организации токен не нужен.
+DT_LIST=()
+detect_list() {
+  local plat=$1 srv=$2 path=$3 kind=$4 url=$5 tok=${6:-${RUNNER_API_TOKEN:-}} out b names='' n
+  DT_LIST=(); DG_END=$(( SECONDS + 30 )); DG_HDR=''; DG_DIR=''; DG_BASE=${srv%%://*}://${srv#*://}/
+  command -v git >/dev/null 2>&1 || return 0
+  if [[ $kind != org ]]; then
+    out=$(_dgit_t ls-remote "$url" HEAD) || {
+      [[ -n $tok ]] || return 0
+      DG_HDR="Authorization: Basic $(printf 'x-access-token:%s' "$tok" | base64 -w0)"
+      out=$(_dgit_t ls-remote "$url" HEAD) || return 0; }
+    DT_LIST=("$plat:$path"$'\t'"$url"); return 0
+  fi
+  command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || return 0
+  local -a eps=() hdr=()
+  case $plat in
+    github) b=$([[ ${srv#*://} == github.com ]] && echo https://api.github.com || echo "$srv/api/v3"); eps=("$b/orgs/$path/repos?per_page=100" "$b/users/$path/repos?per_page=100") ;;
+    gitlab) eps=("$srv/api/v4/groups/${path//\//%2F}/projects?include_subgroups=true&per_page=100") ;;
+    gitea)  eps=("$srv/api/v1/orgs/$path/repos?limit=50") ;;
+  esac
+  for b in "${eps[@]}"; do
+    out=$(if [[ -n $tok ]]; then printf 'header = "Authorization: Bearer %s"\n' "$tok" | curl -fsS -K - -H 'Accept: application/json' -H 'User-Agent: runner-setup' --max-time 20 "$b" 2>/dev/null
+          else curl -fsS -H 'Accept: application/json' -H 'User-Agent: runner-setup' --max-time 20 "$b" 2>/dev/null; fi) || continue
+    names=$(jq -r '.[] | (.full_name // .path_with_namespace // empty)' <<<"$out" 2>/dev/null) || continue
+    [[ -n $names ]] && break
+  done
+  while IFS= read -r n; do [[ -n $n ]] && DT_LIST+=("$plat:$n"$'\t'"$srv/$n"); done <<<"$names"
   return 0
 }

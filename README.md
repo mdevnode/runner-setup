@@ -66,7 +66,7 @@ sudo ./linux/github-runner.sh install --repo https://github.com/owner/repo      
 | Базы данных и серверы | PostgreSQL, MySQL, MongoDB, Redis, RabbitMQ, nginx, Apache | службы остановлены, запускаются в job |
 | Безопасность и качество | trivy, grype, syft, cosign, hadolint, gitleaks, CodeQL, golangci-lint, tflint | последние доступные |
 
-**Определение стека по репозиторию (необязательно).** В форме ссылки меню можно отметить «Определить стек по репозиторию»: скачиваются только список файлов и манифесты (`package.json`, `go.mod`, `pyproject.toml`, `pom.xml`, `*.csproj`, `Dockerfile`, workflow GitHub/Gitea, `.gitlab-ci.yml` и др., не больше 50 файлов), по ним отмечаются инструменты и версии Python, Node.js, JDK, Go, .NET. Публичный репозиторий читается без токена, приватный — с личным токеном (PAT); результат кешируется (по SHA ветки). Подробности — [installer-flow.md](data/docs/installer-flow.md).
+**Определение стека по репозиторию (необязательно).** В дереве инструментов меню есть пункт «Определить стек по репозиторию» (рядом с индексом размеров): в отдельном меню вводится токен (для приватного), нажимается «Проверить», выбирается репозиторий из списка `сервис:автор/репозиторий`; скачиваются только список файлов и манифесты (`package.json`, `go.mod`, `pyproject.toml`, `pom.xml`, `*.csproj`, `Dockerfile`, workflow GitHub/Gitea, `.gitlab-ci.yml` и др., не больше 50 файлов), по ним отмечаются инструменты и версии Python, Node.js, JDK, Go, .NET. Публичный репозиторий читается без токена, приватный — с личным токеном (PAT); результат кешируется (по SHA ветки). Подробности — [installer-flow.md](data/docs/installer-flow.md).
 
 Язык меню — русский и English (`MENU_LANG=ru|en`). Установка идемпотентна: поставленное пропускается.
 

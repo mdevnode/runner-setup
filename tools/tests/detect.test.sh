@@ -130,6 +130,31 @@ mkdir -p "$d"; echo '{}' > "$d/old.json"; touch -d '100 days ago' "$d/old.json";
 detect_run https://git.mock/pub >/dev/null
 [[ ! -e $d/old.json && -e $d/fresh.json ]] && ok "старше 90 дней удалена, свежая осталась" || bad "очистка кеша"
 
+echo "== список репозиториев для меню"
+cat > "$T/bin/curl" <<'EOC'
+#!/usr/bin/env bash
+# Поддельный curl: API организации acme (GitHub); токен приходит через stdin (-K -), в аргументах его быть не должно
+cfg=""; [[ " $* " == *" -K "* ]] && cfg=$(cat); echo "ARGS=$*" >> "$MOCK_LOG"
+[[ $* == *"/orgs/acme/repos"* ]] || exit 22
+[[ $cfg == *"Bearer $MOCK_TOKEN"* || -z $cfg ]] || exit 22
+echo '[{"full_name":"acme/api"},{"full_name":"acme/web"}]'
+EOC
+chmod +x "$T/bin/curl"
+detect_list github https://git.mock pub repo https://git.mock/pub ''
+check "публичная ссылка без токена: один пункт" "${DT_LIST[*]%%$'\t'*}" "github:pub"
+detect_list github https://git.mock priv repo https://git.mock/priv ''
+check "приватная без токена: ничего не найдено" "${#DT_LIST[@]}" 0
+detect_list github https://git.mock priv repo https://git.mock/priv "$MOCK_TOKEN"
+check "приватная с токеном: пункт найден" "${DT_LIST[0]%%$'\t'*}" "github:priv"
+detect_list github https://git.mock nope repo https://git.mock/nope "$MOCK_TOKEN"
+check "нет такого репозитория: ничего не найдено" "${#DT_LIST[@]}" 0
+detect_list github https://api.mock acme org https://api.mock/acme "$MOCK_TOKEN"
+check "организация: список через API" "$(printf '%s,' "${DT_LIST[@]%%$'\t'*}")" "github:acme/api,github:acme/web,"
+check "организация: ссылка на репозиторий" "${DT_LIST[0]#*$'\t'}" "https://api.mock/acme/api"
+detect_list github https://api.mock other org https://api.mock/other ''
+check "организация без репозиториев: ничего не найдено" "${#DT_LIST[@]}" 0
+check "токен API не в командной строке curl" "$(grep -c "$MOCK_TOKEN" "$MOCK_LOG" | awk '{print ($1>0)?"in-argv":"clean"}')" clean
+
 echo "== замена выбора меню"
 declare -A SEL=() VER_OPTS=() VER_SEL=() VER_DEF=()
 STACK_KEYS=(node pythons jdks go docker rust ruby dotnetall)
