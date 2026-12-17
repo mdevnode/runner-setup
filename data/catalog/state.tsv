@@ -60,3 +60,19 @@ r	windows	RProject.R	Rscript	--version	[0-9]+(\.[0-9]+)+	-
 zig	windows	zig.zig	zig	version	[0-9]+(\.[0-9]+)+	-
 haskell	windows	-	ghc	--numeric-version	[0-9]+(\.[0-9]+)+	-
 perl	windows	StrawberryPerl.StrawberryPerl	perl	-v	[0-9]+(\.[0-9]+)+	-
+gradle	linux	-	gradle	--version	[0-9]+(\.[0-9]+)+	-
+ant	linux	ant	ant	-version	[0-9]+(\.[0-9]+)+	-
+bazel	linux	-	bazel	--version	[0-9]+(\.[0-9]+)+	-
+llvm	linux	clang llvm	clang	--version	[0-9]+(\.[0-9]+)+	-
+vcpkg	linux	-	vcpkg	version	[0-9]+(\.[0-9]+)+	-
+golangci	linux	-	golangci-lint	--version	[0-9]+(\.[0-9]+)+	-
+imagemagick	linux	imagemagick	magick	-version	[0-9]+(\.[0-9]+)+	-
+latex	linux	texlive-latex-base texlive-latex-extra texlive	latex	--version	[0-9]+(\.[0-9]+)+	-
+gradle	windows	-	gradle	--version	[0-9]+(\.[0-9]+)+	-
+ant	windows	-	ant	-version	[0-9]+(\.[0-9]+)+	-
+bazel	windows	Bazel.Bazelisk	bazel	--version	[0-9]+(\.[0-9]+)+	-
+llvm	windows	LLVM.LLVM	clang	--version	[0-9]+(\.[0-9]+)+	-
+vcpkg	windows	-	vcpkg	version	[0-9]+(\.[0-9]+)+	-
+golangci	windows	GolangCI.golangci-lint	golangci-lint	--version	[0-9]+(\.[0-9]+)+	-
+imagemagick	windows	ImageMagick.ImageMagick	magick	-version	[0-9]+(\.[0-9]+)+	-
+latex	windows	MiKTeX.MiKTeX	latex	--version	[0-9]+(\.[0-9]+)+	-

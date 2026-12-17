@@ -79,4 +79,12 @@ run java; chk "javac -version (вывод в stderr): 17.0.9" "$TS_VERSION" "17.
 run lua;  chk "lua -v: 5.4.6" "$TS_VERSION" "5.4.6"
 run perl; chk "perl -v: 5.36.0 (первое совпадение с точкой)" "$TS_VERSION" "5.36.0"
 run rust; chk "rustc нет: не установлен" "$TS_INSTALLED" 0
+
+echo "== сборка: нестандартные форматы"
+printf '#!/bin/sh\necho "Version: ImageMagick 7.1.1-8 Q16-HDRI x86_64 https://imagemagick.org"\n' > "$T/bin/magick"
+printf '#!/bin/sh\necho "vcpkg package management program version 2024-09-30-abc"\n' > "$T/bin/vcpkg"
+chmod +x "$T/bin/magick" "$T/bin/vcpkg"
+run imagemagick; chk "magick -version: 7.1.1" "$TS_VERSION" "7.1.1"
+run vcpkg; chk "vcpkg: установлен, версия-дата не разбирается" "$TS_INSTALLED,$TS_VERSION" "1,"
+run sbt;   chk "sbt не описан: код 1 (проверка по check)" "$?" 1
 exit $fail
