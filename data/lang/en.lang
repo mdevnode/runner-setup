@@ -107,6 +107,7 @@ detect.checking=Looking for available repositories
 detect.done=Indexed, tools chosen: {1}.
 detect.err_access=no access to the repository: a private one needs a personal access token (PAT) with read access to contents (Contents: Read-only or the repo scope), and for an organization the token must be approved by its owner; or the repository was not found
 detect.err_fetch=git could not get the repository data (the server returned an error)
+detect.err_hash=git could not read the repository: the hash format (SHA-1 or SHA-256) did not match the server, and retrying with the other format did not help
 detect.err_network=cannot reach the repository server
 detect.err_nofilter=the server does not support partial clone
 detect.err_timeout=timed out (60 seconds)

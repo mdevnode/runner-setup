@@ -56,6 +56,7 @@ _dclass() {
     *'could not read Username'*|*'Authentication failed'*|*'Invalid username or password'*|*'Access denied'*|*'not found'*|*'error: 40'[134]*|*'Permission denied'*|*'denied to'*|*'Repository not found'*|*'does not exist'*) echo access ;;
     *'Could not resolve'*|*'Failed to connect'*|*'Connection timed out'*|*'Connection refused'*|*'Connection reset'*|*'Network is unreachable'*|*'SSL'*|*'unable to access'*|*'Operation timed out'*) echo network ;;
     *'filtering not recognized'*|*'does not support filter'*|*'filter'*'not supported'*) echo nofilter ;;
+    *'mismatched algorithms'*) echo hash ;;
     *) echo fetch ;;
   esac
 }
@@ -206,7 +207,7 @@ _detect_main() {
   # 3. Лёгкий частичный fetch во временный каталог
   tmp=$(mktemp -d) || { _detect_fail fetch "$norm"; return; }
   DG_DIR=$tmp
-  _detect_scan "$url" "$tmp" "$vis"; rc=$?
+  _detect_scan "$url" "$tmp" "$vis" "$sha"; rc=$?
   DG_DIR=''; rm -rf "$tmp"
   if (( rc != 0 )); then _detect_fail "$DT_ERR" "$norm"; return; fi
   out=$(_detect_json "$norm" "$vis" "")
@@ -214,11 +215,14 @@ _detect_main() {
   printf '%s\n' "$out"
 }
 
-_detect_scan() { # url tmp vis → 0; при ошибке DT_ERR = access | network | nofilter | timeout | fetch
-  local url=$1 tmp=$2 pid errf="$2/.fetch.err" line i n k oid path depth rec sel=() soids=() max=${DETECT_MAX_FILES:-50} cap=${DETECT_MAX_BYTES:-1048576}
+# Формат объектов временного репозитория берётся из длины SHA вершины (40 — sha1, 64 — sha256). Если git всё же сообщил
+# «mismatched algorithms», каталог очищается и fetch повторяется с другим форматом (один раз; $5 — формат повтора).
+_detect_scan() { # url tmp vis sha [формат] → 0; при ошибке DT_ERR = access | network | nofilter | timeout | hash | fetch
+  local url=$1 tmp=$2 pid fmt=${5:-}  errf="$2/.fetch.err" line i n k oid path depth rec sel=() soids=() max=${DETECT_MAX_FILES:-50} cap=${DETECT_MAX_BYTES:-1048576}
   local -a lp lo
   ST_SRC=() ST_VERS=() DT_UNKNOWN=() DT_ERR=fetch
-  _dgit init -q >/dev/null 2>&1 || return 1
+  [[ -n $fmt ]] || { fmt=sha1; (( ${#4} == 64 )) && { fmt=sha256; _dlog "репозиторий использует SHA-256, временный репозиторий создан с SHA-256"; }; }
+  _dgit init -q --object-format="$fmt" >/dev/null 2>&1 || return 1
   _dgit remote add origin "$url" >/dev/null 2>&1 || return 1
   : > "$errf"
   _dgit fetch --quiet --depth 1 --filter=blob:none --no-tags origin HEAD 2>"$errf" >/dev/null & pid=$!
@@ -227,7 +231,15 @@ _detect_scan() { # url tmp vis → 0; при ошибке DT_ERR = access | netw
     if (( $(_dleft) <= 0 )); then kill "$pid" 2>/dev/null; wait "$pid" 2>/dev/null; DT_ERR=timeout; return 1; fi
     sleep 0.1
   done
-  wait "$pid" || { DT_ERR=$(_dclass "$(cat "$errf" 2>/dev/null)"); DT_DETAIL=$(_ddetail "$(cat "$errf" 2>/dev/null)"); return 1; }
+  wait "$pid" || {
+    DT_ERR=$(_dclass "$(cat "$errf" 2>/dev/null)"); DT_DETAIL=$(_ddetail "$(cat "$errf" 2>/dev/null)")
+    if [[ $DT_ERR == hash && -z ${5:-} ]]; then   # формат угадан неверно: повтор с другим
+      local other=sha256; [[ $fmt == sha256 ]] && other=sha1
+      _dlog "формат объектов $fmt не подошёл (${DT_DETAIL}), повторяем с $other"
+      rm -rf "$tmp"/.git "$tmp"/* 2>/dev/null; _detect_scan "$url" "$tmp" "$3" "$4" "$other"; return $?
+    fi
+    return 1
+  }
   grep -q 'filtering not recognized\|does not support filter' "$errf" 2>/dev/null && { DT_ERR=nofilter; return 1; }
 
   # Список путей (без размеров: ls-tree -l в частичном клоне скачал бы все файлы), сначала мелкие каталоги
@@ -285,7 +297,7 @@ detect_report() {
   if [[ -n $err ]]; then
     case $err in
       access) err=$(_t detect.err_access) ;; network) err=$(_t detect.err_network) ;; nofilter) err=$(_t detect.err_nofilter) ;;
-      timeout) err=$(_t detect.err_timeout) ;; tools) err=$(_t detect.err_tools) ;; *) err=$(_t detect.err_fetch) ;;
+      timeout) err=$(_t detect.err_timeout) ;; hash) err=$(_t detect.err_hash) ;; tools) err=$(_t detect.err_tools) ;; *) err=$(_t detect.err_fetch) ;;
     esac
     det=$(jq -r '.detail // empty' <<<"$json" 2>/dev/null)
     [[ -n $det ]] && err+=" (git: $det)"

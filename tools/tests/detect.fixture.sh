@@ -68,6 +68,10 @@ mkrepo lim; W=$T/w/lim; mkdir -p "$W/.github/workflows"
 echo '{"engines":{"node":"22"}}' > "$W/package.json"
 printf 'python-version: 3.12\n' > "$W/.github/workflows/ci.yml"
 { printf '[project]\n'; head -c 3000 /dev/zero | tr '\0' '#'; printf '\nrequires-python = ">=3.9"\n'; } > "$W/pyproject.toml"; push lim
+# Репозиторий в формате SHA-256 («sha256»): временный sha1-репозиторий на нём падает с «mismatched algorithms»
+"$REAL_GIT" init -q -b main --object-format=sha256 "$T/w/sha256" && "$REAL_GIT" init -q --bare -b main --object-format=sha256 "$SRV/sha256.git"
+"$REAL_GIT" -C "$SRV/sha256.git" config uploadpack.allowFilter true; "$REAL_GIT" -C "$SRV/sha256.git" config uploadpack.allowAnySHA1InWant true
+"$REAL_GIT" -C "$T/w/sha256" remote add origin "$SRV/sha256.git"; echo '{"engines":{"node":"22"}}' > "$T/w/sha256/package.json"; push sha256
 mkrepo slow; echo '{}' > "$T/w/slow/package.json"; push slow
 
 # Репозиторий «cov»: характерные файлы инструментов (проверка покрытия правил)
