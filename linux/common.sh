@@ -83,15 +83,16 @@ _sec_close() {
   else st='done'; fi
   SUM_ROWS+=("$SEC_N|$SEC_CUR|$st|$(( $(date +%s) - SEC_T0 ))")
   _ev "done" "$SEC_N" "$st" $(( $(date +%s) - SEC_T0 ))
-  SEC_CUR=''; SEC_LOG=''; _IND=''
+  SEC_CUR=''; _IND=''
 }
 section() {
   flag_on "$1" || return 1
   _sec_close
-  SEC_N=$((SEC_N+1)); SEC_CUR=${2:-$1}; SEC_FLAG=$1; SEC_LOG=''; SEC_T0=$(date +%s); SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0 SEC_SKIP=0
+  SEC_N=$((SEC_N+1)); SEC_CUR=${2:-$1}; SEC_FLAG=$1; SEC_T0=$(date +%s); SEC_WARN=0 SEC_OK=0 SEC_FAIL=0 SEC_PRESENT=0 SEC_SKIP=0
   manifest_add group "$1" "$SEC_CUR"
   printf '\n%s[%d/%d]%s %s%s%s\n' "$C_B" "$SEC_N" "$SEC_TOTAL" "$C_0" "$C_H" "$SEC_CUR" "$C_0"
   _ev step "$SEC_N" "$SEC_CUR"
+  _log_init; printf '\n##### %s [%d/%d] %s (%s)\n' "$(date '+%F %T')" "$SEC_N" "$SEC_TOTAL" "$SEC_CUR" "$1" >> "$RS_LOG"
   _IND='  '
   local id; lic_for_flag "$1"
   for id in "${LIC_SEC[@]}"; do
@@ -111,15 +112,6 @@ present() {
   done
   return 1
 }
-_step_log() {
-  [[ -n ${SEC_CUR:-} ]] || return 0
-  if [[ -z ${SEC_LOG:-} ]]; then
-    local d=${RS_LOG%.log}
-    [[ -d $d ]] || { mkdir -p "$d"; chmod 700 "$d" 2>/dev/null; _ev logfile "$d"; }
-    SEC_LOG=$(printf '%s/%02d-%s.log' "$d" "$SEC_N" "${SEC_FLAG,,}")
-  fi
-  printf '%s' "$SEC_LOG"
-}
 _RUN_PID=''
 _run_kill() {
   [[ -n $_RUN_PID ]] || return 0
@@ -134,13 +126,12 @@ _run_int() {
 }
 run() {
   _log_init
-  local t0 rc d e=$- out sl now last ll sz lsz=0 lt reason=''
+  local t0 rc d e=$- out now last ll sz lsz=0 lt reason=''
   local beat=${RUN_BEAT:-60} tmo=${RUN_TIMEOUT:-0} stall=${RUN_STALL:-0}
   local shown=${RUN_SHOW:-$(mask_cmd "$@")}
   out=$(mktemp "${TMPDIR:-/tmp}/rs-run.XXXXXX")
-  sl=$(_step_log)
   printf '%s%s$%s %s\n' "$_IND" "$C_D" "$C_0" "$shown"
-  printf '\n===== %s $ %s\n' "$(date '+%F %T')" "$shown" | tee -a ${sl:+"$sl"} >> "$RS_LOG"
+  printf '\n===== %s $ %s\n' "$(date '+%F %T')" "$shown" >> "$RS_LOG"
   _ev cmd "$shown"
   t0=$(date +%s); lt=$t0; last=$t0
   set +e
@@ -174,7 +165,7 @@ run() {
     printf '[runner-setup] %s: %s; %s\n' "$(_t common.stopped)" "$reason" \
       "$(_t common.program_probably_waiting_input)" >> "$out"
   fi
-  sed -e 's/\r$//' -e 's/.*\r//' "$out" | tee -a ${sl:+"$sl"} >> "$RS_LOG"
+  sed -e 's/\r$//' -e 's/.*\r//' "$out" >> "$RS_LOG"
   [[ $e == *e* ]] && set -e
   _ev res "$rc" $(( $(date +%s) - t0 ))
   d=$(_dur $(( $(date +%s) - t0 )))
@@ -183,7 +174,6 @@ run() {
   else
     printf '%s  %s[!!]%s %s %s · %s\n' "$_IND" "$C_R" "$C_0" "$(_t common.failed_code)" "$rc" "$d"
     sed -e 's/\r$//' -e 's/.*\r//' "$out" | grep -vE '^\s*$' | tail -n 8 | sed "s/^/$_IND     | /"
-    [[ -n $sl ]] && printf '%s     %s%s %s%s\n' "$_IND" "$C_D" "$(_t common.step_log)" "$sl" "$C_0"
     printf '%s     %s%s %s%s\n' "$_IND" "$C_D" "$(_t common.full_log)" "$RS_LOG" "$C_0"
     SEC_FAIL=1
   fi
@@ -213,7 +203,6 @@ summary() {
     "$(_t common.failed_2)" "$fl" "$(_t common.skipped)" $(( SEC_TOTAL - ok - pr - wr - fl ))
   lic_summary
   printf '  %s%s %s%s\n' "$C_D" "$(_t common.full_log)" "$RS_LOG" "$C_0"
-  [[ -d ${RS_LOG%.log} ]] && printf '  %s%s %s%s\n' "$C_D" "$(_t common.per_step_logs)" "${RS_LOG%.log}" "$C_0"
   SUM_ROWS=()
 }
 

@@ -393,7 +393,7 @@ form_add() { FT+=("$1"); FL+=("$2"); FV+=("$3"); FR+=("${4:-0}"); FH+=("${5:-}")
 
 PG_PH=() PG_PS=() PG_PT=()
 PG_ROWS=() PG_RS=() PG_RT=()
-PG_OUT="" PG_EV="" PG_LOGS=() PG_FULL=0 PG_CMD="" PG_MSG=""
+PG_OUT="" PG_PART="" PG_EV="" PG_LOGS=() PG_FULL=0 PG_CMD="" PG_MSG=""
 pg_init() {
   PG_PH=("$@"); PG_PS=(); PG_PT=(); local i; for i in "${!PG_PH[@]}"; do PG_PS[i]='wait'; PG_PT[i]=0; done
   PG_LOGS=(); PG_FULL=0
@@ -461,7 +461,7 @@ _pg_draw() {
     if [[ -n $PG_CMD ]]; then tui_fit "  \$ $PG_CMD" "$TUI_IW"; BODY+=("$T_DM$FIT$T_0"); else BODY+=(""); fi
   fi
   tui_rep ─ "$TUI_IW"; BODY+=("$T_DM$REP$T_0")
-  local -a tail_lines; mapfile -t tail_lines < <(tail -n "$logh" "$PG_OUT" 2>/dev/null | sed -E $'s/\e\\[[0-9;?]*[a-zA-Z]//g; s/\r//g')
+  local -a tail_lines; mapfile -t tail_lines < <(tail -n "$logh" "${PG_PART:-$PG_OUT}" 2>/dev/null | sed -E $'s/\e\\[[0-9;?]*[a-zA-Z]//g; s/\r//g')
   for line in "${tail_lines[@]}"; do
     tui_fit "$line" "$TUI_IW"; t=$FIT
     case $line in
@@ -480,12 +480,12 @@ pg_run() {
   PG_EV=$(mktemp "${TMPDIR:-/tmp}/rs-events.XXXXXX"); PG_EVN=0
   PG_ROWS=() PG_RS=() PG_RT=() PG_CMD="" PG_MSG="" PG_SEC=0 PG_TOTAL="?" PG_WARN=0
   PG_PS[ph]=run; t0=$(date +%s)
-  printf '\n── %s ──\n' "${PG_PH[ph]}" >> "$PG_OUT"
+  PG_PART=$PG_OUT.part; : > "$PG_PART"; chmod 600 "$PG_PART" 2>/dev/null || true
   local askd q; askd=$(mktemp -d "${TMPDIR:-/tmp}/rs-ask.XXXXXX"); PG_ASKQ=()
   if command -v setsid >/dev/null 2>&1; then
-    RS_ASK=$askd RS_EVENTS=$PG_EV RUNNER_NONINTERACTIVE=1 setsid "$@" </dev/null >>"$PG_OUT" 2>&1 &
+    RS_ASK=$askd RS_EVENTS=$PG_EV RUNNER_NONINTERACTIVE=1 setsid "$@" </dev/null >>"$PG_PART" 2>&1 &
   else
-    RS_ASK=$askd RS_EVENTS=$PG_EV RUNNER_NONINTERACTIVE=1 "$@" </dev/null >>"$PG_OUT" 2>&1 &
+    RS_ASK=$askd RS_EVENTS=$PG_EV RUNNER_NONINTERACTIVE=1 "$@" </dev/null >>"$PG_PART" 2>&1 &
   fi
   pid=$!; PG_PID=$pid
   foot="$(_t tui.l_full_output_steps)"
@@ -509,7 +509,21 @@ pg_run() {
   for k in "${PG_RS[@]}"; do [[ $k == fail ]] && fails=$(( fails + 1 )); done
   if (( rc != 0 )); then PG_PS[ph]=fail; elif (( fails || PG_WARN )); then PG_PS[ph]=warn; else PG_PS[ph]=ok; fi
   rm -f "$PG_EV"; rm -rf "$askd"
+  pg_save_out "${PG_PH[ph]}"
   return $rc
+}
+pg_save_out() {
+  { printf '== %s ==\n' "$1"; pg_plain < "$PG_PART"; } >> "$PG_OUT"
+  rm -f "$PG_PART"; PG_PART=""
+  return 0
+}
+pg_plain() { sed -E $'s/\e\\[[0-9;?]*[a-zA-Z]//g; s/\r$//; s/.*\r//'; }
+pg_open_logs() {
+  local d=${PG_OUT%/*}
+  [[ -n ${DISPLAY:-}${WAYLAND_DISPLAY:-} ]] && command -v xdg-open >/dev/null 2>&1 || return 1
+  if [[ -n ${SUDO_USER:-} && $SUDO_USER != root ]]; then sudo -u "$SUDO_USER" -- xdg-open "$d" >/dev/null 2>&1 &
+  else xdg-open "$d" >/dev/null 2>&1 & fi
+  return 0
 }
 pg_abort() { [[ -n ${PG_PID:-} ]] && { kill -TERM -- "-$PG_PID" 2>/dev/null || kill -TERM "$PG_PID" 2>/dev/null; }; return 0; }
 pg_finish() {
@@ -525,6 +539,20 @@ pg_finish() {
   for line in "${PG_LOGS[@]}"; do BODY+=("  $T_DM$line$T_0"); done
   BODY+=("$(_t tui.screen_output)" "  $T_DM$PG_OUT$T_0")
   [[ -n ${2:-} ]] && { BODY+=(""); tui_wrap "$2" $(( TUI_IW - 2 )); for line in "${WRAP[@]}"; do BODY+=("$T_Y$line$T_0"); done; }
+  if [[ " ${PG_PS[*]} " == *' fail '* ]]; then
+    local info=("${BODY[@]}") note=""
+    while :; do
+      TUI_TITLE=$1; TUI_INFO=("${info[@]}"); [[ -n $note ]] && TUI_INFO+=("" "$T_G$note$T_0")
+      tui_menu 1 "1|$(_t tui.back_to_main_menu)||" "2|$(_t menu.open_log_folder)|${PG_OUT%/*}|" "l|$(_t tui.show_screen_output)||" || break
+      case $MENU_KEY in
+        1) break ;;
+        2) if pg_open_logs; then note="${PG_OUT%/*} — $(_t menu.opened_file_manager)"; else note=${PG_OUT%/*}; fi ;;
+        l) pg_view_out ;;
+      esac
+    done
+    TUI_INFO=()
+    return 0
+  fi
   TUI_FOOT="$(_t tui.enter_main_menu_summary)"
   while :; do
     TUI_CUR_ROW=0; tui_draw; tui_key
@@ -561,7 +589,7 @@ pg_print_summary() {
     case ${PG_PS[i]} in ok) mk="${T_G}[OK]$T_0" ;; warn) mk="${T_Y}[!]$T_0 " ;; fail) mk="${T_R}[!!]$T_0" ;; *) mk="${T_DM}[ ]$T_0 " ;; esac
     _pg_dur "${PG_PT[i]}"; printf '  %s %s %s(%s)%s\n' "$mk" "${PG_PH[i]}" "$T_DM" "$DUR" "$T_0"
   done
-  awk -v h="$(_t common.summary)" 'index($0, h){p=1} /^── /{p=0} p' "$PG_OUT" 2>/dev/null | sed 's/^/  /' || true
+  awk -v h="$(_t common.summary)" '/^== .* ==$/{p=0} index($0, h){p=1} p' "$PG_OUT" 2>/dev/null | sed 's/^/  /' || true
   for i in "${PG_LOGS[@]}"; do printf '  %s%s %s%s\n' "$T_DM" "$(_t tui.command_log)" "$i" "$T_0"; done
   printf '  %s%s %s%s\n' "$T_DM" "$(_t tui.screen_output)" "$PG_OUT" "$T_0"
   return 0

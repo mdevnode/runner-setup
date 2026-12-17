@@ -66,24 +66,9 @@ function Get-InstallLog {
     if (-not $script:EvLog) { $script:EvLog = $true; Send-Event logfile $env:RS_LOG }
     return $env:RS_LOG
 }
-function Get-StepLog {
-    if (-not $script:Sec) { return $null }
-    if (-not $script:Sec.Log) {
-        $base = Get-InstallLog
-        $dir = Join-Path -Path (Split-Path -Path $base -Parent) -ChildPath ([IO.Path]::GetFileNameWithoutExtension($base))
-        if (-not (Test-Path -LiteralPath $dir)) {
-            New-Item -ItemType Directory -Force -Path $dir | Out-Null
-            Send-Event logfile $dir
-        }
-        $script:Sec.Log = Join-Path -Path $dir -ChildPath ('{0:00}-{1}.log' -f $script:Sec.N, $script:Sec.Flag)
-    }
-    return $script:Sec.Log
-}
 function Open-CmdLogs {
     $enc = New-Object -TypeName Text.UTF8Encoding -ArgumentList $false
     $ws = @(New-Object -TypeName IO.StreamWriter -ArgumentList ((Get-InstallLog), $true, $enc))
-    $sl = Get-StepLog
-    if ($sl) { try { $ws += New-Object -TypeName IO.StreamWriter -ArgumentList ($sl, $true, $enc) } catch { } }
     foreach ($w in $ws) { $w.AutoFlush = $true }
     return ,$ws
 }
@@ -236,8 +221,6 @@ function Write-CmdResult([string]$Kind, $R) {
     Send-Event res $(if ($Kind -eq 'fail') { $R.Code } else { 0 }) ([int]$R.Seconds)
     if ($Kind -eq 'fail') {
         foreach ($l in $R.Tail) { Write-Host -Object "$($script:Indent)     | $l" -ForegroundColor DarkGray }
-        $sl = Get-StepLog
-        if ($sl) { Write-Host -Object "$($script:Indent)     $(T common.step_log) $sl" -ForegroundColor DarkGray }
         Write-Host -Object "$($script:Indent)     $(T common.full_log) $(Get-InstallLog)" -ForegroundColor DarkGray
     }
     if ($script:Sec) {
@@ -290,11 +273,12 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
     Close-Section
     $script:SecN++
     if (-not $Title) { $Title = $Flag }
-    $script:Sec = [pscustomobject]@{ N = $script:SecN; Flag = $Flag; Log = $null; Title = $Title; Ok = 0; Present = 0; Fail = 0; Warn = $false; Skipped = $false; LicOk = $false; Watch = [Diagnostics.Stopwatch]::StartNew() }
+    $script:Sec = [pscustomobject]@{ N = $script:SecN; Flag = $Flag; Title = $Title; Ok = 0; Present = 0; Fail = 0; Warn = $false; Skipped = $false; LicOk = $false; Watch = [Diagnostics.Stopwatch]::StartNew() }
     Add-ManifestEntry 'group' $Flag $Title
     Write-Host -Object ''
     Write-Host -Object ('[{0}/{1}] ' -f $script:SecN, $script:PlanTotal) -ForegroundColor Cyan -NoNewline; Write-Host -Object $Title -ForegroundColor White
     Send-Event step $script:SecN $Title
+    Write-LogLine ('##### [{0}/{1}] {2} ({3})' -f $script:SecN, $script:PlanTotal, $Title, $Flag)
     $script:Indent = '  '
     if ($Present) { Write-Host -Object '  [=] ' -ForegroundColor DarkGray -NoNewline; Write-Host -Object (T common.already_installed_2); $script:Sec.Present++; return $false }
     if ($Skip) { Write-Host -Object '  [-] ' -ForegroundColor Yellow -NoNewline; Write-Host -Object (T common.skipped_prerequisite_missing); $script:Sec.Skipped = $true; return $false }
@@ -331,8 +315,6 @@ function Write-Summary {
     Write-Host -Object ('  {0}: {1} · {2}: {3} · {4}: {5} · {6}: {7} · {8}: {9}' -f (T common.installed), $cnt.ok, (T common.present), $cnt.present, (T common.warnings), $cnt.warn, (T common.failed_2), $cnt.fail, (T common.skipped), $cnt.skipped)
     Write-LicSummary
     Write-Host -Object "  $(T common.full_log) $(Get-InstallLog)" -ForegroundColor DarkGray
-    $sd = Join-Path -Path (Split-Path -Path (Get-InstallLog) -Parent) -ChildPath ([IO.Path]::GetFileNameWithoutExtension((Get-InstallLog)))
-    if (Test-Path -LiteralPath $sd) { Write-Host -Object "  $(T common.per_step_logs) $sd" -ForegroundColor DarkGray }
     $script:SumRows.Clear()
 }
 
