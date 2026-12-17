@@ -87,4 +87,14 @@ chmod +x "$T/bin/magick" "$T/bin/vcpkg"
 run imagemagick; chk "magick -version: 7.1.1" "$TS_VERSION" "7.1.1"
 run vcpkg; chk "vcpkg: установлен, версия-дата не разбирается" "$TS_INSTALLED,$TS_VERSION" "1,"
 run sbt;   chk "sbt не описан: код 1 (проверка по check)" "$?" 1
+echo "== службы: версия из вывода"
+printf '#!/bin/sh\necho "Redis server v=7.2.4 sha=00000000:0 malloc=jemalloc-5.3.0 bits=64"\n' > "$T/bin/redis-server"
+printf '#!/bin/sh\necho "db version v8.0.1"\n' > "$T/bin/mongod"
+printf '#!/bin/sh\necho "3.13.7"\n' > "$T/bin/rabbitmqctl"
+chmod +x "$T/bin/redis-server" "$T/bin/mongod" "$T/bin/rabbitmqctl"
+run redis;    chk "redis-server --version: 7.2.4" "$TS_VERSION" "7.2.4"
+run mongodb;  chk "mongod --version: 8.0.1" "$TS_VERSION" "8.0.1"
+run rabbitmq; chk "rabbitmqctl version: 3.13.7" "$TS_VERSION" "3.13.7"
+PKGS='redis-server'; rm -f "$T/bin/mongod"; run redis; chk "redis: пакет и команда — источник installer" "$TS_SOURCE" installer
+run mongodb;  chk "mongod нет: не установлен" "$TS_INSTALLED" 0
 exit $fail
