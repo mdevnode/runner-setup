@@ -166,7 +166,7 @@ function Show-TuiFrame {
 
 # ── индикатор «идёт проверка» ──
 # Invoke-TuiBusy 'Что делается' { команды } — выполнить блок, а пока он идёт, крутить значок с подписью: в TUI — сразу
-# после заголовка экрана, без TUI — в начале текущей строки консоли. Значок рисует отдельный поток
+# в правом верхнем углу экрана, без TUI — в начале текущей строки консоли; значок появляется, только если блок идёт дольше 0,5 с. Значок рисует отдельный поток
 # (свой runspace, создаётся один раз) через [Console]; клавиатуру он не читает, поэтому ввод и Ctrl+C работают как раньше.
 # Вывод блока возвращается вызывающему; переменные вызывающего блок читает, а присваивать должен через $script:.
 $script:BusyRs = $null; $script:BusyPs = $null; $script:BusyAr = $null; $script:BusySt = $null
@@ -180,9 +180,9 @@ function Start-TuiBusy([string]$Text) {
             Get-TuiSize
             $w = [int][Math]::Floor($script:IW / 2); if ($txt.Length + 2 -gt $w) { $txt = (Get-Fit $txt ($w - 2)).TrimEnd() }
             $top = 0; try { $top = [Console]::WindowTop } catch { }
-            # строка заголовка (4-я: рамка, шаги, разделитель, заголовок); значок — через пробел после текста заголовка
-            $st.Len = $txt.Length + 4; $st.Row = $top + 3; $st.Col = 2 + $script:TuiTitle.Length + 1; $st.Fg = $script:Fg0
-            if ($st.Col + $st.Len -gt $script:TW - 1) { $st.Col = $script:TW - 1 - $st.Len }
+            # строка заголовка (4-я: рамка, шаги, разделитель, заголовок); значок — у правого края рамки
+            $st.Len = $txt.Length + 4; $st.Row = $top + 3; $st.Fg = $script:Fg0
+            $st.Col = $script:TW - 1 - $st.Len
         } else {
             $st.Len = $txt.Length + 4; $st.Row = [Console]::CursorTop; $st.Col = 0; $st.Fg = [Console]::ForegroundColor
         }
@@ -194,6 +194,8 @@ function Start-TuiBusy([string]$Text) {
     [void]$ps.AddScript({
         param($st)
         $f = $st.Spin; $i = 0
+        $t0 = [DateTime]::UtcNow
+        while ($st.Run -and ([DateTime]::UtcNow - $t0).TotalMilliseconds -lt 500) { Start-Sleep -Milliseconds 40 }   # короткие действия (до 0,5 с) идут без значка
         while ($st.Run) {
             try {
                 $l = [Console]::CursorLeft; $t = [Console]::CursorTop

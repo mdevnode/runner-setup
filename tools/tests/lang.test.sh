@@ -72,6 +72,6 @@ for f in data/lang/*.lang; do
   v=$(MENU_LANG=$c _t lang.name); [[ -n $v && $v != lang.name ]] || bad "$c: _t lang.name вернул «$v»"
 done
 v=$(MENU_LANG=ru _t common.task_started_log_ephemeral 'r1' 'C:\d'); [[ $v == *'r1'*'C:\d\ephemeral.log'* ]] || bad "подстановка {1}/{2}: «$v»"
-v=$(MENU_LANG=xx _t menu.press_any_key); [[ $v == "$(MENU_LANG=ru _t menu.press_any_key)" ]] || bad "нет языка xx — должен быть русский текст: «$v»"
+v=$(MENU_LANG=xx _t menu.state_checking); [[ $v == "$(MENU_LANG=ru _t menu.state_checking)" ]] || bad "нет языка xx — должен быть русский текст: «$v»"
 (( fail )) || echo "ok   _t: все языки загружаются, подстановки и запасной русский работают"
 exit $fail
