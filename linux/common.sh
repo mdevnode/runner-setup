@@ -482,9 +482,11 @@ image_refresh() {
 }
 images_refresh() { local i rc=0; for i in "$@"; do image_refresh "$i" || rc=1; done; return $rc; }
 # Теги образов, которые собираются локально из docker/linux/gitlab и docker/linux/gitea (тонкие обёртки над официальными).
+GH_IMAGE=gh-runner:latest
 GL_IMAGE=gl-runner:latest
 GITEA_IMAGE=gitea-runner:latest
 # Базовые образы (строки FROM) Linux-образов раннеров docker/linux/<площадка>/Dockerfile: их проверяет image_refresh.
+linux_image_tag() { case $1 in github) echo "$GH_IMAGE" ;; gitlab) echo "$GL_IMAGE" ;; gitea) echo "$GITEA_IMAGE" ;; *) return 2 ;; esac; }
 linux_images() {
   local f d fs=("$@") root; (( $# )) || fs=(github gitlab gitea)
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

@@ -51,7 +51,7 @@ sudo ./linux/github-runner.sh install --repo https://github.com/owner/repo      
 | Меню (в корне репозитория) | `menu-linux.sh` | `menu-windows.cmd` | выбирает и запускает нужный скрипт из `linux/` или `windows/` |
 | Подготовка среды | `prepare-env.sh [--full\|флаги]` | `Prepare-Env.ps1 [-Full\|флаги]` | набор инструментов, см. [stack.md](data/docs/stack.md) |
 | Удаление | `uninstall.sh list\|runner\|all` | `Uninstall.ps1 -Action List\|Runner\|All` | всё, что поставил runner-setup, или раннеры по одному |
-| Образы Linux-контейнеров | `tools/refresh-images.sh [--only github,gitlab,gitea]` | — (Windows-образы свои) | заранее загружает `ubuntu:24.04`, `gitlab/gitlab-runner`, `gitea/act_runner`; установка раннера в Docker-режиме сверяет их свежесть |
+| Образы контейнеров (6) | `tools/refresh-images.sh [--only github,gitlab,gitea]` | `tools\Refresh-Images.ps1 [-Only …]` | Linux: копии официальных `ghcr.io/actions/actions-runner`, `gitlab/gitlab-runner`, `gitea/act_runner` под тегами `gh-runner`, `gl-runner`, `gitea-runner`; Windows: 3 образа на `servercore`. Установка раннера сверяет свежесть (не дольше 15 с) |
 
 Режимы раннера: репозиторий, организация или группа GitLab; тип: постоянный, одноразовый (`--once`) или одноразовый авто (`--ephemeral`, перерегистрация перед каждым заданием по личному токену (PAT) или входу gh); служебный пользователь по умолчанию; обязательные метки. Каждый скрипт принимает действие `install` / `remove`, сам скачивает последнюю версию раннера под вашу архитектуру и регистрирует его. Токен self-hosted раннера можно передать аргументом или переменной `RUNNER_TOKEN` (так он не попадёт в историю команд).
 

@@ -99,11 +99,11 @@ switch ($Action) {
         } else {
             $win = ($ContainerOs -eq 'Windows')
             Assert-Docker $ContainerOs.ToLower()
-            $arch = Get-RunnerArch
-            $img = if ($win) { "gh-runner-win:$ver" } else { "gh-runner:$ver" }
-            $src = if ($win) { 'windows\github' } else { 'linux\github' }
+            if ($win) { $spec = Get-WinImageSpec -Platform 'github' -Version $ver }
+            else { $spec = [pscustomobject]@{ Tag = $script:LinuxImageTags.github; Source = 'linux\github'; BuildArgs = @() } }
+            $img = $spec.Tag
             Write-Step (T runner.building_image_os $img $ContainerOs)
-            Build-RunnerImage $Dir $src $img @('--build-arg', "RUNNER_VERSION=$ver", '--build-arg', "ARCH=$arch")
+            Build-RunnerImage $Dir $spec.Source $img $spec.BuildArgs
             $sock = Get-DockerSockArgs ([bool]$DockerSocket) $win -GroupAdd
             $kv = @("RUNNER_URL=$Url", "RUNNER_NAME=$Name", "RUNNER_LABELS=$Labels", "RUNNER_GROUP=$Group")
             if ($api) { Install-EphemeralContainer $task $Dir $container $img ($kv + 'RUNNER_EPHEMERAL=1') 'RUNNER_TOKEN' $sock $sec }
@@ -140,7 +140,7 @@ switch ($Action) {
         if ((Get-Marker $Dir 'MODE') -eq 'docker') {
             if ($Token) {
                 $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
-                try { Remove-RunnerContainer $Dir @('-e', 'ACTIONS_RUNNER_INPUT_TOKEN', '-w', '/actions-runner') @('./config.sh', 'remove') }
+                try { Remove-RunnerContainer $Dir @('-e', 'ACTIONS_RUNNER_INPUT_TOKEN') @('./config.sh', 'remove') }
                 finally { Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
             } else { Remove-RunnerContainer $Dir }
         } elseif ($Token) {

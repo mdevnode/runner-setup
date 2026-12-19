@@ -63,15 +63,14 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
         write_marker native; log "$(_t runner.done)"
       fi
     else
-      ensure_docker; VER=$(latest_ver)
-      log "$(_t runner.building_image "$VER")"
-      build_image linux/github "gh-runner:$VER" --build-arg RUNNER_VERSION="$VER" --build-arg ARCH="$ARCH_GH" \
-        --build-arg UID="$(id -u "$RUNNER_USER")" --build-arg GID="$(id -g "$RUNNER_USER")"
+      ensure_docker
+      log "$(_t runner.building_image_os "$GH_IMAGE" Linux)"
+      build_image linux/github "$GH_IMAGE" --build-arg UID="$(id -u "$RUNNER_USER")" --build-arg GID="$(id -g "$RUNNER_USER")"
       sock_args --group-add
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
       KV=("RUNNER_URL=$URL" "RUNNER_NAME=$NAME" "RUNNER_LABELS=$LABELS" "RUNNER_GROUP=$GROUP")
-      if [[ -n $EPH_API ]]; then eph_docker github "gh-runner:$VER" RUNNER_TOKEN "${KV[@]}" RUNNER_EPHEMERAL=1
-      else RS_RESTART=$( (( EPHEMERAL )) && echo no || echo unless-stopped ) docker_runner "gh-runner:$VER" "${KV[@]}" "RUNNER_TOKEN=$TOKEN" "RUNNER_EPHEMERAL=$EPHEMERAL"; fi
+      if [[ -n $EPH_API ]]; then eph_docker github "$GH_IMAGE" RUNNER_TOKEN "${KV[@]}" RUNNER_EPHEMERAL=1
+      else RS_RESTART=$( (( EPHEMERAL )) && echo no || echo unless-stopped ) docker_runner "$GH_IMAGE" "${KV[@]}" "RUNNER_TOKEN=$TOKEN" "RUNNER_EPHEMERAL=$EPHEMERAL"; fi
     fi
     ;;
   remove)
@@ -94,7 +93,7 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
         fi
       fi
       if [[ $(marker_get MODE) == docker ]]; then
-        if [[ -n $TOKEN ]]; then ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN docker_remove -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner -- ./config.sh remove
+        if [[ -n $TOKEN ]]; then ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN docker_remove -e ACTIONS_RUNNER_INPUT_TOKEN -- ./config.sh remove
         else docker_remove; fi
       else
         cd "$RUNNER_DIR" || die "$(_t runner.no_dir "$RUNNER_DIR")"; ./svc.sh stop || true; ./svc.sh uninstall || true

@@ -1,26 +1,24 @@
-FROM ubuntu:24.04
-ARG RUNNER_VERSION
-ARG ARCH=x64
-ARG UID=1000
-ARG GID=1000
+FROM ghcr.io/actions/actions-runner:latest
+ARG UID=1001
+ARG GID=1001
+USER root
 ENV DEBIAN_FRONTEND=noninteractive
 RUN apt-get update && apt-get install -y --no-install-recommends \
-      ca-certificates curl gnupg git git-lfs jq zip unzip tar xz-utils sudo build-essential cmake python3 python3-pip python3-venv \
+      ca-certificates gnupg git-lfs zip xz-utils build-essential cmake python3 python3-pip python3-venv \
     && install -m 0755 -d /etc/apt/keyrings \
     && curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc \
-    && echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" > /etc/apt/sources.list.d/docker.list \
-    && apt-get update && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin docker-buildx-plugin \
+    && echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu $(. /etc/os-release && echo "$VERSION_CODENAME") stable" > /etc/apt/sources.list.d/docker.list \
+    && apt-get update && apt-get install -y --no-install-recommends docker-compose-plugin \
     && rm -rf /var/lib/apt/lists/*
-RUN (getent passwd $UID >/dev/null && userdel -r "$(getent passwd $UID | cut -d: -f1)" 2>/dev/null || true) \
-    && (getent group $GID >/dev/null || groupadd -g $GID runner) \
-    && useradd -m -u $UID -g $GID -s /bin/bash runner \
-    && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
-WORKDIR /actions-runner
-RUN curl -fsSL "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-${ARCH}-${RUNNER_VERSION}.tar.gz" | tar -xz \
-    && ./bin/installdependencies.sh && chown -R $UID:$GID /actions-runner
+RUN if [ "$UID" != 0 ] && [ "$(id -u runner)" != "$UID" ]; then \
+      o=$(getent passwd "$UID" | cut -d: -f1); [ -z "$o" ] || userdel "$o"; usermod -u "$UID" runner; fi \
+    && if [ "$GID" != 0 ] && [ "$(id -g runner)" != "$GID" ]; then \
+      getent group "$GID" >/dev/null || groupmod -g "$GID" runner; usermod -g "$GID" runner; fi \
+    && chown -R runner: /home/runner
 COPY lang/ /lang/
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 USER runner
+WORKDIR /home/runner
 VOLUME /data
 ENTRYPOINT ["/entrypoint.sh"]
