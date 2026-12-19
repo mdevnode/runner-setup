@@ -1,63 +1,11 @@
-﻿<#
-.SYNOPSIS  Подготовка Windows-хоста к работе раннера через winget.
-.DESCRIPTION
-  Без флагов — базовый набор: Git, Git LFS, jq, 7-Zip, CMake, Ninja, Python 3.
-  -Full         всё перечисленное ниже
-  -BuildTools   Visual Studio 2022 Build Tools (MSVC, Windows SDK)  — большой, ~несколько ГБ
-  -Docker       Docker Desktop
-  -Node         Node.js LTS
-  -Go           Go
-  -Java         Temurin JDK 17 + Maven
-  -Dotnet       .NET SDK 8
-  -Rust         Rustup
-  -Cloud        kubectl + Helm
-  -Ruby / -Php (+Composer) / -Terraform / -Aws / -Azure   Ruby+DevKit, PHP, Terraform, AWS CLI, Azure CLI
-  -Android      Android SDK (cmdline-tools, platform-tools, build-tools 34, platform 34), ставит JDK при необходимости
-  -Chrome / -Firefox   браузеры
-  -Gh / -Utils (yq, shellcheck, zstd) / -Llvm / -Mingw (MSYS2 gcc, gdb) / -Gradle / -Podman / -Packer / -Gcloud
-  -Pwsh         PowerShell 7 + Pester + PSScriptAnalyzer
-  -Webdrivers   ChromeDriver + Geckodriver (C:\SeleniumWebDrivers, переменные CHROMEWEBDRIVER/GECKOWEBDRIVER)
-  -Chocolatey   Chocolatey
-  -Wix3         WiX Toolset 3.14 (для старых проектов; WiX v4+ ставит -Installers)
-  -Ndk          Android NDK (подразумевает -Android)
-  Дополнительно (паритет с GitHub-hosted): -Jdks (JDK 8/11/17/21/25) -Dotnetall (.NET 8/9/10) -Kotlin -Swift -Bazel -Haskell (choco) -Julia -R -Perl
-    -Miniconda -Pipx -Vcpkg -Ant -Sbt -Databases (PostgreSQL, MySQL, MongoDB; службы отключены) -Redis -Rabbitmq (через choco, службы отключены) -Webservers (nginx, Apache через choco; службы отключены)
-    -Bicep -Azcopy -Sam (SAM CLI + Session Manager plugin) -Kind (kind, minikube, kustomize) -Azdevops -Selenium -Edge -Imagemagick -Winappdriver
-    -Androidextra (эмулятор, платформы 35/36, build-tools 35/36, CMake) -Npmtools (newman, lerna, parcel, yarn) -Fastlane -Pulumi
-  Третья волна: -Nvm -Pythons (uv, Python 3.10–3.14, PyPy, Poetry) -Phpextras (PHPUnit) -Codeql -Pwshmodules (Az, Graph, AWSPowerShell) -Security (trivy, grype, syft, cosign, hadolint, gitleaks)
-    -K8stools (k9s, argocd, flux, skaffold) -Iactools (tflint, terragrunt, terraform-docs, checkov) -Golangci -Buildcache (sccache, ccache) -Webtools (pnpm, deno, bun) -Zig -Erlang (+Elixir)
-    -Flutter -Playwright -Docs (pandoc, graphviz, doxygen) -Latex (MiKTeX) -Windowssdk -Vs (Visual Studio 2022 Community) -Sqltools -Cosmosdb -Servicefabric -Iedriver -Wsl
-  -Installers   создание установщиков: WiX Toolset (MSI), NSIS и Inno Setup (EXE)
-  -AcceptLicenses  автоматически принимать условия лицензий сторонних компаний (winget, Visual Studio, Docker Desktop, Android SDK,
-                Chrome, Edge, Miniconda, CodeQL, MongoDB, программы Microsoft). Без него установка спрашивает на каждом таком шаге;
-                без консоли — условия отклоняются, компонент пропускается. Строка «Лицензия …: принята/отклонена» печатается всегда.
-  Несколько версий рядом — в кэше инструментов раннера (%AGENT_TOOLSDIRECTORY%, по умолчанию C:\hostedtoolcache\windows),
-  где их находят actions/setup-python, setup-node, setup-java, setup-go. Список — через запятую:
-  -PythonVersion 3.9,3.12   CPython через winget (Python.Python.3.X, все пользователи) + py launcher; включает -Pythons
-  -NodeVersion 22,24        Node.js (zip с nodejs.org, SHA-256 из SHASUMS256.txt); включает -Node
-  -JavaVersion 8,17,21      Temurin JDK через winget; включает -Jdks (без списка: 8, 11, 17, 21, 25)
-  -GoVersion 1.25,1.26      Go (zip с go.dev, SHA-256 из go.dev); включает -Go
-  -DotnetVersion 8,10       .NET SDK через winget рядом друг с другом; включает -Dotnetall (без списка: 8, 9, 10)
-  -PythonDefault 3.12 | -NodeDefault 24 | -JavaDefault 17 | -GoDefault 1.26   версия «по умолчанию» (PATH, py.ini, JAVA_HOME)
-    без флага: 3.12 / 24 / 17 / новейшая из списка; -Pythons без списка — 3.9–3.14
-  Область установки: -Scope All (по умолчанию: C:\, C:\hostedtoolcache, переменные машины) | -Scope User [-ScopeUser ИМЯ]
-    (профиль пользователя: %USERPROFILE%\runner-tools, %USERPROFILE%\hostedtoolcache\windows, его переменные и PATH;
-    без имени — текущий пользователь). Пакеты winget и choco ставятся для всей машины при любой области.
-  Локальная папка пакетов (способ winget, choco или scoop, id и версия записываются у каждого пакета в index.tsv, вместе с SHA-256, размером и датой):
-    -SavePackages  после установки сохранять установщики пакетов шагов каталога в папку (winget download; choco — .nupkg; scoop — кэш)
-    -Offline       без сети: пакеты шагов каталога ставятся только из папки (хеш сверяется); Chocolatey и scoop заранее должны быть установлены
-    -Store ПАПКА   своя папка (по умолчанию %LOCALAPPDATA%\runner-setup\packages пользователя; общая — для всей машины)
-  Место на диске: перед установкой оценивается по data\catalog\packages.tsv (без уже установленного) и сравнивается со свободным
-    местом дисков; на каждом диске всегда остаётся 5% объёма. При нехватке — остановка (код 5). -Estimate — только
-    показать оценку (код 5 — не хватает), -NoSpaceCheck — не останавливаться.
-.EXAMPLE   .\Prepare-Env.ps1 -Full
-.EXAMPLE   .\Prepare-Env.ps1 -PythonVersion 3.8,3.10,3.12,3.13 -PythonDefault 3.12 -NodeVersion 22,24
-#>
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param([switch]$Full,[switch]$BuildTools,[switch]$Docker,[switch]$Node,[switch]$Go,[switch]$Java,[switch]$Dotnet,[switch]$Rust,[switch]$Cloud,[switch]$Installers,[switch]$Ruby,[switch]$Php,[switch]$Terraform,[switch]$Aws,[switch]$Azure,[switch]$Android,[switch]$Chrome,[switch]$Firefox,[switch]$Gh,[switch]$Utils,[switch]$Llvm,[switch]$Mingw,[switch]$Gradle,[switch]$Podman,[switch]$Packer,[switch]$Gcloud,[switch]$Pwsh,[switch]$Webdrivers,[switch]$Chocolatey,[switch]$Wix3,[switch]$Ndk,[switch]$Jdks,[switch]$Dotnetall,[switch]$Kotlin,[switch]$Swift,[switch]$Bazel,[switch]$Haskell,[switch]$Julia,[switch]$R,[switch]$Perl,[switch]$Miniconda,[switch]$Pipx,[switch]$Vcpkg,[switch]$Ant,[switch]$Sbt,[switch]$Databases,[switch]$Webservers,[switch]$Bicep,[switch]$Azcopy,[switch]$Sam,[switch]$Kind,[switch]$Azdevops,[switch]$Selenium,[switch]$Edge,[switch]$Imagemagick,[switch]$Androidextra,[switch]$Npmtools,[switch]$Fastlane,[switch]$Winappdriver,[switch]$Pulumi,[switch]$Nvm,[switch]$Pythons,[switch]$Phpextras,[switch]$Codeql,[switch]$Pwshmodules,[switch]$Security,[switch]$K8stools,[switch]$Iactools,[switch]$Golangci,[switch]$Buildcache,[switch]$Webtools,[switch]$Zig,[switch]$Erlang,[switch]$Flutter,[switch]$Playwright,[switch]$Docs,[switch]$Latex,[switch]$Windowssdk,[switch]$Vs,[switch]$Sqltools,[switch]$Cosmosdb,[switch]$Servicefabric,[switch]$Iedriver,[switch]$Wsl,[switch]$Redis,[switch]$Rabbitmq,
       [string[]]$PythonVersion,[string]$PythonDefault,[string[]]$NodeVersion,[string]$NodeDefault,[string[]]$JavaVersion,[string]$JavaDefault,
       [string[]]$GoVersion,[string]$GoDefault,[string[]]$DotnetVersion,
-      [ValidateSet('All','User')][string]$Scope = 'All',[string]$ScopeUser = '',[switch]$Estimate,[switch]$NoSpaceCheck,[string[]]$EstimateExtra,[switch]$AcceptLicenses,[switch]$SavePackages,[switch]$Offline,[string]$Store = '')
+      [ValidateSet('All','User')][string]$Scope = 'All',[string]$ScopeUser = '',[switch]$Estimate,[switch]$NoSpaceCheck,[string[]]$EstimateExtra,[switch]$AcceptLicenses,[switch]$SavePackages,[switch]$Offline,[string]$Store = '',
+    [switch]$Help
+)
+if ($Help) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1'); Write-Host -Object (T help.prepare_env_win); exit 0 }
 . "$PSScriptRoot\Common.ps1"
 $script:LicAuto = [bool]$AcceptLicenses
 $script:StoreDir = $Store; $script:SavePkgs = [bool]$SavePackages; $script:OfflineMode = [bool]$Offline
@@ -105,7 +53,7 @@ $GoDef = Get-DefaultVersion $GoList $GoDefault $VerStacks['Go'].Pref
 function Format-VersionTitle([string[]]$List, [string]$Def) { $t = $List -join ' '; if ($Def) { $t += " ($(T env.default) $Def)" }; return $t }
 
 if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) {
-    throw 'winget не найден. Установите «App Installer» из Microsoft Store (Windows 10 1809+ / Server 2025).'
+    throw (T env.winget_missing)
 }
 
 function Install-Pkg([string]$Id, [string]$Override = '', [bool]$Agree = $false) {
@@ -276,16 +224,16 @@ Write-LicBanner (Get-LicNeeded -Extra @('@winget'))
 Write-ActBanner (Get-ActNeeded)
 Start-Plan $PSCommandPath
 if (Section 'Base' (T env.base_set)) { foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
-    if (Get-Command -Name git -ErrorAction SilentlyContinue) { Invoke-Cmd git lfs install --system } else { Write-Warn 'git lfs install не выполнен: git появится в PATH после перезапуска оболочки' }
+    if (Get-Command -Name git -ErrorAction SilentlyContinue) { Invoke-Cmd git lfs install --system } else { Write-Warn (T env.git_lfs_after_restart) }
 }
 if (Section 'BuildTools' 'Visual Studio 2022 Build Tools') { Install-Pkg 'Microsoft.VisualStudio.Locator'; Install-Pkg 'Microsoft.VisualStudio.2022.BuildTools' '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended' }
 if (Section 'Docker' 'Docker Desktop') {
     if (-not $Wsl -and -not (Test-WslInstalled)) {
-        Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) без него может не запуститься (если не используете Hyper-V).'
-        if (Read-Confirm 'Установить WSL сейчас?') { [void](Install-Wsl) } else { Write-Warn $script:WslInstallHint }
+        Write-Warn (T env.wsl_missing_docker)
+        if (Read-Confirm (T common.install_wsl_now)) { [void](Install-Wsl) } else { Write-Warn $script:WslInstallHint }
     }
     Install-Pkg 'Docker.DockerDesktop'
-    Write-Warn 'Docker Desktop: после установки перезагрузите хост и запустите Docker Desktop один раз; группа docker-users появится после установки.'
+    Write-Warn (T env.docker_desktop_after)
 }
 if (Section 'Node' "Node.js $(if ($NodeList.Count) { Format-VersionTitle $NodeList $NodeDef } else { 'LTS' })") {
     if (-not $NodeList.Count) { Install-Pkg 'OpenJS.NodeJS.LTS' }
@@ -349,7 +297,7 @@ if (Section 'Rust' 'Rust (rustup)') {
     Install-Pkg 'Rustlang.Rustup'
     $rustup = Join-Path -Path $env:USERPROFILE -ChildPath '.cargo\bin\rustup.exe'
     if (Test-Path -Path $rustup) { Invoke-Cmd $rustup default stable; Invoke-Cmd $rustup component add clippy rustfmt }
-    else { Write-Warn 'rustup не найден — после перезапуска оболочки: rustup default stable; rustup component add clippy rustfmt' }
+    else { Write-Warn (T env.rustup_missing) }
 }
 if (Section 'Cloud' 'kubectl, Helm')      { Install-Catalog 'Cloud' }
 
@@ -368,10 +316,10 @@ if (Section 'Mingw' 'MSYS2 + MinGW (gcc, gdb, make)') {
     Install-Pkg 'MSYS2.MSYS2'
     $bash = 'C:\msys64\usr\bin\bash.exe'
     if (Test-Path -Path $bash) { Invoke-Cmd $bash --login -c 'pacman --sync --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gdb make' }
-    else { Write-Warn 'MSYS2 не найден в C:\msys64 — установите gcc вручную' }
+    else { Write-Warn (T env.msys2_missing) }
 }
 if (Section 'Chocolatey' 'Chocolatey' -Present ([bool](Get-Command -Name choco -ErrorAction SilentlyContinue))) {
-    Write-Step 'Устанавливаю Chocolatey'
+    Write-Step (T env.installing_choco)
     Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process -Force
     Invoke-Expression -Command ((New-Object -TypeName Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
 }
@@ -380,10 +328,10 @@ if (Section 'Pwsh' 'PowerShell 7 + Pester, PSScriptAnalyzer') {
     $pwshExe = Join-Path -Path $env:ProgramFiles -ChildPath 'PowerShell\7\pwsh.exe'
     if (Test-Path -Path $pwshExe) {
         Invoke-Cmd $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Pester,PSScriptAnalyzer -Repository PSGallery -Scope AllUsers -Force -SkipPublisherCheck'
-    } else { Write-Warn 'pwsh.exe не найден — перезапустите оболочку и поставьте модули Pester и PSScriptAnalyzer вручную' }
+    } else { Write-Warn (T env.pwsh_missing_pester) }
 }
 if (Section 'Webdrivers' 'ChromeDriver, Geckodriver, EdgeDriver') {
-    Write-Step 'Устанавливаю ChromeDriver и Geckodriver'
+    Write-Step (T env.installing_webdrivers)
     $wd = "$($script:ToolRoot)\SeleniumWebDrivers"
     $cdUrl = ((Invoke-RestMethod -Uri 'https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json').channels.Stable.downloads.chromedriver | Where-Object -Property platform -eq -Value 'win64').url
     $zip = Join-Path -Path $env:TEMP -ChildPath 'chromedriver.zip'; Save-File $cdUrl $zip
@@ -402,10 +350,10 @@ if (Section 'Webdrivers' 'ChromeDriver, Geckodriver, EdgeDriver') {
         $ez = Join-Path -Path $env:TEMP -ChildPath 'edgedriver.zip'; Save-File "https://msedgedriver.microsoft.com/$ev/edgedriver_win64.zip" $ez
         New-Item -ItemType Directory -Force -Path "$wd\EdgeDriver" | Out-Null; Expand-Archive -Path $ez -DestinationPath "$wd\EdgeDriver" -Force
         Set-ScopedEnv 'EDGEWEBDRIVER' "$wd\EdgeDriver"
-    } catch { Write-Warn 'Edge WebDriver не установился' }
+    } catch { Write-Warn (T env.edge_webdriver_failed) }
 }
 if (Section 'Wix3' 'WiX Toolset 3.14') {
-    Write-Step 'Устанавливаю WiX Toolset 3.14 (нужен компонент Windows «.NET Framework 3.5»)'
+    Write-Step (T env.installing_wix314)
     $wx = Join-Path -Path $env:TEMP -ChildPath 'wix314.exe'
     Save-File 'https://github.com/wixtoolset/wix3/releases/download/wix3141rtm/wix314.exe' $wx
     Invoke-Installer $wx '/quiet'
@@ -432,7 +380,7 @@ if (Section 'Android' 'Android SDK') {
     $sdk = $script:AndroidSdk
     $sdkm = $script:SdkManager
     if (-not (Test-Path -Path $sdkm)) {
-        Write-Step 'Устанавливаю Android SDK (command-line tools)'
+        Write-Step (T env.installing_android_sdk)
         $zip = Join-Path -Path $env:TEMP -ChildPath 'cmdline-tools.zip'
         Save-File 'https://dl.google.com/android/repository/commandlinetools-win-11076708_latest.zip' $zip
         $tmp = Join-Path -Path $env:TEMP -ChildPath 'android-cmdline'; Remove-Item -Path $tmp -Recurse -Force -ErrorAction SilentlyContinue
@@ -443,13 +391,13 @@ if (Section 'Android' 'Android SDK') {
     }
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
     Invoke-SdkManager @('platform-tools', 'platforms;android-34', 'build-tools;34.0.0')
-    if ($LASTEXITCODE) { Write-Warn "sdkmanager вернул код $LASTEXITCODE (перезапустите оболочку, чтобы подхватился JAVA_HOME, и повторите)" }
+    if ($LASTEXITCODE) { Write-Warn (T env.sdkmanager_code $LASTEXITCODE) }
     Set-ScopedEnv 'ANDROID_HOME' $sdk
     Set-ScopedEnv 'ANDROID_SDK_ROOT' $sdk
     Add-ScopedPath -Dirs @("$sdk\cmdline-tools\latest\bin", "$sdk\platform-tools")
 }
 if (Section 'Ndk' 'Android NDK 27.3.13750724' -Skip (-not (Test-Path -Path $script:SdkManager))) {
-    Write-Step 'Устанавливаю Android NDK 27.3.13750724'
+    Write-Step (T env.installing_ndk)
     Invoke-SdkManager @('ndk;27.3.13750724')
     Set-ScopedEnv 'ANDROID_NDK_HOME' "$($script:ToolRoot)\Android\sdk\ndk\27.3.13750724"
     Set-ScopedEnv 'ANDROID_NDK_ROOT' "$($script:ToolRoot)\Android\sdk\ndk\27.3.13750724"
@@ -458,7 +406,7 @@ if (Section 'Ndk' 'Android NDK 27.3.13750724' -Skip (-not (Test-Path -Path $scri
 function Ensure-Jdk { if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' } }
 function Ensure-Choco {
     if (-not (Get-Command -Name choco -ErrorAction SilentlyContinue)) {
-        Write-Step 'Устанавливаю Chocolatey'
+        Write-Step (T env.installing_choco)
         Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process -Force
         Invoke-Expression -Command ((New-Object -TypeName Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
         $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
@@ -502,9 +450,9 @@ if (Section 'Julia' 'Julia')     { Install-Catalog 'Julia' }
 if (Section 'R' 'R')         { Install-Catalog 'R' }
 if (Section 'Perl' 'Strawberry Perl')      { Install-Catalog 'Perl' }
 if (Section 'Miniconda' 'Miniconda') { Install-Catalog 'Miniconda' }
-if (Section 'Pipx' 'pipx')      { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input pipx; if ($LASTEXITCODE) { Write-Warn 'pipx не установился (перезапустите оболочку, чтобы python был в PATH)' } }
+if (Section 'Pipx' 'pipx')      { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input pipx; if ($LASTEXITCODE) { Write-Warn (T env.pipx_failed) } }
 if (Section 'Vcpkg' 'vcpkg (C:\vcpkg)' -Present (Test-Path -Path "$($script:ToolRoot)\vcpkg")) {
-    Write-Step 'Устанавливаю vcpkg (C:\vcpkg)'
+    Write-Step (T env.installing_vcpkg)
     Invoke-Cmd git clone --depth 1 https://github.com/microsoft/vcpkg "$($script:ToolRoot)\vcpkg"
     Invoke-Cmd "$($script:ToolRoot)\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
     Set-ScopedEnv 'VCPKG_INSTALLATION_ROOT' "$($script:ToolRoot)\vcpkg"
@@ -514,13 +462,13 @@ if (Section 'Sbt' 'sbt')       { Ensure-Jdk; Install-Pkg 'sbt.sbt' }
 if (Section 'Databases' 'PostgreSQL, MySQL, MongoDB') {
     Install-Pkg 'PostgreSQL.PostgreSQL.17'; Install-Pkg 'Oracle.MySQL'; if (Test-License 'mongodb') { Install-Pkg 'MongoDB.Server' '' $true }; Install-Pkg 'MongoDB.Shell'
     Disable-Svc @('postgresql*','MySQL*','MongoDB')
-    Write-Step 'Службы баз данных остановлены и отключены (запуск: Set-Service ... -StartupType Manual; Start-Service ...)'
+    Write-Step (T env.db_services_disabled)
 }
-if (Section 'Redis' 'Redis (служба отключена)') {
+if (Section 'Redis' (T env.sec_redis)) {
     Ensure-Choco; Invoke-Cmd choco install redis-64 --yes --no-progress
     Disable-Svc @('Redis*')
 }
-if (Section 'Rabbitmq' 'RabbitMQ (служба отключена)') {
+if (Section 'Rabbitmq' (T env.sec_rabbitmq)) {
     Ensure-Choco; Invoke-Cmd choco install rabbitmq --yes --no-progress
     Disable-Svc @('RabbitMQ*')
 }
@@ -534,11 +482,11 @@ if (Section 'Sam' 'AWS SAM CLI + Session Manager')       { Install-Catalog 'Sam'
 if (Section 'Kind' 'kind, minikube, kustomize')      { Install-Catalog 'Kind' }
 if (Section 'Azdevops' 'Azure DevOps CLI') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command -Name az -ErrorAction SilentlyContinue) { Invoke-Cmd az extension add --name azure-devops --yes } else { Write-Warn 'az не найден — перезапустите оболочку и выполните: az extension add -n azure-devops' }
+    if (Get-Command -Name az -ErrorAction SilentlyContinue) { Invoke-Cmd az extension add --name azure-devops --yes } else { Write-Warn (T env.az_missing_devops) }
 }
 if (Section 'Selenium' 'Selenium server') {
     Ensure-Jdk
-    Write-Step 'Устанавливаю Selenium server (C:\selenium)'
+    Write-Step (T env.installing_selenium)
     New-Item -ItemType Directory -Force -Path "$($script:ToolRoot)\selenium" | Out-Null
     Save-File (Get-GhAsset 'SeleniumHQ/selenium' '^selenium-server-[0-9.]+\.jar$') "$($script:ToolRoot)\selenium\selenium-server.jar"
     Set-ScopedEnv 'SELENIUM_JAR_PATH' "$($script:ToolRoot)\selenium\selenium-server.jar"
@@ -549,14 +497,14 @@ if (Section 'Imagemagick' 'ImageMagick')  { Install-Catalog 'Imagemagick' }
 if (Section 'Winappdriver' 'WinAppDriver') { Install-Catalog 'Winappdriver' }
 if (Section 'Npmtools' 'newman, lerna, parcel, yarn') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command -Name npm -ErrorAction SilentlyContinue) { Invoke-Cmd npm install --global --no-fund --no-audit newman lerna parcel yarn } else { Write-Warn 'npm не найден — перезапустите оболочку и повторите' }
+    if (Get-Command -Name npm -ErrorAction SilentlyContinue) { Invoke-Cmd npm install --global --no-fund --no-audit newman lerna parcel yarn } else { Write-Warn (T env.npm_missing_restart) }
 }
 if (Section 'Fastlane' 'fastlane') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command -Name gem -ErrorAction SilentlyContinue) { Invoke-Cmd gem install fastlane --no-document } else { Write-Warn 'gem не найден — перезапустите оболочку и выполните: gem install fastlane' }
+    if (Get-Command -Name gem -ErrorAction SilentlyContinue) { Invoke-Cmd gem install fastlane --no-document } else { Write-Warn (T env.gem_missing_fastlane) }
 }
 if (Section 'Androidextra' 'Android: emulator, API 35/36, CMake' -Skip (-not (Test-Path -Path $script:SdkManager))) {
-    Write-Step 'Android: дополнительные платформы, build-tools, CMake и эмулятор'
+    Write-Step (T env.sec_androidextra)
     Invoke-SdkManager @('emulator', 'platforms;android-35', 'platforms;android-36', 'build-tools;35.0.0', 'build-tools;36.0.0', 'cmake;3.31.5', 'extras;google;m2repository', 'extras;android;m2repository', 'extras;google;google_play_services')
 }
 
@@ -599,10 +547,10 @@ if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher
 }
 if (Section 'Phpextras' 'PHPUnit') {
     $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-    if (Get-Command -Name composer -ErrorAction SilentlyContinue) { Invoke-Cmd composer global require phpunit/phpunit --no-interaction } else { Write-Warn 'composer не найден (-Php) — перезапустите оболочку' }
+    if (Get-Command -Name composer -ErrorAction SilentlyContinue) { Invoke-Cmd composer global require phpunit/phpunit --no-interaction } else { Write-Warn (T env.composer_missing_win) }
 }
 if (Section 'Codeql' 'CodeQL bundle' -Present (Test-Path -Path "$($script:ToolRoot)\codeql")) {
-    Write-Step 'Устанавливаю CodeQL bundle (около 1 ГБ)'
+    Write-Step (T env.installing_codeql)
     $cq = Get-GhAsset 'github/codeql-action' '^codeql-bundle-win64\.tar\.gz$'
     $tgz = Join-Path -Path $env:TEMP -ChildPath 'codeql-bundle.tar.gz'; Save-File $cq $tgz
     Invoke-Cmd tar.exe --extract --gzip --file $tgz --directory "$($script:ToolRoot)\"; Remove-Item -Path $tgz
@@ -612,14 +560,14 @@ if (Section 'Pwshmodules' 'Az, Microsoft.Graph, AWS modules') {
     $pwshExe = Join-Path -Path $env:ProgramFiles -ChildPath 'PowerShell\7\pwsh.exe'
     if (Test-Path -Path $pwshExe) { Invoke-Cmd $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph,AWSPowerShell.NetCore -Repository PSGallery -Scope AllUsers -Force -SkipPublisherCheck'
     Initialize-PsGallery
-    try { Install-Module -Name PSWindowsUpdate,MarkdownPS -Repository PSGallery -Scope AllUsers -Force } catch { Write-Warn 'PSWindowsUpdate/MarkdownPS не установились' }
-    } else { Write-Warn 'pwsh.exe не найден (-Pwsh) — модули не установлены' }
+    try { Install-Module -Name PSWindowsUpdate,MarkdownPS -Repository PSGallery -Scope AllUsers -Force } catch { Write-Warn (T env.pswu_failed) }
+    } else { Write-Warn (T env.pwsh_missing_win) }
 }
 if (Section 'Security' 'trivy, grype, syft, cosign, hadolint, gitleaks')   { Install-Catalog 'Security' }
 if (Section 'K8stools' 'k9s, argocd, flux, skaffold')   { Install-Catalog 'K8stools' }
 if (Section 'Iactools' 'tflint, terragrunt, terraform-docs, checkov') {
     foreach ($id in 'TerraformLinters.tflint','Gruntwork.Terragrunt','Hashicorp.TerraformDocs') { Install-Pkg $id }
-    if (Get-Command -Name python -ErrorAction SilentlyContinue) { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input checkov } else { Write-Warn 'python не найден — checkov не установлен' }
+    if (Get-Command -Name python -ErrorAction SilentlyContinue) { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input checkov } else { Write-Warn (T env.python_missing_checkov) }
 }
 if (Section 'Golangci' 'golangci-lint')   { Install-Catalog 'Golangci' }
 if (Section 'Buildcache' 'sccache, ccache') { Install-Pkg 'Mozilla.sccache'; Ensure-Choco; Invoke-Cmd choco install ccache --yes --no-progress }
@@ -627,7 +575,7 @@ if (Section 'Webtools' 'pnpm, Deno, Bun')   { Install-Catalog 'Webtools' }
 if (Section 'Zig' 'Zig')        { Install-Catalog 'Zig' }
 if (Section 'Erlang' 'Erlang + Elixir')     { Install-Pkg 'Erlang.ErlangOTP'; Ensure-Choco; Invoke-Cmd choco install elixir --yes --no-progress }
 if (Section 'Flutter' 'Flutter (C:\flutter)' -Present (Test-Path -Path "$($script:ToolRoot)\flutter")) {
-    Write-Step 'Устанавливаю Flutter (C:\flutter)'
+    Write-Step (T env.installing_flutter)
     Invoke-Cmd git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$($script:ToolRoot)\flutter"
     Add-ScopedPath -Dirs "$($script:ToolRoot)\flutter\bin"
     Invoke-Cmd "$($script:ToolRoot)\flutter\bin\flutter.bat" precache
@@ -638,7 +586,7 @@ if (Section 'Playwright' 'Playwright + browsers') {
         Invoke-Cmd npm install --global --no-fund --no-audit playwright
         Set-ScopedEnv 'PLAYWRIGHT_BROWSERS_PATH' "$($script:ToolRoot)\ms-playwright"; $env:PLAYWRIGHT_BROWSERS_PATH = "$($script:ToolRoot)\ms-playwright"
         Invoke-Cmd playwright install chromium firefox webkit
-    } else { Write-Warn 'npm не найден (-Node) — перезапустите оболочку и повторите' }
+    } else { Write-Warn (T env.npm_missing_node_win) }
 }
 if (Section 'Docs' 'pandoc, graphviz, doxygen')       { Install-Catalog 'Docs' }
 if (Section 'Latex' 'MiKTeX')      { Install-Catalog 'Latex' }
@@ -646,30 +594,30 @@ if (Section 'Windowssdk' 'Windows SDK 10.0.26100') { Install-Catalog 'Windowssdk
 if (Section 'Vs' 'Visual Studio 2022 Community') {
     Install-Pkg 'Microsoft.VisualStudio.2022.Community' '--wait --quiet --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.NetWeb --add Microsoft.VisualStudio.Workload.Azure --includeRecommended'
 }
-if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { Initialize-PsGallery; try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn 'Модуль SqlServer не установился' }; Install-Pkg 'Microsoft.Sqlcmd'; if (Test-License 'mssdk') { foreach ($id in 'Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id '' $true } }; Install-Pkg 'MongoDB.Shell' }
+if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { Initialize-PsGallery; try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn (T env.sqlserver_failed) }; Install-Pkg 'Microsoft.Sqlcmd'; if (Test-License 'mssdk') { foreach ($id in 'Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id '' $true } }; Install-Pkg 'MongoDB.Shell' }
 if (Section 'Cosmosdb' 'Cosmos DB Emulator')   { Install-Catalog 'Cosmosdb' }
 if (Section 'Servicefabric' 'Service Fabric Runtime + SDK') {
-    Write-Step 'Устанавливаю Service Fabric Runtime и SDK'
+    Write-Step (T env.installing_sf)
     foreach ($u in @('https://aka.ms/servicefabricruntime','https://aka.ms/servicefabricsdk')) {
         $f = Join-Path -Path $env:TEMP -ChildPath ([IO.Path]::GetRandomFileName() + '.msi')
-        try { Save-File $u $f; Invoke-Installer 'msiexec.exe' "/i `"$f`" /quiet /norestart" } catch { Write-Warn "Service Fabric: не удалось установить $u" }
+        try { Save-File $u $f; Invoke-Installer 'msiexec.exe' "/i `"$f`" /quiet /norestart" } catch { Write-Warn (T env.sf_failed $u) }
     }
 }
 if (Section 'Iedriver' 'IEDriverServer') {
     $wd = "$($script:ToolRoot)\SeleniumWebDrivers"; New-Item -ItemType Directory -Force -Path "$wd\IEDriver" | Out-Null
     $iu = Get-GhAsset 'SeleniumHQ/selenium' '^IEDriverServer_Win32_[0-9.]+\.zip$'
     if ($iu) { $z = Join-Path -Path $env:TEMP -ChildPath 'iedriver.zip'; Save-File $iu $z; Expand-Archive -Path $z -DestinationPath "$wd\IEDriver" -Force; Set-ScopedEnv 'IEWEBDRIVER' "$wd\IEDriver" }
-    else { Write-Warn 'IEDriverServer не найден в релизах Selenium' }
+    else { Write-Warn (T env.iedriver_missing) }
 }
 if (Section 'Wsl' 'WSL') {
     if ((Test-WslInstalled) -and (Get-WslState).Version -eq '2') { Write-Step (T env.wsl_present ((Get-WslState).Version)) }
     else {
-        Write-Step 'Включаю WSL (может потребоваться перезагрузка)'
+        Write-Step (T env.enabling_wsl_reboot)
         Invoke-Cmd dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
         Invoke-Cmd dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
-        if (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { try { Invoke-Cmd wsl.exe --install --no-distribution } catch { Write-Warn 'wsl --install не выполнен: компоненты включены через dism, установите WSL после перезагрузки (wsl --install)' } }
-        else { Write-Warn 'wsl.exe не найден (старая сборка Windows?): компоненты включены через dism, после перезагрузки выполните wsl --install или обновите Windows' }
-        Write-Warn 'Для завершения установки WSL перезагрузите хост.'
+        if (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { try { Invoke-Cmd wsl.exe --install --no-distribution } catch { Write-Warn (T env.wsl_install_dism) } }
+        else { Write-Warn (T env.wsl_exe_missing) }
+        Write-Warn (T env.wsl_reboot)
     }
 }
 
@@ -679,7 +627,7 @@ if (Section 'Installers' 'NSIS, Inno Setup, WiX (MSI/EXE)') {
     Install-Pkg 'Microsoft.DotNet.SDK.8'
     $dotnetExe = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet\dotnet.exe'
     $wixDir = Join-Path -Path $env:ProgramFiles -ChildPath 'WiX-CLI'
-    Write-Step 'Устанавливаю WiX Toolset (wix)'
+    Write-Step (T env.installing_wix)
     if (Test-Path -Path (Join-Path -Path $wixDir -ChildPath 'wix.exe')) { Invoke-Cmd $dotnetExe tool update wix --tool-path $wixDir } else { Invoke-Cmd $dotnetExe tool install wix --tool-path $wixDir }
     Add-ScopedPath -Dirs $wixDir
 }
@@ -696,4 +644,4 @@ switch ($script:SumVerdict) {
     'warn'  { Write-Warn (T env.finished_with_warnings) }
     default { Write-Step (T env.finished_ok) }
 }
-if ($script:WingetRebootNeeded) { Write-Warn 'Часть пакетов требует перезагрузки хоста для завершения установки.' }
+if ($script:WingetRebootNeeded) { Write-Warn (T env.reboot_needed) }

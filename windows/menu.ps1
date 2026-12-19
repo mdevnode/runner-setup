@@ -1,12 +1,4 @@
-﻿<#
-.SYNOPSIS  Меню-мастер: площадка -> пользователь -> инструменты -> токен -> запуск.
-           Все вопросы (пользователь, пароль, токен) задаются ДО установки; тяжёлые операции начинаются после подтверждения.
-           В консоли не меньше 70x40 меню работает как полноэкранный TUI (windows\Tui.ps1): стрелки, чекбоксы, формы,
-           скрытый ввод, живой экран хода установки. Иначе — прежний режим «вопрос — ответ» (его же включают
-           $env:RUNNER_PLAIN = 1 и $env:RUNNER_NONINTERACTIVE = 1).
-.EXAMPLE   .\menu-windows.cmd   (двойной клик или cmd; сам запросит права администратора)
-#>
-$WinDir = $PSScriptRoot
+﻿$WinDir = $PSScriptRoot
 . "$WinDir\Common.ps1"
 . "$WinDir\Tui.ps1"
 Assert-Admin
@@ -24,7 +16,7 @@ function Select-Language {
         if ($langs.Count -gt 1) {
             if ($script:Tui) {
                 Start-Tui
-                $script:TuiStep = 0; $script:TuiSub = 'Windows'; $script:TuiTitle = 'Язык / Language'; $script:TuiFoot = '^v · Enter · Esc — выход / exit'
+                $script:TuiStep = 0; $script:TuiSub = 'Windows'; $script:TuiTitle = T lang.pick_title; $script:TuiFoot = T lang.pick_foot
                 $items = @(for ($i = 0; $i -lt $langs.Count; $i++) { "$($i + 1)|$($langs[$i].Name)||" })
                 if (-not (Show-TuiMenu '1' $items)) { Stop-Tui; exit 0 }
                 $script:Lang = $codes[[int]$script:MenuKey - 1]
@@ -32,7 +24,7 @@ function Select-Language {
                 Write-Host -Object ''
                 for ($i = 0; $i -lt $langs.Count; $i++) { Write-Host -Object "  $($i + 1)) $($langs[$i].Name)" }
                 while ($true) {
-                    $r = Read-Host -Prompt '> Язык / Language [1]'
+                    $r = Read-Host -Prompt (T lang.pick_prompt)
                     if (-not $r) { $r = '1' }
                     $n = 0
                     if ([int]::TryParse($r, [ref]$n) -and $n -ge 1 -and $n -le $codes.Count) { $script:Lang = $codes[$n - 1]; break }
@@ -206,7 +198,7 @@ function Export-ToolsSelection {
         $d = Split-Path -Path $script:SelFile -Parent
         if (-not (Test-Path -LiteralPath $d)) { $null = New-Item -Path $d -ItemType Directory -Force }
         $o = New-Object -TypeName System.Collections.Generic.List[string]
-        $o.Add('# runner-setup: выбор инструментов в меню (читается при следующем запуске)'); $o.Add("cache=$(if ($script:CacheOn) { 1 } else { 0 })")
+        $o.Add("# $(T menu.sel_file_header)"); $o.Add("cache=$(if ($script:CacheOn) { 1 } else { 0 })")
         foreach ($k in $script:Stacks.Keys) {
             $o.Add("sel.$k=$(if ($script:Sel[$k]) { 1 } else { 0 })")
             if (Test-HasVers $k) { $o.Add("ver.$k=$(@($script:VerSel[$k]) -join ' ')"); if ($script:VerDef[$k]) { $o.Add("def.$k=$($script:VerDef[$k])") } }
@@ -326,7 +318,7 @@ function Get-ToolsSpaceLines {
         $tail = if ($nn -gt $d.Free) { $bad = $true; T menu.sz_short (Format-MB ($nn - $d.Free)) } else { T menu.sz_ok }
         $lines.Add(@{ C = $(if ($nn -gt $d.Free) { 'R' } else { 'G' }); Text = "$(T menu.sz_mount $root (Format-MB $d.Free) (Format-MB $d.Total) (Format-MB $need[$root]) $script:ReservePct (Format-MB $res)) — $tail" })
     }
-    if ($script:CacheOn) { $lines.Add(@{ C = ''; Text = (T menu.sz_cache_on (Format-MB $cache) (Get-StoreRoot)) }) }
+    if ($script:CacheOn) { $lines.Add(@{ C = ''; Text = "$(T common.beta) $(T menu.sz_cache_on (Format-MB $cache) (Get-StoreRoot))" }) }
     $lines.Add(@{ C = 'D'; Text = (T menu.sz_legend) })
     return $lines
 }
@@ -390,7 +382,7 @@ function Select-Tools {
     while ($true) {
         Show-Header 3 (T menu.tool_set)
         Write-Host -Object "  $(T menu.sz_head_opts)" -ForegroundColor White
-        Write-Host -Object ("    c) [{0}] {1} - {2}" -f $(if ($script:CacheOn) { 'x' } else { ' ' }), (T menu.sz_cache), (T menu.sz_cache_note)) -ForegroundColor Gray
+        Write-Host -Object ("    c) [{0}] {1} - {2}" -f $(if ($script:CacheOn) { 'x' } else { ' ' }), "$(T common.beta) $(T menu.sz_cache)", (T menu.sz_cache_note)) -ForegroundColor Gray
         Write-Host -Object "    u) $(T menu.sz_refresh) - $(T menu.sz_refresh_note)" -ForegroundColor Gray
         Write-Host -Object "    i) $(T detect.field) - $(T detect.field_note)" -ForegroundColor Gray
         if (Test-DtMark) { Write-Host -Object "       $($script:DtMarkTxt)" -ForegroundColor $(if ($script:DtMark -eq 'fail') { 'Red' } else { 'Green' }) }
@@ -553,7 +545,7 @@ function Select-ToolsTui {
         if ($r -eq 'base') { return @{ Mark = '[x]'; MC = 'D'; Off = $true; Text = (T menu.base_group_git_jq_2); Note = (T menu.enabled_by_default) } }
         if ($r -eq 'hdr:opts') { return @{ Head = $true; Text = (T menu.sz_head_opts) } }
         if ($r -eq 'hdr:pkgs') { return @{ Head = $true; Text = (T menu.sz_head_pkgs) } }
-        if ($r -eq 'cache') { return @{ Mark = $(if ($script:CacheOn) { '[x]' } else { '[ ]' }); Text = (T menu.sz_cache); Note = (T menu.sz_cache_note) } }
+        if ($r -eq 'cache') { return @{ Mark = $(if ($script:CacheOn) { '[x]' } else { '[ ]' }); Text = "$(T common.beta) $(T menu.sz_cache)"; Note = (T menu.sz_cache_note) } }
         if ($r -eq 'refresh') { return @{ Mark = ''; Text = "> $(T menu.sz_refresh)"; Note = (T menu.sz_refresh_note) } }
         if ($r -eq 'detect') {
             if (Test-DtMark) { return @{ Mark = $(if ($script:DtMark -eq 'fail') { '[!]' } else { '[+]' }); MC = $(if ($script:DtMark -eq 'fail') { 'R' } else { 'G' }); Text = "> $(T detect.field) · $($script:DtMarkTxt)" } }
@@ -780,7 +772,6 @@ function Step-Repo {
         return $true
     }
 }
-# Номер и имя раннера по ссылке (см. Get-RunnerBaseName в Common.ps1): RunNum — первый свободный для цели, RunName — <машина>-N.
 function Set-MenuRunnerNumber([string]$Group = '', [string]$Home_ = '') {
     $w = $script:W
     if ($Home_) { $w.RunHome = $Home_ } elseif (-not $w.RunHome) { $w.RunHome = $env:USERPROFILE }
@@ -975,7 +966,6 @@ function Step-Platform {
             "4|$(T menu.open_log_folder)|$(Join-Path -Path $env:TEMP -ChildPath 'runner-setup')|",
             "0|$(T menu.exit)||")
         if (-not $ok -or $script:MenuKey -eq '0') { return $false }
-        # «Раннер внутри WSL» ($c = '6', Invoke-WslSetup) убран из меню решением владельца; вернуть — строка "N|$(T menu.runner_inside_wsl_linux)||" и N = '6' здесь
         $c = @{ '1' = '4'; '2' = '5'; '3' = '7'; '4' = '8' }[$script:MenuKey]; if (-not $c) { $c = $script:MenuKey }
         if ($c -eq '8') { Open-LogFolder; continue }
         $w.Sys = $c; $w.Action = 'install'
@@ -1069,7 +1059,6 @@ function Step-User([hashtable]$p) {
             "4|$(T menu.create_new_user_with)||$(if ($w.Action -ne 'install') { "off:$(T menu.off_install_only)" })",
             "5|$(T menu.system_account): NT AUTHORITY\SYSTEM|$(T menu.full_access_host_not)|")
         if (-not $ok) { return $false }
-        # Порядок как в Linux: служебная, текущий, существующий, новый, суперпользователь (SYSTEM / root)
         switch ($script:MenuKey) {
             '1' { return $true }
             '2' { $w.UserKind = 'current'; $p.RunAs = 'User'; $p.ServiceUser = $cur }
@@ -1107,22 +1096,22 @@ function Confirm-DockerReady([hashtable]$r) {
     $ds = Get-DockerState
     if ($ds -eq 'missing') {
         if (Invoke-Confirm (T menu.docker_not_installed) (T menu.docker_not_installed_install) $true) {
-            $code = 'if (-not (Install-DockerDesktop)) { throw ''Docker Desktop не установлен'' }'
+            $code = 'if (-not (Install-DockerDesktop)) { throw (T menu.helper_docker_not_installed) }'
             if (-not (Test-WslInstalled) -and (Invoke-Confirm 'WSL' (T menu.wsl_not_installed_docker) $true)) { $code = "[void](Install-Wsl)`n$code" }
             if (Invoke-HelperTask (T menu.installing_docker_desktop) $code { Install-DockerDesktop }) {
                 Show-Note 'Docker Desktop' @((T menu.after_installing_reboot_start))
-            } else { Show-Note 'Docker Desktop' @($script:DockerInstallHint) }
-        } else { Show-Note 'Docker Desktop' @($script:DockerInstallHint) }
+            } else { Show-Note 'Docker Desktop' @($(T common.docker_install_hint)) }
+        } else { Show-Note 'Docker Desktop' @($(T common.docker_install_hint)) }
     } elseif ($ds -eq 'stopped') {
         if (Invoke-Confirm (T menu.docker_not_running) (T menu.docker_installed_but_not) $true) {
-            if (Invoke-HelperTask (T menu.starting_docker_desktop) 'if (-not (Start-DockerDesktop)) { throw ''Docker Desktop не запустился'' }' { Start-DockerDesktop }) { $ds = 'ok' }
+            if (Invoke-HelperTask (T menu.starting_docker_desktop) 'if (-not (Start-DockerDesktop)) { throw (T menu.helper_docker_not_started) }' { Start-DockerDesktop }) { $ds = 'ok' }
             else { Show-Note 'Docker Desktop' @((T menu.daemon_did_not_come)) }
         }
     }
     if ($ds -eq 'ok' -and (Get-DockerOs) -ne $want) {
         $os = Get-DockerOs
         if (Invoke-Confirm (T menu.container_mode) (T menu.docker_containers_mode_but "$os" "$want") $true) {
-            if (-not (Invoke-HelperTask (T menu.switching_docker_mode) "if (-not (Switch-DockerOs '$want')) { throw 'Docker не переключился' }" { Switch-DockerOs $want })) {
+            if (-not (Invoke-HelperTask (T menu.switching_docker_mode) "if (-not (Switch-DockerOs '$want')) { throw (T menu.helper_docker_not_switched) }" { Switch-DockerOs $want })) {
                 $ds = 'wrongos'; Show-Note 'Docker Desktop' @((T menu.failed_docker_desktop_tray "$($r.ContainerOs)"))
             }
         } else { $ds = 'wrongos'; Show-Note 'Docker Desktop' @((T menu.docker_desktop_tray_choose "$($r.ContainerOs)")) }
@@ -1514,15 +1503,15 @@ function Invoke-WslSetup {
     $after = T menu.after_rebooting_first_ubuntu
     if (-not (Test-WslInstalled)) {
         if (Invoke-Confirm (T menu.wsl_not_installed) (T menu.wsl_not_installed_install) $true) {
-            [void](Invoke-HelperTask (T menu.installing_wsl) "if (-not (Install-Wsl)) { throw 'WSL не установлен' }`nif (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { [void](Install-WslDistro -Name 'Ubuntu') }" { if ((Install-Wsl) -and (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue)) { [void](Install-WslDistro 'Ubuntu') }; $true })
+            [void](Invoke-HelperTask (T menu.installing_wsl) "if (-not (Install-Wsl)) { throw (T menu.helper_wsl_not_installed) }`nif (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { [void](Install-WslDistro -Name 'Ubuntu') }" { if ((Install-Wsl) -and (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue)) { [void](Install-WslDistro 'Ubuntu') }; $true })
             Show-Note 'WSL' @($after)
-        } else { Show-Note 'WSL' @($script:WslInstallHint) }
+        } else { Show-Note 'WSL' @($(T common.wsl_install_hint)) }
         return
     }
     $distros = @(Invoke-TuiBusy (T menu.looking_wsl_distributions) { Find-WslDistros })
     if (-not $distros.Count) {
         if (Invoke-Confirm (T menu.no_distributions) (T menu.no_wsl_distributions_are) $false) {
-            [void](Invoke-HelperTask (T menu.installing_ubuntu) "if (-not (Install-WslDistro 'Ubuntu')) { throw 'Ubuntu не установлена' }" { Install-WslDistro 'Ubuntu' })
+            [void](Invoke-HelperTask (T menu.installing_ubuntu) "if (-not (Install-WslDistro 'Ubuntu')) { throw (T menu.helper_ubuntu_not_installed) }" { Install-WslDistro 'Ubuntu' })
             Show-Note 'WSL' @($after)
         } else { Show-Note 'WSL' @((T menu.manually_wsl_install_distribution)) }
         return

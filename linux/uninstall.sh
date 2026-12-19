@@ -1,24 +1,4 @@
 #!/usr/bin/env bash
-# Удаление того, что поставил runner-setup: всё сразу или раннеры по отдельности.
-#
-#   sudo ./uninstall.sh list                       установленные раннеры и журналы установки инструментов
-#   sudo ./uninstall.sh runner НОМЕР|КАТАЛОГ [--keep-dir] [--local] [--yes]
-#                                                  удалить один раннер (номер из list или каталог): служба/контейнер,
-#                                                  регистрация, каталог; --keep-dir — каталог оставить
-#   sudo ./uninstall.sh items                      что найдено, по пунктам для выбора: КЛЮЧ<TAB>ПОДПИСЬ<TAB>ПОДРОБНО
-#                                                  (runner:КАТАЛОГ, tool:ШАГ — инструменты шага prepare-env, tool:- — без
-#                                                  шага, tool:runner — программы раннеров, own — служебные файлы, logs — логи)
-#   sudo ./uninstall.sh all [--only КЛЮЧ ...] [--scope all|user] [--scope-user ИМЯ] [--keep-packages] [--keep-runners]
-#                           [--keep-logs] [--dry-run] [--yes]
-#                                                  всё или только выбранные пункты (--only, можно несколько): раннеры,
-#                                                  инструменты из журналов установки (пакеты, каталоги, переменные окружения,
-#                                                  блоки в ~/.profile), служебные файлы runner-setup. Пакет или путь, который
-#                                                  записан и за невыбранным шагом, остаётся
-#
-# Перед удалением показывается список того, что будет удалено, и спрашивается подтверждение (--yes — без вопроса,
-# без терминала подтверждение обязательно через --yes). --dry-run — только показать список.
-# Регистрация раннера на GitHub снимается remove-токеном: RUNNER_TOKEN, RUNNER_API_TOKEN или вход gh. Без него
-# (и с --local) раннер удаляется только на этой машине. Пакеты удаляются только те, которых не было до установки.
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
@@ -29,7 +9,7 @@ while [[ $# -gt 0 ]]; do case $1 in
   --keep-logs) KEEP_LOGS=1; shift ;; --keep-dir) KEEP_DIR=1; shift ;; --local) U_LOCAL=1; shift ;;
   --only) ONLY+=("${2:?}"); shift 2 ;;
   --scope) F_SCOPE=${2:?}; shift 2 ;; --scope-user) F_USER=${2:?}; F_SCOPE=user; shift 2 ;;
-  -h|--help) sed -n '2,/^DIR=/p' "$0" | sed '$d'; exit 0 ;;
+  -h|--help) _t help.uninstall; echo; exit 0 ;;
   -*) die "$(_t uninst.unknown_argument): $1" ;;
   *) TARGET=$1; shift ;;
 esac; done
@@ -220,5 +200,5 @@ case $CMD in
     if (( fails )); then warn "$(_t uninst.done_with_errors): $fails"; exit 1; fi
     log "$(_t uninst.done_everything_listed_was)"
     ;;
-  *) sed -n '2,/^DIR=/p' "$0" | sed '$d'; exit 1 ;;
+  *) _t help.uninstall; echo; exit 1 ;;
 esac
