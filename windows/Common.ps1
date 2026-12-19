@@ -750,7 +750,9 @@ function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [strin
     if (-not $plat) { $plat = ((Split-Path -Path $MyInvocation.ScriptName -Leaf) -replace '-Runner\.ps1$', '').ToLowerInvariant() }
     if (-not $User) { $User = [string](Get-Variable -Name RunAsAccount -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
     if (-not $User) { $User = [string](Get-Variable -Name ServiceUser -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
-    Set-Content -Path (Join-Path -Path $Dir -ChildPath '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral", "PLATFORM=$plat", "USER=$User")
+    $tag = [string](Get-Variable -Name RunnerTag -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+    $num = [string](Get-Variable -Name RunnerNum -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
+    Set-Content -Path (Join-Path -Path $Dir -ChildPath '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral", "PLATFORM=$plat", "USER=$User", "RUNNER=$tag", "NUMBER=$num")
     $base = Get-RunnerBase $Dir
     Add-RunnerRegistry $plat $User $base
 }
@@ -1036,7 +1038,7 @@ function Remove-RunnerRegistry([string]$Dir) {
 function Get-RunnerPlatform([string]$Base) {
     foreach ($d in @($Base) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $Base -ChildPath $_ })) {
         $p = Get-Marker $d 'PLATFORM'; if ($p) { return $p }
-        $c = Get-Marker $d 'CONTAINER'; if ($c -match '^(github|gitlab|gitea)-runner-') { return $Matches[1] }
+        $c = Get-Marker $d 'CONTAINER'; if ($c -match '^(github|gitlab|gitea)(-runner-|\.)') { return $Matches[1] }
     }
     if ($Base -match '\\git-runner\\[^\\]+\\(github|gitlab|gitea)$') { return $Matches[1] }
     if (Test-Path -LiteralPath (Join-Path -Path $Base -ChildPath 'config.cmd')) { return 'github' }
@@ -1279,8 +1281,52 @@ function Initialize-RunnerScript([string]$InitForge, [Collections.IDictionary]$I
     if ($Action -eq 'Install') { Assert-RunnerNotExists $InitForge $Dir $Folder $ServiceUser }
     $id = Get-RunnerId $Dir $Folder
     $Dir = Resolve-RunnerDir $InitForge $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove') $ContainerOs
-    $container = "$InitForge-runner-$(Get-SafeName $Name)"
+    $script:RunnerBase = Get-RunnerBaseName $InitForge $ri $Url $Name ([string](Get-Variable -Name Group -ValueOnly -ErrorAction SilentlyContinue))
+    if ($Action -eq 'Install') {
+        $initNum = [int]$Number
+        if ($initNum) {
+            if ($initNum -lt 1 -or $initNum -gt 99) { throw '-Number: число от 1 до 99' }
+            if (Test-RunnerNameTaken "$($script:RunnerBase)-$initNum") { throw (T common.runner_number_taken "$($script:RunnerBase)-$initNum") }
+        } else { $initNum = Get-RunnerFreeNumber $script:RunnerBase; if (-not $initNum) { throw (T common.runner_numbers_exhausted $script:RunnerBase) } }
+        $script:RunnerNum = $initNum; $script:RunnerTag = "$($script:RunnerBase)-$initNum"
+        if ($ri -and -not $InitBound.ContainsKey('Name')) { $Name = "$(Get-HostRunnerName)-$initNum" }
+    } else { $script:RunnerTag = Get-Marker $Dir 'RUNNER'; $script:RunnerNum = Get-Marker $Dir 'NUMBER' }
+    $container = $(if ($script:RunnerTag) { $script:RunnerTag } else { "$InitForge-runner-$(Get-SafeName $Name)" })
 }
+
+# Имя раннера (решение владельца 19.12): контейнер, служба GitLab и задачи планировщика называются
+# <площадка>.repo.<владелец>.<репозиторий>-N или <площадка>.org.<организация>.<группа раннеров>-N;
+# без ссылки — <площадка>.runner.<имя раннера>-N. Точки делят части, «-» только перед номером.
+# N — первый свободный номер для этой цели на этой машине. Имя и N пишутся в .runner-setup (RUNNER=, NUMBER=).
+# Служба GitHub в нативном режиме по-прежнему называется самим config.cmd (actions.runner.*).
+function ConvertTo-RunnerPart([string]$s) { return (($s.ToLowerInvariant().Replace('/', '.') -replace '[^a-z0-9_.-]', '-').Trim('.', '-')) }
+function Get-HostRunnerName { return (([string]$env:COMPUTERNAME).ToLowerInvariant() -replace '[^a-z0-9-]', '') }
+function Get-RunnerBaseName([string]$Plat, $RepoInfo, [string]$Url, [string]$Name, [string]$Group) {
+    $kind = 'repo'; $path = ''
+    if ($RepoInfo) { $kind = $RepoInfo.Kind; $path = $RepoInfo.Path }
+    elseif ($Plat -eq 'github' -and $Url) { $r = ConvertFrom-RepoRef $Url 'github'; if ($r.Ok) { $kind = $r.Kind; $path = $r.Path } }
+    if (-not $path) { $b = "$Plat.runner.$(ConvertTo-RunnerPart $(if ($Name) { $Name } else { $env:COMPUTERNAME }))" }
+    elseif ($kind -eq 'org') { $b = "$Plat.org.$(ConvertTo-RunnerPart $path).$(ConvertTo-RunnerPart $(if ($Group) { $Group } else { 'default' }))" }
+    else { $i = $path.LastIndexOf('/'); $b = "$Plat.repo.$(ConvertTo-RunnerPart $path.Substring(0, [Math]::Max($i, 0))).$(ConvertTo-RunnerPart $path.Substring($i + 1))" }
+    if ($b.Length -gt 60) { $b = $b.Substring(0, 60) }
+    return $b.TrimEnd('.', '-')
+}
+# Занятые имена: из маркеров раннеров, контейнеров Docker, служб и задач планировщика (один раз за запуск).
+function Get-RunnerUsedNames {
+    if ($null -ne $script:RunnerUsed) { return ,$script:RunnerUsed }
+    $u = New-Object -TypeName 'System.Collections.Generic.HashSet[string]' -ArgumentList ([StringComparer]::OrdinalIgnoreCase)
+    foreach ($r in @(Get-InstalledRunners)) {
+        foreach ($d in @($r.Dir) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $r.Dir -ChildPath $_ })) { $t = Get-Marker $d 'RUNNER'; if ($t) { [void]$u.Add($t) } }
+    }
+    if (Get-Command -Name docker -ErrorAction SilentlyContinue) { foreach ($n in @(Invoke-NativeText { & docker ps -a --format '{{.Names}}' })) { if ("$n".Trim()) { [void]$u.Add("$n".Trim()) } } }
+    if (Get-Command -Name Get-Service -ErrorAction SilentlyContinue) { foreach ($sv in @(Get-Service -ErrorAction SilentlyContinue)) { [void]$u.Add($sv.Name) } }
+    if (Get-Command -Name Get-ScheduledTask -ErrorAction SilentlyContinue) { foreach ($t in @(Get-ScheduledTask -ErrorAction SilentlyContinue)) { [void]$u.Add($t.TaskName) } }
+    $script:RunnerUsed = $u
+    return ,$u
+}
+function Test-RunnerNameTaken([string]$Tag) { return (Get-RunnerUsedNames).Contains($Tag) }
+function Get-RunnerFreeNumber([string]$Base) { for ($n = 1; $n -le 99; $n++) { if (-not (Test-RunnerNameTaken "$Base-$n")) { return $n } }; return 0 }
+function Get-RunnerUsedNumbers([string]$Base) { return (@(1..99 | Where-Object -FilterScript { Test-RunnerNameTaken "$Base-$_" }) -join ', ') }
 
 function Get-DockerSockArgs([bool]$Enabled, [bool]$Win, [switch]$GroupAdd, [string]$Missing = '') {
     if ($Win) { if ($Enabled) { Write-Warn '-DockerSocket не применяется к Windows-контейнерам' }; return @() }

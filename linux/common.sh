@@ -359,7 +359,7 @@ ensure_docker() {
 
 write_marker() {
   local plat; plat=$(basename "$0" -runner.sh)
-  printf 'MODE=%s\nCONTAINER=%s\nEPHEMERAL=%s\nPLATFORM=%s\nUSER=%s\n' "$1" "${2:-}" "${3:-}" "$plat" "$RUNNER_USER" > "$RUNNER_DIR/.runner-setup"
+  printf 'MODE=%s\nCONTAINER=%s\nEPHEMERAL=%s\nPLATFORM=%s\nUSER=%s\nRUNNER=%s\nNUMBER=%s\n' "$1" "${2:-}" "${3:-}" "$plat" "$RUNNER_USER" "${RUNNER_TAG:-}" "${RUNNER_NUM:-}" > "$RUNNER_DIR/.runner-setup"
   chown "$RUNNER_USER": "$RUNNER_DIR/.runner-setup"
   registry_add "$plat" "$RUNNER_USER" "$BASE_DIR"
 }
@@ -471,13 +471,14 @@ runner_init() {
   local forge=$1; RUNNER_USER=$2; shift 2
   CMD=${1:-}; shift || true
   URL=""; URL_GIVEN=0; TOKEN=${RUNNER_TOKEN:-}; NAME=$(hostname); NAME_GIVEN=0; LABELS=""
-  OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native; SOCK=0; REPO=""
+  OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native; SOCK=0; REPO=""; OPT_NUM=""
   while [[ $# -gt 0 ]]; do
     OPT_N=0; declare -F runner_opt >/dev/null && runner_opt "$@"
     if (( OPT_N )); then shift "$OPT_N"; continue; fi
     case $1 in
       --url) URL=$2; URL_GIVEN=1; shift 2 ;; --token) TOKEN=$2; shift 2 ;; --repo) REPO=$2; shift 2 ;;
       --name) NAME=$2; NAME_GIVEN=1; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
+      --number) OPT_NUM=${2:?нет значения для --number}; shift 2 ;;
       --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
       --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
       --mode) MODE=$2; shift 2 ;; --docker-socket) SOCK=1; shift ;;
@@ -486,9 +487,78 @@ runner_init() {
     esac
   done
   [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
+  [[ -z $OPT_NUM || $OPT_NUM =~ ^[1-9][0-9]?$ ]] || die "--number: число от 1 до 99"
   apply_repo "$forge"
+  runner_base "$forge" "${GROUP:-}"
+  if [[ $CMD == install ]]; then
+    if [[ -n $OPT_NUM ]]; then
+      RUNNER_NUM=$OPT_NUM; runner_tag_taken "$RUNNER_BASE-$RUNNER_NUM" && die "$(_t common.runner_number_taken "$RUNNER_BASE-$RUNNER_NUM")"
+    else runner_free_num || die "$(_t common.runner_numbers_exhausted "$RUNNER_BASE")"; fi
+    [[ -n ${REPO:-} && ${NAME_GIVEN:-0} -eq 0 ]] && NAME="$(clean_name "$(hostname)")-$RUNNER_NUM"
+  fi
   resolve_runner_dir "$forge"
-  CONTAINER="$forge-runner-$(sanitize "$NAME")"
+  runner_names "$forge"
+}
+
+# Имя раннера (решение владельца 19.12): контейнер, служба systemd / GitLab и одноразовая служба называются
+# <площадка>.repo.<владелец>.<репозиторий>-N или <площадка>.org.<организация>.<группа раннеров>-N;
+# без ссылки — <площадка>.runner.<имя раннера>-N. Точки делят части, «-» только перед номером.
+# N — первый свободный номер для этой цели на этой машине (маркеры, контейнеры, службы). Имя и N пишутся в .runner-setup.
+rs_part() { local s=${1,,}; s=${s//\//.}; printf '%s' "$s" | tr -c 'a-z0-9_.\n-' '-' | sed 's/^[.-]*//; s/[.-]*$//'; }
+runner_base() {
+  local forge=$1 group=${2:-} kind=${RP_KIND:-repo} path=${RP_PATH:-} r
+  if [[ -z ${REPO:-} ]]; then
+    path=""; kind=repo
+    if [[ $forge == github && -n ${URL:-} ]]; then
+      r=$( repo_parse "$URL" github >/dev/null 2>&1 && printf '%s %s' "$RP_KIND" "$RP_PATH" ) || r=""
+      [[ -n $r ]] && { kind=${r%% *}; path=${r#* }; }
+    fi
+  fi
+  if [[ -z $path ]]; then RUNNER_BASE="$forge.runner.$(rs_part "${NAME:-$(hostname)}")"
+  elif [[ $kind == org ]]; then RUNNER_BASE="$forge.org.$(rs_part "$path").$(rs_part "${group:-default}")"
+  else RUNNER_BASE="$forge.repo.$(rs_part "${path%/*}").$(rs_part "${path##*/}")"; fi
+  RUNNER_BASE=${RUNNER_BASE:0:60}; RUNNER_BASE=${RUNNER_BASE%[.-]}
+}
+runner_markers() {
+  local u home b
+  {
+    [[ -f $RS_STATE/runners.tsv ]] && cut -f3 "$RS_STATE/runners.tsv"
+    while IFS=: read -r u _ _ _ _ home _; do
+      [[ -n $home && -d $home ]] || continue
+      for b in "$home/runner" "$home"/git-runner/*/*; do printf '%s\n' "$b"; done
+    done < <(getent passwd 2>/dev/null)
+  } | sort -u | while IFS= read -r b; do
+    for m in "$b/.runner-setup" "$b/docker/.runner-setup"; do [[ -f $m ]] && printf '%s\n' "$m"; done
+  done
+}
+# Занятые имена: из маркеров, контейнеров Docker и служб systemd (один раз за запуск).
+RUNNER_USED=""
+runner_used_load() {
+  [[ -n $RUNNER_USED ]] && return 0
+  local m
+  RUNNER_USED=$'\n'
+  while IFS= read -r m; do RUNNER_USED+="$(sed -n 's/^RUNNER=//p' "$m" | head -n1)"$'\n'; done < <(runner_markers)
+  command -v docker >/dev/null 2>&1 && RUNNER_USED+="$(docker ps -a --format '{{.Names}}' 2>/dev/null)"$'\n'
+  RUNNER_USED+="$(ls /etc/systemd/system 2>/dev/null | sed -n 's/\.service$//p')"$'\n'
+  return 0
+}
+runner_tag_taken() { runner_used_load; [[ $RUNNER_USED == *$'\n'"$1"$'\n'* ]]; }
+runner_free_num() {
+  local n; RUNNER_NUM=""
+  for ((n = 1; n <= 99; n++)); do runner_tag_taken "$RUNNER_BASE-$n" || { RUNNER_NUM=$n; return 0; }; done
+  return 1
+}
+runner_nums_used() {
+  local n out=""; for ((n = 1; n <= 99; n++)); do runner_tag_taken "$RUNNER_BASE-$n" && out+="${out:+, }$n"; done
+  printf '%s' "$out"
+}
+# Имена для скриптов раннеров: при установке — новое имя, при удалении — из маркера (пусто у раннеров до номеров:
+# тогда остаются прежние имена служб, а контейнер берётся из CONTAINER маркера).
+runner_names() {
+  local forge=$1
+  if [[ $CMD == install ]]; then RUNNER_TAG="$RUNNER_BASE-$RUNNER_NUM"
+  else RUNNER_TAG=$(marker_get RUNNER); RUNNER_NUM=$(marker_get NUMBER); fi
+  CONTAINER=${RUNNER_TAG:-$forge-runner-$(sanitize "$NAME")}
 }
 
 install_checks() { check_exists; check_platform "$MODE"; runner_space_check "$1"; }
@@ -622,7 +692,7 @@ runner_platform() {
     [[ -f $m ]] || continue
     p=$(sed -n 's/^PLATFORM=//p' "$m" | head -n1); [[ -n $p ]] && { echo "$p"; return; }
     c=$(sed -n 's/^CONTAINER=//p' "$m" | head -n1)
-    case $c in github-runner-*) echo github; return ;; gitlab-runner-*) echo gitlab; return ;; gitea-runner-*) echo gitea; return ;; esac
+    case $c in github-runner-*|github.*) echo github; return ;; gitlab-runner-*|gitlab.*) echo gitlab; return ;; gitea-runner-*|gitea.*) echo gitea; return ;; esac
   done
   case $b in */git-runner/*/github|*/git-runner/*/gitlab|*/git-runner/*/gitea) echo "${b##*/}"; return ;; esac
   if [[ -f $b/config.sh || -f $b/run.sh ]]; then echo github

@@ -734,17 +734,25 @@ step_repo() {
     REPO_IN=${FV[0]}; REPO_HINT=${FV[1]}; REPO_ORG=${FV[2]:-0}; FV=()
     repo_parse "$REPO_IN" "$REPO_HINT" "$( (( REPO_ORG )) && echo org)" || continue
     REPO=$RP_URL
-    REPO_MODE=1; R_NAME=$RP_NAME; R_URL=$RP_URL; R_FOLDER=$RP_NAME
+    REPO_MODE=1; R_URL=$RP_URL; R_FOLDER=$RP_NAME; menu_runner_num
     case $RP_PLAT in github) SYS=1 ;; gitlab) SYS=2 ;; gitea) SYS=3 ;; esac
     return 0
   done
+}
+# Номер и имя раннера по ссылке (см. runner_base в common.sh): R_NUM — первый свободный для цели, R_NAME — <машина>-N.
+menu_runner_num() {
+  runner_base "$RP_PLAT" "${1:-}"; RUNNER_USED=""
+  runner_free_num || RUNNER_NUM=1
+  R_NUM=$RUNNER_NUM; R_NUMS_USED=$(runner_nums_used); R_TAG="$RUNNER_BASE-$R_NUM"
+  R_NAME="$(clean_name "$(hostname)")-$R_NUM"
 }
 docker_sub() { [[ ${MODE:-native} == docker ]] && printf '/docker'; return 0; }
 repo_confirm() {
   UI_INFO=("$(_t menu.service): $(case $RP_PLAT in github) echo GitHub ;; gitlab) echo GitLab ;; gitea) echo Gitea / Forgejo ;; esac)"
            "$(_t menu.server): $RP_SERVER" "$(_t menu.registration): $(repo_target_desc)"
            "$(_t menu.mode): $([[ $MODE == docker ]] && _t menu.docker_container_linux || _t menu.native_systemd)"
-           "$(_t menu.runner_name): $RP_NAME" "$(_t menu.directory): ~/git-runner/$RP_NAME/$RP_PLAT$(docker_sub)")
+           "$(_t menu.runner_name): $R_NAME" "$(_t menu.runner_service_name): $R_TAG" "$(_t menu.directory): ~/git-runner/$RP_NAME/$RP_PLAT$(docker_sub)")
+  [[ -n $R_NUMS_USED ]] && UI_INFO+=("$(_t menu.runner_numbers_used "$R_NUMS_USED" "$R_NUM")")
   ui_menu "=2" "$(_t menu.what_link_gives)" 1 "1|$(_t menu.continue)||" "2|$(_t menu.change_link)||" || return 1
   [[ $MENU_KEY == 1 ]]
 }
@@ -1184,8 +1192,8 @@ step_register_repo() {
   FORM_SHOW=_repo_reg_show FORM_CHECK=_chk_repo_reg
   ui_form 4 "$(if [[ $RP_KIND == org ]]; then _t menu.organization_access; else _t menu.repository_access; fi) · $RP_PATH" || return 1
   unset RUNNER_API_TOKEN RUNNER_TOKEN
-  R_URL=$RP_URL; R_NAME=$RP_NAME; R_LABELS=""; R_EPH=0; R_SOCK=0; R_GROUP=
-  REG_ARGS=(--repo "$REPO" --name "$R_NAME")
+  R_URL=$RP_URL; R_LABELS=""; R_EPH=0; R_SOCK=0; R_GROUP=
+  REG_ARGS=(--repo "$REPO")
   case $SYS in
     1|3) R_TYPE=$(rtype_key "${FV[0]}")
          if [[ $(rtype_token "$R_TYPE" "$RP_KIND") == pat ]]; then [[ -n ${FV[4]} ]] && export RUNNER_API_TOKEN=${FV[4]}
@@ -1202,6 +1210,8 @@ step_register_repo() {
          REG_ARGS+=(--executor "$R_EXEC"); [[ $R_EXEC == docker ]] && REG_ARGS+=(--image "$R_IMAGE") ;;
   esac
   [[ $MODE == docker ]] && (( R_SOCK )) && { [[ $SYS != 2 || $R_EXEC == docker ]]; } && REG_ARGS+=(--docker-socket)
+  menu_runner_num "$R_GROUP"
+  REG_ARGS+=(--name "$R_NAME" --number "$R_NUM")
   FV=(); return 0
 }
 step_register() {
@@ -1430,8 +1440,8 @@ run_wizard() {
 place_args() { PLACE=(); local i; for ((i=0; i<${#ARGS[@]}; i++)); do
   case ${ARGS[i]} in --user|--dir|--folder) PLACE+=("${ARGS[i]}" "${ARGS[i+1]}") ;; esac; done; }
 set_folder() { local new=() i; for ((i=0; i<${#ARGS[@]}; i++)); do
-  case ${ARGS[i]} in --dir|--folder) i=$((i+1)) ;; --name) if (( REPO_MODE )); then i=$((i+1)); else new+=("${ARGS[i]}"); fi ;; *) new+=("${ARGS[i]}") ;; esac; done
-  ARGS=("${new[@]}" --folder "$1"); (( REPO_MODE )) && ARGS+=(--name "$1"); RENAMED=$1; return 0; }
+  case ${ARGS[i]} in --dir|--folder) i=$((i+1)) ;; *) new+=("${ARGS[i]}") ;; esac; done
+  ARGS=("${new[@]}" --folder "$1"); RENAMED=$1; return 0; }
 sys_forge() { case $SYS in 2) echo gitlab ;; 3) echo gitea ;; *) echo github ;; esac; }
 auto_remove_token() { (( REPO_MODE )) && [[ $SYS == 1 ]] && { [[ -n ${RUNNER_API_TOKEN:-} ]] || gh_logged_in "$RP_SERVER"; }; }
 stage() { echo; printf '%s── %s ──%s\n' "$B$GR" "$*" "$RS"; }

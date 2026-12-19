@@ -72,7 +72,7 @@
 | `linux/tools/tests/state.test.sh` | Без сети и root: таблица размеров, оценка места с запасом, журнал установки (группы по шагам, `mf_split`), реестр и поиск раннеров: `bash linux/tools/tests/state.test.sh` |
 | `linux/tools/tests/selection.test.sh` | Выбор инструментов сохраняется в файл и читается обратно (`sel_save`/`sel_load` из `menu-linux.sh`): галочки, версии, кэш; неизвестные ключи и версии пропускаются |
 | `linux/tools/tests/runner-type.test.sh`, `windows/tools/tests/runner-type.test.ps1` | Переключатель типа раннера: подписи ru/en ↔ ключи, какая строка токена видна по типу, площадке и организации, проверка формы (`_check_repo_access` с заглушками), флаг `--once` |
-| `linux/tools/tests/runner-cli.test.sh`, `windows/tools/tests/runner-cli.test.ps1` | Каркас скриптов раннеров без сети и root: разбор флагов / начало скрипта, проброс docker.sock, тексты одноразовых служб и задач (разбираются как bash / PowerShell), постоянный контейнер, снятие контейнера (`bash linux/tools/tests/runner-cli.test.sh`, `pwsh -NoProfile -File windows/tools/tests/runner-cli.test.ps1`) |
+| `linux/tools/tests/runner-cli.test.sh`, `windows/tools/tests/runner-cli.test.ps1` | Каркас скриптов раннеров без сети и root: разбор флагов / начало скрипта, проброс docker.sock, тексты одноразовых служб и задач (разбираются как bash / PowerShell), постоянный контейнер, снятие контейнера, имена контейнера и служб с номером, `--number` / `-Number`, имена из маркера при удалении (`bash linux/tools/tests/runner-cli.test.sh`, `pwsh -NoProfile -File windows/tools/tests/runner-cli.test.ps1`) |
 | `windows/tools/tests/ps-scope.test.ps1` | Разбор кода (AST): в скриптах с `[switch]`-параметрами (и в файлах, подключённых через точку) на уровне скрипта им не присваиваются строки и они не служат переменной `foreach` — иначе ошибка «Cannot convert value "System.String" to type SwitchParameter» (так упал шаг Python: `$full` совпал с `-Full`, то же было с `$dotnet` / `-Dotnet`): `pwsh -NoProfile -File windows/tools/tests/ps-scope.test.ps1` |
 | `linux/tools/tests/pg-output.test.sh`, `windows/tools/tests/pg-output.test.ps1` | Экранный вывод меню: в `menu-ДАТА.out` сырые строки (без ANSI, кадров `\r`, BOM, рамок; из CLIXML PowerShell остаются только тексты ошибок), заголовок этапа `== Этап ==`, один файл на запуск, метка шага `#####` в `install-ДАТА.log`, папки по шагам нет |
 | `windows/tools/tests/runner-config.test.ps1` | Ошибки из прогона 17.12: каталог раннера в реальном профиле учётки (`runner.000`), итог окружения (упавший пакет winget — «с предупреждениями», а не ошибка; счётчик «не установлено пакетов»), `config.cmd` через `Invoke-Logged` с тайм-аутом и диагностикой службы, выбор «1 в меню / 2 папка логов» после ошибки этапа раннера: `pwsh -NoProfile -File windows/tools/tests/runner-config.test.ps1` |
@@ -140,6 +140,7 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 | — | `-RunAs Virtual\|System\|User` | все (нативно) | Windows: `Virtual` (по умолчанию) — `NT SERVICE\<служба>` (GitHub, GitLab: `Set-ServiceAccount`) или NETWORK SERVICE с SID `NT TASK\<задача>` (Gitea, одноразовые: `Register-RunnerTask`); `System` — SYSTEM с предупреждением; `User` — `-ServiceUser`. Без `-RunAs` — по `-ServiceUser` (`Resolve-RunAs`) |
 | `--docker-group` | — | GitHub (Linux, нативно) | Добавить пользователя в группу `docker` (= root; по умолчанию нет). Gitea с метками `docker://` и GitLab executor `docker` получают группу сами, с предупреждением (`grant_docker`) |
 | `--folder NAME` / `--dir PATH` | `-Folder` / `-Dir` | все | `~/git-runner/NAME/<площадка>` / свой путь; по умолчанию `~/runner` |
+| `--number N` | `-Number N` | все | Номер раннера в имени контейнера и служб (1–99); по умолчанию первый свободный для цели. Занятый номер — ошибка (см. «Имена раннеров») |
 | `--name`, `--labels`, `--group` | `-Name`, `-Labels`, `-Group` | метки — GitHub, Gitea; группа — GitHub | Имя, свои метки, группа. К меткам всегда добавляются обязательные (см. «Обязательные метки») |
 | `--ephemeral` | `-Ephemeral` | GitHub, Gitea | Тип «одноразовый авто»: одно задание на регистрацию + перерегистрация службой/задачей (GitLab: ошибка с подсказкой про executor docker) |
 | `--once` | `-Once` | GitHub, Gitea | Тип «одноразовый»: одно задание по токену self-hosted раннера, затем снятие с регистрации; без перерегистрации, даже при входе `gh`; контейнер — `--restart no`, служба Gitea — `Restart=on-failure` |
@@ -193,7 +194,7 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 
 | Что | Linux (`linux/common.sh`) | Windows (`windows/Common.ps1`) |
 |---|---|---|
-| Начало скрипта: общие флаги, `--repo`, учётка, каталог, имя контейнера `<площадка>-runner-<имя>` | `runner_init ПЛОЩАДКА ПОЛЬЗОВАТЕЛЬ "$@"`; свои флаги площадки — функция `runner_opt` (пишет в `OPT_N`, сколько аргументов взяла) | `. Initialize-RunnerScript ПЛОЩАДКА $PSBoundParameters` (вызов с точкой: задаёт `$Dir $id $container $ri $RunAs $ServiceUser $ServicePassword`; площадка для маркера — `$script:RunnerForge`) |
+| Начало скрипта: общие флаги, `--repo`, учётка, каталог, имя контейнера и служб (см. «Имена раннеров») | `runner_init ПЛОЩАДКА ПОЛЬЗОВАТЕЛЬ "$@"`; свои флаги площадки — функция `runner_opt` (пишет в `OPT_N`, сколько аргументов взяла) | `. Initialize-RunnerScript ПЛОЩАДКА $PSBoundParameters` (вызов с точкой: задаёт `$Dir $id $container $ri $RunAs $ServiceUser $ServicePassword`; площадка для маркера — `$script:RunnerForge`) |
 | Проверки перед install | `install_checks ПЛОЩАДКА` (уже есть, платформа, место) | в `Initialize-RunnerScript` и `Assert-RunnerSpace` |
 | Проброс docker.sock | `sock_args [--group-add] [ПРЕДУПРЕЖДЕНИЕ]` → `SOCK_ARGS` | `Get-DockerSockArgs ВКЛ WIN [-GroupAdd] [-Missing ТЕКСТ]` |
 | Постоянный контейнер (env-файл 0600, том data, unless-stopped, маркер) | `docker_runner ОБРАЗ КЛЮЧ=ЗНАЧЕНИЕ…` | `Start-RunnerContainer КАТАЛОГ КОНТЕЙНЕР ОБРАЗ СТРОКИ_ENV [SOCK] [WIN]` |
@@ -203,6 +204,16 @@ Linux: `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`; 
 | Remove: одноразовый | `eph_teardown` (код 1 — не одноразовый) | `Remove-EphemeralRunner КАТАЛОГ` (`$null` — не одноразовый, иначе `.Secrets`) |
 
 Флаги и параметры скриптов не менялись (PR «каркас скриптов раннеров»).
+
+## Имена раннеров
+
+Решение владельца 19.12: контейнер, служба systemd, служба GitLab, задача планировщика Windows и одноразовая служба называются одинаково, при нативном и Docker-режиме:
+
+- по ссылке на репозиторий: `<площадка>.repo.<владелец>.<репозиторий>-N` (GitLab: вложенные группы через точку, `gitlab.repo.a.b.proj-1`);
+- на организацию / группу: `<площадка>.org.<организация>.<группа раннеров>-N` (группы нет — `default`);
+- без ссылки (`--url` GitLab / Gitea): `<площадка>.runner.<имя раннера>-N`; GitHub по `--url` берёт цель из ссылки.
+
+Точки делят части, `-` только перед номером, всё строчными, `:` нельзя (Docker не разрешает), база не длиннее 60 символов. **N** — первый свободный номер для этой цели на этой машине (решение владельца: счёт локальный по цели). Занятыми считаются имена из маркеров `.runner-setup` (поле `RUNNER=`), контейнеров Docker (`docker ps -a`), служб systemd / Windows и задач планировщика. `--number N` / `-Number N` — свой номер, занятый — ошибка. По ссылке имя раннера на площадке — `<имя машины>-N` (раньше имя репозитория: с `--replace` GitHub второй раннер с тем же именем заменял первый). В маркер пишутся `RUNNER=` и `NUMBER=`; удаление берёт имя из маркера, у раннеров до номеров — прежние имена (`<площадка>-runner-<имя>`, `gitlab-runner-<папка>`, `act_runner-<папка>`). Исключение: нативная служба GitHub называется самим `svc.sh` / `config.cmd` (`actions.runner.*`). Код: Linux `runner_base`, `rs_part`, `runner_used_load`, `runner_tag_taken`, `runner_free_num`, `runner_nums_used`, `runner_names` (`linux/common.sh`), меню `menu_runner_num`; Windows `Get-RunnerBaseName`, `ConvertTo-RunnerPart`, `Get-HostRunnerName`, `Get-RunnerUsedNames`, `Test-RunnerNameTaken`, `Get-RunnerFreeNumber`, `Get-RunnerUsedNumbers` (`windows/Common.ps1`), меню `Set-MenuRunnerNumber`. Меню на экране «Что получилось из ссылки» показывает имя на площадке, имя контейнера / службы и «уже есть раннеры с номерами …». Номер считается ещё раз после формы токена (группа раннеров организации). Раскладку папок ведёт отдельная задача, папки в этом изменении прежние. Тесты: `runner-cli.test.sh` / `.ps1`.
 
 ## Различия платформ
 

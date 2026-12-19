@@ -2,10 +2,11 @@
 .SYNOPSIS  GitLab Runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitLab-Runner.ps1 -Action Install (-Repo ССЫЛКА|group/project | -Url https://gitlab.example.com) [-Token glrt-XXXX] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Folder NAME] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker] [-DockerSocket]
+        [-Dir PATH | -Folder NAME] [-Number N] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker] [-DockerSocket]
   .\GitLab-Runner.ps1 -Action Remove [-Purge] [-Local] [-Dir PATH | -Folder NAME]
 .NOTES
   -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
+  Имя контейнера, службы и задач: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — первый свободный номер для цели, -Number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\gitlab; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN (при регистрации передаётся через окружение CI_SERVER_TOKEN, а не аргументом); пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
   -DockerSocket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
@@ -30,6 +31,7 @@ param(
     [string]$Image = '',
     [string]$Dir = '',
     [string]$Folder = '',
+    [int]$Number = 0,
     [string]$ServiceUser = '',
     [ValidateSet('','Virtual','System','User')][string]$RunAs = '',
     [string]$ServicePasswordFile = '',
@@ -42,7 +44,7 @@ param(
 . "$PSScriptRoot\Common.ps1"
 . Initialize-RunnerScript 'gitlab' $PSBoundParameters
 $cfgDir = Join-Path -Path $Dir -ChildPath 'config'; $cfg = Join-Path -Path $cfgDir -ChildPath 'config.toml'
-$service = "gitlab-runner-$id"
+$service = $(if ($script:RunnerTag) { $script:RunnerTag } else { "gitlab-runner-$id" })
 $glImage = 'gitlab/gitlab-runner:latest'
 $exe = 'C:\GitLab-Runner\gitlab-runner.exe'
 

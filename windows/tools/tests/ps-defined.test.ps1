@@ -13,7 +13,7 @@ foreach ($f in $files) {
     }
 }
 $winOnly = @('Add-LocalGroupMember', 'Get-Acl', 'Get-CimInstance', 'Get-WinEvent', 'Get-LocalGroup', 'Get-LocalGroupMember', 'Get-LocalUser', 'Get-Service', 'New-LocalUser', 'New-ScheduledTaskAction',
-    'New-ScheduledTaskPrincipal', 'New-ScheduledTaskSettingsSet', 'New-ScheduledTaskTrigger', 'Register-ScheduledTask', 'Set-Acl', 'Set-Service', 'Start-ScheduledTask',
+    'New-ScheduledTaskPrincipal', 'Get-ScheduledTask', 'New-ScheduledTaskSettingsSet', 'New-ScheduledTaskTrigger', 'Register-ScheduledTask', 'Set-Acl', 'Set-Service', 'Start-ScheduledTask',
     'Start-Service', 'Stop-ScheduledTask', 'Stop-Service', 'Unregister-ScheduledTask')
 $missing = @()
 foreach ($nm in ($calls.Keys | Sort-Object)) {

@@ -13,7 +13,7 @@ unset -f runner_opt
 runner_init gitea act_runner install --url https://g.example --name r1 --folder My-Run --mode docker --docker-socket --purge
 chk 'CMD'                 "$CMD" install
 chk 'URL и URL_GIVEN'     "$URL/$URL_GIVEN" https://g.example/1
-chk 'имя и контейнер'     "$NAME/$CONTAINER" r1/gitea-runner-r1
+chk 'имя и контейнер (без ссылки: <площадка>.runner.<имя>-N)' "$NAME/$CONTAINER" r1/gitea.runner.r1-1
 chk 'папка в нижнем регистре' "$RUNNER_ID" my-run
 chk 'каталог Docker-режима' "$RUNNER_DIR" "$T/home/git-runner/my-run/gitea/docker"
 chk 'флаги'               "$MODE/$SOCK/$PURGE/$RUNNER_USER" docker/1/1/act_runner
@@ -24,7 +24,35 @@ runner_opt() { case $1 in --labels) LABELS=$2; OPT_N=2 ;; --group) GROUP=$2; OPT
 runner_init github runner install --repo octo/hello --labels a,b --ephemeral --group G --user root
 chk 'свои флаги площадки' "$LABELS/$GROUP/$EPHEMERAL" a,b/G/1
 chk '--repo: URL'         "$URL" https://github.com/octo/hello
-chk '--repo: имя и папка' "$NAME/$RUNNER_ID/$RUNNER_DIR" "octo-hello/octo-hello/$T/home/git-runner/octo-hello/github"
+chk '--repo: имя на площадке <машина>-N, папка' "$NAME/$RUNNER_ID/$RUNNER_DIR" "host1-1/octo-hello/$T/home/git-runner/octo-hello/github"
+chk '--repo: имя контейнера и службы' "$RUNNER_TAG/$CONTAINER/$RUNNER_NUM" "github.repo.octo.hello-1/github.repo.octo.hello-1/1"
+
+# Номер: первый свободный для цели (занятые — из маркеров, контейнеров, служб)
+USED=$'\n'"github.repo.octo.hello-1"$'\n'"github.repo.octo.hello-3"$'\n'"github.repo.other.hello-2"$'\n'; RUNNER_USED=$USED
+runner_init github runner install --repo octo/hello --user root
+chk 'номер: первый свободный (1 и 3 заняты)' "$RUNNER_NUM/$CONTAINER/$NAME" "2/github.repo.octo.hello-2/host1-2"
+chk 'номер: занятые для цели' "$(runner_nums_used)" "1, 3"
+runner_init github runner install --repo other/hello --user root
+chk 'номер: у другой цели свой счёт' "$RUNNER_NUM" 1
+runner_init github runner install --repo octo/hello --number 5 --user root
+chk '--number: свой номер' "$RUNNER_TAG/$NAME" "github.repo.octo.hello-5/host1-5"
+out=$(runner_init github runner install --repo octo/hello --number 3 --user root 2>&1); chk '--number: занятый — ошибка' "$?" 1
+out=$(runner_init github runner install --repo octo/hello --number 0 --user root 2>&1); chk '--number: 0 — ошибка' "$?" 1
+runner_init github runner install --repo https://github.com/MyOrg --group Build --user root
+chk 'организация: <площадка>.org.<орг>.<группа>-N' "$RUNNER_TAG" "github.org.myorg.build-1"
+GROUP=""; runner_init github runner install --repo https://github.com/MyOrg --user root
+chk 'организация без группы: default' "$RUNNER_TAG" "github.org.myorg.default-1"
+runner_init gitlab gitlab-runner install --repo https://gitlab.com/a/b/proj --user root
+chk 'GitLab: вложенные группы через точку' "$RUNNER_TAG" "gitlab.repo.a.b.proj-1"
+runner_init github runner install --url https://github.com/octo/hello --user root
+chk 'GitHub по --url без --repo: цель из ссылки, имя прежнее' "$RUNNER_TAG/$NAME" "github.repo.octo.hello-2/host1"
+RUNNER_USED=$USED
+mkdir -p "$T/rm"; printf 'MODE=docker\nCONTAINER=github.repo.octo.hello-4\nRUNNER=github.repo.octo.hello-4\nNUMBER=4\n' > "$T/rm/.runner-setup"
+runner_init github runner remove --dir "$T/rm" --user root
+chk 'удаление: имя и номер из маркера' "$RUNNER_TAG/$RUNNER_NUM/$CONTAINER" "github.repo.octo.hello-4/4/github.repo.octo.hello-4"
+mkdir -p "$T/old"; printf 'MODE=docker\nCONTAINER=github-runner-old\n' > "$T/old/.runner-setup"
+runner_init github runner remove --dir "$T/old" --user root
+chk 'удаление раннера до номеров: прежние имена' "$RUNNER_TAG/$CONTAINER" "/github-runner-host1"
 chk 'TOKEN из RUNNER_TOKEN' "$(RUNNER_TOKEN=tk; runner_init github runner install; echo "$TOKEN")" tk
 unset -f runner_opt
 out=$(runner_init gitlab gitlab-runner install --labels a 2>&1); chk 'чужой флаг — ошибка' "$?/${out##*: }" '1/--labels'
