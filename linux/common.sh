@@ -322,14 +322,26 @@ validate_name() {
 resolve_runner_dir() {
   local platform=$1 home; home=$(user_home "$RUNNER_USER")
   [[ -n $home ]] || home=/home/$RUNNER_USER
+  RUNNER_SLOT=''
   if [[ -n ${OPT_DIR:-} ]]; then
     BASE_DIR=${OPT_DIR/#\~/$home}; RUNNER_ID=$(sanitize "$BASE_DIR")
   elif [[ ${FOLDER_GIVEN:-0} -eq 1 ]]; then
     OPT_FOLDER=${OPT_FOLDER,,}
     validate_name "$OPT_FOLDER" || exit 2
     RUNNER_ID=$OPT_FOLDER; BASE_DIR=$home/git-runner/$OPT_FOLDER/$platform
+  elif [[ -n ${OPT_SLOT:-} ]]; then
+    slot_dir "$OPT_SLOT" || die "$(_t common.slot_invalid "$OPT_SLOT")"
+    RUNNER_SLOT=$OPT_SLOT; RUNNER_ID=${OPT_SLOT/./-}; BASE_DIR=$home/git-runner/$SLOT_DIR
+  elif [[ ${CMD:-} == remove ]]; then
+    BASE_DIR=$(runner_find "$home") || BASE_DIR=''
+    if [[ -z $BASE_DIR && -n ${REPO:-} && -n ${RP_NAME:-} ]] && [[ -f $home/git-runner/$RP_NAME/$platform/.runner-setup || -f $home/git-runner/$RP_NAME/$platform/docker/.runner-setup ]]; then
+      BASE_DIR=$home/git-runner/$RP_NAME/$platform
+    fi
+    [[ -n $BASE_DIR ]] || BASE_DIR=$home/runner
+    RUNNER_ID=default; slot_of "$BASE_DIR" "$home" && RUNNER_ID=${RUNNER_SLOT/./-}
   else
-    RUNNER_ID=default; BASE_DIR=$home/runner
+    slot_claim "$home/git-runner/$(slot_kind_dir)" || die "$(_t common.slot_no_free "$home/git-runner/$(slot_kind_dir)")"
+    BASE_DIR=$SLOT_PATH; slot_of "$BASE_DIR" "$home"; RUNNER_ID=${RUNNER_SLOT/./-}
   fi
   if [[ ${CMD:-} == remove ]]; then
     [[ -f $BASE_DIR/docker/.runner-setup ]] && RUNNER_DIR=$BASE_DIR/docker || RUNNER_DIR=$BASE_DIR
@@ -338,6 +350,68 @@ resolve_runner_dir() {
   else
     RUNNER_DIR=$BASE_DIR
   fi
+}
+slot_kind_dir() { [[ ${RUNNER_KIND:-repo} == org ]] && echo orgs || echo repos; }
+slot_dir() {
+  [[ $1 =~ ^(repo|org)\.([1-9][0-9]{0,2})$ ]] || return 1
+  SLOT_DIR=${BASH_REMATCH[1]}s/${BASH_REMATCH[2]}
+}
+slot_of() {
+  local b=$1 home=$2 r
+  r=${b#"$home/git-runner/"}
+  if [[ $r =~ ^(repo|org)s/([1-9][0-9]*)$ ]]; then RUNNER_SLOT=${BASH_REMATCH[1]}.${BASH_REMATCH[2]}; return 0; fi
+  RUNNER_SLOT=''; return 1
+}
+slot_claim() {
+  local root=$1 n d
+  mkdir -p -- "$root" || return 1
+  chown "$RUNNER_USER": "$(dirname "$root")" "$root" 2>/dev/null || true
+  for ((n = 1; n <= 999; n++)); do
+    d=$root/$n
+    if mkdir -- "$d" 2>/dev/null || [[ -d $d && -z $(ls -A -- "$d" 2>/dev/null) ]]; then
+      chown "$RUNNER_USER": "$d" 2>/dev/null || true
+      SLOT_PATH=$d; return 0
+    fi
+  done
+  return 1
+}
+slot_peek() {
+  local root=$1 n
+  for ((n = 1; n <= 999; n++)); do
+    [[ ! -e $root/$n || ( -d $root/$n && -z $(ls -A -- "$root/$n" 2>/dev/null) ) ]] && { echo "$n"; return 0; }
+  done
+  return 1
+}
+runner_find() {
+  local home=$1 m t want=${RUNNER_BASE:-} hits=() b
+  [[ -n $want ]] || return 1
+  [[ -n ${OPT_NUM:-} ]] && want=$want-$OPT_NUM
+  while IFS= read -r m; do
+    t=$(sed -n 's/^RUNNER=//p' "$m" | head -n1)
+    if [[ -n ${OPT_NUM:-} && $t == "$want" ]] || [[ -z ${OPT_NUM:-} && $t == "$want"-* && ${t##*-} =~ ^[0-9]+$ ]]; then
+      b=$(dirname "$m"); [[ ${b##*/} == docker ]] && b=$(dirname "$b")
+      [[ " ${hits[*]} " == *" $b "* ]] || hits+=("$b")
+    fi
+  done < <(runner_markers "$home")
+  (( ${#hits[@]} == 1 )) || return 1
+  printf '%s' "${hits[0]}"
+}
+mk_get() { sed -n "s/^$2=//p" "$1" 2>/dev/null | head -n1; }
+runners_map() {
+  local home=$1 root=$1/git-runner b m slot rows=0 seen=' ' tmp
+  [[ -d $root ]] || return 0
+  tmp=$(mktemp "$root/.runners.XXXXXX") || return 0
+  printf '#slot\tplatform\tkind\tserver\targ1\targ2\tnumber\trunner\tmode\tuser\tdir\n' > "$tmp"
+  for b in "$root"/repos/* "$root"/orgs/* "$root"/*/*; do
+    [[ -d $b && $seen != *" $b "* ]] || continue
+    m=$b/.runner-setup; [[ -f $m ]] || m=$b/docker/.runner-setup; [[ -f $m ]] || continue
+    seen+="$b "; slot=-; slot_of "$b" "$home" && slot=$RUNNER_SLOT
+    printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$slot" "$(mk_get "$m" PLATFORM)" "$(mk_get "$m" KIND)" "$(mk_get "$m" SERVER)" \
+      "$(mk_get "$m" ARG1)" "$(mk_get "$m" ARG2)" "$(mk_get "$m" NUMBER)" "$(mk_get "$m" RUNNER)" "$(mk_get "$m" MODE)" "$(mk_get "$m" USER)" "$b" >> "$tmp"
+    rows=$((rows + 1))
+  done
+  if (( rows )); then chmod 644 "$tmp"; mv -f -- "$tmp" "$root/runners.tsv"; chown --reference="$root" "$root/runners.tsv" 2>/dev/null || true
+  else rm -f -- "$tmp" "$root/runners.tsv"; fi
 }
 
 prepare_dir() { sudo -u "$RUNNER_USER" -H mkdir -p "$RUNNER_DIR"; }
@@ -359,9 +433,11 @@ ensure_docker() {
 
 write_marker() {
   local plat; plat=$(basename "$0" -runner.sh)
-  printf 'MODE=%s\nCONTAINER=%s\nEPHEMERAL=%s\nPLATFORM=%s\nUSER=%s\nRUNNER=%s\nNUMBER=%s\n' "$1" "${2:-}" "${3:-}" "$plat" "$RUNNER_USER" "${RUNNER_TAG:-}" "${RUNNER_NUM:-}" > "$RUNNER_DIR/.runner-setup"
+  printf 'MODE=%s\nCONTAINER=%s\nEPHEMERAL=%s\nPLATFORM=%s\nUSER=%s\nRUNNER=%s\nNUMBER=%s\nKIND=%s\nSERVER=%s\nARG1=%s\nARG2=%s\nSLOT=%s\n' "$1" "${2:-}" "${3:-}" "$plat" "$RUNNER_USER" "${RUNNER_TAG:-}" "${RUNNER_NUM:-}" \
+    "${RUNNER_KIND:-}" "${RUNNER_SERVER:-}" "${RUNNER_ARG1:-}" "${RUNNER_ARG2:-}" "${RUNNER_SLOT:-}" > "$RUNNER_DIR/.runner-setup"
   chown "$RUNNER_USER": "$RUNNER_DIR/.runner-setup"
   registry_add "$plat" "$RUNNER_USER" "$BASE_DIR"
+  runners_map "$(user_home "$RUNNER_USER")"
 }
 marker_get()   { sed -n "s/^$1=//p" "$RUNNER_DIR/.runner-setup" 2>/dev/null | head -n1; }
 
@@ -389,7 +465,7 @@ sums_lookup() { curl -fsSL "$1" | awk -v n="$2" '$2==n || $2=="*" n {print $1; e
 check_exists() {
   if [[ -f $BASE_DIR/.runner-setup || -f $BASE_DIR/docker/.runner-setup ]]; then
     warn "Раннер с таким именем и площадкой уже существует: $BASE_DIR"
-    warn "Выберите другое имя (--folder NAME) или сначала удалите текущий раннер: $0 remove ${OPT_FOLDER:+--folder $OPT_FOLDER }${OPT_DIR:+--dir $OPT_DIR }--user $RUNNER_USER"
+    warn "Выберите другое место (--slot repo.N, --dir PATH) или сначала удалите текущий раннер: $0 remove ${OPT_SLOT:+--slot $OPT_SLOT }${OPT_FOLDER:+--folder $OPT_FOLDER }${OPT_DIR:+--dir $OPT_DIR }--user $RUNNER_USER"
     exit 3
   fi
 }
@@ -402,7 +478,6 @@ apply_repo() {
   [[ $RP_PLAT == "$1" ]] || die "$(_t common.link_points_but_this "$RP_PLAT" "$1")"
   case $1 in github) URL=${URL:-$RP_URL} ;; *) [[ ${URL_GIVEN:-0} -eq 1 ]] || URL=$RP_SERVER ;; esac
   [[ ${NAME_GIVEN:-0} -eq 1 ]] || NAME=$RP_NAME
-  if [[ -z ${OPT_DIR:-} && ${FOLDER_GIVEN:-0} -eq 0 ]]; then OPT_FOLDER=$RP_NAME; FOLDER_GIVEN=1; fi
 }
 reg_target() {
   if [[ -n ${REPO:-} ]]; then T_SERVER=$RP_SERVER; T_PATH=$RP_PATH
@@ -471,7 +546,7 @@ runner_init() {
   local forge=$1; RUNNER_USER=$2; shift 2
   CMD=${1:-}; shift || true
   URL=""; URL_GIVEN=0; TOKEN=${RUNNER_TOKEN:-}; NAME=$(hostname); NAME_GIVEN=0; LABELS=""
-  OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; MODE=native; SOCK=0; REPO=""; OPT_NUM=""
+  OPT_DIR=""; OPT_FOLDER=""; FOLDER_GIVEN=0; OPT_SLOT=""; MODE=native; SOCK=0; REPO=""; OPT_NUM=""
   while [[ $# -gt 0 ]]; do
     OPT_N=0; declare -F runner_opt >/dev/null && runner_opt "$@"
     if (( OPT_N )); then shift "$OPT_N"; continue; fi
@@ -479,6 +554,7 @@ runner_init() {
       --url) URL=$2; URL_GIVEN=1; shift 2 ;; --token) TOKEN=$2; shift 2 ;; --repo) REPO=$2; shift 2 ;;
       --name) NAME=$2; NAME_GIVEN=1; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
       --number) OPT_NUM=${2:?нет значения для --number}; shift 2 ;;
+      --slot) OPT_SLOT=${2:?нет значения для --slot}; shift 2 ;;
       --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
       --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
       --mode) MODE=$2; shift 2 ;; --docker-socket) SOCK=1; shift ;;
@@ -514,15 +590,18 @@ runner_base() {
       [[ -n $r ]] && { kind=${r%% *}; path=${r#* }; }
     fi
   fi
-  if [[ -z $path ]]; then RUNNER_BASE="$forge.runner.$(rs_part "${NAME:-$(hostname)}")"
-  elif [[ $kind == org ]]; then RUNNER_BASE="$forge.org.$(rs_part "$path").$(rs_part "${group:-default}")"
-  else RUNNER_BASE="$forge.repo.$(rs_part "${path%/*}").$(rs_part "${path##*/}")"; fi
+  RUNNER_SERVER=${RP_SERVER:-}
+  [[ -z ${REPO:-} ]] && RUNNER_SERVER=$(printf '%s' "${URL:-}" | sed -E 's#^([a-zA-Z]+://[^/]+).*#\1#')
+  if [[ -z $path ]]; then RUNNER_BASE="$forge.runner.$(rs_part "${NAME:-$(hostname)}")"; RUNNER_KIND=runner; RUNNER_ARG1=${NAME:-}; RUNNER_ARG2=''
+  elif [[ $kind == org ]]; then RUNNER_BASE="$forge.org.$(rs_part "$path").$(rs_part "${group:-default}")"; RUNNER_KIND=org; RUNNER_ARG1=$path; RUNNER_ARG2=${group:-default}
+  else RUNNER_BASE="$forge.repo.$(rs_part "${path%/*}").$(rs_part "${path##*/}")"; RUNNER_KIND=repo; RUNNER_ARG1=${path%/*}; RUNNER_ARG2=${path##*/}; fi
   RUNNER_BASE=${RUNNER_BASE:0:60}; RUNNER_BASE=${RUNNER_BASE%[.-]}
 }
 runner_markers() {
   local u home b
   {
     [[ -f $RS_STATE/runners.tsv ]] && cut -f3 "$RS_STATE/runners.tsv"
+    for home in "$@"; do for b in "$home/runner" "$home"/git-runner/*/*; do printf '%s\n' "$b"; done; done
     while IFS=: read -r u _ _ _ _ home _; do
       [[ -n $home && -d $home ]] || continue
       for b in "$home/runner" "$home"/git-runner/*/*; do printf '%s\n' "$b"; done
@@ -716,6 +795,7 @@ runners_scan() {
     u=$(sed -n 's/^USER=//p' "$m" | head -n1); [[ -n $u ]] && user=$u
     home=$(user_home "$user")
     if [[ $b == "$home/runner" ]]; then args=""
+    elif slot_of "$b" "$home"; then args="--slot $RUNNER_SLOT"
     elif [[ $b == "$home/git-runner/"*/"$plat" ]]; then args="--folder ${b#"$home/git-runner/"}"; args=${args%/*}
     else args="--dir $b"; fi
     printf '%s|%s|%s|%s|%s\n' "$plat" "$user" "$b" "$args" "${mode:-native}"
@@ -798,8 +878,9 @@ runner_purge() {
   local home; home=$(user_home "$RUNNER_USER")
   case $BASE_DIR in /|/home|/root|/opt|/usr|/usr/*|/etc|/etc/*|/var|"$home"|"") die "$(_t common.refusing_delete "$BASE_DIR")" ;; esac
   rm -rf -- "$BASE_DIR"
-  [[ -n $home ]] && rmdir -- "$(dirname "$BASE_DIR")" "$home/git-runner" 2>/dev/null || true
   registry_del "$BASE_DIR"
+  [[ -n $home ]] && runners_map "$home"
+  [[ -n $home ]] && rmdir -- "$(dirname "$BASE_DIR")" "$home/git-runner" 2>/dev/null || true
   log "$(_t common.directory_deleted): $BASE_DIR"
 }
 NO_SPACE_CHECK=0

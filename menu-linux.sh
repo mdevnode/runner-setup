@@ -734,7 +734,7 @@ step_repo() {
     REPO_IN=${FV[0]}; REPO_HINT=${FV[1]}; REPO_ORG=${FV[2]:-0}; FV=()
     repo_parse "$REPO_IN" "$REPO_HINT" "$( (( REPO_ORG )) && echo org)" || continue
     REPO=$RP_URL
-    REPO_MODE=1; R_URL=$RP_URL; R_FOLDER=$RP_NAME; menu_runner_num
+    REPO_MODE=1; R_URL=$RP_URL; R_GROUP=; menu_runner_num
     case $RP_PLAT in github) SYS=1 ;; gitlab) SYS=2 ;; gitea) SYS=3 ;; esac
     return 0
   done
@@ -746,15 +746,33 @@ menu_runner_num() {
   R_NUM=$RUNNER_NUM; R_NUMS_USED=$(runner_nums_used); R_TAG="$RUNNER_BASE-$R_NUM"
   R_NAME="$(clean_name "$(hostname)")-$R_NUM"
 }
+menu_slot() {
+  local kd=repos n; (( ${REPO_MODE:-0} )) && [[ ${RP_KIND:-repo} == org ]] && kd=orgs
+  n=$(slot_peek "$1/git-runner/$kd") || n=1
+  printf '%s/git-runner/%s/%s' "$2" "$kd" "$n"
+}
 docker_sub() { [[ ${MODE:-native} == docker ]] && printf '/docker'; return 0; }
 repo_confirm() {
-  UI_INFO=("$(_t menu.service): $(case $RP_PLAT in github) echo GitHub ;; gitlab) echo GitLab ;; gitea) echo Gitea / Forgejo ;; esac)"
-           "$(_t menu.server): $RP_SERVER" "$(_t menu.registration): $(repo_target_desc)"
-           "$(_t menu.mode): $([[ $MODE == docker ]] && _t menu.docker_container_linux || _t menu.native_systemd)"
-           "$(_t menu.runner_name): $R_NAME" "$(_t menu.runner_service_name): $R_TAG" "$(_t menu.directory): ~/git-runner/$RP_NAME/$RP_PLAT$(docker_sub)")
-  [[ -n $R_NUMS_USED ]] && UI_INFO+=("$(_t menu.runner_numbers_used "$R_NUMS_USED" "$R_NUM")")
-  ui_menu "=2" "$(_t menu.what_link_gives)" 1 "1|$(_t menu.continue)||" "2|$(_t menu.change_link)||" || return 1
-  [[ $MENU_KEY == 1 ]]
+  local grp=0
+  [[ $RP_PLAT == github && $RP_KIND == org ]] && grp=1
+  while :; do
+    menu_runner_num "${R_GROUP:-}"
+    UI_INFO=("$(_t menu.service): $(case $RP_PLAT in github) echo GitHub ;; gitlab) echo GitLab ;; gitea) echo Gitea / Forgejo ;; esac)"
+             "$(_t menu.server): $RP_SERVER" "$(_t menu.registration): $(repo_target_desc)"
+             "$(_t menu.mode): $([[ $MODE == docker ]] && _t menu.docker_container_linux || _t menu.native_systemd)")
+    (( grp )) && UI_INFO+=("$(_t menu.runner_group): ${R_GROUP:-Default}")
+    UI_INFO+=("$(_t menu.runner_name): $R_NAME" "$(_t menu.runner_service_name): $R_TAG" "$(_t menu.directory): $(menu_slot "$(user_home "${RUSER:-${SUDO_USER:-root}}")" '~')$(docker_sub)")
+    [[ -n $R_NUMS_USED ]] && UI_INFO+=("$(_t menu.runner_numbers_used "$R_NUMS_USED" "$R_NUM")")
+    ui_menu "=2" "$(_t menu.what_link_gives)" 1 "1|$(_t menu.continue)||" "2|$(_t menu.change_link)||" \
+      "3|$(_t menu.change_runner_group)||$( (( grp )) || echo "off:$(_t menu.off_not_org)")" || return 1
+    case $MENU_KEY in
+      1) return 0 ;;
+      3) form_reset
+         form_add text "$(_t menu.runner_group)" "${R_GROUP:-}" 0 "$(_t menu.optional_organization_only_group)"
+         ui_form "=2" "$(_t menu.runner_group)" && R_GROUP=${FV[0]}; FV=() ;;
+      *) return 1 ;;
+    esac
+  done
 }
 repo_target_desc() {
   case $RP_KIND:$RP_PLAT in
@@ -1073,30 +1091,23 @@ step_place() {
          s=1 ;;
       1) if step_user; then s=2; elif [[ $ACTION == install ]]; then s=0; else return 1; fi ;;
       2) home=$(getent passwd "$RUSER" | cut -d: -f6 || true); home=${home:-/home/$RUSER}; [[ $RUSER == root && -z $(getent passwd root) ]] && home=/root
-         if (( REPO_MODE )) && [[ $ACTION == install && -z ${DIR_KIND:-} ]]; then
-           DIR_KIND=2; R_FOLDER=$RP_NAME; DIR_VAL=$R_FOLDER; DIRDESC="$home/git-runner/$R_FOLDER/$PLAT$(docker_sub)"
-           COMMON_ARGS=(--mode "$MODE" --user "$RUSER" --folder "$DIR_VAL"); (( ${DOCKER_GROUP:-0} )) && COMMON_ARGS+=(--docker-group); return 0
+         if [[ $ACTION == install && -z ${DIR_KIND:-} ]]; then
+           DIR_KIND=1; DIRDESC="$(menu_slot "$home" "$home")$(docker_sub)"
+           COMMON_ARGS=(--mode "$MODE" --user "$RUSER"); (( ${DOCKER_GROUP:-0} )) && COMMON_ARGS+=(--docker-group); return 0
          fi
          UI_INFO=("$(_t menu.docker_mode_files_are)")
-         ui_menu "=2" "$(_t menu.runner_directory)" "$( (( REPO_MODE )) && echo r || echo 1)" \
-           "r|$( (( REPO_MODE )) && echo "$home/git-runner/$RP_NAME/$PLAT$(docker_sub)" || _t menu.folder_from_link)|$( (( REPO_MODE )) && _t menu.from_link)|$( (( REPO_MODE )) || echo "off:$(_t menu.off_no_link)")" \
-           "1|$home/runner$(docker_sub)|$( (( REPO_MODE )) || _t menu.default)|" \
-           "2|$home/git-runner/<$(_t menu.name)>/$PLAT$(docker_sub)||" \
-           "3|$(_t menu.custom_path)||" || { s=1; continue; }
-         DIR_KIND=$MENU_KEY; DIRDESC="$home/runner$(docker_sub)"; DIR_VAL=""
+         ui_menu "=2" "$(_t menu.runner_directory)" "$([[ ${DIR_KIND:-1} == 2 ]] && echo 2 || echo 1)" \
+           "1|$(menu_slot "$home" "$home")$(docker_sub)|$(_t menu.first_free_folder)|" \
+           "2|$(_t menu.custom_path)||" || { s=1; continue; }
+         DIR_KIND=$MENU_KEY; DIRDESC="$(menu_slot "$home" "$home")$(docker_sub)"; DIR_VAL=""
          case $DIR_KIND in
-           r) DIR_KIND=2; R_FOLDER=$RP_NAME; DIR_VAL=$R_FOLDER; DIRDESC="$home/git-runner/$R_FOLDER/$PLAT$(docker_sub)" ;;
-           2) form_reset
-              form_add name "$(_t menu.runner_name_folder)" "${R_FOLDER:-}" 1 "$(_t menu.lowercase_latin_letters_digits_2)"
-              ui_form "=2" "$(_t menu.runner_name)" || continue
-              R_FOLDER=${FV[0]}; DIR_VAL=$R_FOLDER; DIRDESC="$home/git-runner/$R_FOLDER/$PLAT$(docker_sub)" ;;
-           3) form_reset; form_add text "$(_t menu.full_path)" "${R_DIR:-}" 1 ""
+           2) form_reset; form_add text "$(_t menu.full_path)" "${R_DIR:-}" 1 ""
               ui_form "=2" "$(_t menu.runner_directory)" || continue
               R_DIR=${FV[0]}; DIR_VAL=$R_DIR; DIRDESC=$R_DIR ;;
          esac
          COMMON_ARGS=(); [[ $ACTION == install ]] && COMMON_ARGS+=(--mode "$MODE")
          COMMON_ARGS+=(--user "$RUSER"); [[ $ACTION == install ]] && (( ${DOCKER_GROUP:-0} )) && COMMON_ARGS+=(--docker-group)
-         case $DIR_KIND in 2) COMMON_ARGS+=(--folder "$DIR_VAL") ;; 3) COMMON_ARGS+=(--dir "$DIR_VAL") ;; esac
+         [[ $DIR_KIND == 2 ]] && COMMON_ARGS+=(--dir "$DIR_VAL")
          return 0 ;;
     esac
   done
@@ -1115,8 +1126,7 @@ _repo_reg_show() {
     2:1) [[ $RP_KIND != org ]] ;;
     2:3) [[ ${FV[2]} == docker ]] ;;
     2:4) [[ ${FV[2]} == docker && $MODE == docker ]] ;;
-    1:2) [[ $RP_KIND == org ]] ;;
-    3:2) return 1 ;;
+    1:2|3:2) return 1 ;;
     1:3|3:3) [[ $(rtype_token "$(rtype_key "${FV[0]}")" "$RP_KIND") == runner ]] ;;
     1:4|3:4) [[ $(rtype_token "$(rtype_key "${FV[0]}")" "$RP_KIND") == pat ]] ;;
     1:5|3:5) [[ $MODE == docker ]] ;;
@@ -1192,7 +1202,7 @@ step_register_repo() {
   FORM_SHOW=_repo_reg_show FORM_CHECK=_chk_repo_reg
   ui_form 4 "$(if [[ $RP_KIND == org ]]; then _t menu.organization_access; else _t menu.repository_access; fi) · $RP_PATH" || return 1
   unset RUNNER_API_TOKEN RUNNER_TOKEN
-  R_URL=$RP_URL; R_LABELS=""; R_EPH=0; R_SOCK=0; R_GROUP=
+  R_URL=$RP_URL; R_LABELS=""; R_EPH=0; R_SOCK=0
   REG_ARGS=(--repo "$REPO")
   case $SYS in
     1|3) R_TYPE=$(rtype_key "${FV[0]}")
@@ -1200,8 +1210,7 @@ step_register_repo() {
          else export RUNNER_TOKEN=${FV[3]}; fi
          R_LABELS=${FV[1]}; R_SOCK=${FV[5]:-0}
          [[ -n $R_LABELS ]] && REG_ARGS+=(--labels "$R_LABELS")
-         [[ $SYS == 1 && $RP_KIND == org ]] && R_GROUP=${FV[2]:-}
-         [[ -n $R_GROUP ]] && REG_ARGS+=(--group "$R_GROUP")
+         [[ $SYS == 1 && $RP_KIND == org && -n ${R_GROUP:-} ]] && REG_ARGS+=(--group "$R_GROUP")
          [[ $R_TYPE == auto ]] && R_EPH=1
          [[ -n $(rtype_args "$R_TYPE") ]] && REG_ARGS+=("$(rtype_args "$R_TYPE")") ;;
     2)   [[ -n ${FV[0]} ]] && export RUNNER_API_TOKEN=${FV[0]}
@@ -1210,7 +1219,7 @@ step_register_repo() {
          REG_ARGS+=(--executor "$R_EXEC"); [[ $R_EXEC == docker ]] && REG_ARGS+=(--image "$R_IMAGE") ;;
   esac
   [[ $MODE == docker ]] && (( R_SOCK )) && { [[ $SYS != 2 || $R_EXEC == docker ]]; } && REG_ARGS+=(--docker-socket)
-  menu_runner_num "$R_GROUP"
+  menu_runner_num "${R_GROUP:-}"
   REG_ARGS+=(--name "$R_NAME" --number "$R_NUM")
   FV=(); return 0
 }
@@ -1438,46 +1447,44 @@ run_wizard() {
 }
 
 place_args() { PLACE=(); local i; for ((i=0; i<${#ARGS[@]}; i++)); do
-  case ${ARGS[i]} in --user|--dir|--folder) PLACE+=("${ARGS[i]}" "${ARGS[i+1]}") ;; esac; done; }
+  case ${ARGS[i]} in --user|--dir|--folder|--slot) PLACE+=("${ARGS[i]}" "${ARGS[i+1]}") ;; esac; done; }
 set_folder() { local new=() i; for ((i=0; i<${#ARGS[@]}; i++)); do
-  case ${ARGS[i]} in --dir|--folder) i=$((i+1)) ;; *) new+=("${ARGS[i]}") ;; esac; done
-  ARGS=("${new[@]}" --folder "$1"); RENAMED=$1; return 0; }
+  case ${ARGS[i]} in --dir|--folder|--slot) i=$((i+1)) ;; *) new+=("${ARGS[i]}") ;; esac; done
+  ARGS=("${new[@]}"); RENAMED=auto; return 0; }
 sys_forge() { case $SYS in 2) echo gitlab ;; 3) echo gitea ;; *) echo github ;; esac; }
 auto_remove_token() { (( REPO_MODE )) && [[ $SYS == 1 ]] && { [[ -n ${RUNNER_API_TOKEN:-} ]] || gh_logged_in "$RP_SERVER"; }; }
 stage() { echo; printf '%s── %s ──%s\n' "$B$GR" "$*" "$RS"; }
 WSL_RESTART_MSG() { _t menu.systemd_was_enabled_wsl; }
 
 args_base_dir() {
-  local i u=$RUSER d='' f='' home
-  for ((i=0; i<${#ARGS[@]}; i++)); do case ${ARGS[i]} in --user) u=${ARGS[i+1]} ;; --dir) d=${ARGS[i+1]} ;; --folder) f=${ARGS[i+1]} ;; esac; done
+  local i u=$RUSER d='' f='' sl='' home
+  for ((i=0; i<${#ARGS[@]}; i++)); do case ${ARGS[i]} in --user) u=${ARGS[i+1]} ;; --dir) d=${ARGS[i+1]} ;; --folder) f=${ARGS[i+1]} ;; --slot) sl=${ARGS[i+1]} ;; esac; done
   home=$(getent passwd "$u" | cut -d: -f6); [[ -n $home ]] || home=/home/$u
-  if [[ -n $d ]]; then printf '%s' "${d/#\~/$home}"; elif [[ -n $f ]]; then printf '%s' "$home/git-runner/${f,,}/$PLAT"; else printf '%s' "$home/runner"; fi
+  if [[ -n $d ]]; then printf '%s' "${d/#\~/$home}"; elif [[ -n $f ]]; then printf '%s' "$home/git-runner/${f,,}/$PLAT"
+  elif [[ -n $sl ]] && slot_dir "$sl"; then printf '%s' "$home/git-runner/$SLOT_DIR"; fi
 }
-runner_present() { local b; b=$(args_base_dir); [[ -f $b/.runner-setup || -f $b/docker/.runner-setup ]]; }
+runner_present() { local b; b=$(args_base_dir); [[ -n $b ]] && [[ -f $b/.runner-setup || -f $b/docker/.runner-setup ]]; }
 conflict_ask() {
   CONFLICT=exit
   if (( TUI )); then
     UI_INFO=("$(_t menu.runner_with_this_name "$(args_base_dir)")")
     ui_menu 5 "$(_t menu.this_runner_already_exists)" 1 \
-      "1|$(_t menu.choose_another_name)||" \
+      "1|$(_t menu.use_free_folder)||" \
       "2|$(_t menu.remove_current_runner_reinstall)||" \
       "0|$(_t menu.exit)||" || MENU_KEY=0
     case $MENU_KEY in
-      1) form_reset
-         form_add name "$(_t menu.new_runner_name)" "" 1 "$(_t menu.lowercase_latin_letters_digits_3)"
-         ui_form 5 "$(_t menu.another_name)" || return 0
-         set_folder "${FV[0]}"; CONFLICT=rename ;;
+      1) set_folder; CONFLICT=rename ;;
       2) CONFLICT=remove ;;
     esac
     return 0
   fi
   echo; warn "$(_t menu.runner_with_this_name_2 "$(args_base_dir)")"
-  echo "  1) $(_t menu.choose_another_name)"
+  echo "  1) $(_t menu.use_free_folder)"
   echo "  2) $(_t menu.remove_current_runner_reinstall)"
   echo "  0) $(_t menu.exit)"
   ask_required "$(_t menu.choice)"
   case $REPLY in
-    1) ask_name "$(_t menu.new_name_lowercase_latin)"; set_folder "$REPLY"; CONFLICT=rename ;;
+    1) set_folder; CONFLICT=rename ;;
     2) CONFLICT=remove ;;
   esac
   return 0
@@ -1511,7 +1518,7 @@ reg_after_env() {
     ui_confirm "$(_t menu.stop_runner_setup)" "$(_t menu.environment_already_installed_stays)" n && return 1
   done
   ARGS=("${COMMON_ARGS[@]}" "${REG_ARGS[@]}")
-  [[ -n ${RENAMED:-} ]] && set_folder "$RENAMED"
+  [[ -n ${RENAMED:-} ]] && set_folder
   return 0
 }
 reg_cancel_msg() { _t menu.runner_setup_stopped_environment; }
@@ -1615,7 +1622,7 @@ run_tui() {
     PG_PS[ph]=warn
     conflict_ask
     case $CONFLICT in
-      rename) pg_add_phase "$(_t menu.runner_setup) ($(args_base_dir))"; ph=$(( ${#PG_PH[@]} - 1 )) ;;
+      rename) pg_add_phase "$(_t menu.runner_setup) ($(_t menu.first_free_folder))"; ph=$(( ${#PG_PH[@]} - 1 )) ;;
       remove) remove_prepare || tui_done 3
               pg_add_phase "$(_t menu.removing_current)"; ph=$(( ${#PG_PH[@]} - 1 ))
               rc=0; RUNNER_TOKEN=$RM_TOKEN pg_run "$ph" "$DIR/$SCRIPT" remove "${PLACE[@]}" || rc=$?

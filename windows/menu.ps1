@@ -774,7 +774,7 @@ function Step-Repo {
         $w.RepoRef = [string](Get-FieldValue 0); $w.RepoHint = [string](Get-FieldValue 1); $w.RepoOrg = [bool](Get-FieldValue 2)
         $r = ConvertFrom-RepoRef $w.RepoRef $w.RepoHint $(if ($w.RepoOrg) { 'org' } else { '' })
         if (-not $r.Ok) { continue }
-        $w.Repo = $r
+        $w.Repo = $r; $w.RepoGroup = ''
         $w.Sys = @{ github = '1'; gitlab = '2'; gitea = '3' }[$r.Plat]
         Set-MenuRunnerNumber
         return $true
@@ -788,16 +788,30 @@ function Set-MenuRunnerNumber([string]$Group = '') {
     $n = Get-RunnerFreeNumber $base; if (-not $n) { $n = 1 }
     $w.RunNum = $n; $w.RunTag = "$base-$n"; $w.RunUsed = Get-RunnerUsedNumbers $base; $w.RunName = "$(Get-HostRunnerName)-$n"
 }
+function Get-MenuSlotDesc([string]$Profile_, [string]$Shown) {
+    $kd = $(if ($script:W.Repo -and $script:W.Repo.Kind -eq 'org') { 'orgs' } else { 'repos' })
+    $n = Get-FreeSlotNumber (Join-Path -Path $Profile_ -ChildPath "git-runner\$kd"); if (-not $n) { $n = 1 }
+    return "$Shown\git-runner\$kd\$n"
+}
 function Get-DockerSubText($Place) { if ($Place.Mode -ne 'Docker') { return '' }; if ($Place.ContainerOs -eq 'Windows') { return '\docker-win' }; return '\docker' }
 function Show-RepoConfirm($Place) {
-    $r = $script:W.Repo
+    $w = $script:W; $r = $w.Repo
+    $grp = ($r.Plat -eq 'github' -and $r.Kind -eq 'org')
     $svc = @{ github = 'GitHub'; gitlab = 'GitLab'; gitea = 'Gitea / Forgejo' }[$r.Plat]
     $mode = $(if ($Place.Mode -ne 'Docker') { T menu.native_service_scheduled_task } elseif ($Place.ContainerOs -eq 'Windows') { T menu.docker_windows_container } else { T menu.docker_linux_container })
-    foreach ($l in @("$(T menu.service): $svc", "$(T menu.server): $($r.Server)", "$(T menu.registration): $(Get-RepoTargetDesc $r)", "$(T menu.mode): $mode",
-            "$(T menu.runner_name): $($script:W.RunName)", "$(T menu.runner_service_name): $($script:W.RunTag)", "$(T menu.directory): ~\git-runner\$($r.Name)\$($r.Plat)$(Get-DockerSubText $Place)")) { $script:UiInfo.Add($l) }
-    if ($script:W.RunUsed) { $script:UiInfo.Add((T menu.runner_numbers_used "$($script:W.RunUsed)" "$($script:W.RunNum)")) }
-    if (-not (Invoke-Menu '=2' (T menu.what_link_gives) '1' @("1|$(T menu.continue)||", "2|$(T menu.change_link)||"))) { return $false }
-    return ($script:MenuKey -eq '1')
+    while ($true) {
+        Set-MenuRunnerNumber ([string]$w.RepoGroup)
+        foreach ($l in @("$(T menu.service): $svc", "$(T menu.server): $($r.Server)", "$(T menu.registration): $(Get-RepoTargetDesc $r)", "$(T menu.mode): $mode")) { $script:UiInfo.Add($l) }
+        if ($grp) { $script:UiInfo.Add("$(T menu.runner_group): $(if ($w.RepoGroup) { $w.RepoGroup } else { 'Default' })") }
+        foreach ($l in @("$(T menu.runner_name): $($w.RunName)", "$(T menu.runner_service_name): $($w.RunTag)", "$(T menu.directory): $(Get-MenuSlotDesc $env:USERPROFILE '~')$(Get-DockerSubText $Place)")) { $script:UiInfo.Add($l) }
+        if ($w.RunUsed) { $script:UiInfo.Add((T menu.runner_numbers_used "$($w.RunUsed)" "$($w.RunNum)")) }
+        if (-not (Invoke-Menu '=2' (T menu.what_link_gives) '1' @("1|$(T menu.continue)||", "2|$(T menu.change_link)||",
+                    "3|$(T menu.change_runner_group)||$(if (-not $grp) { "off:$(T menu.off_not_org)" })"))) { return $false }
+        if ($script:MenuKey -ne '3') { return ($script:MenuKey -eq '1') }
+        Reset-Form
+        Add-FormField text (T menu.runner_group) ([string]$w.RepoGroup) -Hint (T menu.optional_organization_only_group)
+        if (Invoke-Form '=2' (T menu.runner_group)) { $w.RepoGroup = [string](Get-FieldValue 0) }
+    }
 }
 function Get-RepoTargetDesc($R) {
     if ($R.Kind -eq 'org') { if ($R.Plat -eq 'gitlab') { return "$(T menu.group) $($R.Path)" } else { return "$(T menu.organization_2) $($R.Path)" } }
@@ -1149,26 +1163,18 @@ function Step-Place {
             2 {
                 $profile_ = if ($r.ServiceUser -and $r.RunAs -eq 'User') { Get-AccountHome $r.ServiceUser } else { $env:USERPROFILE }
                 $rp = $w.Repo; $sub = Get-DockerSubText $r
-                if ($rp -and $w.Action -eq 'install' -and -not $w.DirChosen) {
-                    $w.DirChosen = $true; $r.Remove('Dir'); $r.Folder = $rp.Name; $w.DirDesc = "$profile_\git-runner\$($rp.Name)\$($w.Plat)$sub"
+                if ($w.Action -eq 'install' -and -not $w.DirChosen) {
+                    $w.DirChosen = $true; $r.Remove('Dir'); $r.Remove('Folder'); $w.DirDesc = "$(Get-MenuSlotDesc $profile_ $profile_)$sub"
                     $w.Place = $r; return $true
                 }
                 $script:UiInfo.Add((T menu.docker_mode_files_are_2))
-                if (-not (Invoke-Menu '=2' (T menu.runner_directory) $(if ($rp) { 'r' } else { '1' }) @(
-                        "r|$(if ($rp) { "$profile_\git-runner\$($rp.Name)\$($w.Plat)$sub" } else { T menu.folder_from_link })|$(if ($rp) { T menu.from_link })|$(if (-not $rp) { "off:$(T menu.off_no_link)" })",
-                        "1|$profile_\runner$sub|$(if (-not $rp) { T menu.default })|",
-                        "2|$profile_\git-runner\<$(T menu.name)>\$($w.Plat)$sub||",
-                        "3|$(T menu.custom_path)||"))) {
+                if (-not (Invoke-Menu '=2' (T menu.runner_directory) $(if ($r.Dir) { '2' } else { '1' }) @(
+                        "1|$(Get-MenuSlotDesc $profile_ $profile_)$sub|$(T menu.first_free_folder)|",
+                        "2|$(T menu.custom_path)||"))) {
                     if ($r.Mode -eq 'Docker') { $s = 0 } else { $s = 1 }; continue
                 }
-                $r.Remove('Folder'); $r.Remove('Dir'); $w.DirDesc = "$profile_\runner$sub"
-                if ($script:MenuKey -eq 'r') { $r.Folder = $rp.Name; $w.DirDesc = "$profile_\git-runner\$($rp.Name)\$($w.Plat)$sub" }
-                elseif ($script:MenuKey -eq '2') {
-                    Reset-Form
-                    Add-FormField name (T menu.runner_name_folder) '' -Required -Hint (T menu.lowercase_latin_letters_digits_2)
-                    if (-not (Invoke-Form '=2' (T menu.runner_name))) { continue }
-                    $r.Folder = [string](Get-FieldValue 0); $w.DirDesc = "$profile_\git-runner\$($r.Folder)\$($w.Plat)$sub"
-                } elseif ($script:MenuKey -eq '3') {
+                $r.Remove('Folder'); $r.Remove('Dir'); $w.DirDesc = "$(Get-MenuSlotDesc $profile_ $profile_)$sub"
+                if ($script:MenuKey -eq '2') {
                     Reset-Form; Add-FormField text (T menu.full_path) '' -Required
                     if (-not (Invoke-Form '=2' (T menu.runner_directory))) { continue }
                     $r.Dir = [string](Get-FieldValue 0); $w.DirDesc = $r.Dir
@@ -1184,7 +1190,7 @@ function Get-EphHint { T menu.one_job_per_registration_2 }
 function Test-RegRepoRow([int]$i) {
     $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value)) -Kind $script:RegRepo.Kind
     switch ($i) {
-        2 { return ($script:RegSys -eq '1' -and $script:RegOrg) }
+        2 { return $false }
         3 { return ($tok -eq 'runner') }
         4 { return ($tok -eq 'pat') }
         5 { return $script:RegLin }
@@ -1293,7 +1299,7 @@ function Step-RegisterRepo {
             if ($type -eq 'auto') { $p.Ephemeral = $true }
             if ($type -eq 'once') { $p.Once = $true }
             if ($lin -and (Get-FieldValue 5)) { $p.DockerSocket = $true }
-            if ($w.Sys -eq '1' -and $org -and (Get-FieldValue 2)) { $p.Group = [string](Get-FieldValue 2) }
+            if ($w.Sys -eq '1' -and $org -and $w.RepoGroup) { $p.Group = [string]$w.RepoGroup }
         }
     }
     Set-MenuRunnerNumber $(if ($p.ContainsKey('Group')) { $p.Group } else { '' })
@@ -1591,22 +1597,19 @@ function Resolve-RunnerConflict([hashtable]$P) {
     $w = $script:W
     while ($true) {
         Assert-Placement $P
-        $existing = Find-ExistingRunner $w.Plat $P.Dir $P.Folder $P.ServiceUser
+        $existing = Find-ExistingRunner $w.Plat $P.Dir $P.Folder $P.ServiceUser $P.Slot
         if (-not $existing) { return @{ Remove = $null; Token = $null } }
         $script:UiInfo.Add((T menu.runner_with_this_name "$existing"))
         if (-not (Invoke-Menu '5' (T menu.this_runner_already_exists) '1' @(
-                "1|$(T menu.choose_another_name)||", "2|$(T menu.remove_current_runner_reinstall)||", "0|$(T menu.exit)||"))) { return $null }
+                "1|$(T menu.use_free_folder)||", "2|$(T menu.remove_current_runner_reinstall)||", "0|$(T menu.exit)||"))) { return $null }
         switch ($script:MenuKey) {
             '1' {
-                Reset-Form
-                Add-FormField name (T menu.new_runner_name) '' -Required -Hint (T menu.lowercase_latin_letters_digits_3)
-                if (-not (Invoke-Form '5' (T menu.another_name))) { return $null }
-                $P.Remove('Dir'); $P.Folder = [string](Get-FieldValue 0)
-                $script:Renamed = $P.Folder
+                foreach ($k in 'Dir', 'Folder', 'Slot') { $P.Remove($k) }
+                $script:Renamed = 'auto'
             }
             '2' {
                 $rm = @{ Action = 'Remove' }
-                foreach ($k in 'Dir', 'Folder', 'ServiceUser', 'RunAs') { if ($P.ContainsKey($k)) { $rm[$k] = $P[$k] } }
+                foreach ($k in 'Dir', 'Folder', 'Slot', 'ServiceUser', 'RunAs') { if ($P.ContainsKey($k)) { $rm[$k] = $P[$k] } }
                 $tok = $null
                 if (Test-AutoRemoveToken) { $tok = ''; $rm.Repo = $w.Repo.Url }
                 elseif ($w.Sys -eq '1') {

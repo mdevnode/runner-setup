@@ -2,14 +2,14 @@
 # Gitea / Forgejo Actions runner (act_runner): нативно (systemd) или в Docker-контейнере.
 #
 #   sudo ./gitea-runner.sh install (--repo ССЫЛКА|owner/repo | --url https://gitea.example.com) [--token TOKEN] \
-#        [--mode native|docker] [--user act_runner] [--dir PATH | --folder NAME] [--number N] \
+#        [--mode native|docker] [--user act_runner] [--dir PATH | --slot repo.N | --folder NAME] [--number N] \
 #        [--name NAME] [--labels "ubuntu-latest:docker://node:20-bookworm"] [--ephemeral | --once] [--docker-socket]
-#   sudo ./gitea-runner.sh remove [--purge] [--local] [--user ..] [--dir PATH | --folder NAME]
+#   sudo ./gitea-runner.sh remove [--purge] [--local] [--user ..] [--dir PATH | --slot repo.N | --folder NAME]
 #
 # Имя контейнера и служб: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — первый свободный номер для цели, --number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
-# Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/gitea; Docker-файлы — в подпапке docker.
+# Каталог: по умолчанию ~/git-runner/repos/N (организация — orgs/N), N — первая свободная папка; --slot repo.N|org.N — своя; --folder NAME => старое ~/git-runner/NAME/gitea; Docker-файлы — в подпапке docker.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
-# --repo: ссылка или owner/repo; из неё — сервер, папка ~/git-runner/<owner-repo>/gitea (регистрация — на репозиторий).
+# --repo: ссылка или owner/repo; из неё — сервер, папка ~/git-runner/repos/N (организация — orgs/N) (регистрация — на репозиторий).
 # Токен: RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: токен доступа с правом write:repository / администратора репозитория).
 # В Docker-режиме токен хранится в env-файле 0600. В нативном act_runner принимает токен ТОЛЬКО аргументом --token
 # (переменной окружения у register нет): он виден в списке процессов на секунды регистрации; на экране и в логах маскируется.
