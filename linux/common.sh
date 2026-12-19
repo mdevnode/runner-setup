@@ -441,6 +441,55 @@ runners_map() {
 prepare_dir() { sudo -u "$RUNNER_USER" -H mkdir -p "$RUNNER_DIR"; }
 
 docker_ready() { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; }
+image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null; }
+dockerfile_bases() {
+  awk 'toupper($1)=="FROM" { img=""; for (i = 2; i <= NF; i++) if ($i !~ /^--/) { img=$i; break }
+         for (j = i + 1; j < NF; j++) if (toupper($j)=="AS") alias[$(j+1)]=1
+         if (img != "" && img != "scratch" && img !~ /\$/ && !(img in alias) && !(img in seen)) { seen[img]=1; print img } }' "$1"
+}
+image_pull() {
+  local img=$1 sf=$SEC_FAIL ok=0
+  IMG_OLD=$(image_id "$img")
+  if (( ${IMAGE_QUIET:-0} )); then timeout "${RS_PULL_TIMEOUT:-900}" docker pull --quiet "$img" >> "${RS_LOG:-/dev/null}" 2>&1 && ok=1
+  elif RUN_TIMEOUT=${RS_PULL_TIMEOUT:-900} run docker pull --quiet "$img"; then ok=1
+  else SEC_FAIL=$sf; fi
+  IMG_NEW=$(image_id "$img")
+  if (( ok )); then
+    if [[ -z $IMG_OLD ]]; then IMG_STATE=downloaded; elif [[ $IMG_OLD == "$IMG_NEW" ]]; then IMG_STATE=current; else IMG_STATE=updated; fi
+  elif [[ -n $IMG_OLD ]]; then IMG_STATE=stale
+  else IMG_STATE=missing; fi
+}
+image_msg() {
+  case $IMG_STATE in
+    downloaded) _t common.image_downloaded "$1" "${IMG_NEW:7:12}" ;;
+    current)    _t common.image_current "$1" "${IMG_NEW:7:12}" ;;
+    updated)    _t common.image_updated "$1" "${IMG_OLD:7:12}" "${IMG_NEW:7:12}" ;;
+    stale)      _t common.image_pull_failed_local "$1" "${IMG_OLD:7:12}" ;;
+    *)          _t common.image_pull_failed_missing "$1" ;;
+  esac
+}
+image_refresh() {
+  log "$(_t common.image_checking "$1")"
+  image_pull "$1"
+  case $IMG_STATE in
+    stale) warn "$(image_msg "$1")" ;;
+    missing) (( ${IMAGE_SOFT:-0} )) || die "$(image_msg "$1")"; warn "$(image_msg "$1")"; return 1 ;;
+    *) log "$(image_msg "$1")" ;;
+  esac
+}
+images_refresh() { local i rc=0; for i in "$@"; do image_refresh "$i" || rc=1; done; return $rc; }
+GL_IMAGE=gitlab/gitlab-runner:latest
+GITEA_IMAGE=gitea/act_runner:latest
+linux_images() {
+  local f fs=("$@"); (( $# )) || fs=(github gitlab gitea)
+  for f in "${fs[@]}"; do
+    case $f in
+      github) dockerfile_bases "$(dirname "${BASH_SOURCE[0]}")/docker/github/Dockerfile" ;;
+      gitlab) echo "$GL_IMAGE" ;; gitea) echo "$GITEA_IMAGE" ;;
+      *) return 2 ;;
+    esac
+  done
+}
 
 ensure_docker() {
   if ! command -v docker >/dev/null; then
