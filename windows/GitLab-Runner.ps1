@@ -96,7 +96,7 @@ switch ($Action) {
                 Assert-Docker 'windows'
                 Write-Step 'Собираю образ gl-runner-win (Windows-контейнер)'
                 New-Item -ItemType Directory -Force -Path "$Dir\build" | Out-Null
-                Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath '..\docker\gitlab-runner-windows\*') -Destination "$Dir\build" -Force
+                Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath 'docker\gitlab\*') -Destination "$Dir\build" -Force
                 $garch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Invoke-Docker build -t gl-runner-win --build-arg "ARCH=$garch" "$Dir\build"
                 Start-RunnerContainer $Dir $container 'gl-runner-win' @("CI_SERVER_URL=$Url", "CI_SERVER_TOKEN=$Token", "RUNNER_NAME=$Name", "RUNNER_TAGS=$tags") @() $true

@@ -82,7 +82,7 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
       ensure_docker; VER=$(latest_ver)
       log "Собираю образ gh-runner:$VER"
       sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/build"
-      cp "$DIR/../docker/github-runner/"{Dockerfile,entrypoint.sh} "$RUNNER_DIR/build/"; chown -R "$RUNNER_USER": "$RUNNER_DIR/build"
+      cp "$DIR/docker/github/"{Dockerfile,entrypoint.sh} "$RUNNER_DIR/build/"; chown -R "$RUNNER_USER": "$RUNNER_DIR/build"
       run docker build -t "gh-runner:$VER" --build-arg RUNNER_VERSION="$VER" --build-arg ARCH="$ARCH_GH" \
         --build-arg UID="$(id -u "$RUNNER_USER")" --build-arg GID="$(id -g "$RUNNER_USER")" "$RUNNER_DIR/build"
       sock_args --group-add
