@@ -127,6 +127,7 @@ common.image_downloaded=Image {1} downloaded ({2})
 common.image_current=Image {1} is already current ({2})
 common.image_updated=Image {1} updated: {2} -> {3}
 common.image_pull_failed_local=Could not check image {1}, continuing with the local copy {2} (it may be outdated)
+common.image_pull_slow_local=Image {1} did not update within {2} s, using the local copy {3}
 common.image_pull_failed_missing=Could not download image {1} and there is no local copy. Check the network and access to the image registry.
 images.unknown_param=Unknown parameter: {1}. Help: bash linux/tools/refresh-images.sh --help
 images.unknown_forge=Unknown platform: {1}. Allowed: github, gitlab, gitea
