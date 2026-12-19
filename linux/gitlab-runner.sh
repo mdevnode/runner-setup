@@ -11,7 +11,6 @@ runner_init gitlab gitlab-runner "$@"
 URL=${URL:-https://gitlab.com}
 BIN=/usr/local/bin/gitlab-runner
 SERVICE=${RUNNER_TAG:-gitlab-runner-$RUNNER_ID}
-GL_IMAGE=gl-runner:latest   # собирается из docker/linux/gitlab
 
 case $CMD in
   install)

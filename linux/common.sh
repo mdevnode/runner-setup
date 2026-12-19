@@ -441,6 +441,56 @@ runners_map() {
 prepare_dir() { sudo -u "$RUNNER_USER" -H mkdir -p "$RUNNER_DIR"; }
 
 docker_ready() { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; }
+image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null; }
+dockerfile_bases() {
+  awk 'toupper($1)=="FROM" { img=""; for (i = 2; i <= NF; i++) if ($i !~ /^--/) { img=$i; break }
+         for (j = i + 1; j < NF; j++) if (toupper($j)=="AS") alias[$(j+1)]=1
+         if (img != "" && img != "scratch" && img !~ /\$/ && !(img in alias) && !(img in seen)) { seen[img]=1; print img } }' "$1"
+}
+image_pull() {
+  local img=$1 sf=$SEC_FAIL ok=0
+  IMG_OLD=$(image_id "$img")
+  if (( ${IMAGE_QUIET:-0} )); then timeout "${RS_PULL_TIMEOUT:-900}" docker pull --quiet "$img" >> "${RS_LOG:-/dev/null}" 2>&1 && ok=1
+  elif RUN_TIMEOUT=${RS_PULL_TIMEOUT:-900} run docker pull --quiet "$img"; then ok=1
+  else SEC_FAIL=$sf; fi
+  IMG_NEW=$(image_id "$img")
+  if (( ok )); then
+    if [[ -z $IMG_OLD ]]; then IMG_STATE=downloaded; elif [[ $IMG_OLD == "$IMG_NEW" ]]; then IMG_STATE=current; else IMG_STATE=updated; fi
+  elif [[ -n $IMG_OLD ]]; then IMG_STATE=stale
+  else IMG_STATE=missing; fi
+}
+image_msg() {
+  case $IMG_STATE in
+    downloaded) _t common.image_downloaded "$1" "${IMG_NEW:7:12}" ;;
+    current)    _t common.image_current "$1" "${IMG_NEW:7:12}" ;;
+    updated)    _t common.image_updated "$1" "${IMG_OLD:7:12}" "${IMG_NEW:7:12}" ;;
+    stale)      _t common.image_pull_failed_local "$1" "${IMG_OLD:7:12}" ;;
+    *)          _t common.image_pull_failed_missing "$1" ;;
+  esac
+}
+image_refresh() {
+  log "$(_t common.image_checking "$1")"
+  image_pull "$1"
+  case $IMG_STATE in
+    stale) warn "$(image_msg "$1")" ;;
+    missing) (( ${IMAGE_SOFT:-0} )) || die "$(image_msg "$1")"; warn "$(image_msg "$1")"; return 1 ;;
+    *) log "$(image_msg "$1")" ;;
+  esac
+}
+images_refresh() { local i rc=0; for i in "$@"; do image_refresh "$i" || rc=1; done; return $rc; }
+# Теги образов, которые собираются локально из docker/linux/gitlab и docker/linux/gitea (тонкие обёртки над официальными).
+GL_IMAGE=gl-runner:latest
+GITEA_IMAGE=gitea-runner:latest
+# Базовые образы (строки FROM) Linux-образов раннеров docker/linux/<площадка>/Dockerfile: их проверяет image_refresh.
+linux_images() {
+  local f d fs=("$@") root; (( $# )) || fs=(github gitlab gitea)
+  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  for f in "${fs[@]}"; do
+    d=$root/docker/linux/$f/Dockerfile
+    [[ $f =~ ^(github|gitlab|gitea)$ && -f $d ]] || return 2
+    dockerfile_bases "$d"
+  done
+}
 
 ensure_docker() {
   if ! command -v docker >/dev/null; then
@@ -709,6 +759,7 @@ build_image() {
   rm -rf "$RUNNER_DIR/build"; mkdir -p "$RUNNER_DIR/build/lang"
   cp -R "$root/docker/$src/." "$RUNNER_DIR/build/"; cp "$RS_LANG_DIR"/*.lang "$RUNNER_DIR/build/lang/"
   chown -R "$RUNNER_USER": "$RUNNER_DIR/build" 2>/dev/null || true
+  if [[ $src == linux/* ]]; then local bases; mapfile -t bases < <(dockerfile_bases "$root/docker/$src/Dockerfile"); images_refresh "${bases[@]}"; fi
   run docker build -t "$tag" "$@" "$RUNNER_DIR/build"
 }
 docker_runner() {

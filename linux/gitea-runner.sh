@@ -67,14 +67,14 @@ UNITEOF
       fi
     else
       ensure_docker
-      log "$(_t runner.building_image_os gitea-runner:latest Linux)"
-      build_image linux/gitea gitea-runner:latest
+      log "$(_t runner.building_image_os "$GITEA_IMAGE" Linux)"
+      build_image linux/gitea "$GITEA_IMAGE"
       sock_args "$(_t runner.sock_missing_jobs)"
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
       KV=("GITEA_INSTANCE_URL=$URL" "GITEA_RUNNER_NAME=$NAME" "GITEA_RUNNER_LABELS=$LABELS")
-      if [[ $EPHEMERAL -eq 1 ]]; then eph_docker gitea gitea-runner:latest GITEA_RUNNER_REGISTRATION_TOKEN "${KV[@]}" GITEA_RUNNER_EPHEMERAL=1
-      elif (( ONCE )); then RS_RESTART=no docker_runner gitea-runner:latest "${KV[@]}" "GITEA_RUNNER_REGISTRATION_TOKEN=$TOKEN" GITEA_RUNNER_EPHEMERAL=1
-      else docker_runner gitea-runner:latest "${KV[@]}" "GITEA_RUNNER_REGISTRATION_TOKEN=$TOKEN"; fi
+      if [[ $EPHEMERAL -eq 1 ]]; then eph_docker gitea "$GITEA_IMAGE" GITEA_RUNNER_REGISTRATION_TOKEN "${KV[@]}" GITEA_RUNNER_EPHEMERAL=1
+      elif (( ONCE )); then RS_RESTART=no docker_runner "$GITEA_IMAGE" "${KV[@]}" "GITEA_RUNNER_REGISTRATION_TOKEN=$TOKEN" GITEA_RUNNER_EPHEMERAL=1
+      else docker_runner "$GITEA_IMAGE" "${KV[@]}" "GITEA_RUNNER_REGISTRATION_TOKEN=$TOKEN"; fi
     fi
     ;;
   remove)
