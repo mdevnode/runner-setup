@@ -27,7 +27,7 @@ if ($Help -or -not $Action) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.
 . Initialize-RunnerScript 'gitlab' $PSBoundParameters
 $cfgDir = Join-Path -Path $Dir -ChildPath 'config'; $cfg = Join-Path -Path $cfgDir -ChildPath 'config.toml'
 $service = $(if ($script:RunnerTag) { $script:RunnerTag } else { "gitlab-runner-$id" })
-$glImage = 'gitlab/gitlab-runner:latest'
+$glImage = 'gl-runner:latest'   # собирается из docker\linux\gitlab
 $exe = 'C:\GitLab-Runner\gitlab-runner.exe'
 
 switch ($Action) {
@@ -77,15 +77,15 @@ switch ($Action) {
                 if ($Executor -ne 'shell') { throw (T runner.wincontainer_shell_only) }
                 Assert-Docker 'windows'
                 Write-Step (T runner.building_gl_win)
-                New-Item -ItemType Directory -Force -Path "$Dir\build" | Out-Null
-                Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath 'docker\gitlab\*') -Destination "$Dir\build" -Force
                 $garch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
-                Invoke-Docker build -t gl-runner-win --build-arg "ARCH=$garch" "$Dir\build"
+                Build-RunnerImage $Dir 'windows\gitlab' 'gl-runner-win' @('--build-arg', "ARCH=$garch")
                 Start-RunnerContainer $Dir $container 'gl-runner-win' @("CI_SERVER_URL=$Url", "CI_SERVER_TOKEN=$Token", "RUNNER_NAME=$Name", "RUNNER_TAGS=$tags") @() $true
                 Remove-Item -Path Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
                 return
             }
             Assert-Docker 'linux'
+            Write-Step (T runner.building_image_os $glImage 'Linux')
+            Build-RunnerImage $Dir 'linux\gitlab' $glImage
             Invoke-Docker run --rm -e CI_SERVER_TOKEN -v "${cfgDir}:/etc/gitlab-runner" $glImage @reg
             $run = @('run','-d','--name',$container,'--restart','unless-stopped','-v',"${cfgDir}:/etc/gitlab-runner")
             if ($Executor -eq 'docker') { $run += Get-DockerSockArgs ([bool]$DockerSocket) $false -Missing (T runner.sock_missing_executor_win) }

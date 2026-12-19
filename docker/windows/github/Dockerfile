@@ -10,6 +10,7 @@ WORKDIR C:\\actions-runner
 RUN [Net.ServicePointManager]::SecurityProtocol = 'Tls12'; \
     Invoke-WebRequest "https://github.com/actions/runner/releases/download/v$env:RUNNER_VERSION/actions-runner-win-$env:ARCH-$env:RUNNER_VERSION.zip" -OutFile r.zip; \
     Expand-Archive r.zip .; Remove-Item r.zip
+COPY lang/ C:/lang/
 COPY entrypoint.ps1 C:/entrypoint.ps1
 VOLUME C:\\data
 ENTRYPOINT ["powershell", "-NoProfile", "-File", "C:\\entrypoint.ps1"]

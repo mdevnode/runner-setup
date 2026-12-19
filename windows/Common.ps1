@@ -1452,6 +1452,7 @@ function Get-DockerSockArgs([bool]$Enabled, [bool]$Win, [switch]$GroupAdd, [stri
 
 function Install-EphemeralContainer([string]$Task, [string]$Dir, [string]$Container, [string]$Image, [string[]]$Static, [string]$TokenKey, [string[]]$Sock, [hashtable]$Secrets) {
     Write-Step (T common.ephemeral_runner_task_starts "$Task")
+    $Static = @($Static) + "MENU_LANG=$(Get-ContainerLang)"
     $envf = Join-Path -Path (Get-EphemeralDir $Task) -ChildPath 'run.env'
     [void](Invoke-NativeText { & docker rm -f $Container })
     $body = @"
@@ -1465,9 +1466,23 @@ function Install-EphemeralContainer([string]$Task, [string]$Dir, [string]$Contai
     Set-Marker $Dir 'docker' $Container $Task
 }
 
+# Образ раннера из docker\<ОС>\<площадка> (6 образов: linux|windows × github|gitea|gitlab). В контекст сборки
+# (<каталог раннера>\build) кладутся файлы образа и data\lang\*.lang: entrypoint-ы показывают тексты на языке MENU_LANG.
+function Get-ContainerLang { if ($env:MENU_LANG) { return $env:MENU_LANG }; return 'ru' }
+function Build-RunnerImage([string]$Dir, [string]$Source, [string]$Tag, [string[]]$BuildArgs = @()) {
+    $src = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath "docker\$Source"
+    if (-not (Test-Path -LiteralPath (Join-Path -Path $src -ChildPath 'Dockerfile') -PathType Leaf)) { throw (T common.image_dir_missing "docker\$Source") }
+    $b = Join-Path -Path $Dir -ChildPath 'build'
+    if (Test-Path -LiteralPath $b) { Remove-Item -LiteralPath $b -Recurse -Force }
+    New-Item -ItemType Directory -Force -Path (Join-Path -Path $b -ChildPath 'lang') | Out-Null
+    Copy-Item -Path (Join-Path -Path $src -ChildPath '*') -Destination $b -Recurse -Force
+    Copy-Item -Path (Join-Path -Path $script:LangDir -ChildPath '*.lang') -Destination (Join-Path -Path $b -ChildPath 'lang') -Force
+    Invoke-Docker build -t $Tag @BuildArgs $b
+}
+
 function Start-RunnerContainer([string]$Dir, [string]$Container, [string]$Image, [string[]]$EnvLines, [string[]]$Sock = @(), [bool]$Win = $false, [string]$Restart = 'unless-stopped') {
     New-Item -ItemType Directory -Force -Path "$Dir\data" | Out-Null
-    Write-EnvFile "$Dir\.env" $EnvLines
+    Write-EnvFile "$Dir\.env" ($EnvLines + "MENU_LANG=$(Get-ContainerLang)")
     [void](Invoke-NativeText { & docker rm -f $Container })
     $run = @('run', '-d', '--name', $Container, '--restart', $Restart, '--env-file', "$Dir\.env", '-v', "$Dir\data:$(if ($Win) { 'C:\data' } else { '/data' })") + @($Sock)
     Invoke-Docker @run $Image
