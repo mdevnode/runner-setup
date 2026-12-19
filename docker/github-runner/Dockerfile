@@ -11,8 +11,10 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && echo "deb [signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu noble stable" > /etc/apt/sources.list.d/docker.list \
     && apt-get update && apt-get install -y --no-install-recommends docker-ce-cli docker-compose-plugin docker-buildx-plugin \
     && rm -rf /var/lib/apt/lists/*
-RUN (getent group $GID >/dev/null || groupadd -g $GID runner) \
-    && (getent passwd $UID >/dev/null && userdel -r "$(getent passwd $UID | cut -d: -f1)" || true) \
+# Сначала убрать пользователя с таким UID (в ubuntu:24.04 это ubuntu 1000): userdel -r удаляет и его группу,
+# поэтому группу проверяем и создаём уже после него.
+RUN (getent passwd $UID >/dev/null && userdel -r "$(getent passwd $UID | cut -d: -f1)" 2>/dev/null || true) \
+    && (getent group $GID >/dev/null || groupadd -g $GID runner) \
     && useradd -m -u $UID -g $GID -s /bin/bash runner \
     && echo 'runner ALL=(ALL) NOPASSWD:ALL' > /etc/sudoers.d/runner
 WORKDIR /actions-runner
