@@ -939,13 +939,13 @@ function Step-Platform {
         $ok = Invoke-Menu '1' (T menu.what_are_we_doing) 'r' @(
             "r|$(T menu.start_runner_setup)|$(T menu.github_gitlab_gitea_repository)|",
             "1|$(T menu.prepare_environment_runner)|$(T menu.tools_without_registering_runner)|",
-            "2|$(T menu.runner_inside_wsl_linux)||",
-            "3|$(T menu.remove_runners)||",
-            "4|$(T menu.remove_runner_environment)|$(T menu.find_what_installed_pick)|",
-            "5|$(T menu.open_log_folder)|$(Join-Path -Path $env:TEMP -ChildPath 'runner-setup')|",
+            "2|$(T menu.remove_runners)||",
+            "3|$(T menu.remove_runner_environment)|$(T menu.find_what_installed_pick)|",
+            "4|$(T menu.open_log_folder)|$(Join-Path -Path $env:TEMP -ChildPath 'runner-setup')|",
             "0|$(T menu.exit)||")
         if (-not $ok -or $script:MenuKey -eq '0') { return $false }
-        $c = @{ '1' = '4'; '2' = '6'; '3' = '5'; '4' = '7'; '5' = '8' }[$script:MenuKey]; if (-not $c) { $c = $script:MenuKey }
+        # «Раннер внутри WSL» ($c = '6', Invoke-WslSetup) убран из меню решением владельца; вернуть — строка "N|$(T menu.runner_inside_wsl_linux)||" и N = '6' здесь
+        $c = @{ '1' = '4'; '2' = '5'; '3' = '7'; '4' = '8' }[$script:MenuKey]; if (-not $c) { $c = $script:MenuKey }
         if ($c -eq '8') { Open-LogFolder; continue }
         $w.Sys = $c; $w.Action = 'install'
         if ($c -eq 'r') { if (-not (Step-Repo)) { continue } }
