@@ -11,7 +11,7 @@ runner_init gitlab gitlab-runner "$@"
 URL=${URL:-https://gitlab.com}
 BIN=/usr/local/bin/gitlab-runner
 SERVICE=${RUNNER_TAG:-gitlab-runner-$RUNNER_ID}
-GL_IMAGE=gitlab/gitlab-runner:latest
+GL_IMAGE=gl-runner:latest   # собирается из docker/linux/gitlab
 
 case $CMD in
   install)
@@ -46,6 +46,8 @@ case $CMD in
       write_marker native; log "$(_t runner.done_service "$SERVICE")"
     else
       ensure_docker
+      log "$(_t runner.building_image_os "$GL_IMAGE" Linux)"
+      build_image linux/gitlab "$GL_IMAGE"
       log "$(_t runner.registering_container)"
       run docker run --rm -e CI_SERVER_TOKEN -v "$RUNNER_DIR/config:/etc/gitlab-runner" "$GL_IMAGE" "${REG[@]}"
       DARGS=(-d --name "$CONTAINER" --restart unless-stopped -v "$RUNNER_DIR/config:/etc/gitlab-runner")
