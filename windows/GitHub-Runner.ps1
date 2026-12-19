@@ -2,12 +2,13 @@
 .SYNOPSIS  GitHub Actions self-hosted runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitHub-Runner.ps1 -Action Install (-Repo OWNER/REPO|ССЫЛКА | -Url https://github.com/OWNER/REPO) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Folder NAME] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral | -Once] [-DockerSocket] [-ContainerOs Linux|Windows]
+        [-Dir PATH | -Folder NAME] [-Number N] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral | -Once] [-DockerSocket] [-ContainerOs Linux|Windows]
   .\GitHub-Runner.ps1 -Action Remove [-Purge] [-Local] [-Token REMOVE_TOKEN | -Repo ...] [-Dir PATH | -Folder NAME]
 .NOTES
   -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
+  Имя контейнера, службы и задач: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — первый свободный номер для цели, -Number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
   Каталог: по умолчанию ~\runner; -Folder NAME => ~\git-runner\NAME\github; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
-  -Repo: ссылка или owner/repo; из неё — URL регистрации, имя раннера и папка ~\git-runner\<owner-repo>\github.
+  -Repo: ссылка или owner/repo; из неё — URL регистрации, папка ~\git-runner\<owner-repo>\github.
   Токен: -Token или RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
   Пароль учётной записи: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
   От чьего имени (-RunAs): Virtual (по умолчанию) — служебная учётная запись без пароля и прав администратора (служба — NT SERVICE\<служба>,
@@ -31,6 +32,7 @@ param(
     [string]$Group = '',
     [string]$Dir = '',
     [string]$Folder = '',
+    [int]$Number = 0,
     [string]$ServiceUser = '',
     [ValidateSet('','Virtual','System','User')][string]$RunAs = '',
     [string]$ServicePasswordFile = '',
@@ -44,7 +46,7 @@ param(
 )
 . "$PSScriptRoot\Common.ps1"
 . Initialize-RunnerScript 'github' $PSBoundParameters
-$task = "github-runner-eph-$id"
+$task = $(if ($script:RunnerTag) { $script:RunnerTag } else { "github-runner-eph-$id" })
 
 switch ($Action) {
     'Install' {

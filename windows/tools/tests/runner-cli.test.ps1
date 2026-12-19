@@ -21,14 +21,35 @@ function Install-EphemeralTask([string]$Task, [string]$RunAs, [string]$Account, 
 }
 
 $Action = 'Install'; $Mode = 'Docker'; $ContainerOs = 'Linux'; $Repo = 'https://github.com/Octo/Hello'; $Url = ''; $Name = 'pc'
-$Dir = ''; $Folder = ''; $RunAs = ''; $ServiceUser = ''; $ServicePasswordFile = ''; $AcceptLicenses = $true
+$Dir = ''; $Folder = ''; $RunAs = ''; $ServiceUser = ''; $ServicePasswordFile = ''; $AcceptLicenses = $true; $Number = 0
+$env:COMPUTERNAME = 'PC1'
+$script:RunnerUsed = New-Object -TypeName 'System.Collections.Generic.HashSet[string]'
+foreach ($t in 'github.repo.octo.hello-2', 'github.repo.other.hello-1') { [void]$script:RunnerUsed.Add($t) }
 $bound = @{ Repo = $Repo }
 . Initialize-RunnerScript 'github' $bound
 Test-Eq 'URL из ссылки'           $Url 'https://github.com/Octo/Hello'
-Test-Eq 'имя и папка из ссылки'   "$Name/$Folder/$id" 'octo-hello/octo-hello/octo-hello'
+Test-Eq 'имя на площадке <машина>-N и папка из ссылки' "$Name/$Folder/$id" 'pc1-1/octo-hello/octo-hello'
 Test-Eq 'папка в $PSBoundParameters' $bound['Folder'] 'octo-hello'
 Test-Eq 'каталог Docker-режима'   $Dir (Join-Path -Path $env:USERPROFILE -ChildPath 'git-runner\octo-hello\github\docker')
-Test-Eq 'контейнер'               $container 'github-runner-octo-hello'
+Test-Eq 'контейнер = имя службы' "$container/$script:RunnerTag/$script:RunnerNum" 'github.repo.octo.hello-1/github.repo.octo.hello-1/1'
+[void]$script:RunnerUsed.Add('github.repo.octo.hello-1')
+$Name = 'pc'; $Folder = ''; $Dir = ''; $bound = @{ Repo = $Repo }
+. Initialize-RunnerScript 'github' $bound
+Test-Eq 'номер: первый свободный (1 и 2 заняты)' "$script:RunnerTag/$Name" 'github.repo.octo.hello-3/pc1-3'
+Test-Eq 'номер: занятые для цели' (Get-RunnerUsedNumbers 'github.repo.octo.hello') '1, 2'
+$Name = 'pc'; $Folder = ''; $Dir = ''; $Number = 7; $bound = @{ Repo = $Repo; Number = 7 }
+. Initialize-RunnerScript 'github' $bound
+Test-Eq '-Number: свой номер' "$script:RunnerTag/$Name" 'github.repo.octo.hello-7/pc1-7'
+$Name = 'pc'; $Folder = ''; $Dir = ''; $Number = 2; $bound = @{ Repo = $Repo; Number = 2 }
+$err = ''; try { . Initialize-RunnerScript 'github' $bound } catch { $err = 'taken' }
+Test-Eq '-Number: занятый — ошибка' $err 'taken'
+$Number = 0
+Test-Eq 'организация с группой' (Get-RunnerBaseName 'github' (ConvertFrom-RepoRef 'https://github.com/MyOrg' 'github') '' '' 'Build') 'github.org.myorg.build'
+Test-Eq 'организация без группы' (Get-RunnerBaseName 'github' (ConvertFrom-RepoRef 'https://github.com/MyOrg' 'github') '' '' '') 'github.org.myorg.default'
+Test-Eq 'GitLab: вложенные группы' (Get-RunnerBaseName 'gitlab' (ConvertFrom-RepoRef 'https://gitlab.com/a/b/proj' 'gitlab') '' '' '') 'gitlab.repo.a.b.proj'
+Test-Eq 'GitHub по -Url без -Repo' (Get-RunnerBaseName 'github' $null 'https://github.com/octo/hello' 'pc' '') 'github.repo.octo.hello'
+Test-Eq 'без ссылки' (Get-RunnerBaseName 'gitea' $null 'https://g.example' 'My PC' '') 'gitea.runner.my-pc'
+$Name = 'pc'; $Folder = ''; $Dir = ''; $Repo = 'https://github.com/Octo/Hello'; $bound = @{ Repo = $Repo }
 Test-Eq 'учётка по умолчанию'     "$RunAs/$ServiceUser" 'Virtual/'
 Test-Eq 'площадка и лицензии'     "$script:RunnerForge/$script:LicAuto" 'github/True'
 

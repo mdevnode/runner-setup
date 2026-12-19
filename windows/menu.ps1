@@ -776,8 +776,17 @@ function Step-Repo {
         if (-not $r.Ok) { continue }
         $w.Repo = $r
         $w.Sys = @{ github = '1'; gitlab = '2'; gitea = '3' }[$r.Plat]
+        Set-MenuRunnerNumber
         return $true
     }
+}
+# Номер и имя раннера по ссылке (см. Get-RunnerBaseName в Common.ps1): RunNum — первый свободный для цели, RunName — <машина>-N.
+function Set-MenuRunnerNumber([string]$Group = '') {
+    $w = $script:W
+    $script:RunnerUsed = $null
+    $base = Get-RunnerBaseName $w.Repo.Plat $w.Repo '' '' $Group
+    $n = Get-RunnerFreeNumber $base; if (-not $n) { $n = 1 }
+    $w.RunNum = $n; $w.RunTag = "$base-$n"; $w.RunUsed = Get-RunnerUsedNumbers $base; $w.RunName = "$(Get-HostRunnerName)-$n"
 }
 function Get-DockerSubText($Place) { if ($Place.Mode -ne 'Docker') { return '' }; if ($Place.ContainerOs -eq 'Windows') { return '\docker-win' }; return '\docker' }
 function Show-RepoConfirm($Place) {
@@ -785,7 +794,8 @@ function Show-RepoConfirm($Place) {
     $svc = @{ github = 'GitHub'; gitlab = 'GitLab'; gitea = 'Gitea / Forgejo' }[$r.Plat]
     $mode = $(if ($Place.Mode -ne 'Docker') { T menu.native_service_scheduled_task } elseif ($Place.ContainerOs -eq 'Windows') { T menu.docker_windows_container } else { T menu.docker_linux_container })
     foreach ($l in @("$(T menu.service): $svc", "$(T menu.server): $($r.Server)", "$(T menu.registration): $(Get-RepoTargetDesc $r)", "$(T menu.mode): $mode",
-            "$(T menu.runner_name): $($r.Name)", "$(T menu.directory): ~\git-runner\$($r.Name)\$($r.Plat)$(Get-DockerSubText $Place)")) { $script:UiInfo.Add($l) }
+            "$(T menu.runner_name): $($script:W.RunName)", "$(T menu.runner_service_name): $($script:W.RunTag)", "$(T menu.directory): ~\git-runner\$($r.Name)\$($r.Plat)$(Get-DockerSubText $Place)")) { $script:UiInfo.Add($l) }
+    if ($script:W.RunUsed) { $script:UiInfo.Add((T menu.runner_numbers_used "$($script:W.RunUsed)" "$($script:W.RunNum)")) }
     if (-not (Invoke-Menu '=2' (T menu.what_link_gives) '1' @("1|$(T menu.continue)||", "2|$(T menu.change_link)||"))) { return $false }
     return ($script:MenuKey -eq '1')
 }
@@ -1266,7 +1276,7 @@ function Step-RegisterRepo {
     }
     if (-not (Invoke-Form '4' "$(if ($org) { T menu.organization_access } else { T menu.repository_access }) · $($rp.Path)")) { return $false }
     Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
-    $p = @{ Repo = $rp.Url; Name = $rp.Name }
+    $p = @{ Repo = $rp.Url }
     switch ($w.Sys) {
         '2' {
             if (Get-FieldValue 0) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 0) }
@@ -1286,6 +1296,8 @@ function Step-RegisterRepo {
             if ($w.Sys -eq '1' -and $org -and (Get-FieldValue 2)) { $p.Group = [string](Get-FieldValue 2) }
         }
     }
+    Set-MenuRunnerNumber $(if ($p.ContainsKey('Group')) { $p.Group } else { '' })
+    $p.Name = $w.RunName; $p.Number = $w.RunNum
     $w.Reg = $p; $w.RegUrl = $rp.Url
     return $true
 }
@@ -1406,7 +1418,7 @@ function Get-SummaryRows {
             $rows.Add(@((T menu.user), "$(Get-RunAsText $w.Place)  ($kind)"))
             $rows.Add(@((T menu.directory), $w.DirDesc)); $rows.Add(@((T menu.tools), (Get-ToolsSummary)))
             $rows.Add(@('URL', $w.Repo.Url)); $rows.Add(@((T menu.token), (T menu.after_environment_prepared_token)))
-            $rows.Add(@((T menu.runner_name), $w.Repo.Name))
+            $rows.Add(@((T menu.runner_name), $w.RunName))
             $rows.Add(@((T menu.registration), "$(Get-RepoTargetDesc $w.Repo) ($($w.Repo.Server))"))
             $os = Get-LabelOs -Mode $w.Place.Mode -ContainerOs ([string]$w.Place.ContainerOs)
             $rows.Add(@((Get-LabelsTitle -Forge $w.Plat), "$(Get-RunnerLabels -Forge $w.Plat -Os $os -Mode $w.Place.Mode -User '') $(T menu.your_own_after_environment)"))
@@ -1572,7 +1584,7 @@ function New-InstallParams {
     $w = $script:W
     $p = @{ Action = 'Install' }
     foreach ($k in $w.Place.Keys) { $p[$k] = $w.Place[$k] }
-    if ($w.Repo) { $p.Repo = $w.Repo.Url; $p.Name = $w.Repo.Name }
+    if ($w.Repo) { $p.Repo = $w.Repo.Url; $p.Name = $w.RunName; $p.Number = $w.RunNum }
     return $p
 }
 function Resolve-RunnerConflict([hashtable]$P) {
@@ -1589,7 +1601,7 @@ function Resolve-RunnerConflict([hashtable]$P) {
                 Reset-Form
                 Add-FormField name (T menu.new_runner_name) '' -Required -Hint (T menu.lowercase_latin_letters_digits_3)
                 if (-not (Invoke-Form '5' (T menu.another_name))) { return $null }
-                $P.Remove('Dir'); $P.Folder = [string](Get-FieldValue 0); if ($w.Repo) { $P.Name = $P.Folder }
+                $P.Remove('Dir'); $P.Folder = [string](Get-FieldValue 0)
                 $script:Renamed = $P.Folder
             }
             '2' {
@@ -1612,7 +1624,7 @@ function Complete-RegAfterEnv([hashtable]$P) {
     while (-not (Step-Register)) {
         if (Invoke-Confirm (T menu.stop_runner_setup) (T menu.environment_already_installed_stays) $false) { return $false }
     }
-    foreach ($k in $w.Reg.Keys) { if (-not ($script:Renamed -and $k -eq 'Name')) { $P[$k] = $w.Reg[$k] } }
+    foreach ($k in $w.Reg.Keys) { $P[$k] = $w.Reg[$k] }
     if ($script:LicAutoMenu) { $P.AcceptLicenses = $true }
     return $true
 }

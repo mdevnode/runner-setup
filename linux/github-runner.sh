@@ -2,11 +2,12 @@
 # GitHub Actions self-hosted runner: нативно (systemd) или в Docker-контейнере.
 #
 #   sudo ./github-runner.sh install (--repo OWNER/REPO|ССЫЛКА | --url https://github.com/OWNER[/REPO]) [--token TOKEN] \
-#        [--mode native|docker] [--user runner] [--dir PATH | --folder NAME] \
+#        [--mode native|docker] [--user runner] [--dir PATH | --folder NAME] [--number N] \
 #        [--name NAME] [--labels a,b] [--group G] [--ephemeral | --once] [--docker-socket] [--docker-group]
 #   sudo ./github-runner.sh remove [--purge] [--local] [--token REMOVE_TOKEN] [--user ..] [--dir PATH | --folder NAME]
 #
-# --repo: ссылка или owner/repo; из неё — URL регистрации, имя раннера и папка ~/git-runner/<owner-repo>/github.
+# --repo: ссылка или owner/repo; из неё — URL регистрации, папка ~/git-runner/<owner-repo>/github.
+# Имя контейнера и служб: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — первый свободный номер для цели, --number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/github; Docker-файлы — в подпапке docker.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
 # Токен: RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
@@ -23,7 +24,7 @@ runner_opt() { case $1 in
   --ephemeral) EPHEMERAL=1; OPT_N=1 ;; --once) EPHEMERAL=1; ONCE=1; OPT_N=1 ;; --docker-group) DOCKER_GROUP=1; OPT_N=1 ;;
 esac; }
 runner_init github runner "$@"
-EPH_UNIT="github-runner-eph-$RUNNER_ID"
+EPH_UNIT=${RUNNER_TAG:-github-runner-eph-$RUNNER_ID}
 
 [[ $RUNNER_USER == root ]] && export RUNNER_ALLOW_RUNASROOT=1
 run_as() { sudo -u "$RUNNER_USER" -H --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN,RUNNER_ALLOW_RUNASROOT bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$@"; }

@@ -2,13 +2,14 @@
 # Gitea / Forgejo Actions runner (act_runner): нативно (systemd) или в Docker-контейнере.
 #
 #   sudo ./gitea-runner.sh install (--repo ССЫЛКА|owner/repo | --url https://gitea.example.com) [--token TOKEN] \
-#        [--mode native|docker] [--user act_runner] [--dir PATH | --folder NAME] \
+#        [--mode native|docker] [--user act_runner] [--dir PATH | --folder NAME] [--number N] \
 #        [--name NAME] [--labels "ubuntu-latest:docker://node:20-bookworm"] [--ephemeral | --once] [--docker-socket]
 #   sudo ./gitea-runner.sh remove [--purge] [--local] [--user ..] [--dir PATH | --folder NAME]
 #
+# Имя контейнера и служб: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — первый свободный номер для цели, --number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/gitea; Docker-файлы — в подпапке docker.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
-# --repo: ссылка или owner/repo; из неё — сервер, имя раннера и папка ~/git-runner/<owner-repo>/gitea (регистрация — на репозиторий).
+# --repo: ссылка или owner/repo; из неё — сервер, папка ~/git-runner/<owner-repo>/gitea (регистрация — на репозиторий).
 # Токен: RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: токен доступа с правом write:repository / администратора репозитория).
 # В Docker-режиме токен хранится в env-файле 0600. В нативном act_runner принимает токен ТОЛЬКО аргументом --token
 # (переменной окружения у register нет): он виден в списке процессов на секунды регистрации; на экране и в логах маскируется.
@@ -23,8 +24,8 @@ runner_opt() { case $1 in --labels) LABELS=$2; OPT_N=2 ;; --ephemeral) EPHEMERAL
 runner_init gitea act_runner "$@"
 (( ONCE )) && EPHEMERAL=0
 BIN=/usr/local/bin/act_runner
-UNIT_NAME="act_runner-$RUNNER_ID"; UNIT=/etc/systemd/system/$UNIT_NAME.service
-EPH_UNIT="act_runner-eph-$RUNNER_ID"
+UNIT_NAME=${RUNNER_TAG:-act_runner-$RUNNER_ID}; UNIT=/etc/systemd/system/$UNIT_NAME.service
+EPH_UNIT=${RUNNER_TAG:-act_runner-eph-$RUNNER_ID}
 
 case $CMD in
   install)

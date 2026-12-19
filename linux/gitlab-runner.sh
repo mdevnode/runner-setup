@@ -2,10 +2,11 @@
 # GitLab Runner: нативно (systemd) или в Docker-контейнере.
 #
 #   sudo ./gitlab-runner.sh install (--repo ССЫЛКА|group/project | --url https://gitlab.example.com) [--token glrt-XXXX] \
-#        [--mode native|docker] [--user gitlab-runner] [--dir PATH | --folder NAME] \
+#        [--mode native|docker] [--user gitlab-runner] [--dir PATH | --folder NAME] [--number N] \
 #        [--executor shell|docker] [--image alpine:latest] [--name NAME] [--docker-socket]
 #   sudo ./gitlab-runner.sh remove [--purge] [--local] [--user ..] [--dir PATH | --folder NAME]
 #
+# Имя контейнера и служб: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — первый свободный номер для цели, --number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
 # Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/gitlab; Docker-файлы — в подпапке docker.
 # В нём хранятся config/config.toml и (в нативном режиме) каталог сборок.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
@@ -21,7 +22,7 @@ esac; }
 runner_init gitlab gitlab-runner "$@"
 URL=${URL:-https://gitlab.com}
 BIN=/usr/local/bin/gitlab-runner
-SERVICE="gitlab-runner-$RUNNER_ID"
+SERVICE=${RUNNER_TAG:-gitlab-runner-$RUNNER_ID}
 GL_IMAGE=gitlab/gitlab-runner:latest
 
 case $CMD in
