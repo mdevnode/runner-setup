@@ -2,12 +2,12 @@
 # GitLab Runner: нативно (systemd) или в Docker-контейнере.
 #
 #   sudo ./gitlab-runner.sh install (--repo ССЫЛКА|group/project | --url https://gitlab.example.com) [--token glrt-XXXX] \
-#        [--mode native|docker] [--user gitlab-runner] [--dir PATH | --slot repo.N | --folder NAME] [--number N] \
+#        [--mode native|docker] [--user gitlab-runner] [--dir PATH | --folder NAME] [--number N] \
 #        [--executor shell|docker] [--image alpine:latest] [--name NAME] [--docker-socket]
-#   sudo ./gitlab-runner.sh remove [--purge] [--local] [--user ..] [--dir PATH | --slot repo.N | --folder NAME]
+#   sudo ./gitlab-runner.sh remove [--purge] [--local] [--user ..] [--dir PATH | --folder NAME]
 #
-# Имя контейнера и служб: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — первый свободный номер для цели, --number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
-# Каталог: по умолчанию ~/git-runner/repos/N (организация — orgs/N), N — первая свободная папка; --slot repo.N|org.N — своя; --folder NAME => старое ~/git-runner/NAME/gitlab; Docker-файлы — в подпапке docker.
+# Имя контейнера и служб: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — общий номер раннера на машине (тот же, что у папки), --number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
+# Каталог: по умолчанию ~/git-runner/repos.<владелец>/N (организация — orgs.<орг>/N), N — общий номер раннера (первый свободный, --number N — свой); --folder NAME => старое ~/git-runner/NAME/gitlab; Docker-файлы — в подпапке docker.
 # В нём хранятся config/config.toml и (в нативном режиме) каталог сборок.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
 # Токен (glrt-...) можно передать через RUNNER_TOKEN; в регистрацию он уходит через окружение (CI_SERVER_TOKEN), а не аргументом.

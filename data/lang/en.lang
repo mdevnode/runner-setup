@@ -2,8 +2,6 @@
 # Format: KEY=value, one line per text; \n is a newline, \t a tab, \\ a backslash
 # (a single \ before any other character stays as is). {1}, {2} … are values from the code. Spaces at the ends of a value matter.
 # New language: copy this file to lang/CODE.lang and translate the values; keep the keys. Check with linux/tools/tests/lang.test.sh.
-common.slot_invalid=Invalid runner slot "{1}": use repo.N or org.N (N is the folder number in ~/git-runner/repos or ~/git-runner/orgs).
-common.slot_no_free=No free runner folder in {1}.
 lang.name=English
 act.linux.docker=After Docker is installed, users in the docker group must log out and in again (or restart the runner service), otherwise docker does not work without sudo
 act.linux.scopeuser=User only: the user must open a new session (log in again) and the runner service must restart to pick up PATH and variables
