@@ -18,6 +18,7 @@ RUN (getent passwd $UID >/dev/null && userdel -r "$(getent passwd $UID | cut -d:
 WORKDIR /actions-runner
 RUN curl -fsSL "https://github.com/actions/runner/releases/download/v${RUNNER_VERSION}/actions-runner-linux-${ARCH}-${RUNNER_VERSION}.tar.gz" | tar -xz \
     && ./bin/installdependencies.sh && chown -R $UID:$GID /actions-runner
+COPY lang/ /lang/
 COPY entrypoint.sh /entrypoint.sh
 RUN chmod +x /entrypoint.sh
 USER runner

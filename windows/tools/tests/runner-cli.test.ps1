@@ -108,13 +108,13 @@ Install-EphemeralContainer 'gh-eph-x' $tmp "it's-c" 'img:1' @('RUNNER_NAME=r 1',
 $errs = $null; [void][System.Management.Automation.Language.Parser]::ParseInput($script:EphBody, [ref]$null, [ref]$errs)
 Test-Eq 'цикл: корректный PowerShell' $errs.Count 0
 Test-Eq 'цикл: от SYSTEM'          "$script:EphTask/$script:EphRunAs" 'gh-eph-x/System'
-Test-Eq 'цикл: свежий токен в env' ([bool]($script:EphBody -match [regex]::Escape("@('RUNNER_NAME=r 1', 'RUNNER_EPHEMERAL=1') + `"RUNNER_TOKEN=`$t`""))) 'True'
+Test-Eq 'цикл: свежий токен в env' ([bool]($script:EphBody -match [regex]::Escape("@('RUNNER_NAME=r 1', 'RUNNER_EPHEMERAL=1', 'MENU_LANG=ru') + `"RUNNER_TOKEN=`$t`""))) 'True'
 Test-Eq 'цикл: docker run'         ([bool]($script:EphBody -match [regex]::Escape("--name 'it''s-c'") -and $script:EphBody -match [regex]::Escape("@(@('-v', '/s:/s')) 'img:1'"))) 'True'
 Test-Eq 'цикл: маркер'             $script:Marker "docker it's-c gh-eph-x"
 
 $script:Calls.Clear()
 Start-RunnerContainer $tmp 'c1' 'img:2' @('A=1', 'TOKEN=t') @('-v', 'x:y') $true 6>$null
-Test-Eq 'контейнер: env-файл'      $script:Calls[0] 'env A=1;TOKEN=t'
+Test-Eq 'контейнер: env-файл'      $script:Calls[0] 'env A=1;TOKEN=t;MENU_LANG=ru'
 Test-Eq 'контейнер: docker run'    $script:Calls[2] "docker run -d --name c1 --restart unless-stopped --env-file $tmp\.env -v $tmp\data:C:\data -v x:y img:2"
 Test-Eq 'контейнер: маркер'        $script:Marker 'docker c1 '
 

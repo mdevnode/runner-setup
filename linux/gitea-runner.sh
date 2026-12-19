@@ -66,7 +66,9 @@ UNITEOF
       write_marker native; log "$(_t runner.done_systemctl "$UNIT_NAME")"
       fi
     else
-      ensure_docker; image_refresh "$GITEA_IMAGE"
+      ensure_docker
+      log "$(_t runner.building_image_os "$GITEA_IMAGE" Linux)"
+      build_image linux/gitea "$GITEA_IMAGE"
       sock_args "$(_t runner.sock_missing_jobs)"
       docker rm -f "$CONTAINER" >/dev/null 2>&1 || true
       KV=("GITEA_INSTANCE_URL=$URL" "GITEA_RUNNER_NAME=$NAME" "GITEA_RUNNER_LABELS=$LABELS")

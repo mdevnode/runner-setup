@@ -481,16 +481,17 @@ image_refresh() {
   esac
 }
 images_refresh() { local i rc=0; for i in "$@"; do image_refresh "$i" || rc=1; done; return $rc; }
-GL_IMAGE=gitlab/gitlab-runner:latest
-GITEA_IMAGE=gitea/act_runner:latest
+# Теги образов, которые собираются локально из docker/linux/gitlab и docker/linux/gitea (тонкие обёртки над официальными).
+GL_IMAGE=gl-runner:latest
+GITEA_IMAGE=gitea-runner:latest
+# Базовые образы (строки FROM) Linux-образов раннеров docker/linux/<площадка>/Dockerfile: их проверяет image_refresh.
 linux_images() {
-  local f fs=("$@"); (( $# )) || fs=(github gitlab gitea)
+  local f d fs=("$@") root; (( $# )) || fs=(github gitlab gitea)
+  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
   for f in "${fs[@]}"; do
-    case $f in
-      github) dockerfile_bases "$(dirname "${BASH_SOURCE[0]}")/docker/github/Dockerfile" ;;
-      gitlab) echo "$GL_IMAGE" ;; gitea) echo "$GITEA_IMAGE" ;;
-      *) return 2 ;;
-    esac
+    d=$root/docker/linux/$f/Dockerfile
+    [[ $f =~ ^(github|gitlab|gitea)$ && -f $d ]] || return 2
+    dockerfile_bases "$d"
   done
 }
 
@@ -743,6 +744,7 @@ eph_native() {
 }
 eph_docker() {
   local forge=$1 img=$2 tkey=$3 envf=$RUNNER_DIR/.env pre; shift 3
+  set -- "$@" "MENU_LANG=${MENU_LANG:-ru}"
   log "$(_t common.ephemeral_runner_service_starts "$EPH_UNIT")"
   pre="docker rm -f $(printf '%q' "$CONTAINER") >/dev/null 2>&1 || true
 t=\$(forge_reg_token $forge \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
@@ -751,8 +753,21 @@ t=\$(forge_reg_token $forge \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
     "exec docker run --rm --name $(printf '%q ' "$CONTAINER" --env-file "$envf" "${SOCK_ARGS[@]}" "$img")" "${EPH_KV[@]}"
   write_marker docker "$CONTAINER" "$EPH_UNIT"; log "$(_t common.done_journal "$EPH_UNIT")"
 }
+# Образ раннера из docker/<ОС>/<площадка> (6 образов: linux|windows × github|gitea|gitlab). В контекст сборки
+# ($RUNNER_DIR/build) кладутся файлы образа и data/lang/*.lang: entrypoint-ы показывают тексты на языке MENU_LANG.
+build_image() {
+  local src=$1 tag=$2 root; shift 2
+  root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
+  [[ -f $root/docker/$src/Dockerfile ]] || die "$(_t common.image_dir_missing "docker/$src")"
+  rm -rf "$RUNNER_DIR/build"; mkdir -p "$RUNNER_DIR/build/lang"
+  cp -R "$root/docker/$src/." "$RUNNER_DIR/build/"; cp "$RS_LANG_DIR"/*.lang "$RUNNER_DIR/build/lang/"
+  chown -R "$RUNNER_USER": "$RUNNER_DIR/build" 2>/dev/null || true
+  if [[ $src == linux/* ]]; then local bases; mapfile -t bases < <(dockerfile_bases "$root/docker/$src/Dockerfile"); images_refresh "${bases[@]}"; fi
+  run docker build -t "$tag" "$@" "$RUNNER_DIR/build"
+}
 docker_runner() {
   local img=$1; shift
+  set -- "$@" "MENU_LANG=${MENU_LANG:-ru}"
   sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/data"
   write_envfile "$RUNNER_DIR/.env" "$@"
   run docker run -d --name "$CONTAINER" --restart "${RS_RESTART:-unless-stopped}" --env-file "$RUNNER_DIR/.env" -v "$RUNNER_DIR/data:/data" "${SOCK_ARGS[@]}" "$img"

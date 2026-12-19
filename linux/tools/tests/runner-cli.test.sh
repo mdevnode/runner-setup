@@ -115,7 +115,7 @@ mapfile -d '' -t E < "$T/eph"
 chk 'eph_docker: служба от root' "${E[0]}/${E[1]}" act_runner-eph-x/
 bash -n <<<"${E[3]}"; chk 'eph_docker: PRE — корректный bash' $? 0
 ( forge_reg_token() { echo NEWTOKEN; }; docker() { :; }; T_SERVER= T_PATH= R_NAME=; mkdir -p "$RUNNER_DIR"; eval "${E[3]}" )
-chk 'eph_docker: env-файл' "$(tr '\n' '|' < "$RUNNER_DIR/.env")" 'GITEA_RUNNER_NAME=r 1|GITEA_RUNNER_EPHEMERAL=1|GITEA_RUNNER_REGISTRATION_TOKEN=NEWTOKEN|'
+chk 'eph_docker: env-файл' "$(tr '\n' '|' < "$RUNNER_DIR/.env")" 'GITEA_RUNNER_NAME=r 1|GITEA_RUNNER_EPHEMERAL=1|MENU_LANG=ru|GITEA_RUNNER_REGISTRATION_TOKEN=NEWTOKEN|'
 chk 'eph_docker: запуск контейнера' "${E[4]}" "exec docker run --rm --name gitea-runner-r1 --env-file $(printf '%q' "$RUNNER_DIR/.env") img:1 "
 chk 'eph_docker: секреты службы' "${E[5]}" RUNNER_TOKEN=s
 chk 'eph_docker: маркер' "$(cat "$T/marker")" 'docker gitea-runner-r1 act_runner-eph-x'

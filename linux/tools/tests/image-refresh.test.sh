@@ -23,7 +23,7 @@ FROM ${IMG}
 FROM ubuntu:24.04
 DF
 chk 'база из Dockerfile: без псевдонимов, scratch, переменных и повторов' "$(dockerfile_bases "$T/Dockerfile" | paste -sd ' ')" 'ubuntu:24.04 alpine:3.20'
-chk 'Dockerfile раннера GitHub' "$(dockerfile_bases "$(dirname "$0")/../../docker/github/Dockerfile")" 'ubuntu:24.04'
+chk 'Dockerfile раннера GitHub' "$(dockerfile_bases "$(dirname "$0")/../../../docker/linux/github/Dockerfile")" 'ubuntu:24.04'
 
 echo sha256:aaaaaaaaaaaa0000 > "$T/remote"
 out=$(image_refresh img:1 2>&1); chk 'нет локального: загружен, код 0' "$?" 0
