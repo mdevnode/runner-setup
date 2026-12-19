@@ -27,7 +27,7 @@ if ($Help -or -not $Action) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.
 . Initialize-RunnerScript 'gitlab' $PSBoundParameters
 $cfgDir = Join-Path -Path $Dir -ChildPath 'config'; $cfg = Join-Path -Path $cfgDir -ChildPath 'config.toml'
 $service = $(if ($script:RunnerTag) { $script:RunnerTag } else { "gitlab-runner-$id" })
-$glImage = 'gl-runner:latest'   # собирается из docker\linux\gitlab
+$glImage = $script:LinuxImageTags.gitlab
 $exe = 'C:\GitLab-Runner\gitlab-runner.exe'
 
 switch ($Action) {
@@ -77,9 +77,9 @@ switch ($Action) {
                 if ($Executor -ne 'shell') { throw (T runner.wincontainer_shell_only) }
                 Assert-Docker 'windows'
                 Write-Step (T runner.building_gl_win)
-                $garch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
-                Build-RunnerImage $Dir 'windows\gitlab' 'gl-runner-win' @('--build-arg', "ARCH=$garch")
-                Start-RunnerContainer $Dir $container 'gl-runner-win' @("CI_SERVER_URL=$Url", "CI_SERVER_TOKEN=$Token", "RUNNER_NAME=$Name", "RUNNER_TAGS=$tags") @() $true
+                $spec = Get-WinImageSpec -Platform 'gitlab'
+                Build-RunnerImage $Dir $spec.Source $spec.Tag $spec.BuildArgs
+                Start-RunnerContainer $Dir $container $spec.Tag @("CI_SERVER_URL=$Url", "CI_SERVER_TOKEN=$Token", "RUNNER_NAME=$Name", "RUNNER_TAGS=$tags") @() $true
                 Remove-Item -Path Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
                 return
             }

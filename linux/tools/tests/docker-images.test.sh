@@ -13,7 +13,7 @@ chk 'в корне docker/ только linux и windows' "$(ls docker | tr '\n'
 
 refs=$( { grep -h -o -E 'build_image [a-z]+/[a-z]+' linux/*.sh | sed 's/build_image //'
           grep -h -o -E "Build-RunnerImage \\\$Dir '[a-z]+\\\\[a-z]+'" windows/*.ps1 | sed -E "s/.*'(.*)'/\1/; s#\\\\#/#"
-          grep -h -o -E "'(linux|windows)\\\\(github|gitea|gitlab)'" windows/GitHub-Runner.ps1 | tr -d "'" | sed 's#\\#/#'; } | sort -u)
+          grep -h -o -E "'(linux|windows)\\\\(github|gitea|gitlab)'" windows/*.ps1 | tr -d "'" | sed 's#\\#/#'; } | sort -u)
 chk 'скрипты собирают все 6 образов' "$(tr '\n' ' ' <<<"$refs")" 'linux/gitea linux/github linux/gitlab windows/gitea windows/github windows/gitlab '
 while read -r r; do [[ -f docker/$r/Dockerfile ]] || { echo "FAIL ссылка на несуществующий образ docker/$r"; fail=1; }; done <<<"$refs"
 old=$(grep -n -E 'gitea/act_runner:latest|gitlab/gitlab-runner:latest|(linux|windows)[/\\]docker[/\\]' linux/*.sh windows/*.ps1 menu-linux.sh)

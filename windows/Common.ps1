@@ -1480,6 +1480,25 @@ function Build-RunnerImage([string]$Dir, [string]$Source, [string]$Tag, [string[
     Invoke-Docker build -t $Tag @BuildArgs $b
 }
 
+$script:LinuxImageTags = @{ github = 'gh-runner:latest'; gitlab = 'gl-runner:latest'; gitea = 'gitea-runner:latest' }
+function Get-ActRunnerVersion { (Invoke-RestMethod -Uri 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v') }
+function Get-WinImageSpec([string]$Platform, [string]$Version = '') {
+    $arch = Get-RunnerArch
+    $garch = $(if ($arch -eq 'arm64') { 'arm64' } else { 'amd64' })
+    switch ($Platform) {
+        'github' {
+            $v = $(if ($Version) { $Version } else { Get-LatestGitHubTag 'actions/runner' })
+            return [pscustomobject]@{ Tag = "gh-runner-win:$v"; Source = 'windows\github'; BuildArgs = @('--build-arg', "RUNNER_VERSION=$v", '--build-arg', "ARCH=$arch") }
+        }
+        'gitlab' { return [pscustomobject]@{ Tag = 'gl-runner-win'; Source = 'windows\gitlab'; BuildArgs = @('--build-arg', "ARCH=$garch") } }
+        'gitea' {
+            $v = $(if ($Version) { $Version } else { Get-ActRunnerVersion })
+            return [pscustomobject]@{ Tag = 'gitea-runner-win'; Source = 'windows\gitea'; BuildArgs = @('--build-arg', "ACT_VERSION=$v", '--build-arg', "ARCH=$garch") }
+        }
+        default { throw (T images.unknown_forge $Platform) }
+    }
+}
+
 function Start-RunnerContainer([string]$Dir, [string]$Container, [string]$Image, [string[]]$EnvLines, [string[]]$Sock = @(), [bool]$Win = $false, [string]$Restart = 'unless-stopped') {
     New-Item -ItemType Directory -Force -Path "$Dir\data" | Out-Null
     Write-EnvFile "$Dir\.env" ($EnvLines + "MENU_LANG=$(Get-ContainerLang)")

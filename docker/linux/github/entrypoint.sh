@@ -12,7 +12,7 @@ _t() {
   for a in "$@"; do v=${v//"{$i}"/"$a"}; i=$((i + 1)); done
   printf '%s\n' "$v"
 }
-cd /actions-runner
+cd /home/runner
 FILES=(.runner .credentials .credentials_rsaparams)
 
 if [[ -f /data/.runner ]]; then
