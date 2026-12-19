@@ -330,21 +330,39 @@ function Get-MenuDispIndex([string[]]$Disp, [string]$Value) {
     for ($i = 0; $i -lt @($Disp).Count; $i++) { if ($Disp[$i] -ne '-' -and $Disp[$i] -eq $Value) { return $i } }
     return -1
 }
+function Get-MenuOff([string]$Item) {
+    $p = $Item.Split('|')
+    if ($p.Count -lt 4 -or -not ($p[3] -eq 'off' -or $p[3].StartsWith('off:'))) { return $null }
+    $why = $p[3].Substring(3); if ($why.StartsWith(':')) { $why = $why.Substring(1) }
+    return $why
+}
+function Get-MenuOffText([string]$Disp, [string]$Why) {
+    if ($Why) { return (T menu.item_unavailable_why $Disp $Why) }
+    return (T menu.item_unavailable $Disp)
+}
 function Show-TuiMenu([string]$Default, [string[]]$Items) {
-    $script:MenuItems = @($Items | Where-Object -FilterScript { $_ -notlike '*|off' })
+    $script:MenuItems = @($Items)
     $script:MenuDisp = Get-MenuNumbers $script:MenuItems
     $start = 0
     for ($i = 0; $i -lt $script:MenuItems.Count; $i++) { if ($script:MenuItems[$i].Split('|')[0] -eq $Default) { $start = $i } }
     if (-not $script:TuiFoot) { $script:TuiFoot = T tui.v_move_enter_next }
-    $row = { param($i) $p = $script:MenuItems[$i].Split('|'); $k = $p[0]
-        @{ Mark = $(if ($k -ne '-') { "$($script:MenuDisp[$i]))" } else { '' }); MC = 'D'; Text = $p[1]; Note = $(if ($p.Count -gt 2) { $p[2] } else { '' }); Head = ($k -eq '-') } }
+    $script:MenuFoot = $script:TuiFoot
+    $row = { param($i) $p = $script:MenuItems[$i].Split('|'); $k = $p[0]; $why = Get-MenuOff $script:MenuItems[$i]
+        $text = $p[1]; $note = $(if ($p.Count -gt 2) { $p[2] } else { '' })
+        if ($null -ne $why) { $note = ''; if ($why) { $text = "$text ($why)" } }
+        @{ Mark = $(if ($k -ne '-') { "$($script:MenuDisp[$i]))" } else { '' }); MC = 'D'; Text = $text; Note = $note; Off = ($null -ne $why); Head = ($k -eq '-') } }
     $keys = {
+        $script:TuiFoot = $script:MenuFoot
         switch ($script:Key) {
             'ENTER' { return 1 }
             'ESC' { return 2 }
             'CHAR' {
                 $i = Get-MenuDispIndex $script:MenuDisp $script:KCh
-                if ($i -ge 0) { $script:Cur = $i; return 1 }
+                if ($i -ge 0) {
+                    $why = Get-MenuOff $script:MenuItems[$i]
+                    if ($null -ne $why) { $script:TuiFoot = Get-MenuOffText $script:KCh $why; return 0 }
+                    $script:Cur = $i; return 1
+                }
             }
         }
         return 0

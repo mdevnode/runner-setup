@@ -212,6 +212,7 @@ tui_list_move() {
 
 MENU_ITEMS=()
 MENU_DISP=()
+MENU_WHY="" MENU_FOOT=""
 menu_number() {
   local i k n=0
   MENU_DISP=()
@@ -224,22 +225,36 @@ menu_disp_index() {
   for i in "${!MENU_DISP[@]}"; do [[ ${MENU_DISP[i]} != - && ${MENU_DISP[i]} == "$1" ]] && { MENU_IDX=$i; return 0; }; done
   return 1
 }
-_menu_row() { local IFS='|' k t n o; read -r k t n o <<<"${MENU_ITEMS[$1]}"; R_TEXT=$t; R_NOTE=$n; [[ $o == off ]] && R_OFF=1; [[ $k == '-' ]] && R_HEAD=1; [[ $k != '-' ]] && R_MARK="${MENU_DISP[$1]})"; R_MC=$T_DM; return 0; }
+menu_off() { [[ $1 == off || $1 == off:* ]] || return 1; MENU_WHY=${1#off}; MENU_WHY=${MENU_WHY#:}; return 0; }
+menu_off_msg() { if [[ -n $MENU_WHY ]]; then _t menu.item_unavailable_why "$1" "$MENU_WHY"; else _t menu.item_unavailable "$1"; fi; }
+_menu_row() {
+  local IFS='|' k t n o; read -r k t n o <<<"${MENU_ITEMS[$1]}"
+  R_TEXT=$t; R_NOTE=$n; R_MC=$T_DM
+  if menu_off "$o"; then R_OFF=1; R_NOTE=""; [[ -n $MENU_WHY ]] && R_TEXT+=" ($MENU_WHY)"; fi
+  [[ $k == '-' ]] && R_HEAD=1; [[ $k != '-' ]] && R_MARK="${MENU_DISP[$1]})"
+  return 0
+}
 _menu_key() {
+  local o
+  TUI_FOOT=$MENU_FOOT
   case $KEY in
     ENTER) return 1 ;;
     ESC) return 2 ;;
-    CHAR) if menu_disp_index "$KCH"; then CUR=$MENU_IDX; return 1; fi ;;
+    CHAR) if menu_disp_index "$KCH"; then
+            IFS='|' read -r _ _ _ o <<<"${MENU_ITEMS[MENU_IDX]}"
+            if menu_off "$o"; then TUI_FOOT=$(menu_off_msg "$KCH"); return 0; fi
+            CUR=$MENU_IDX; return 1
+          fi ;;
   esac
   return 0
 }
 tui_menu() {
   local def=${1:-} i k start=0
-  shift; MENU_ITEMS=()
-  for i in "$@"; do [[ $i == *'|off' ]] || MENU_ITEMS+=("$i"); done
+  shift; MENU_ITEMS=("$@")
   menu_number "${MENU_ITEMS[@]}"
   for i in "${!MENU_ITEMS[@]}"; do k=${MENU_ITEMS[i]%%|*}; [[ $k == "$def" ]] && start=$i; done
   [[ -z $TUI_FOOT ]] && TUI_FOOT="$(_t tui.v_move_enter_next)"
+  MENU_FOOT=$TUI_FOOT
   if tui_list _menu_row ${#MENU_ITEMS[@]} _menu_key "$start" && (( CUR >= 0 && CUR < ${#MENU_ITEMS[@]} )); then MENU_KEY=${MENU_ITEMS[CUR]%%|*}; TUI_FOOT=""; return 0; fi
   TUI_FOOT=""; return 1
 }
