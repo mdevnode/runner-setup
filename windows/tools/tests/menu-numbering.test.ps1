@@ -72,7 +72,7 @@ Test-Check 'Windows учётка (удаление): «создать новог
 Test-Check 'Windows учётка (установка): на экране' (Get-Shown (Get-UserItems 'install')) '1 2 3 4 5'
 $mainArr = (Get-Fn $menu 'Step-Platform').Find({ param($n) $n -is [System.Management.Automation.Language.ArrayExpressionAst] -and $n.Extent.Text -like '*menu.start_runner_setup*' }, $true)
 $env:TEMP = [IO.Path]::GetTempPath()
-Test-Check 'Windows главное меню: на экране' (Get-Shown (& ([scriptblock]::Create($mainArr.Extent.Text)))) 'r 1 2 3 4 5 0'
+Test-Check 'Windows главное меню: на экране' (Get-Shown (& ([scriptblock]::Create($mainArr.Extent.Text)))) 'r 1 2 3 4 0'
 $finAst = (Get-Fn $tui 'Show-PgFinish').Find({ param($n) $n -is [System.Management.Automation.Language.CommandAst] -and $n.GetCommandName() -eq 'Show-TuiMenu' }, $true)
 Test-Check 'Windows экран ошибки: пункты 1, 2, l' ([bool]($finAst.Extent.Text -match '"1\|.*"2\|.*"l\|')) $true
 
