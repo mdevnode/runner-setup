@@ -1,50 +1,4 @@
 #!/usr/bin/env bash
-# Подготовка Linux-хоста к работе раннера.
-# Использование: sudo ./prepare-env.sh [--full] [--docker] [--node] [--python] [--go] [--java] [--dotnet] [--rust] [--cloud] [--installers]
-#                         [--ruby] [--php] [--terraform] [--aws] [--azure] [--android] [--chrome] [--firefox]
-#                         [--gh] [--utils] [--llvm] [--gradle] [--pwsh] [--webdrivers] [--podman] [--packer] [--gcloud] [--ndk]
-#   (без флагов) базовый набор: git, git-lfs, curl, jq, сборочные инструменты, cmake, python3+pip+venv
-#   --full       всё перечисленное ниже
-#   --save-packages / --offline / --store ПАПКА  локальная папка скачанных архивов (uv, Node.js, Go), работа без интернета — см. linux/store.sh
-#   --accept-licenses  автоматически принимать условия лицензий сторонних компаний (Android SDK, Chrome, Edge, Miniconda,
-#                CodeQL, MongoDB, zypper). Без флага установка спрашивает на каждом таком шаге; без терминала —
-#                условия отклоняются, компонент пропускается. Строка «Лицензия …: принята/отклонена» печатается всегда.
-#   --docker     Docker Engine + compose + buildx
-#   --node       Node.js LTS (+ npm, corepack)
-#   --go         последний Go
-#   --java       OpenJDK 17 + Maven
-#   --dotnet     .NET SDK (LTS)
-#   --rust       Rust (rustup, stable) — глобально в /usr/local
-#   --cloud      kubectl + Helm
-#   --ruby / --php (+composer) / --terraform / --aws (CLI v2) / --azure (CLI)
-#   --android    Android SDK (cmdline-tools, platform-tools, build-tools 34, platform 34; ставит JDK при необходимости), x86_64
-#   --chrome / --firefox  браузеры (Chrome: x86_64, иначе Chromium; Firefox — архив Mozilla)
-#   --installers инструменты создания пакетов: dpkg-deb (dpkg-dev, fakeroot) для .deb и appimagetool для AppImage
-#   --gh GitHub CLI | --utils yq, shellcheck, zstd, xvfb, rpm, autotools, libicu/sqlite/yaml-dev | --llvm clang, clang-format, clang-tidy, lld
-#   --gradle | --pwsh PowerShell 7 + Pester + PSScriptAnalyzer | --webdrivers ChromeDriver + Geckodriver | --podman (+buildah, skopeo)
-#   --packer | --gcloud Google Cloud CLI | --ndk Android NDK (подразумевает --android)
-#   Дополнительно (паритет с GitHub-hosted): --jdks (JDK 8/11/17/21/25) --dotnetall (.NET 8/9/10) --kotlin --swift --bazel --homebrew
-#     --haskell (ghcup: GHC, Cabal, Stack) --julia --r --fortran --miniconda --pipx --vcpkg --ant --sbt
-#     --databases (PostgreSQL, MySQL, sqlite3; службы отключены) --webservers (nginx, Apache; службы отключены)
-#     --ansible --bicep --azcopy --sam (SAM CLI + Session Manager plugin) --kind (kind, minikube, kustomize) --azdevops
-#     --selenium --edge --imagemagick --androidextra (эмулятор, платформы 35/36, build-tools 35/36, CMake) --npmtools (newman, lerna, parcel, yarn) --fastlane --pulumi
-#   Третья волна: --gccs (GCC 12/13/14) --nvm --pythons (uv, Python 3.10–3.14, PyPy, Poetry) --phpextras (PHPUnit, Xdebug, PCOV) --codeql --pwshmodules (Az, Graph)
-#     --security (trivy, grype, syft, cosign, hadolint, gitleaks) --k8stools (k9s, argocd, flux, skaffold) --iactools (tflint, terragrunt, terraform-docs, checkov)
-#     --golangci --buildcache (ccache, sccache) --webtools (pnpm, deno, bun) --zig --lua --erlang (+Elixir) --clojure --ocaml --flutter --playwright
-#     --redis --mongodb --rabbitmq (службы отключены) --docs (pandoc, graphviz, doxygen, protobuf, sphinx) --latex
-#   Несколько версий рядом (кэш инструментов раннера $AGENT_TOOLSDIRECTORY, по умолчанию /opt/hostedtoolcache:
-#   их находят actions/setup-python, setup-node, setup-java, setup-go). Список — через запятую, «=» или пробел:
-#     --python 3.9,3.12   CPython через uv (3.8–3.14), то же что --pythons СПИСОК; без списка --pythons = 3.9–3.14
-#     --node 22,24        Node.js (последний выпуск каждой major-версии, SHA-256 из SHASUMS256.txt)
-#     --java 8,17,21      Temurin JDK, то же что --jdks СПИСОК (без списка: 8, 11, 17, 21, 25); --java без списка — OpenJDK 17 + Maven
-#     --go 1.25,1.26      Go (последний патч каждой версии, SHA-256 из go.dev)
-#     --dotnet 8.0,10.0   .NET SDK рядом в /usr/share/dotnet, то же что --dotnetall СПИСОК (без списка: 8.0, 9.0, 10.0)
-#   Область установки: --scope all (по умолчанию: /usr/local, /opt, /etc/profile.d) | --scope user [--scope-user ИМЯ]
-#     (~ИМЯ/.local, ~ИМЯ/.config/runner-setup; без имени — пользователь, вызвавший sudo). Пакеты apt/dnf и службы — всегда в систему.
-#   Место на диске: перед установкой оценивается по data/catalog/packages.tsv и сравнивается со свободным местом разделов;
-#     при нехватке — остановка (код 5). --estimate — только показать оценку (код 5 — не хватает), --no-space-check — не останавливаться.
-#     --python-default 3.12 | --node-default 24 | --java-default 17 | --go-default 1.26   версия «по умолчанию» в PATH
-#       (без флага: 3.12 / 24 / 17 / новейшая из списка; --python-default system — не трогать python/python3 системы)
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 TMPD=$(mktemp -d); chmod 755 "$TMPD"; trap 'rm -rf "$TMPD"; summary' EXIT
@@ -112,10 +66,10 @@ while (( i < ${#ARGV[@]} )); do
   --webdrivers) WEBDRIVERS=1 ;; --podman) PODMAN=1 ;; --packer) PACKER=1 ;; --gcloud) GCLOUD=1 ;; --ndk) NDK=1 ;;
   --accept-licenses) LIC_AUTO=1 ;;
   --python) ;;
-  -h|--help) sed -n '2,/^DIR=/p' "$0" | sed '$d'; exit 0 ;;
+  -h|--help) _t help.prepare_env; echo; exit 0 ;;
   --*) n=${a#--}
-       if [[ " $NEW_FLAGS " == *" $n "* ]]; then ON[$n]=1; else die "Неизвестный аргумент: $a"; fi ;;
-  *) die "Неизвестный аргумент: $a" ;;
+       if [[ " $NEW_FLAGS " == *" $n "* ]]; then ON[$n]=1; else die "$(_t common.unknown_arg "$a")"; fi ;;
+  *) die "$(_t common.unknown_arg "$a")" ;;
   esac
 done
 on() { [[ ${ON[$1]:-0} -eq 1 ]]; }
@@ -286,7 +240,7 @@ act_banner
 plan_init "$0"
 section BASE "$(_t env.base_set)"
 pkg_catalog BASE
-run git lfs install --system || warn "git lfs install не удалось"
+run git lfs install --system || warn "$(_t env.git_lfs_failed)"
 
 if section DOCKER "Docker" && ! present docker; then
   run_sh 'curl -fsSL https://get.docker.com | sh'
@@ -345,7 +299,7 @@ if section JAVA "$([[ -n ${VERS[jdks]:-} ]] && echo Maven || echo 'OpenJDK 17 + 
   elif have dnf || have yum; then pkg_install java-17-openjdk-devel maven
   elif have zypper; then pkg_install java-17-openjdk-devel maven
   elif have pacman; then pkg_install jdk17-openjdk maven
-  else warn "Java: неизвестный пакетный менеджер"; fi
+  else warn "$(_t env.java_no_pm)"; fi
 fi
 
 if section DOTNET ".NET SDK (LTS)" && ! present dotnet; then
@@ -373,12 +327,12 @@ if section CLOUD "kubectl, Helm"; then
   fi
 fi
 if section RUBY "Ruby" && ! present ruby; then
-  pkg_catalog RUBY || warn "Ruby: неизвестный пакетный менеджер"
+  pkg_catalog RUBY || warn "$(_t env.ruby_no_pm)"
 fi
 
 if section PHP "PHP + Composer" && ! present php; then
-  pkg_catalog PHP || warn "PHP: неизвестный пакетный менеджер"
-  have composer || pkg_install composer || warn "composer не найден в репозиториях"
+  pkg_catalog PHP || warn "$(_t env.php_no_pm)"
+  have composer || pkg_install composer || warn "$(_t env.composer_not_in_repo)"
 fi
 
 if section TERRAFORM "Terraform" && ! present terraform; then
@@ -395,7 +349,7 @@ if section AWS "AWS CLI v2" && ! present aws; then
     run curl -fsSL -o $TMPD/awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-$AA.zip"
     rm -rf $TMPD/aws-install; unzip -oq $TMPD/awscliv2.zip -d $TMPD/aws-install
     $TMPD/aws-install/aws/install --update; rm -rf $TMPD/aws-install $TMPD/awscliv2.zip
-  else warn "AWS CLI: неподдерживаемая архитектура $(uname -m)"; fi
+  else warn "$(_t env.aws_arch "$(uname -m)")"; fi
 fi
 
 if section AZURE "Azure CLI" && ! present az; then
@@ -413,9 +367,9 @@ sdkm_install() {
   RUN_INPUT=$y RUN_TIMEOUT=3600 RUN_STALL=900 RUN_BEAT=30 run "$s" --sdk_root=$OPT/android-sdk "$@"
 }
 if section ANDROID "Android SDK (command-line tools, platform-tools, build-tools 34, platform 34)"; then
-  have java || { warn "JDK не найден — ставлю OpenJDK 17"; if have apt-get; then pkg_install openjdk-17-jdk; else pkg_install java-17-openjdk-devel; fi; }
+  have java || { warn "$(_t env.jdk_missing_openjdk)"; if have apt-get; then pkg_install openjdk-17-jdk; else pkg_install java-17-openjdk-devel; fi; }
   export ANDROID_HOME=$OPT/android-sdk
-  if [[ $(uname -m) != x86_64 ]]; then warn "Android command-line tools для Linux доступны только для x86_64 — пропускаю"
+  if [[ $(uname -m) != x86_64 ]]; then warn "$(_t env.android_x86_only)"
   else
     if [[ ! -x $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager ]]; then
       mkdir -p "$ANDROID_HOME/cmdline-tools"
@@ -426,7 +380,7 @@ if section ANDROID "Android SDK (command-line tools, platform-tools, build-tools
     sdkm_install "platform-tools" "platforms;android-34" "build-tools;34.0.0"
     printf 'export ANDROID_HOME=%s\nexport ANDROID_SDK_ROOT=%s\nexport PATH="$PATH:%s/cmdline-tools/latest/bin:%s/platform-tools"\n' \
       "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" "$ANDROID_HOME" > $PROFILED/android-sdk.sh
-    log "ANDROID_HOME=$ANDROID_HOME (переменные в $PROFILED/android-sdk.sh; для systemd-раннера добавьте их в окружение сервиса)"
+    log "$(_t env.android_home_note "$ANDROID_HOME" "$PROFILED")"
   fi
   if [[ $NDK -eq 1 && -x $ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager ]]; then
     log "Android NDK 27.3.13750724"
@@ -443,18 +397,18 @@ if section CHROME "Google Chrome" && ! present google-chrome google-chrome-stabl
   elif [[ $(uname -m) == x86_64 ]] && { have dnf || have yum; }; then
     pkg_install https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm
   else
-    warn "Chrome доступен только для x86_64 (apt/dnf) — ставлю Chromium из репозитория"
-    pkg_install chromium || pkg_install chromium-browser || warn "Chromium не установлен"
+    warn "$(_t env.chrome_x86_only)"
+    pkg_install chromium || pkg_install chromium-browser || warn "$(_t env.chromium_failed)"
   fi
 fi
 
-if section FIREFOX "Firefox (официальный архив Mozilla)" && ! present firefox; then
+if section FIREFOX "$(_t env.sec_firefox)" && ! present firefox; then
   case $(uname -m) in x86_64) FO=linux64 ;; aarch64) FO=linux64-aarch64 ;; *) FO="" ;; esac
   if [[ -n $FO ]]; then
     if have apt-get; then pkg_install libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libx11-xcb1 2>/dev/null || pkg_install libgtk-3-0 libdbus-glib-1-2 libasound2 libx11-xcb1 || true; fi
     run_sh "curl -fsSL 'https://download.mozilla.org/?product=firefox-latest&os=$FO&lang=en-US' | tar -xJ -C $OPT"
     ln -sf $OPT/firefox/firefox $PREFIX/bin/firefox
-  else warn "Firefox: неподдерживаемая архитектура $(uname -m)"; fi
+  else warn "$(_t env.firefox_arch "$(uname -m)")"; fi
 fi
 
 if section GH "GitHub CLI" && ! present gh; then
@@ -467,20 +421,20 @@ if section GH "GitHub CLI" && ! present gh; then
   install -m 0755 $TMPD/gh-dl/gh_*/bin/gh $PREFIX/bin/gh; rm -rf $TMPD/gh-dl
 fi
 
-if section UTILS "Утилиты: yq, shellcheck, zstd, xvfb, rpm, autotools, dev-библиотеки"; then
+if section UTILS "$(_t env.sec_utils)"; then
   if have apt-get; then
     pkg_install shellcheck zstd xvfb rpm autoconf automake libtool m4 bison flex libicu-dev libsqlite3-dev libyaml-dev sqlite3 p7zip-full parallel
-    pkg_install mercurial sshpass telnet netcat-openbsd dnsutils tree aria2 pigz patchelf swig mediainfo || warn "часть дополнительных утилит не установилась"
+    pkg_install mercurial sshpass telnet netcat-openbsd dnsutils tree aria2 pigz patchelf swig mediainfo || warn "$(_t env.utils_extra_partial)"
     pkg_install upx-ucl || pkg_install upx || true
     pkg_install time ftp net-tools iputils-ping iproute2 texinfo tk acl brotli lz4 libnss3-dev fonts-noto-color-emoji libnss3-tools || true
-    pkg_install haveged git-ftp yamllint sphinxsearch || warn "haveged/git-ftp/yamllint/sphinxsearch: часть недоступна"
+    pkg_install haveged git-ftp yamllint sphinxsearch || warn "$(_t env.utils_haveged_partial)"
   elif have dnf || have yum; then
     pkg_install ShellCheck zstd xorg-x11-server-Xvfb rpm-build autoconf automake libtool m4 bison flex libicu-devel sqlite-devel libyaml-devel sqlite p7zip parallel
   elif have zypper; then
     pkg_install ShellCheck zstd xvfb-run rpm-build autoconf automake libtool m4 bison flex libicu-devel sqlite3-devel libyaml-devel sqlite3
   elif have pacman; then
     pkg_install shellcheck zstd xorg-server-xvfb rpm-tools autoconf automake libtool m4 bison flex icu sqlite libyaml
-  else warn "utils: неизвестный пакетный менеджер"; fi
+  else warn "$(_t env.utils_no_pm)"; fi
   if ! have yq; then
     run curl -fsSL -o $PREFIX/bin/yq "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${ARCH_GO}"; chmod +x $PREFIX/bin/yq
   fi
@@ -492,7 +446,7 @@ if section LLVM "Clang / LLVM (clang-format, clang-tidy, lld)" && ! present clan
   elif have dnf || have yum; then pkg_install clang clang-tools-extra lld llvm
   elif have zypper; then pkg_install clang clang-tools lld llvm
   elif have pacman; then pkg_install clang lld llvm
-  else warn "LLVM: неизвестный пакетный менеджер"; fi
+  else warn "$(_t env.llvm_no_pm)"; fi
 fi
 
 if section GRADLE "Gradle" && ! present gradle; then
@@ -503,14 +457,14 @@ if section GRADLE "Gradle" && ! present gradle; then
   ln -sfn "$OPT/gradle-$GRV" $OPT/gradle; ln -sf $OPT/gradle/bin/gradle $PREFIX/bin/gradle
 fi
 
-if section PWSH "PowerShell 7 + модули Pester, PSScriptAnalyzer" && ! present pwsh; then
+if section PWSH "$(_t env.sec_pwsh)" && ! present pwsh; then
   case $ARCH_GH in x64) PA=x64 ;; arm64) PA=arm64 ;; *) PA=arm32 ;; esac
   PV=$(curl -fsSL https://api.github.com/repos/PowerShell/PowerShell/releases/latest | jq -r .tag_name | sed 's/^v//')
   mkdir -p $OPT/microsoft/powershell/7
   run_sh "curl -fsSL 'https://github.com/PowerShell/PowerShell/releases/download/v$PV/powershell-$PV-linux-$PA.tar.gz' | tar -xz -C $OPT/microsoft/powershell/7"
   chmod +x $OPT/microsoft/powershell/7/pwsh; ln -sf $OPT/microsoft/powershell/7/pwsh $PREFIX/bin/pwsh
   if have apt-get; then pkg_install libicu-dev; elif have dnf || have yum; then pkg_install libicu; fi
-  run pwsh -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Pester,PSScriptAnalyzer -Scope AllUsers -Force -SkipPublisherCheck" || warn "Модули PowerShell не установились"
+  run pwsh -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Pester,PSScriptAnalyzer -Scope AllUsers -Force -SkipPublisherCheck" || warn "$(_t env.pwsh_modules_failed)"
 fi
 
 if section PODMAN "Podman, Buildah, Skopeo" && ! present podman; then
@@ -530,26 +484,26 @@ if section GCLOUD "Google Cloud CLI" && ! present gcloud; then
     run_sh "curl -fsSL 'https://dl.google.com/dl/cloudsdk/channels/rapid/downloads/google-cloud-cli-linux-$GA.tar.gz' | tar -xz -C $OPT"
     run $OPT/google-cloud-sdk/install.sh --quiet --usage-reporting=false --path-update=false --command-completion=false
     for b in gcloud gsutil bq; do ln -sf $OPT/google-cloud-sdk/bin/$b $PREFIX/bin/$b; done
-  else warn "gcloud: неподдерживаемая архитектура $(uname -m)"; fi
+  else warn "$(_t env.gcloud_arch "$(uname -m)")"; fi
 fi
 
-if section WEBDRIVERS "ChromeDriver и Geckodriver"; then
+if section WEBDRIVERS "$(_t env.sec_webdrivers)"; then
   if [[ $(uname -m) == x86_64 ]] && ! have chromedriver; then
     CDU=$(curl -fsSL https://googlechromelabs.github.io/chrome-for-testing/last-known-good-versions-with-downloads.json | jq -r '.channels.Stable.downloads.chromedriver[]|select(.platform=="linux64").url')
     rm -rf $TMPD/cd; mkdir -p $TMPD/cd; run curl -fsSL -o $TMPD/cd.zip "$CDU"; unzip -oq $TMPD/cd.zip -d $TMPD/cd
     install -m 0755 $TMPD/cd/chromedriver-linux64/chromedriver $PREFIX/bin/chromedriver; rm -rf $TMPD/cd $TMPD/cd.zip
-  elif [[ $(uname -m) != x86_64 ]]; then warn "ChromeDriver для Linux — только x86_64"; fi
+  elif [[ $(uname -m) != x86_64 ]]; then warn "$(_t env.chromedriver_x86_only)"; fi
   if ! have geckodriver; then
     case $(uname -m) in x86_64) GK=linux64 ;; aarch64) GK=linux-aarch64 ;; *) GK="" ;; esac
     if [[ -n $GK ]]; then
       GKV=$(curl -fsSL https://api.github.com/repos/mozilla/geckodriver/releases/latest | jq -r .tag_name)
       run_sh "curl -fsSL 'https://github.com/mozilla/geckodriver/releases/download/$GKV/geckodriver-$GKV-$GK.tar.gz' | tar -xz -C $PREFIX/bin geckodriver"
-    else warn "Geckodriver: неподдерживаемая архитектура $(uname -m)"; fi
+    else warn "$(_t env.geckodriver_arch "$(uname -m)")"; fi
   fi
   printf 'export CHROMEWEBDRIVER=%s\nexport GECKOWEBDRIVER=%s\n' "$BIN" "$BIN" > $PROFILED/webdrivers.sh
 fi
 
-ensure_jdk() { have java || { warn "JDK не найден — ставлю OpenJDK 17"; if have apt-get; then pkg_install openjdk-17-jdk; else pkg_install java-17-openjdk-devel; fi; }; }
+ensure_jdk() { have java || { warn "$(_t env.jdk_missing_openjdk)"; if have apt-get; then pkg_install openjdk-17-jdk; else pkg_install java-17-openjdk-devel; fi; }; }
 dl_gh_asset() {
   curl -fsSL "https://api.github.com/repos/$1/releases/latest" | jq -r --arg re "$2" '.assets[]|select(.name|test($re))|.browser_download_url' | head -n1
 }
@@ -582,12 +536,12 @@ if section jdks "Temurin JDK $(vtitle jdks)"; then
         for b in java javac jar jarsigner javadoc jshell keytool jcmd jps; do [[ -x $d/bin/$b ]] && ln -sf "$d/bin/$b" "$PREFIX/bin/$b"; done
       fi
     done
-  else warn "JDK: неподдерживаемая архитектура $(uname -m)"; fi
+  else warn "$(_t env.jdk_arch "$(uname -m)")"; fi
 fi
 
 if section dotnetall ".NET SDK $(vtitle dotnetall)"; then
   curl -fsSL https://dot.net/v1/dotnet-install.sh -o $TMPD/dotnet-install.sh
-  for ch in $(vlist dotnetall); do run bash $TMPD/dotnet-install.sh --channel "$ch" --install-dir $SHAREP/dotnet || warn ".NET $ch не установился"; done
+  for ch in $(vlist dotnetall); do run bash $TMPD/dotnet-install.sh --channel "$ch" --install-dir $SHAREP/dotnet || warn "$(_t env.dotnet_failed "$ch")"; done
   rm -f $TMPD/dotnet-install.sh; ln -sf $SHAREP/dotnet/dotnet $PREFIX/bin/dotnet
   $SHAREP/dotnet/dotnet tool install nbgv --tool-path $PREFIX/bin 2>/dev/null || true
 fi
@@ -599,7 +553,7 @@ if section kotlin "Kotlin" && ! present kotlinc; then
   for b in kotlinc kotlin kotlin-dce-js; do [[ -x $OPT/kotlinc/bin/$b ]] && ln -sf $OPT/kotlinc/bin/$b $PREFIX/bin/$b; done
 fi
 
-if section swift "Swift (swift.org, только Ubuntu)" && ! present swift; then
+if section swift "$(_t env.sec_swift)" && ! present swift; then
   . /etc/os-release
   if [[ ${ID:-} == ubuntu ]]; then
     pkg_install binutils libcurl4-openssl-dev libxml2-dev libedit-dev libsqlite3-dev libncurses-dev libpython3-dev tzdata unzip zlib1g-dev git gnupg2 || true
@@ -608,9 +562,9 @@ if section swift "Swift (swift.org, только Ubuntu)" && ! present swift; th
     DIRP=ubuntu${VERSION_ID//./}$SUF; FILEP=ubuntu$VERSION_ID$SUF
     run_sh "curl -fsSL 'https://download.swift.org/swift-$SV-release/$DIRP/swift-$SV-RELEASE/swift-$SV-RELEASE-$FILEP.tar.gz' | tar -xz -C $OPT" \
       && ln -sfn "$OPT/swift-$SV-RELEASE-$FILEP/usr/bin" $OPT/swift-bin \
-      || warn "Swift не установился (проверьте поддержку вашей версии Ubuntu на swift.org)"
+      || warn "$(_t env.swift_failed)"
     [[ -d $OPT/swift-bin ]] && for b in $OPT/swift-bin/*; do ln -sf "$b" "$PREFIX/bin/$(basename "$b")"; done
-  else warn "Swift: автоматическая установка только для Ubuntu"; fi
+  else warn "$(_t env.swift_ubuntu_only)"; fi
 fi
 
 if section bazel "Bazelisk (bazel)" && ! present bazelisk; then
@@ -618,17 +572,17 @@ if section bazel "Bazelisk (bazel)" && ! present bazelisk; then
   run curl -fsSL -o $PREFIX/bin/bazelisk "$BU"; chmod +x $PREFIX/bin/bazelisk; ln -sf $PREFIX/bin/bazelisk $PREFIX/bin/bazel
 fi
 
-if section homebrew "Homebrew (пользователь linuxbrew; в PATH не добавляется)" && ! present /home/linuxbrew/.linuxbrew/bin/brew; then
+if section homebrew "$(_t env.sec_homebrew)" && ! present /home/linuxbrew/.linuxbrew/bin/brew; then
   id linuxbrew >/dev/null 2>&1 || useradd -m -s /bin/bash linuxbrew
   pkg_install procps file
-  run_sh 'sudo -u linuxbrew -H env NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"' || warn "Homebrew не установился"
-  log 'Для использования: eval "$(/home/linuxbrew/.linuxbrew/bin/brew shellenv)"'
+  run_sh 'sudo -u linuxbrew -H env NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"' || warn "$(_t env.homebrew_failed)"
+  log "$(_t env.homebrew_use)"
 fi
 
 if section haskell "Haskell (ghcup: GHC, Cabal, Stack)" && ! present $OPT/ghcup/.ghcup/bin/ghc $OPT/ghcup/.ghcup/bin/ghcup; then
   if have apt-get; then pkg_install libgmp-dev libffi-dev libncurses-dev zlib1g-dev; elif have dnf || have yum; then pkg_install gmp-devel libffi-devel ncurses-devel zlib-devel; fi
   export GHCUP_INSTALL_BASE_PREFIX=$OPT/ghcup BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_INSTALL_STACK=1 BOOTSTRAP_HASKELL_ADJUST_BASHRC=0
-  run_sh 'curl -fsSL https://get-ghcup.haskell.org | sh' || warn "ghcup не установился"
+  run_sh 'curl -fsSL https://get-ghcup.haskell.org | sh' || warn "$(_t env.ghcup_failed)"
   for b in $OPT/ghcup/.ghcup/bin/*; do [[ -x $b ]] && ln -sf "$b" "$PREFIX/bin/$(basename "$b" | sed 's/-[0-9][0-9.]*$//')"; done
 fi
 
@@ -638,24 +592,24 @@ if section julia "Julia" && ! present julia; then
     JV=$(curl -fsSL https://api.github.com/repos/JuliaLang/julia/releases/latest | jq -r .tag_name | sed 's/^v//'); JM=${JV%.*}
     mkdir -p $OPT/julia; run_sh "curl -fsSL 'https://julialang-s3.julialang.org/bin/linux/$JU/$JM/julia-$JV-linux-$JF.tar.gz' | tar -xz -C $OPT/julia --strip-components=1"
     ln -sf $OPT/julia/bin/julia $PREFIX/bin/julia
-  else warn "Julia: неподдерживаемая архитектура"; fi
+  else warn "$(_t env.julia_arch)"; fi
 fi
 
 if section r "R" && ! present R; then
-  pkg_catalog r || warn "R: неизвестный пакетный менеджер"
+  pkg_catalog r || warn "$(_t env.r_no_pm)"
 fi
 
 if section fortran "Fortran (gfortran)" && ! present gfortran; then
   pkg_catalog fortran
 fi
 
-if section miniconda "Miniconda ($SHAREP/miniconda, в PATH не добавляется)" && ! present $SHAREP/miniconda; then
+if section miniconda "$(_t env.sec_miniconda "$SHAREP")" && ! present $SHAREP/miniconda; then
   case $(uname -m) in x86_64) MA=x86_64 ;; aarch64) MA=aarch64 ;; *) MA="" ;; esac
   if [[ -n $MA ]]; then
     run curl -fsSL -o $TMPD/miniconda.sh "https://repo.anaconda.com/miniconda/Miniconda3-latest-Linux-$MA.sh"
     bash $TMPD/miniconda.sh -b -p $SHAREP/miniconda; rm -f $TMPD/miniconda.sh
     echo "export CONDA=$SHAREP/miniconda" > $PROFILED/conda-home.sh
-  else warn "Miniconda: неподдерживаемая архитектура"; fi
+  else warn "$(_t env.miniconda_arch)"; fi
 fi
 
 if section pipx "pipx" && ! present pipx; then
@@ -676,17 +630,17 @@ if section sbt "sbt" && ! present sbt; then
   run_sh "curl -fsSL '$SU' | tar -xz -C $OPT" && ln -sf $OPT/sbt/bin/sbt $PREFIX/bin/sbt
 fi
 
-if section databases "PostgreSQL, MySQL, sqlite3 (службы отключены; запуск: systemctl start postgresql / mysql)"; then
+if section databases "$(_t env.sec_databases)"; then
   if have apt-get; then pkg_install postgresql mysql-server sqlite3
   elif have dnf || have yum; then pkg_install postgresql-server mysql-server sqlite
-  else warn "Базы данных: поддерживаются apt и dnf/yum"; fi
+  else warn "$(_t env.databases_pm)"; fi
   svc_off postgresql mysql mysqld
 fi
 
-if section webservers "nginx, Apache (службы отключены)"; then
+if section webservers "$(_t env.sec_webservers)"; then
   if have apt-get; then pkg_install nginx apache2; svc_off nginx apache2
   elif have dnf || have yum; then pkg_install nginx httpd; svc_off nginx httpd
-  else warn "Веб-серверы: поддерживаются apt и dnf/yum"; fi
+  else warn "$(_t env.webservers_pm)"; fi
 fi
 
 if section ansible "Ansible (venv $OPT/ansible)" && ! present ansible; then
@@ -696,7 +650,7 @@ fi
 
 if section bicep "Bicep" && ! present bicep; then
   case $(uname -m) in x86_64) BA=x64 ;; aarch64) BA=arm64 ;; *) BA="" ;; esac
-  [[ -n $BA ]] && { run curl -fsSL -o $PREFIX/bin/bicep "https://github.com/Azure/bicep/releases/latest/download/bicep-linux-$BA"; chmod +x $PREFIX/bin/bicep; } || warn "Bicep: неподдерживаемая архитектура"
+  [[ -n $BA ]] && { run curl -fsSL -o $PREFIX/bin/bicep "https://github.com/Azure/bicep/releases/latest/download/bicep-linux-$BA"; chmod +x $PREFIX/bin/bicep; } || warn "$(_t env.bicep_arch)"
 fi
 
 if section azcopy "AzCopy" && ! present azcopy; then
@@ -712,9 +666,9 @@ if section sam "AWS SAM CLI + Session Manager plugin" && ! present sam; then
     rm -rf $TMPD/sam-install; unzip -oq $TMPD/sam.zip -d $TMPD/sam-install; $TMPD/sam-install/install --update; rm -rf $TMPD/sam-install $TMPD/sam.zip
     if have apt-get; then
       run curl -fsSL -o $TMPD/ssm.deb "https://s3.amazonaws.com/session-manager-downloads/plugin/latest/$SP/session-manager-plugin.deb"
-      run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $TMPD/ssm.deb || warn "session-manager-plugin не установился"; rm -f $TMPD/ssm.deb
-    else warn "Session Manager plugin: автоматическая установка только для apt"; fi
-  else warn "SAM CLI: неподдерживаемая архитектура"; fi
+      run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold $TMPD/ssm.deb || warn "$(_t env.ssm_failed)"; rm -f $TMPD/ssm.deb
+    else warn "$(_t env.ssm_apt_only)"; fi
+  else warn "$(_t env.sam_arch)"; fi
 fi
 
 if section kind "Kind, Minikube, Kustomize"; then
@@ -723,8 +677,8 @@ if section kind "Kind, Minikube, Kustomize"; then
   have kustomize || run_sh "cd '$BIN' && curl -fsSL https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh | bash"
 fi
 
-if section azdevops "Расширение azure-devops для Azure CLI"; then
-  have az && az extension add -n azure-devops --yes || warn "az не найден — расширение не установлено"
+if section azdevops "$(_t env.sec_azdevops)"; then
+  have az && az extension add -n azure-devops --yes || warn "$(_t env.az_missing_ext)"
 fi
 
 if section selenium "Selenium server ($SHAREP/java/selenium-server.jar)"; then
@@ -741,20 +695,20 @@ if section edge "Microsoft Edge" && ! present microsoft-edge microsoft-edge-stab
     run apt-get update -y && run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold microsoft-edge-stable
     EV=$(microsoft-edge --version 2>/dev/null | grep -oE '[0-9.]+' | head -n1)
     if [[ -n $EV ]]; then
-      run curl -fsSL -o $TMPD/edgedriver.zip "https://msedgedriver.microsoft.com/$EV/edgedriver_linux64.zip" && unzip -oq $TMPD/edgedriver.zip msedgedriver -d $PREFIX/bin && chmod +x $PREFIX/bin/msedgedriver || warn "msedgedriver не установился"
+      run curl -fsSL -o $TMPD/edgedriver.zip "https://msedgedriver.microsoft.com/$EV/edgedriver_linux64.zip" && unzip -oq $TMPD/edgedriver.zip msedgedriver -d $PREFIX/bin && chmod +x $PREFIX/bin/msedgedriver || warn "$(_t env.edgedriver_failed)"
       rm -f $TMPD/edgedriver.zip; echo "export EDGEWEBDRIVER=$BIN" > $PROFILED/edgedriver.sh
     fi
-  else warn "Edge: автоматическая установка только для apt/x86_64"; fi
+  else warn "$(_t env.edge_apt_only)"; fi
 fi
 
 if section imagemagick "ImageMagick" && ! present convert magick; then pkg_install imagemagick || pkg_install ImageMagick; fi
 
-if section androidextra "Android: дополнительные платформы, build-tools, CMake и эмулятор" && [[ -x $OPT/android-sdk/cmdline-tools/latest/bin/sdkmanager ]]; then
+if section androidextra "$(_t env.sec_androidextra)" && [[ -x $OPT/android-sdk/cmdline-tools/latest/bin/sdkmanager ]]; then
   sdkm_install "emulator" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "cmake;3.31.5" "extras;google;m2repository" "extras;android;m2repository" "extras;google;google_play_services"
 fi
 
-if section npmtools "Node-инструменты: newman, lerna, parcel, yarn"; then
-  have npm && run npm install -g --no-fund --no-audit newman lerna parcel yarn || warn "npm не найден"
+if section npmtools "$(_t env.sec_npmtools)"; then
+  have npm && run npm install -g --no-fund --no-audit newman lerna parcel yarn || warn "$(_t env.npm_missing)"
 fi
 
 if section pulumi "Pulumi" && ! present pulumi; then
@@ -763,31 +717,31 @@ if section pulumi "Pulumi" && ! present pulumi; then
 fi
 
 if section fastlane "Fastlane" && ! present fastlane; then
-  have gem && run gem install fastlane --no-document || warn "gem не найден"
+  have gem && run gem install fastlane --no-document || warn "$(_t env.gem_missing)"
 fi
 
 gh_install() {
   local name=$1 repo=$2 re=$3 url tmp f
   have "$name" && return 0
-  url=$(dl_gh_asset "$repo" "$re"); [[ -n $url ]] || { warn "$name: подходящий релиз не найден ($repo)"; return 0; }
-  tmp=$(mktemp -d); run curl -fsSL -o "$tmp/dl" "$url" || { warn "$name: не скачался"; rm -rf "$tmp"; return 0; }
+  url=$(dl_gh_asset "$repo" "$re"); [[ -n $url ]] || { warn "$(_t env.gh_release_missing "$name" "$repo")"; return 0; }
+  tmp=$(mktemp -d); run curl -fsSL -o "$tmp/dl" "$url" || { warn "$(_t env.named_download_failed "$name")"; rm -rf "$tmp"; return 0; }
   case $url in *.tar.gz|*.tgz) tar -xzf "$tmp/dl" -C "$tmp" ;; *.zip) unzip -oq "$tmp/dl" -d "$tmp" ;; *) cp "$tmp/dl" "$tmp/$name" ;; esac
   f=$(find "$tmp" -type f -name "$name" | head -n1)
-  if [[ -n $f ]]; then install -m 0755 "$f" "$PREFIX/bin/$name"; else warn "$name: бинарник не найден в архиве"; fi
+  if [[ -n $f ]]; then install -m 0755 "$f" "$PREFIX/bin/$name"; else warn "$(_t env.binary_missing "$name")"; fi
   rm -rf "$tmp"
 }
 AX=$(uname -m)
 
-if section gccs "Дополнительные версии GCC/G++/gfortran (12, 13, 14)"; then
-  if have apt-get; then for v in 12 13 14; do pkg_install "gcc-$v" "g++-$v" "gfortran-$v" || warn "GCC $v недоступен в этом дистрибутиве"; done
-  else warn "GCC: несколько версий — только apt"; fi
+if section gccs "$(_t env.sec_gccs)"; then
+  if have apt-get; then for v in 12 13 14; do pkg_install "gcc-$v" "g++-$v" "gfortran-$v" || warn "$(_t env.gcc_unavailable "$v")"; done
+  else warn "$(_t env.gcc_apt_only)"; fi
 fi
 
-if section nvm "nvm и n" && ! present $PREFIX/nvm; then
+if section nvm "$(_t env.sec_nvm)" && ! present $PREFIX/nvm; then
   mkdir -p $PREFIX/nvm
   run_sh "curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | NVM_DIR='$PREFIX/nvm' PROFILE=/dev/null bash"
   printf 'export NVM_DIR=%s\n[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"\n' "$PREFIX/nvm" > $PROFILED/nvm.sh
-  have npm && run npm install -g --no-fund --no-audit n || warn "n не установлен (нужен Node: --node)"
+  have npm && run npm install -g --no-fund --no-audit n || warn "$(_t env.n_failed)"
 fi
 
 if section pythons "Python $(vtitle pythons) (uv), PyPy, Poetry"; then
@@ -810,27 +764,27 @@ if section pythons "Python $(vtitle pythons) (uv), PyPy, Poetry"; then
       fi
     done
     run uv python install pypy3.10 pypy3.11 || warn "PyPy $(_t env.failed_install)"
-    have poetry || run uv tool install poetry || warn "poetry не установился"
+    have poetry || run uv tool install poetry || warn "$(_t env.poetry_failed)"
   fi
 fi
 
 if section phpextras "PHPUnit, Xdebug, PCOV"; then
-  have apt-get && { pkg_install php-xdebug php-pcov || warn "xdebug/pcov недоступны"; }
+  have apt-get && { pkg_install php-xdebug php-pcov || warn "$(_t env.xdebug_unavailable)"; }
   if have composer; then
     COMPOSER_HOME=$OPT/composer composer global require phpunit/phpunit --no-interaction && ln -sf $OPT/composer/vendor/bin/phpunit $PREFIX/bin/phpunit
-  else warn "composer не найден (--php)"; fi
+  else warn "$(_t env.composer_missing_php)"; fi
 fi
 
-if section codeql "CodeQL bundle (~1 ГБ)" && ! present $OPT/codeql; then
+if section codeql "$(_t env.sec_codeql)" && ! present $OPT/codeql; then
   CQ=$(dl_gh_asset github/codeql-action '^codeql-bundle-linux64\.tar\.gz$')
-  [[ -n $CQ ]] && { run_sh "curl -fsSL '$CQ' | tar -xz -C $OPT" && ln -sf $OPT/codeql/codeql $PREFIX/bin/codeql; } || warn "CodeQL не установился"
+  [[ -n $CQ ]] && { run_sh "curl -fsSL '$CQ' | tar -xz -C $OPT" && ln -sf $OPT/codeql/codeql $PREFIX/bin/codeql; } || warn "$(_t env.codeql_failed)"
 fi
 
-if section pwshmodules "Модули PowerShell: Az, Microsoft.Graph"; then
-  have pwsh && run pwsh -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph -Scope AllUsers -Force -SkipPublisherCheck" || warn "pwsh не найден (--pwsh) или модули не установились"
+if section pwshmodules "$(_t env.sec_pwshmodules)"; then
+  have pwsh && run pwsh -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Az,Microsoft.Graph -Scope AllUsers -Force -SkipPublisherCheck" || warn "$(_t env.pwsh_missing_modules)"
 fi
 
-if section security "Безопасность: trivy, grype, syft, cosign, hadolint, gitleaks"; then
+if section security "$(_t env.sec_security)"; then
   case $AX in x86_64) TA=64bit; HA=x86_64; GA=x64 ;; *) TA=ARM64; HA=arm64; GA=arm64 ;; esac
   gh_install trivy aquasecurity/trivy "^trivy_[0-9.]+_Linux-$TA\\.tar\\.gz\$"
   gh_install grype anchore/grype "^grype_[0-9.]+_linux_$ARCH_GO\\.tar\\.gz\$"
@@ -851,7 +805,7 @@ if section iactools "IaC: tflint, terragrunt, terraform-docs, checkov"; then
   gh_install tflint terraform-linters/tflint "^tflint_linux_$ARCH_GO\\.zip\$"
   gh_install terragrunt gruntwork-io/terragrunt "^terragrunt_linux_$ARCH_GO\$"
   gh_install terraform-docs terraform-docs/terraform-docs "^terraform-docs-v[0-9.]+-linux-$ARCH_GO\\.tar\\.gz\$"
-  if ! have checkov; then run python3 -m venv $OPT/checkov && run $OPT/checkov/bin/pip install --quiet --disable-pip-version-check --no-input checkov && ln -sf $OPT/checkov/bin/checkov $PREFIX/bin/checkov || warn "checkov не установился"; fi
+  if ! have checkov; then run python3 -m venv $OPT/checkov && run $OPT/checkov/bin/pip install --quiet --disable-pip-version-check --no-input checkov && ln -sf $OPT/checkov/bin/checkov $PREFIX/bin/checkov || warn "$(_t env.checkov_failed)"; fi
 fi
 
 if section golangci "golangci-lint"; then
@@ -859,7 +813,7 @@ if section golangci "golangci-lint"; then
 fi
 
 if section buildcache "ccache, sccache"; then
-  pkg_install ccache || warn "ccache недоступен"
+  pkg_install ccache || warn "$(_t env.ccache_unavailable)"
   gh_install sccache mozilla/sccache "^sccache-v[0-9.]+-$AX-unknown-linux-musl\\.tar\\.gz\$"
 fi
 
@@ -872,23 +826,23 @@ fi
 
 if section zig "Zig" && ! present zig; then
   ZU=$(curl -fsSL https://ziglang.org/download/index.json | jq -r --arg a "$AX-linux" 'to_entries|map(select(.key!="master"))|.[0].value[$a].tarball')
-  [[ -n $ZU && $ZU != null ]] && { mkdir -p $OPT/zig; run_sh "curl -fsSL '$ZU' | tar -xJ -C $OPT/zig --strip-components=1"; ln -sf $OPT/zig/zig $PREFIX/bin/zig; } || warn "Zig не установился"
+  [[ -n $ZU && $ZU != null ]] && { mkdir -p $OPT/zig; run_sh "curl -fsSL '$ZU' | tar -xJ -C $OPT/zig --strip-components=1"; ln -sf $OPT/zig/zig $PREFIX/bin/zig; } || warn "$(_t env.zig_failed)"
 fi
 
 if section lua "Lua, LuaRocks" && ! present lua; then
   pkg_catalog lua
 fi
 
-if section erlang "Erlang и Elixir" && ! present erl; then
+if section erlang "$(_t env.sec_erlang)" && ! present erl; then
   pkg_catalog erlang
 fi
 
 if section clojure "Clojure, Leiningen" && ! present clojure; then
   ensure_jdk
-  if have apt-get; then pkg_install clojure leiningen; else warn "Clojure: автоматическая установка только для apt"; fi
+  if have apt-get; then pkg_install clojure leiningen; else warn "$(_t env.clojure_apt_only)"; fi
 fi
 
-if section ocaml "OCaml и opam" && ! present ocaml; then
+if section ocaml "$(_t env.sec_ocaml)" && ! present ocaml; then
   pkg_catalog ocaml
 fi
 
@@ -897,55 +851,55 @@ if section flutter "Flutter / Dart (stable)" && ! present $OPT/flutter; then
   run git clone --depth 1 -b stable https://github.com/flutter/flutter.git $OPT/flutter
   ln -sf $OPT/flutter/bin/flutter $PREFIX/bin/flutter; ln -sf $OPT/flutter/bin/dart $PREFIX/bin/dart
   git config --system --add safe.directory $OPT/flutter
-  flutter --disable-analytics >/dev/null 2>&1 || true; run flutter precache || warn "flutter precache завершился с ошибкой"
+  flutter --disable-analytics >/dev/null 2>&1 || true; run flutter precache || warn "$(_t env.flutter_precache_failed)"
 fi
 
-if section playwright "Playwright (браузеры в $OPT/ms-playwright)"; then
+if section playwright "$(_t env.sec_playwright "$OPT")"; then
   if have npm; then
-    run npm install -g --no-fund --no-audit playwright && run env PLAYWRIGHT_BROWSERS_PATH=$OPT/ms-playwright playwright install --with-deps chromium firefox webkit || warn "playwright install завершился с ошибкой"
+    run npm install -g --no-fund --no-audit playwright && run env PLAYWRIGHT_BROWSERS_PATH=$OPT/ms-playwright playwright install --with-deps chromium firefox webkit || warn "$(_t env.playwright_failed)"
     echo "export PLAYWRIGHT_BROWSERS_PATH=$OPT/ms-playwright" > $PROFILED/playwright.sh
-  else warn "npm не найден (--node)"; fi
+  else warn "$(_t env.npm_missing_node)"; fi
 fi
 
-if section redis "Redis (служба отключена)"; then
+if section redis "$(_t env.sec_redis)"; then
   if have apt-get; then pkg_install redis-server; svc_off redis-server redis; elif have dnf || have yum; then pkg_install redis; svc_off redis; elif have pacman; then pkg_install redis; svc_off redis; fi
 fi
 
-if section mongodb "MongoDB (служба отключена)" && ! present mongod; then
+if section mongodb "$(_t env.sec_mongodb)" && ! present mongod; then
   if have apt-get; then
     . /etc/os-release
     curl -fsSL https://pgp.mongodb.com/server-8.0.asc | gpg --dearmor --yes -o /usr/share/keyrings/mongodb-server-8.0.gpg
     echo "deb [signed-by=/usr/share/keyrings/mongodb-server-8.0.gpg] https://repo.mongodb.org/apt/${ID} ${VERSION_CODENAME}/mongodb-org/8.0 $([[ $ID == ubuntu ]] && echo multiverse || echo main)" > /etc/apt/sources.list.d/mongodb-org-8.0.list
-    run apt-get update -y && run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold mongodb-org || warn "MongoDB не установился (проверьте поддержку дистрибутива)"
+    run apt-get update -y && run apt-get install -y -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold mongodb-org || warn "$(_t env.mongodb_failed)"
     svc_off mongod
-  else warn "MongoDB: автоматическая установка только для apt"; fi
+  else warn "$(_t env.mongodb_apt_only)"; fi
 fi
 
-if section rabbitmq "RabbitMQ (служба отключена)"; then
-  if have apt-get || have dnf || have yum || have zypper || have pacman; then pkg_install rabbitmq-server || warn "rabbitmq-server недоступен"; svc_off rabbitmq-server; fi
+if section rabbitmq "$(_t env.sec_rabbitmq)"; then
+  if have apt-get || have dnf || have yum || have zypper || have pacman; then pkg_install rabbitmq-server || warn "$(_t env.rabbitmq_unavailable)"; svc_off rabbitmq-server; fi
 fi
 
-if section docs "Документация: pandoc, graphviz, doxygen, protobuf, sphinx"; then
-  pkg_install pandoc graphviz doxygen || warn "часть пакетов документации недоступна"
+if section docs "$(_t env.sec_docs)"; then
+  pkg_install pandoc graphviz doxygen || warn "$(_t env.docs_partial)"
   if have apt-get; then pkg_install protobuf-compiler python3-sphinx || true; elif have dnf || have yum; then pkg_install protobuf-compiler python3-sphinx || true; fi
 fi
 
-if section latex "LaTeX (texlive, большой объём)"; then
+if section latex "$(_t env.sec_latex)"; then
   if have apt-get; then pkg_install texlive-latex-base texlive-latex-extra texlive-fonts-recommended texlive-xetex latexmk
   elif have dnf || have yum; then pkg_install texlive-scheme-medium latexmk
-  else warn "LaTeX: поддерживаются apt и dnf"; fi
+  else warn "$(_t env.latex_pm)"; fi
 fi
 
-if section INSTALLERS "Инструменты создания пакетов (.deb, AppImage)"; then
+if section INSTALLERS "$(_t env.sec_installers)"; then
   if have apt-get; then pkg_install dpkg-dev fakeroot file squashfs-tools desktop-file-utils libfuse2 2>/dev/null || pkg_install dpkg-dev fakeroot file squashfs-tools desktop-file-utils libfuse2t64
-  else pkg_install dpkg-dev fakeroot file squashfs-tools desktop-file-utils || warn "dpkg-dev недоступен в репозиториях этого дистрибутива"; fi
+  else pkg_install dpkg-dev fakeroot file squashfs-tools desktop-file-utils || warn "$(_t env.dpkg_dev_unavailable)"; fi
   if ! have appimagetool; then
     case $(uname -m) in x86_64) AT=x86_64 ;; aarch64) AT=aarch64 ;; armv7l) AT=armhf ;; *) AT="" ;; esac
     if [[ -n $AT ]]; then
       run curl -fsSL -o $PREFIX/bin/appimagetool "https://github.com/AppImage/appimagetool/releases/download/continuous/appimagetool-$AT.AppImage"
       chmod +x $PREFIX/bin/appimagetool
-      log "appimagetool установлен. В контейнерах/без FUSE запускайте с APPIMAGE_EXTRACT_AND_RUN=1"
-    else warn "appimagetool: неподдерживаемая архитектура $(uname -m)"; fi
+      log "$(_t env.appimagetool_done)"
+    else warn "$(_t env.appimagetool_arch "$(uname -m)")"; fi
   fi
 fi
 

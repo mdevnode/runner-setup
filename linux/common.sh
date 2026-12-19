@@ -211,14 +211,14 @@ summary() {
   SUM_ROWS=()
 }
 
-require_root() { [[ $EUID -eq 0 ]] || die "Запустите от root (sudo $0 ...)"; }
+require_root() { [[ $EUID -eq 0 ]] || die "$(_t common.need_root "$0")"; }
 
 detect_arch() {
   case "$(uname -m)" in
     x86_64|amd64)  ARCH_GH=x64;   ARCH_GO=amd64 ;;
     aarch64|arm64) ARCH_GH=arm64; ARCH_GO=arm64 ;;
     armv7l|armv6l) ARCH_GH=arm;   ARCH_GO=arm   ;;
-    *) die "Неподдерживаемая архитектура: $(uname -m)" ;;
+    *) die "$(_t common.arch_unsupported "$(uname -m)")" ;;
   esac
 }
 
@@ -241,13 +241,13 @@ pkg_install() {
     if lic_ask zypper; then run zypper --non-interactive install --auto-agree-with-licenses "$@"; else run zypper --non-interactive install "$@"; fi
   elif command -v pacman  >/dev/null; then run pacman -Sy --needed --noconfirm "$@"
   elif command -v apk     >/dev/null; then run apk add --no-cache "$@"
-  else die "Не найден поддерживаемый пакетный менеджер"; fi
+  else die "$(_t common.no_pkg_manager)"; fi
 }
 
 ensure_cmds() {
   local missing=() c
   for c in "$@"; do command -v "$c" >/dev/null || missing+=("$c"); done
-  [[ ${#missing[@]} -eq 0 ]] || { log "Устанавливаю: ${missing[*]}"; pkg_install "${missing[@]}"; }
+  [[ ${#missing[@]} -eq 0 ]] || { log "$(_t common.installing_pkgs "${missing[*]}")"; pkg_install "${missing[@]}"; }
 }
 
 is_wsl() { [[ -n ${WSL_DISTRO_NAME:-} ]] || grep -qiE 'microsoft|wsl' /proc/version 2>/dev/null; }
@@ -257,25 +257,25 @@ enable_wsl_systemd() {
   grep -qE '^\s*systemd\s*=\s*true' "$f" 2>/dev/null && return 0
   if grep -q '^\[boot\]' "$f" 2>/dev/null; then sed -i '/^\[boot\]/a systemd=true' "$f"
   else printf '\n[boot]\nsystemd=true\n' >> "$f"; fi
-  log "В $f включён systemd"
+  log "$(_t common.systemd_enabled_in "$f")"
 }
 check_platform() {
   is_wsl || return 0
-  log "Обнаружен WSL (${WSL_DISTRO_NAME:-?})"
+  log "$(_t common.wsl_detected "${WSL_DISTRO_NAME:-?}")"
   if [[ $1 == native ]] && ! has_systemd; then
-    warn "Нативный режим использует systemd, а в этом WSL он не запущен."
+    warn "$(_t common.wsl_native_needs_systemd)"
     enable_wsl_systemd
-    warn "Выполните в Windows: wsl --shutdown, затем снова откройте дистрибутив и повторите установку."
+    warn "$(_t common.wsl_shutdown_hint)"
     exit 4
   fi
-  has_systemd || warn "systemd в WSL выключен: службы Docker запускаются через 'service'."
+  has_systemd || warn "$(_t common.wsl_no_systemd_service)"
   return 0
 }
 
 ensure_user() {
   local u=$1 home=$2
   id "$u" >/dev/null 2>&1 && return 0
-  log "Создаю пользователя $u"
+  log "$(_t common.creating_user "$u")"
   useradd --system --create-home --home-dir "$home" --shell /bin/bash "$u"
 }
 
@@ -315,7 +315,7 @@ valid_name() { [[ $1 =~ $NAME_RE ]]; }
 clean_name() { local s=${1,,} out="" c i; for ((i=0; i<${#s}; i++)); do c=${s:i:1}; [[ $c =~ ^[$NAME_CHARS]$ ]] && out+=$c; done; printf '%s' "$out"; }
 validate_name() {
   valid_name "$1" && return 0
-  warn "Недопустимое имя раннера «$1»: разрешены только строчные латинские буквы, цифры и тире (без кириллицы, заглавных букв, пробелов и других символов)."
+  warn "$(_t common.bad_runner_name "$1")"
   return 1
 }
 
@@ -444,14 +444,14 @@ docker_ready() { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&
 
 ensure_docker() {
   if ! command -v docker >/dev/null; then
-    log "Docker не найден — устанавливаю"
-    "$(dirname "${BASH_SOURCE[0]}")/prepare-env.sh" --docker || warn "Установка Docker завершилась с ошибкой"
-    command -v docker >/dev/null || die "Docker не установлен. Установите вручную (https://docs.docker.com/engine/install/) или запустите: sudo ./linux/prepare-env.sh --docker. Либо используйте нативный режим: --mode native."
+    log "$(_t common.docker_missing_installing)"
+    "$(dirname "${BASH_SOURCE[0]}")/prepare-env.sh" --docker || warn "$(_t common.docker_install_failed)"
+    command -v docker >/dev/null || die "$(_t common.docker_not_installed_linux)"
   fi
   if ! docker info >/dev/null 2>&1; then
-    if is_wsl && ! has_systemd; then service docker start || warn "Не удалось запустить dockerd: service docker start"
+    if is_wsl && ! has_systemd; then service docker start || warn "$(_t common.dockerd_start_failed)"
     else systemctl start docker 2>/dev/null || true; fi
-    docker info >/dev/null 2>&1 || die "Docker установлен, но демон не запущен. Запустите: sudo systemctl start docker (в WSL без systemd: sudo service docker start)."
+    docker info >/dev/null 2>&1 || die "$(_t common.docker_daemon_down)"
   fi
 }
 
@@ -469,7 +469,7 @@ write_envfile() { local f=$1; shift; ( umask 077; : > "$f"; for kv in "$@"; do p
 
 sha256_check() {
   local got; got=$(sha256sum "$1" | cut -d' ' -f1)
-  [[ -n ${2:-} && ${got,,} == "${2,,}" ]] || die "Контрольная сумма не совпала: $1 (ожидалось '${2:-пусто}', получено $got)"
+  [[ -n ${2:-} && ${got,,} == "${2,,}" ]] || die "$(_t common.checksum_mismatch "$1" "${2:-$(_t common.empty)}" "$got")"
 }
 toolcache_env() {
   local t k h uenv; h=$(user_home "${RUNNER_USER:-}"); uenv=${h:+$h/.config/runner-setup/environment}
@@ -488,8 +488,8 @@ sums_lookup() { curl -fsSL "$1" | awk -v n="$2" '$2==n || $2=="*" n {print $1; e
 
 check_exists() {
   if [[ -f $BASE_DIR/.runner-setup || -f $BASE_DIR/docker/.runner-setup ]]; then
-    warn "Раннер с таким именем и площадкой уже существует: $BASE_DIR"
-    warn "Выберите другое место (--dir PATH) или уберите его, чтобы раннер встал в свободную папку, либо сначала удалите текущий раннер: $0 remove ${OPT_FOLDER:+--folder $OPT_FOLDER }${OPT_DIR:+--dir $OPT_DIR }--user $RUNNER_USER"
+    warn "$(_t common.runner_exists "$BASE_DIR")"
+    warn "$(_t common.runner_exists_hint "$0" "${OPT_FOLDER:+--folder $OPT_FOLDER }" "${OPT_DIR:+--dir $OPT_DIR }" "$RUNNER_USER")"
     exit 3
   fi
 }
@@ -532,11 +532,11 @@ eph_install() {
   install -d -m 0755 "$EPH_LIB/lang"; install -m 0644 "$RS_LANG_DIR"/*.lang "$EPH_LIB/lang/"
   install -d -m 0700 "$EPH_ETC"
   ( umask 077; : > "$EPH_ETC/$unit.env"; for kv in "$@"; do printf '%s=%q\n' "${kv%%=*}" "${kv#*=}" >> "$EPH_ETC/$unit.env"; done )
-  { printf '#!/usr/bin/env bash\n# Перед каждым запуском %s (от root): свежий токен self-hosted раннера\nset -euo pipefail\nsource %s/forge.sh\nset -a; source %s/%s.env; set +a\n' "$unit" "$EPH_LIB" "$EPH_ETC" "$unit"
+  { printf '#!/usr/bin/env bash\nset -euo pipefail\nsource %s/forge.sh\nset -a; source %s/%s.env; set +a\n' "$EPH_LIB" "$EPH_ETC" "$unit"
     printf '%s\n' "$pre"; } > "$EPH_ETC/$unit.pre"
   chmod 0700 "$EPH_ETC/$unit.pre"
   if [[ -n $user ]]; then run=$wd/.ephemeral-run.sh; else run=$EPH_ETC/$unit.run; fi
-  printf '#!/usr/bin/env bash\n# Один цикл одноразового раннера; служба %s запускает его снова\nset -euo pipefail\n%s\n' "$unit" "$body" > "$run"
+  printf '#!/usr/bin/env bash\nset -euo pipefail\n%s\n' "$body" > "$run"
   chmod 0755 "$run"
   cat > "/etc/systemd/system/$unit.service" <<UNITEOF
 [Unit]
@@ -577,16 +577,16 @@ runner_init() {
     case $1 in
       --url) URL=$2; URL_GIVEN=1; shift 2 ;; --token) TOKEN=$2; shift 2 ;; --repo) REPO=$2; shift 2 ;;
       --name) NAME=$2; NAME_GIVEN=1; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
-      --number) OPT_NUM=${2:?нет значения для --number}; shift 2 ;;
-      --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?нет значения для --folder}; FOLDER_GIVEN=1; shift 2 ;;
-      --password-file) OPT_PASSWORD_FILE=${2:?нет значения для --password-file}; shift 2 ;;
+      --number) OPT_NUM=${2:?$(_t common.no_value --number)}; shift 2 ;;
+      --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?$(_t common.no_value --folder)}; FOLDER_GIVEN=1; shift 2 ;;
+      --password-file) OPT_PASSWORD_FILE=${2:?$(_t common.no_value --password-file)}; shift 2 ;;
       --mode) MODE=$2; shift 2 ;; --docker-socket) SOCK=1; shift ;;
       --purge) PURGE=1; shift ;; --local) LOCAL=1; shift ;; --no-space-check) NO_SPACE_CHECK=1; shift ;;
-      *) die "Неизвестный аргумент: $1" ;;
+      *) die "$(_t common.unknown_arg "$1")" ;;
     esac
   done
-  [[ $MODE == native || $MODE == docker ]] || die "--mode: native или docker"
-  [[ -z $OPT_NUM || $OPT_NUM =~ ^[1-9][0-9]{0,2}$ ]] || die "--number: число от 1 до 999"
+  [[ $MODE == native || $MODE == docker ]] || die "$(_t common.bad_mode)"
+  [[ -z $OPT_NUM || $OPT_NUM =~ ^[1-9][0-9]{0,2}$ ]] || die "$(_t common.bad_number)"
   apply_repo "$forge"
   runner_base "$forge" "${GROUP:-}"
   if [[ $CMD == install ]]; then
@@ -598,10 +598,6 @@ runner_init() {
   runner_names "$forge"
 }
 
-# Имя раннера (решение владельца 19.12): контейнер, служба systemd / GitLab и одноразовая служба называются
-# <площадка>.repo.<владелец>.<репозиторий>-N или <площадка>.org.<организация>.<группа раннеров>-N;
-# без ссылки — <площадка>.runner.<имя раннера>-N. Точки делят части, «-» только перед номером.
-# N — первый свободный номер для этой цели на этой машине (маркеры, контейнеры, службы). Имя и N пишутся в .runner-setup.
 rs_part() { local s=${1,,}; s=${s//\//.}; printf '%s' "$s" | tr -c 'a-z0-9_.\n-' '-' | sed 's/^[.-]*//; s/[.-]*$//'; }
 machine_id() {
   local f v
@@ -641,7 +637,6 @@ runner_markers() {
     for m in "$b/.runner-setup" "$b/docker/.runner-setup"; do [[ -f $m ]] && printf '%s\n' "$m"; done
   done
 }
-# Занятые имена: из маркеров, контейнеров Docker и служб systemd (один раз за запуск).
 RUNNER_USED=""
 RUNNER_NUMS=" "
 runner_used_load() {
@@ -663,8 +658,6 @@ runner_nums_used() {
   local n out=""; for ((n = 1; n <= 999; n++)); do runner_tag_taken "$RUNNER_BASE-$n" && out+="${out:+, }$n"; done
   printf '%s' "$out"
 }
-# Имена для скриптов раннеров: при установке — новое имя, при удалении — из маркера (пусто у раннеров до номеров:
-# тогда остаются прежние имена служб, а контейнер берётся из CONTAINER маркера).
 runner_names() {
   local forge=$1
   if [[ $CMD == install ]]; then RUNNER_TAG="$RUNNER_BASE-$RUNNER_NUM"
@@ -694,7 +687,7 @@ eph_native() {
   local forge=$1 body=$2; shift 2
   log "$(_t common.ephemeral_runner_service_registers "$EPH_UNIT")"
   eph_install "$EPH_UNIT" "$RUNNER_USER" "$RUNNER_DIR" "$(eph_token_pre "$forge" "$@")" "$body" "${EPH_KV[@]}"
-  write_marker native "" "$EPH_UNIT"; log "Готово: journalctl -u $EPH_UNIT -f"
+  write_marker native "" "$EPH_UNIT"; log "$(_t common.done_journal "$EPH_UNIT")"
 }
 eph_docker() {
   local forge=$1 img=$2 tkey=$3 envf=$RUNNER_DIR/.env pre; shift 3
@@ -704,22 +697,22 @@ t=\$(forge_reg_token $forge \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
 ( umask 077; printf '%s\\n' $(printf '%q ' "$@") \"$tkey=\$t\" > $(printf '%q' "$envf") )"
   eph_install "$EPH_UNIT" "" "$RUNNER_DIR" "$pre" \
     "exec docker run --rm --name $(printf '%q ' "$CONTAINER" --env-file "$envf" "${SOCK_ARGS[@]}" "$img")" "${EPH_KV[@]}"
-  write_marker docker "$CONTAINER" "$EPH_UNIT"; log "Готово: journalctl -u $EPH_UNIT -f"
+  write_marker docker "$CONTAINER" "$EPH_UNIT"; log "$(_t common.done_journal "$EPH_UNIT")"
 }
 docker_runner() {
   local img=$1; shift
   sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/data"
   write_envfile "$RUNNER_DIR/.env" "$@"
   run docker run -d --name "$CONTAINER" --restart "${RS_RESTART:-unless-stopped}" --env-file "$RUNNER_DIR/.env" -v "$RUNNER_DIR/data:/data" "${SOCK_ARGS[@]}" "$img"
-  write_marker docker "$CONTAINER"; log "Готово: docker logs -f $CONTAINER"
+  write_marker docker "$CONTAINER"; log "$(_t common.done_docker_logs "$CONTAINER")"
 }
 docker_remove() {
   local c opts=(); c=$(marker_get CONTAINER)
   while [[ $# -gt 0 && $1 != -- ]]; do opts+=("$1"); shift; done; [[ ${1:-} == -- ]] && shift
   if docker_ready; then
-    (( $# )) && { docker exec "${opts[@]}" "$c" "$@" || warn "Не удалось снять регистрацию"; }
+    (( $# )) && { docker exec "${opts[@]}" "$c" "$@" || warn "$(_t common.unregister_failed)"; }
     docker rm -f "$c" || true
-  else warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе"; fi
+  else warn "$(_t common.docker_down_container_left "$c")"; fi
 }
 eph_teardown() {
   EU=$(marker_get EPHEMERAL); [[ -n $EU ]] || return 1
@@ -731,10 +724,10 @@ eph_teardown() {
 USER_PASSWORD=""
 read_user_password() {
   if [[ -n ${OPT_PASSWORD_FILE:-} ]]; then
-    [[ -f $OPT_PASSWORD_FILE ]] || die "Файл с паролем не найден: $OPT_PASSWORD_FILE"
+    [[ -f $OPT_PASSWORD_FILE ]] || die "$(_t common.password_file_missing "$OPT_PASSWORD_FILE")"
     local perm owner; perm=$(stat -c %a "$OPT_PASSWORD_FILE"); owner=$(stat -c %u "$OPT_PASSWORD_FILE")
-    [[ $perm == 600 || $perm == 400 ]] || die "Файл с паролем должен иметь права 0600 или 0400 (сейчас $perm): chmod 600 $OPT_PASSWORD_FILE"
-    [[ $owner -eq 0 ]] || die "Файл с паролем должен принадлежать root"
+    [[ $perm == 600 || $perm == 400 ]] || die "$(_t common.password_file_perm "$perm" "$OPT_PASSWORD_FILE")"
+    [[ $owner -eq 0 ]] || die "$(_t common.password_file_owner)"
     IFS= read -r USER_PASSWORD < "$OPT_PASSWORD_FILE" || true
   elif [[ -n ${RUNNER_USER_PASSWORD:-} ]]; then
     USER_PASSWORD=$RUNNER_USER_PASSWORD
@@ -743,7 +736,7 @@ read_user_password() {
 }
 
 check_password() {
-  command -v python3 >/dev/null || { warn "python3 не найден — проверка пароля невозможна"; return 2; }
+  command -v python3 >/dev/null || { warn "$(_t common.no_python_password_check)"; return 2; }
   PW=$USER_PASSWORD python3 - "$1" <<'PYEOF'
 import os, pty, sys, time, select
 user = sys.argv[1]; pw = os.environ["PW"]
@@ -772,16 +765,16 @@ setup_runner_user() {
   read_user_password
   if [[ -n $USER_PASSWORD ]]; then
     if [[ $existed -eq 0 ]]; then
-      printf '%s:%s\n' "$u" "$USER_PASSWORD" | chpasswd || die "Не удалось задать пароль пользователю $u"
-      log "Пароль пользователя $u задан"
+      printf '%s:%s\n' "$u" "$USER_PASSWORD" | chpasswd || die "$(_t common.password_set_failed_user "$u")"
+      log "$(_t common.password_set_user "$u")"
     fi
   fi
-  sudo -u "$u" -H true || die "Не удалось выполнить команду от имени $u (sudo -u). Проверьте оболочку пользователя (не nologin)."
+  sudo -u "$u" -H true || die "$(_t common.sudo_u_failed "$u")"
   if [[ -n $USER_PASSWORD ]]; then
-    if check_password "$u"; then log "Вход пользователя $u по паролю проверен"
-    else die "Неверный пароль пользователя $u (или вход по паролю запрещён: оболочка nologin, заблокирована учётная запись)"; fi
+    if check_password "$u"; then log "$(_t common.password_login_ok "$u")"
+    else die "$(_t common.password_wrong "$u")"; fi
   else
-    log "Пароль не задан: проверен только вход через sudo -u (для сервисных пользователей этого достаточно)"
+    log "$(_t common.password_not_set)"
   fi
   unset USER_PASSWORD
   check_user_rights "$u"

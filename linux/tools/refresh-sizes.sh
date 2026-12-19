@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-#
 set -u
 HERE=$(cd "$(dirname "$0")/../.." && pwd); CAT=$HERE/data/catalog
+source "$HERE/linux/lang.sh"
 SRC=${SIZE_SOURCES:-$CAT/size-sources.tsv}; OUT=${SIZE_OUT:-$CAT/sizes.tsv}
 only=""; dry=0
-while (( $# )); do case $1 in --only) only=$2; shift 2 ;; --dry-run) dry=1; shift ;; *) echo "неизвестный параметр: $1" >&2; exit 2 ;; esac; done
-command -v curl >/dev/null && command -v jq >/dev/null || { echo "нужны curl и jq" >&2; exit 2; }
+while (( $# )); do case $1 in --only) only=$2; shift 2 ;; --dry-run) dry=1; shift ;; *) echo "$(_t sizes.unknown_param "$1")" >&2; exit 2 ;; esac; done
+command -v curl >/dev/null && command -v jq >/dev/null || { echo "$(_t sizes.need_curl_jq)" >&2; exit 2; }
 CURL=(curl -fsSL --max-time 40 --retry 2)
 today=$(date -u +%F)
 mb() { awk -v b="${1:-0}" 'BEGIN { if (b <= 0) { print "-"; exit } m = b / 1024; printf "%d\n", (m == int(m)) ? m : int(m) + 1 }'; }
@@ -37,7 +37,7 @@ sz_apt()    { local l
                   if (!e) { D += d; I += i } }
                 END { printf "%d|%d|\n", D, I * 1024 }'; }
 
-[[ -f $SRC ]] || { echo "нет $SRC" >&2; exit 2; }
+[[ -f $SRC ]] || { echo "$(_t sizes.no_file "$SRC")" >&2; exit 2; }
 old_row() { [[ -f $OUT ]] && awk -F'\t' -v k="$1" -v v="$2" -v o="$3" '/^[[:space:]]*#/ || !NF { next } $1 == k && $3 == o && $4 != "-" && ($2 == v || v == "-") { print; exit }' "$OUT"; }
 if (( ! dry )); then touch "$OUT" 2>/dev/null && [[ -w $OUT ]] || { echo "error=nowrite"; exit 3; }; fi
 tmp=$(mktemp); miss=(); n_upd=0; n_kept=0; n_all=0
@@ -55,7 +55,7 @@ while IFS=$'\t' read -r key ver os source ref; do
   r=""; OSN=$os
   case $source in
     http|node|go|hashi|k8s|gradle|npm|pypi|apt) r=$(sz_$source "$ref") || r="" ;;
-    *) echo "неизвестный источник «$source» у $key" >&2 ;;
+    *) echo "$(_t sizes.unknown_source "$source" "$key")" >&2 ;;
   esac
   IFS='|' read -r dl inst found <<<"$r"
   v=$ver
@@ -70,8 +70,8 @@ while IFS=$'\t' read -r key ver os source ref; do
 done < <(awk '/^[[:space:]]*#/ || !NF { next } { print }' "$SRC")
 [[ -f $OUT ]] && awk -F'\t' '/^[[:space:]]*#/ || !NF { next } $4 == "-"' "$OUT" >> "$tmp"
 if (( dry )); then rm -f "$tmp"; else mv "$tmp" "$OUT"; fi
-(( ${#miss[@]} )) && printf 'источник не ответил: %s\n' "${miss[*]}" >&2
+(( ${#miss[@]} )) && printf '%s\n' "$(_t sizes.source_no_answer "${miss[*]}")" >&2
 nodata=$(awk -F'\t' 'FNR == NR { if (!/^#/ && NF && $4 != "-" && ($5 != "-" || $6 != "-")) have[$1] = 1; next } /^#/ || !NF || $1 ~ /^runner-/ { next } !($1 in have) { printf "%s ", $1 }' "$([[ $dry == 1 ]] && echo /dev/null || echo "$OUT")" "$CAT/packages.tsv")
-printf 'нет замера (оценка в sizes.tsv): %s\n' "$nodata" >&2
+printf '%s\n' "$(_t sizes.no_measure "$nodata")" >&2
 printf 'updated=%d kept=%d total=%d missing=%d\n' "$n_upd" "$n_kept" "$n_all" "$(wc -w <<<"$nodata")"
 exit 0

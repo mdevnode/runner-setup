@@ -255,7 +255,7 @@ function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]
     $cap = 1048576; if ($env:DETECT_MAX_BYTES) { $cap = [int]$env:DETECT_MAX_BYTES }
     $g = @{ WorkDir = $Tmp; Header = $Header; Base = $Base }
     $retry = [bool]$Format
-    if (-not $Format) { $Format = 'sha1'; if ($Sha.Length -eq 64) { $Format = 'sha256'; Write-DetectLog 'репозиторий использует SHA-256, временный репозиторий создан с SHA-256' } }
+    if (-not $Format) { $Format = 'sha1'; if ($Sha.Length -eq 64) { $Format = 'sha256'; Write-DetectLog (T detect.log_sha256) } }
     $o = Invoke-DetectGit -GitArgs @('init', '-q', "--object-format=$Format") @g
     if ($o.Code -ne 0) { $res.Err = 'fetch'; $script:DetectDetail = Get-DetectDetail $o.Err; return $res }
     $o = Invoke-DetectGit -GitArgs @('remote', 'add', 'origin', $Url) @g
@@ -267,7 +267,7 @@ function Invoke-DetectScan([string]$Url, [string]$Tmp, [string]$Header, [string]
         $res.Err = Get-DetectErrorClass $o.Err; $script:DetectDetail = Get-DetectDetail $o.Err
         if ($res.Err -eq 'hash' -and -not $retry) {
             $other = $(if ($Format -eq 'sha256') { 'sha1' } else { 'sha256' })
-            Write-DetectLog "формат объектов $Format не подошёл ($($script:DetectDetail)), повторяем с $other"
+            Write-DetectLog (T detect.log_format_retry $Format $($script:DetectDetail) $other)
             Get-ChildItem -LiteralPath $Tmp -Force | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
             return (Invoke-DetectScan -Url $Url -Tmp $Tmp -Header $Header -Base $Base -Rl $Rl -Sha $Sha -Format $other)
         }
@@ -443,20 +443,20 @@ function Get-DetectList([string]$Plat, [string]$Server, [string]$Path, [string]$
     $script:DtDiag.Clear(); $script:DtListErr = 'none'; $script:DtSummary.Clear(); $script:DtTokUser = ''; $orgCode = 0
     if ($Token) {
         $t = Test-DetectToken $Plat $Server $Token
-        if (-not $t.Ok) { $script:DtDiag.Add("token: yes, проверка: HTTP $($t.Code)"); $script:DtListErr = 'token'; $script:DtTokCode = $t.Code; return }
-        $script:DtDiag.Add("token: yes, проверка: HTTP 200 ($($t.User))"); $script:DtTokUser = [string]$t.User
-    } else { $script:DtDiag.Add('token: no (поиск только публичных)') }
+        if (-not $t.Ok) { $script:DtDiag.Add((T detect.diag_token_bad $($t.Code))); $script:DtListErr = 'token'; $script:DtTokCode = $t.Code; return }
+        $script:DtDiag.Add((T detect.diag_token_ok $($t.User))); $script:DtTokUser = [string]$t.User
+    } else { $script:DtDiag.Add((T detect.diag_no_token)) }
     $names = @()
     if ($Kind -ne 'org') {
         $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD')
-        if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote без токена: ok'); $names += "$Path`tcurrent`t-`tpublic" }
+        if ($o.Code -eq 0) { $script:DtDiag.Add((T detect.diag_lsremote_anon_ok)); $names += "$Path`tcurrent`t-`tpublic" }
         else {
-            $script:DtDiag.Add('git ls-remote без токена: нет доступа')
+            $script:DtDiag.Add((T detect.diag_lsremote_anon_denied))
             if (-not $Token) { $script:DtListErr = 'auth'; return }
             $hdr = 'Authorization: Basic ' + [Convert]::ToBase64String([System.Text.Encoding]::UTF8.GetBytes("x-access-token:$Token"))
             $o = Invoke-DetectGit -GitArgs @('ls-remote', $Url, 'HEAD') -Header $hdr -Base (($Server -replace '^([A-Za-z]+://[^/]+).*$', '$1') + '/')
-            if ($o.Code -eq 0) { $script:DtDiag.Add('git ls-remote с токеном: ok'); $names += "$Path`tcurrent`t-`tprivate" }
-            else { $script:DtDiag.Add('git ls-remote с токеном: нет доступа') }
+            if ($o.Code -eq 0) { $script:DtDiag.Add((T detect.diag_lsremote_token_ok)); $names += "$Path`tcurrent`t-`tprivate" }
+            else { $script:DtDiag.Add((T detect.diag_lsremote_token_denied)) }
         }
     }
     if ($Kind -eq 'org' -or $Token) {
@@ -545,11 +545,11 @@ function Invoke-DetectApplyMany([string[]]$Urls, [string]$Token = '') {
     } finally { if ($null -eq $old) { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue } else { $env:RUNNER_API_TOKEN = $old } }
     foreach ($d in $script:DtDiag) { Write-DetectLog "list: $d" }
     $script:DtLast = $first; $script:DtCount = 0
-    if (-not $ok.Count) { $script:DtMsg = Get-DetectReport $first; Write-DetectLog "итог: $($script:DtMsg)"; return }
+    if (-not $ok.Count) { $script:DtMsg = Get-DetectReport $first; Write-DetectLog (T detect.log_result $($script:DtMsg)); return }
     $res = $(if ($ok.Count -eq 1) { $ok[0] } else { Merge-DetectResults $ok })
     $n = Set-DetectedSelection $res
     $script:DtCount = $n; $script:DtLast = $null
     $script:DtMsg = Get-DetectReport $res $n
     if ($script:DtFailed) { $script:DtMsg += ' ' + (T detect.partial ([string]$script:DtFailed)) }
-    Write-DetectLog "итог: $($script:DtMsg)"
+    Write-DetectLog (T detect.log_result $($script:DtMsg))
 }

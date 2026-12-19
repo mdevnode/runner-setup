@@ -1,9 +1,3 @@
-<#
-Обновление индекса размеров data\catalog\sizes.tsv БЕЗ скачивания пакетов (версия для Windows; то же делает linux/tools/refresh-sizes.sh на Linux).
-Читает data\catalog\size-sources.tsv: источники http, node, go, hashi, k8s, gradle, npm, pypi (источник apt на Windows пропускается — строка остаётся прежней).
-Не получилось — остаётся прежняя строка. В конце печатает «updated=N kept=K total=M»; «error=nowrite» и код 3 — нет прав записи.
-Запуск: powershell -NoProfile -File windows\tools\Refresh-Sizes.ps1 [-Only КЛЮЧ]
-#>
 [CmdletBinding()]
 param([string]$Only = '')
 $ErrorActionPreference = 'Stop'
