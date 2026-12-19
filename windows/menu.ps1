@@ -1493,11 +1493,7 @@ function Invoke-WslSetup {
         } else { Show-Note 'WSL' @($script:WslInstallHint) }
         return
     }
-    $distros = @(Invoke-TuiBusy (T menu.looking_wsl_distributions) {
-        $old = [Console]::OutputEncoding
-        try { [Console]::OutputEncoding = [Text.Encoding]::Unicode; wsl.exe --list --quiet | ForEach-Object -Process { ($_ -replace "`0", '').Trim() } | Where-Object -FilterScript { $_ } } finally { [Console]::OutputEncoding = $old }
-    })
-    $distros = @($distros | Where-Object -FilterScript { $_ -notmatch '^docker-desktop' })
+    $distros = @(Invoke-TuiBusy (T menu.looking_wsl_distributions) { Find-WslDistros })
     if (-not $distros.Count) {
         if (Invoke-Confirm (T menu.no_distributions) (T menu.no_wsl_distributions_are) $false) {
             [void](Invoke-HelperTask (T menu.installing_ubuntu) "if (-not (Install-WslDistro 'Ubuntu')) { throw 'Ubuntu не установлена' }" { Install-WslDistro 'Ubuntu' })
@@ -1509,7 +1505,9 @@ function Invoke-WslSetup {
     $items = @(for ($i = 0; $i -lt $distros.Count; $i++) { "$($i + 1)|$($distros[$i])||" })
     if (-not (Invoke-Menu '1' (T menu.wsl_distributions) '1' $items)) { return }
     $d = $distros[[int]$script:MenuKey - 1]
-    $linuxMenu = ([string](Invoke-TuiBusy (T menu.preparing_linux_menu_wsl) { & wsl.exe --distribution $d --user root -- wslpath -a ("$PSScriptRoot\..\menu-linux.sh" -replace '\\', '/') })).Trim()
+    $probe = Invoke-TuiBusy (T menu.preparing_linux_menu_wsl) { Test-WslDistro $d }
+    if (-not $probe.Ok) { Stop-Tui; throw (Format-WslDistroError $d $distros $probe.Text) }
+    $linuxMenu = ([string](Invoke-TuiBusy (T menu.preparing_linux_menu_wsl) { $wp = @(& wsl.exe --distribution $d --user root -- wslpath -a ("$PSScriptRoot\..\menu-linux.sh" -replace '\\', '/')); if ($LASTEXITCODE -eq 0) { $wp -join '' } })).Trim()
     if (-not $linuxMenu) { Stop-Tui; throw (T menu.could_not_get_path) }
     Stop-Tui
     Write-Step (T menu.starting_linux_menu "$d")

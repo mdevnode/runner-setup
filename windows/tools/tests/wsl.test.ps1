@@ -6,7 +6,7 @@ function Test-Check([string]$Name, $Got, $Want) {
 }
 $tk = $null; $er = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path -Path $root -ChildPath 'windows\Common.ps1'), [ref]$tk, [ref]$er)
-foreach ($name in 'Get-WslDefaultVersion', 'Get-WslDistros', 'Get-WslState', 'Test-WslInstalled') {
+foreach ($name in 'Get-WslDefaultVersion', 'Get-WslDistros', 'Get-WslState', 'Test-WslInstalled', 'ConvertTo-WslName', 'Get-WslDistroNames', 'Find-WslDistros', 'Test-WslDistro', 'Format-WslDistroError') {
     $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
     . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -53,4 +53,30 @@ Test-Check 'Test-WslInstalled берёт кеш состояния' (Test-WslIns
 $script:HasWsl = $false
 $s = Get-WslState -Refresh
 Test-Check 'нет wsl.exe: не установлен' $s.Installed $false
+Write-Host -Object '== имя дистрибутива для wsl --distribution'
+function T { param([string]$Key) ((@($Key) + $args) -join '|') }
+$bomList = "$([char]0xFEFF)  NAME            STATE           VERSION`n* $([char]0x200B)Ubuntu$([char]0)          Stopped         2`n  docker-desktop  Running         2`n"
+$n = @(Get-WslDistroNames $bomList '')
+Test-Check 'BOM, нулевой символ и невидимый пробел убраны, docker-desktop пропущен' ($n -join ',') 'Ubuntu'
+Test-Check 'имя без скрытых символов совпадает с Ubuntu' ($n[0] -ceq 'Ubuntu') $true
+$n = @(Get-WslDistroNames '' "$([char]0xFEFF)Ubuntu-24.04`r`n`r`nDebian `r`n")
+Test-Check 'запасной список --quiet: BOM и пробелы убраны' ($n -join ',') 'Ubuntu-24.04,Debian'
+$n = @(Get-WslDistroNames '' "В подсистеме Windows для Linux нет установленных дистрибутивов.`nДистрибутивы можно установить, выполнив команду: wsl.exe --install")
+Test-Check 'сообщение WSL «нет дистрибутивов» не считается именем' $n.Count 0
+$script:Out = @{ '--list' = @{ Code = 0; Text = $ruList } }
+$n = @(Find-WslDistros)
+Test-Check 'поиск через wsl -l -v по-русски' ($n -join ',') 'Ubuntu-22.04'
+function Invoke-WslText([string[]]$WslArgs) { $script:LastWslArgs = $WslArgs; return $script:Probe }
+$script:Probe = @{ Code = 0; Text = '' }
+Test-Check 'проверка дистрибутива: успешный запуск' (Test-WslDistro 'Ubuntu').Ok $true
+Test-Check 'проверка запускает true от root в этом дистрибутиве' ($script:LastWslArgs -join ' ') '--distribution Ubuntu --user root -- true'
+$script:Probe = @{ Code = -1; Text = "Отсутствует распределение с указанным именем.`r`nКод ошибки: Wsl/Service/WSL_E_DISTRO_NOT_FOUND`r`n" }
+$r = Test-WslDistro 'Ubuntu'
+Test-Check 'проверка дистрибутива: WSL_E_DISTRO_NOT_FOUND — не запускать' $r.Ok $false
+Test-Check 'ответ WSL одной строкой' $r.Text 'Отсутствует распределение с указанным именем. Код ошибки: Wsl/Service/WSL_E_DISTRO_NOT_FOUND'
+$e = Format-WslDistroError 'Ubuntu' @('Ubuntu-24.04', 'Debian') $r.Text
+Test-Check 'сообщение называет найденные дистрибутивы' (($e -split "`n")[1]) "menu.wsl_distros_found|'Ubuntu-24.04', 'Debian'"
+Test-Check 'сообщение называет выбранное имя и ответ WSL' ((($e -split "`n")[0]) + ' / ' + (($e -split "`n")[2]).Substring(0, 14)) 'menu.wsl_distro_not_found|Ubuntu / menu.wsl_said|'
+$e = Format-WslDistroError 'Ubuntu' @() ''
+Test-Check 'без дистрибутивов: «ни одного», подсказка про пользователя' ((($e -split "`n")[1]) + ' ' + ($e -split "`n").Count) 'menu.wsl_distros_found|menu.wsl_distro_none_found 3'
 exit $script:fail
