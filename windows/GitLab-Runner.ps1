@@ -2,12 +2,12 @@
 .SYNOPSIS  GitLab Runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitLab-Runner.ps1 -Action Install (-Repo ССЫЛКА|group/project | -Url https://gitlab.example.com) [-Token glrt-XXXX] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Slot repo.N|org.N | -Folder NAME] [-Number N] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker] [-DockerSocket]
-  .\GitLab-Runner.ps1 -Action Remove [-Purge] [-Local] [-Dir PATH | -Slot repo.N|org.N | -Folder NAME]
+        [-Dir PATH | -Folder NAME] [-Number N] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker] [-DockerSocket]
+  .\GitLab-Runner.ps1 -Action Remove [-Purge] [-Local] [-Dir PATH | -Folder NAME]
 .NOTES
   -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
-  Имя контейнера, службы и задач: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — первый свободный номер для цели, -Number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
-  Каталог: по умолчанию ~\git-runner\repos\N (организация — orgs\N), N — первая свободная папка; -Slot repo.N|org.N — своя; -Folder NAME => старое ~\git-runner\NAME\gitlab; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
+  Имя контейнера, службы и задач: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — общий номер раннера на машине (тот же, что у папки), -Number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
+  Каталог: по умолчанию ~\git-runner\repos.<владелец>\N (организация — orgs.<орг>\N), N — общий номер раннера (первый свободный, -Number N — свой); -Folder NAME => старое ~\git-runner\NAME\gitlab; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
   Токен: -Token или RUNNER_TOKEN (при регистрации передаётся через окружение CI_SERVER_TOKEN, а не аргументом); пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
   -DockerSocket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
   -Repo: ссылка или group/project; из неё — сервер, имя и папка ~\git-runner\<group-project>\gitlab. Без -Token раннер проекта
@@ -31,7 +31,6 @@ param(
     [string]$Image = '',
     [string]$Dir = '',
     [string]$Folder = '',
-    [string]$Slot = '',
     [int]$Number = 0,
     [string]$ServiceUser = '',
     [ValidateSet('','Virtual','System','User')][string]$RunAs = '',
