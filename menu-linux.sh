@@ -739,17 +739,16 @@ step_repo() {
     return 0
   done
 }
-# Номер и имя раннера по ссылке (см. runner_base в common.sh): R_NUM — первый свободный для цели, R_NAME — <машина>-N.
 menu_runner_num() {
-  runner_base "$RP_PLAT" "${1:-}"; RUNNER_USED=""
+  RN_HOME=${2:-$(user_home "${RUSER:-${SUDO_USER:-root}}")}
+  runner_base "${RP_PLAT:-$(sys_forge)}" "${1:-}"; RUNNER_USED=""
   runner_free_num || RUNNER_NUM=1
   R_NUM=$RUNNER_NUM; R_NUMS_USED=$(runner_nums_used); R_TAG="$RUNNER_BASE-$R_NUM"
-  R_NAME="$(clean_name "$(hostname)")-$R_NUM"
+  R_NAME="$(host_runner_name)-$R_NUM"
 }
 menu_slot() {
-  local kd=repos n; (( ${REPO_MODE:-0} )) && [[ ${RP_KIND:-repo} == org ]] && kd=orgs
-  n=$(slot_peek "$1/git-runner/$kd") || n=1
-  printf '%s/git-runner/%s/%s' "$2" "$kd" "$n"
+  menu_runner_num "${R_GROUP:-}" "$1"
+  printf '%s/git-runner/%s/%s' "$2" "$(slot_group)" "$R_NUM"
 }
 docker_sub() { [[ ${MODE:-native} == docker ]] && printf '/docker'; return 0; }
 repo_confirm() {
@@ -1447,9 +1446,9 @@ run_wizard() {
 }
 
 place_args() { PLACE=(); local i; for ((i=0; i<${#ARGS[@]}; i++)); do
-  case ${ARGS[i]} in --user|--dir|--folder|--slot) PLACE+=("${ARGS[i]}" "${ARGS[i+1]}") ;; esac; done; }
+  case ${ARGS[i]} in --user|--dir|--folder) PLACE+=("${ARGS[i]}" "${ARGS[i+1]}") ;; esac; done; }
 set_folder() { local new=() i; for ((i=0; i<${#ARGS[@]}; i++)); do
-  case ${ARGS[i]} in --dir|--folder|--slot) i=$((i+1)) ;; *) new+=("${ARGS[i]}") ;; esac; done
+  case ${ARGS[i]} in --dir|--folder) i=$((i+1)) ;; *) new+=("${ARGS[i]}") ;; esac; done
   ARGS=("${new[@]}"); RENAMED=auto; return 0; }
 sys_forge() { case $SYS in 2) echo gitlab ;; 3) echo gitea ;; *) echo github ;; esac; }
 auto_remove_token() { (( REPO_MODE )) && [[ $SYS == 1 ]] && { [[ -n ${RUNNER_API_TOKEN:-} ]] || gh_logged_in "$RP_SERVER"; }; }
@@ -1457,11 +1456,10 @@ stage() { echo; printf '%s── %s ──%s\n' "$B$GR" "$*" "$RS"; }
 WSL_RESTART_MSG() { _t menu.systemd_was_enabled_wsl; }
 
 args_base_dir() {
-  local i u=$RUSER d='' f='' sl='' home
-  for ((i=0; i<${#ARGS[@]}; i++)); do case ${ARGS[i]} in --user) u=${ARGS[i+1]} ;; --dir) d=${ARGS[i+1]} ;; --folder) f=${ARGS[i+1]} ;; --slot) sl=${ARGS[i+1]} ;; esac; done
+  local i u=$RUSER d='' f='' home
+  for ((i=0; i<${#ARGS[@]}; i++)); do case ${ARGS[i]} in --user) u=${ARGS[i+1]} ;; --dir) d=${ARGS[i+1]} ;; --folder) f=${ARGS[i+1]} ;; esac; done
   home=$(getent passwd "$u" | cut -d: -f6); [[ -n $home ]] || home=/home/$u
-  if [[ -n $d ]]; then printf '%s' "${d/#\~/$home}"; elif [[ -n $f ]]; then printf '%s' "$home/git-runner/${f,,}/$PLAT"
-  elif [[ -n $sl ]] && slot_dir "$sl"; then printf '%s' "$home/git-runner/$SLOT_DIR"; fi
+  if [[ -n $d ]]; then printf '%s' "${d/#\~/$home}"; elif [[ -n $f ]]; then printf '%s' "$home/git-runner/${f,,}/$PLAT"; fi
 }
 runner_present() { local b; b=$(args_base_dir); [[ -n $b ]] && [[ -f $b/.runner-setup || -f $b/docker/.runner-setup ]]; }
 conflict_ask() {

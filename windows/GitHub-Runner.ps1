@@ -2,13 +2,13 @@
 .SYNOPSIS  GitHub Actions self-hosted runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
 .EXAMPLE
   .\GitHub-Runner.ps1 -Action Install (-Repo OWNER/REPO|ССЫЛКА | -Url https://github.com/OWNER/REPO) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Slot repo.N|org.N | -Folder NAME] [-Number N] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral | -Once] [-DockerSocket] [-ContainerOs Linux|Windows]
-  .\GitHub-Runner.ps1 -Action Remove [-Purge] [-Local] [-Token REMOVE_TOKEN | -Repo ...] [-Dir PATH | -Slot repo.N|org.N | -Folder NAME]
+        [-Dir PATH | -Folder NAME] [-Number N] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels a,b] [-Ephemeral | -Once] [-DockerSocket] [-ContainerOs Linux|Windows]
+  .\GitHub-Runner.ps1 -Action Remove [-Purge] [-Local] [-Token REMOVE_TOKEN | -Repo ...] [-Dir PATH | -Folder NAME]
 .NOTES
   -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
-  Имя контейнера, службы и задач: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — первый свободный номер для цели, -Number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
-  Каталог: по умолчанию ~\git-runner\repos\N (организация — orgs\N), N — первая свободная папка; -Slot repo.N|org.N — своя; -Folder NAME => старое ~\git-runner\NAME\github; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
-  -Repo: ссылка или owner/repo; из неё — URL регистрации, папка ~\git-runner\repos\N (организация — orgs\N).
+  Имя контейнера, службы и задач: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — общий номер раннера на машине (тот же, что у папки), -Number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
+  Каталог: по умолчанию ~\git-runner\repos.<владелец>\N (организация — orgs.<орг>\N), N — общий номер раннера (первый свободный, -Number N — свой); -Folder NAME => старое ~\git-runner\NAME\github; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
+  -Repo: ссылка или owner/repo; из неё — URL регистрации, папка ~\git-runner\repos.<владелец>\N (организация — orgs.<орг>\N).
   Токен: -Token или RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
   Пароль учётной записи: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
   От чьего имени (-RunAs): Virtual (по умолчанию) — служебная учётная запись без пароля и прав администратора (служба — NT SERVICE\<служба>,
@@ -32,7 +32,6 @@ param(
     [string]$Group = '',
     [string]$Dir = '',
     [string]$Folder = '',
-    [string]$Slot = '',
     [int]$Number = 0,
     [string]$ServiceUser = '',
     [ValidateSet('','Virtual','System','User')][string]$RunAs = '',

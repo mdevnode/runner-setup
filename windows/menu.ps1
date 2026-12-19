@@ -781,17 +781,18 @@ function Step-Repo {
     }
 }
 # Номер и имя раннера по ссылке (см. Get-RunnerBaseName в Common.ps1): RunNum — первый свободный для цели, RunName — <машина>-N.
-function Set-MenuRunnerNumber([string]$Group = '') {
+function Set-MenuRunnerNumber([string]$Group = '', [string]$Home_ = '') {
     $w = $script:W
+    if ($Home_) { $w.RunHome = $Home_ } elseif (-not $w.RunHome) { $w.RunHome = $env:USERPROFILE }
     $script:RunnerUsed = $null
     $base = Get-RunnerBaseName $w.Repo.Plat $w.Repo '' '' $Group
-    $n = Get-RunnerFreeNumber $base; if (-not $n) { $n = 1 }
+    $script:RunnerBase = $base; Set-RunnerTarget $w.Repo.Plat $w.Repo '' '' $Group
+    $n = Select-RunnerNumber $w.RunHome 0 $false; if (-not $n) { $n = 1 }
     $w.RunNum = $n; $w.RunTag = "$base-$n"; $w.RunUsed = Get-RunnerUsedNumbers $base; $w.RunName = "$(Get-HostRunnerName)-$n"
 }
 function Get-MenuSlotDesc([string]$Profile_, [string]$Shown) {
-    $kd = $(if ($script:W.Repo -and $script:W.Repo.Kind -eq 'org') { 'orgs' } else { 'repos' })
-    $n = Get-FreeSlotNumber (Join-Path -Path $Profile_ -ChildPath "git-runner\$kd"); if (-not $n) { $n = 1 }
-    return "$Shown\git-runner\$kd\$n"
+    if ($script:W.Repo) { Set-MenuRunnerNumber ([string]$script:W.RepoGroup) $Profile_ } else { $script:RunnerKind = 'runner'; $script:W.RunNum = 1 }
+    return "$Shown\git-runner\$(Get-SlotGroup)\$($script:W.RunNum)"
 }
 function Get-DockerSubText($Place) { if ($Place.Mode -ne 'Docker') { return '' }; if ($Place.ContainerOs -eq 'Windows') { return '\docker-win' }; return '\docker' }
 function Show-RepoConfirm($Place) {
@@ -1597,19 +1598,19 @@ function Resolve-RunnerConflict([hashtable]$P) {
     $w = $script:W
     while ($true) {
         Assert-Placement $P
-        $existing = Find-ExistingRunner $w.Plat $P.Dir $P.Folder $P.ServiceUser $P.Slot
+        $existing = Find-ExistingRunner $w.Plat $P.Dir $P.Folder $P.ServiceUser
         if (-not $existing) { return @{ Remove = $null; Token = $null } }
         $script:UiInfo.Add((T menu.runner_with_this_name "$existing"))
         if (-not (Invoke-Menu '5' (T menu.this_runner_already_exists) '1' @(
                 "1|$(T menu.use_free_folder)||", "2|$(T menu.remove_current_runner_reinstall)||", "0|$(T menu.exit)||"))) { return $null }
         switch ($script:MenuKey) {
             '1' {
-                foreach ($k in 'Dir', 'Folder', 'Slot') { $P.Remove($k) }
+                foreach ($k in 'Dir', 'Folder', 'Number') { $P.Remove($k) }
                 $script:Renamed = 'auto'
             }
             '2' {
                 $rm = @{ Action = 'Remove' }
-                foreach ($k in 'Dir', 'Folder', 'Slot', 'ServiceUser', 'RunAs') { if ($P.ContainsKey($k)) { $rm[$k] = $P[$k] } }
+                foreach ($k in 'Dir', 'Folder', 'ServiceUser', 'RunAs') { if ($P.ContainsKey($k)) { $rm[$k] = $P[$k] } }
                 $tok = $null
                 if (Test-AutoRemoveToken) { $tok = ''; $rm.Repo = $w.Repo.Url }
                 elseif ($w.Sys -eq '1') {
