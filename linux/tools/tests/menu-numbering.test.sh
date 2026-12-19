@@ -27,9 +27,9 @@ B="" RS="" D="" T_DM=""
 
 shown() {
   local i out="" k
-  MENU_ITEMS=(); for i in "$@"; do [[ $i == *'|off' ]] || MENU_ITEMS+=("$i"); done
+  MENU_ITEMS=("$@")
   menu_number "${MENU_ITEMS[@]}"
-  for i in "${!MENU_ITEMS[@]}"; do R_MARK=""; _menu_row "$i"; k=${R_MARK%)}; out+="${out:+ }$k"; done
+  for i in "${!MENU_ITEMS[@]}"; do R_MARK="" R_OFF=0 R_HEAD=0; _menu_row "$i"; (( R_HEAD )) && continue; k=${R_MARK%)}; [[ $k == "  " ]] && k=-; (( R_OFF )) && k+='*'; out+="${out:+ }$k"; done
   SHOWN=$out
 }
 press() {
@@ -41,10 +41,11 @@ press() {
     (( RC )) && break
   done
   PICKED=""; (( RC == 1 && CUR >= 0 )) && PICKED=${MENU_ITEMS[CUR]%%|*}
+  return 0
 }
 consecutive() {
   local d n=0
-  for d in $1; do [[ $d =~ ^[0-9]+$ && $d != 0 ]] || continue; n=$(( n + 1 )); [[ $d == "$n" ]] || return 1; done
+  for d in $1; do d=${d%\*}; [[ $d == 0 ]] && continue; n=$(( n + 1 )); (( n > 9 )) && { [[ $d == - ]] || return 1; continue; }; [[ $d == "$n" ]] || return 1; done
   return 0
 }
 
@@ -58,42 +59,47 @@ for a in install prepare remove:1 remove:2 uninst purge; do
   consecutive "$SHOWN" && ok "Linux сводка ($a): номера по порядку на экране — $SHOWN" || bad "Linux сводка ($a): номера с пропуском — $SHOWN"
 done
 summary_items prepare; shown "${items[@]}"
-chk 'Linux сводка prepare: на экране' "$SHOWN" 'r 1 2 l 0'
-press 2; chk 'Linux сводка prepare: цифра 2 выбирает «инструменты» (ключ 3)' "$PICKED" 3
+chk 'Linux сводка prepare: все пункты видны, недоступные серым, r тоже с номером' "$SHOWN" '1 2 3* 4 5* 6 0'
+press 1; chk 'Linux сводка: цифра 1 — «запустить» (ключ r)' "$PICKED" r
+press 4; chk 'Linux сводка prepare: цифра 4 — «инструменты» (ключ 3)' "$PICKED" 3
+TUI_FLASH=""; press 3; chk 'Linux сводка prepare: цифра серого пункта ничего не выбирает' "$RC" 0
+chk 'Linux сводка prepare: цифра серого пункта показывает причину' "$TUI_FLASH" 'menu.item_unavailable'
+_menu_row 2; chk 'Linux серый пункт: причина в скобках после названия' "$R_TEXT" 'menu.change_user_directory (menu.off_not_this_mode)'
 summary_items remove 1; shown "${items[@]}"
-chk 'Linux сводка remove GitHub: на экране' "$SHOWN" 'r 1 2 3 0'
-press 3; chk 'Linux сводка remove: цифра 3 выбирает «токен» (ключ 4)' "$PICKED" 4
+chk 'Linux сводка remove GitHub: на экране' "$SHOWN" '1 2 3 4* 5 6* 0'
+press 5; chk 'Linux сводка remove: цифра 5 — «токен» (ключ 4)' "$PICKED" 4
+summary_items remove 2; shown "${items[@]}"; _menu_row 4
+chk 'Linux сводка remove GitLab: токен серым «только GitHub»' "$R_TEXT" 'menu.change_token_registration (menu.off_github_only)'
 press 0; chk 'Linux сводка: 0 — отмена' "$PICKED" 0
-press r; chk 'Linux сводка: r — запустить' "$PICKED" r
+press r; chk 'Linux сводка: буква r больше не выбирает' "$RC" 0
 
 user_items() {
   local cur=$1 svc=runner; ACTION=$2
   eval "$(sed -n '/^step_user()/,/^}/p' "$HERE/menu-linux.sh" | sed -n '/items=("1|/,/"5|/p' | sed 's/^ *//')"
 }
 user_items root install; shown "${items[@]}"
-chk 'Linux пользователь (root, установка): на экране' "$SHOWN" '1 2 3 4'
-press 2; chk 'Linux пользователь (root): цифра 2 — «выбрать существующего» (ключ 3)' "$PICKED" 3
-press 4; chk 'Linux пользователь (root): цифра 4 — root (ключ 5)' "$PICKED" 5
+chk 'Linux пользователь (root, установка): на экране' "$SHOWN" '1 2* 3 4 5'
+press 2; chk 'Linux пользователь (root): цифра 2 — серый пункт, не выбирается' "$RC" 0
+press 3; chk 'Linux пользователь (root): цифра 3 — «выбрать существующего» (ключ 3)' "$PICKED" 3
 user_items alice remove; shown "${items[@]}"
-chk 'Linux пользователь (alice, удаление): на экране' "$SHOWN" '1 2 3 4'
-press 4; chk 'Linux пользователь (alice, удаление): цифра 4 — root (ключ 5)' "$PICKED" 5
+chk 'Linux пользователь (alice, удаление): на экране' "$SHOWN" '1 2 3 4* 5'
+press 5; chk 'Linux пользователь (alice, удаление): цифра 5 — root (ключ 5)' "$PICKED" 5
 user_items alice install; shown "${items[@]}"
 chk 'Linux пользователь (alice, установка): на экране' "$SHOWN" '1 2 3 4 5'
 
 main_items() { eval "$(sed -n '/^step_platform()/,/^}/p' "$HERE/menu-linux.sh" | sed -n '/ui_menu 1 /,/"0|/p' | sed 's/^ *ui_menu 1 "[^"]*" r/items=(/; s/ || return 1$/)/; s/\\$//')"; }
 RS_LOG_DIR=/tmp; main_items; shown "${items[@]}"
-chk 'Linux главное меню: на экране' "$SHOWN" 'r 1 2 3 4 0'
+chk 'Linux главное меню: на экране' "$SHOWN" '1 2 3 4 5 0'
 
 fin=$(grep -o 'tui_menu 1 "1|$(_t tui.back_to_main_menu)[^|]*||" "2|[^"]*" "l|[^"]*"' "$HERE/linux/tui.sh")
 [[ -n $fin ]] && ok 'Linux экран ошибки: пункты 1, 2, l' || bad 'Linux экран ошибки: не найден список 1 / 2 / l'
 
 shown "1|a||" "2|b||" "3|c||" "4|d||" "5|e||" "6|f||" "7|g||" "8|h||" "9|i||" "10|j||" "11|k||" "12|l||" "b|back||"
-chk 'длинный список: номера 1–12' "$SHOWN" '1 2 3 4 5 6 7 8 9 10 11 12 b'
+chk 'длинный список: номера 1–9, дальше без номера' "$SHOWN" '1 2 3 4 5 6 7 8 9 - - - -'
 press 5; chk 'длинный список: 5 выбирает сразу' "$PICKED" 5
 press 1; chk 'длинный список: 1 выбирает сразу, без ожидания второй цифры' "$PICKED" 1
 press 9; chk 'длинный список: 9 выбирает пункт 9' "$PICKED" 9
 press 0; chk 'длинный список: 0 не выбирает пункт 10' "$RC" 0
-press b; chk 'длинный список: буква b' "$PICKED" b
 shown "1|a||" "2|b||" "3|c||" "0|back||"
 press 0; chk 'короткий список: 0 — свой пункт' "$PICKED" 0
 press 9; chk 'короткий список: цифра без пункта ничего не выбирает' "$RC" 0
@@ -101,9 +107,11 @@ press 9; chk 'короткий список: цифра без пункта ни
 ask() { local p=$1 d=${2:-}; read -r REPLY; [[ -z $REPLY ]] && REPLY=$d; return 0; }
 ask_required() { read -r REPLY; }
 warn() { echo "warn $*"; }
-out=$(printf '2\n' | { plain_menu "" "1|a||" "2|b||off" "3|c||"; plain_menu_ask; echo "KEY=$MENU_KEY"; })
-chk 'без TUI: на экране номера по порядку' "$(grep -o '^  [0-9a-z]*)' <<<"$out" | tr -d ' )' | tr '\n' ' ')" '1 2 '
-chk 'без TUI: ввод 2 — пункт с ключом 3' "$(grep -o 'KEY=.*' <<<"$out")" KEY=3
-out=$(printf '\n' | { plain_menu 3 "1|a||" "2|b||off" "3|c||"; plain_menu_ask; echo "KEY=$MENU_KEY"; })
+out=$(printf '2\n3\n' | { plain_menu "" "1|a||" "2|b||off:why" "3|c||"; plain_menu_ask; echo "KEY=$MENU_KEY"; })
+chk 'без TUI: серый пункт виден, номера по порядку' "$(grep -o '^  [0-9a-z]*)' <<<"$out" | tr -d ' )' | tr '\n' ' ')" '1 2 3 '
+chk 'без TUI: причина в скобках' "$(grep -c '2) b (why)' <<<"$out")" 1
+chk 'без TUI: ввод 2 — серый пункт, причина и повторный вопрос' "$(grep -c '^warn menu.item_unavailable' <<<"$out")" 1
+chk 'без TUI: затем ввод 3 — пункт с ключом 3' "$(grep -o 'KEY=.*' <<<"$out")" KEY=3
+out=$(printf '\n' | { plain_menu 3 "1|a||" "2|b||off:why" "3|c||"; plain_menu_ask; echo "KEY=$MENU_KEY"; })
 chk 'без TUI: Enter берёт пункт по умолчанию' "$(grep -o 'KEY=.*' <<<"$out")" KEY=3
 exit $fail
