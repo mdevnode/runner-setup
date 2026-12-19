@@ -544,6 +544,10 @@ function Invoke-WslText([string[]]$WslArgs) {
     finally { if ($old) { try { [Console]::OutputEncoding = $old } catch { $null = $_ } } }
     return @{ Code = $code; Text = ((($lines -join "`n") -replace "`0", '')) }
 }
+# Аргументы wsl.exe отдельными элементами: WSL 2.7 из строки Start-Process -ArgumentList берёт кавычки в имя ("Ubuntu" -> WSL_E_DISTRO_NOT_FOUND)
+function Get-WslMenuArgs([string]$Distro, [string]$Lang, [string]$MenuPath) {
+    return @('--distribution', $Distro, '--user', 'root', '--', 'env', "MENU_LANG=$Lang", 'bash', $MenuPath)
+}
 $script:WslState = $null
 function Get-WslState([switch]$Refresh) {
     if ($script:WslState -and -not $Refresh) { return $script:WslState }

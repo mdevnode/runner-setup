@@ -6,7 +6,7 @@ function Test-Check([string]$Name, $Got, $Want) {
 }
 $tk = $null; $er = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path -Path $root -ChildPath 'windows\Common.ps1'), [ref]$tk, [ref]$er)
-foreach ($name in 'Get-WslDefaultVersion', 'Get-WslDistros', 'Get-WslState', 'Test-WslInstalled') {
+foreach ($name in 'Get-WslDefaultVersion', 'Get-WslDistros', 'Get-WslState', 'Test-WslInstalled', 'Get-WslMenuArgs') {
     $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
     . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -53,4 +53,10 @@ Test-Check 'Test-WslInstalled берёт кеш состояния' (Test-WslIns
 $script:HasWsl = $false
 $s = Get-WslState -Refresh
 Test-Check 'нет wsl.exe: не установлен' $s.Installed $false
+Write-Host -Object '== запуск Linux-меню в WSL'
+$a = @(Get-WslMenuArgs 'Ubuntu' 'ru' '/mnt/b/Documents/GitHub/runner-setup/menu-linux.sh')
+Test-Check 'аргументы wsl.exe отдельными элементами' ($a -join '|') '--distribution|Ubuntu|--user|root|--|env|MENU_LANG=ru|bash|/mnt/b/Documents/GitHub/runner-setup/menu-linux.sh'
+Test-Check 'имя дистрибутива без кавычек (WSL 2.7 берёт их в имя)' (@($a | Where-Object -FilterScript { $_ -match '"' }).Count) 0
+$m = Get-Content -Raw -Path (Join-Path -Path $root -ChildPath 'windows\menu.ps1')
+Test-Check 'меню не запускает wsl.exe строкой через Start-Process' ($m -match "Start-Process -FilePath 'wsl\.exe'") $false
 exit $script:fail
