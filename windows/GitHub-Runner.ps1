@@ -101,10 +101,10 @@ switch ($Action) {
             Assert-Docker $ContainerOs.ToLower()
             $arch = Get-RunnerArch
             $img = if ($win) { "gh-runner-win:$ver" } else { "gh-runner:$ver" }
-            $src = if ($win) { 'github-runner-windows' } else { 'github-runner' }
+            $src = if ($win) { 'windows\docker\github' } else { 'linux\docker\github' }
             Write-Step (T runner.building_image_os $img $ContainerOs)
             New-Item -ItemType Directory -Force -Path "$Dir\build" | Out-Null
-            Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath "..\docker\$src\*") -Destination "$Dir\build" -Force
+            Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath "..\$src\*") -Destination "$Dir\build" -Force
             Invoke-Docker build -t $img --build-arg "RUNNER_VERSION=$ver" --build-arg "ARCH=$arch" "$Dir\build"
             $sock = Get-DockerSockArgs ([bool]$DockerSocket) $win -GroupAdd
             $kv = @("RUNNER_URL=$Url", "RUNNER_NAME=$Name", "RUNNER_LABELS=$Labels", "RUNNER_GROUP=$Group")

@@ -87,7 +87,7 @@ switch ($Action) {
             if ($win) {
                 Write-Step (T runner.building_gitea_win)
                 New-Item -ItemType Directory -Force -Path "$Dir\build" | Out-Null
-                Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath '..\docker\gitea-runner-windows\*') -Destination "$Dir\build" -Force
+                Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath 'docker\gitea\*') -Destination "$Dir\build" -Force
                 $ver = (Invoke-RestMethod -Uri 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
                 $aarch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Invoke-Docker build -t gitea-runner-win --build-arg "ACT_VERSION=$ver" --build-arg "ARCH=$aarch" "$Dir\build"
