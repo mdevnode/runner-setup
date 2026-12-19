@@ -128,6 +128,7 @@ common.image_downloaded=Образ {1} загружен ({2})
 common.image_current=Образ {1} уже актуален ({2})
 common.image_updated=Образ {1} обновлён: {2} -> {3}
 common.image_pull_failed_local=Не удалось проверить образ {1}, продолжаю с локальной копией {2} (она может быть устаревшей)
+common.image_pull_slow_local=Образ {1} не обновился за {2} с, использую локальную копию {3}
 common.image_pull_failed_missing=Не удалось загрузить образ {1}, а локальной копии нет. Проверьте сеть и доступ к реестру образов.
 images.unknown_param=Неизвестный параметр: {1}. Справка: bash linux/tools/refresh-images.sh --help
 images.unknown_forge=Неизвестная площадка: {1}. Можно: github, gitlab, gitea

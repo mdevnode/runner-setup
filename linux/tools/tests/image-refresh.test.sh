@@ -40,6 +40,19 @@ out=$(image_refresh img:1 2>&1); chk 'pull не удался, есть лока�
 has 'pull не удался: предупреждение' "$out" 'продолжаю с локальной копией bbbbbbbbbbbb'
 SEC_FAIL=0; image_refresh img:1 >/dev/null 2>&1; chk 'pull не удался: шаг не помечен ошибкой' "$SEC_FAIL" 0
 
+echo sha256:dddddddddddd0000 > "$T/remote"; docker() { case $1 in image) cat "$T/local" ;; pull) sleep 5; touch "$T/late" ;; esac; }
+out=$(RS_PULL_TIMEOUT=1 image_refresh img:1 2>&1); chk 'медленный pull при локальной копии: продолжаю' "$?" 0
+has 'медленный pull: сообщение с тайм-аутом' "$out" 'не обновился за 1 с, использую локальную копию bbbbbbbbbbbb'
+chk 'медленный pull: локальная копия не изменилась' "$(cat "$T/local")" sha256:bbbbbbbbbbbb0000
+chk 'тайм-аут по умолчанию 15 с, первая загрузка 900 с' "$RS_PULL_TIMEOUT/$RS_PULL_FIRST_TIMEOUT" 15/900
+docker() {
+  case $1 in
+    image) [[ -f $T/local ]] && cat "$T/local" || return 1 ;;
+    pull) printf '%s\n' "$*" > "$T/pull-args"; [[ -f $T/remote ]] || return 1; cp "$T/remote" "$T/local" ;;
+  esac
+}
+rm -f "$T/remote"
+
 rm -f "$T/local"
 out=$( (image_refresh img:1) 2>&1); chk 'pull не удался, локального нет: остановка' "$?" 1
 has 'остановка: сообщение' "$out" 'а локальной копии нет'

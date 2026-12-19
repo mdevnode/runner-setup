@@ -447,16 +447,18 @@ dockerfile_bases() {
          for (j = i + 1; j < NF; j++) if (toupper($j)=="AS") alias[$(j+1)]=1
          if (img != "" && img != "scratch" && img !~ /\$/ && !(img in alias) && !(img in seen)) { seen[img]=1; print img } }' "$1"
 }
+RS_PULL_TIMEOUT=${RS_PULL_TIMEOUT:-15}
+RS_PULL_FIRST_TIMEOUT=${RS_PULL_FIRST_TIMEOUT:-900}
 image_pull() {
-  local img=$1 sf=$SEC_FAIL ok=0
+  local img=$1 sf=$SEC_FAIL rc tmo
   IMG_OLD=$(image_id "$img")
-  if (( ${IMAGE_QUIET:-0} )); then timeout "${RS_PULL_TIMEOUT:-900}" docker pull --quiet "$img" >> "${RS_LOG:-/dev/null}" 2>&1 && ok=1
-  elif RUN_TIMEOUT=${RS_PULL_TIMEOUT:-900} run docker pull --quiet "$img"; then ok=1
-  else SEC_FAIL=$sf; fi
+  if [[ -n $IMG_OLD ]]; then tmo=$RS_PULL_TIMEOUT; else tmo=$RS_PULL_FIRST_TIMEOUT; fi
+  if (( ${IMAGE_QUIET:-0} )); then timeout "$tmo" docker pull --quiet "$img" >> "${RS_LOG:-/dev/null}" 2>&1; rc=$?
+  else RUN_TIMEOUT=$tmo run docker pull --quiet "$img"; rc=$?; (( rc )) && SEC_FAIL=$sf; fi
   IMG_NEW=$(image_id "$img")
-  if (( ok )); then
+  if (( rc == 0 )); then
     if [[ -z $IMG_OLD ]]; then IMG_STATE=downloaded; elif [[ $IMG_OLD == "$IMG_NEW" ]]; then IMG_STATE=current; else IMG_STATE=updated; fi
-  elif [[ -n $IMG_OLD ]]; then IMG_STATE=stale
+  elif [[ -n $IMG_OLD ]]; then if (( rc == 124 )); then IMG_STATE=slow; else IMG_STATE=stale; fi
   else IMG_STATE=missing; fi
 }
 image_msg() {
@@ -465,6 +467,7 @@ image_msg() {
     current)    _t common.image_current "$1" "${IMG_NEW:7:12}" ;;
     updated)    _t common.image_updated "$1" "${IMG_OLD:7:12}" "${IMG_NEW:7:12}" ;;
     stale)      _t common.image_pull_failed_local "$1" "${IMG_OLD:7:12}" ;;
+    slow)       _t common.image_pull_slow_local "$1" "$RS_PULL_TIMEOUT" "${IMG_OLD:7:12}" ;;
     *)          _t common.image_pull_failed_missing "$1" ;;
   esac
 }
@@ -472,7 +475,7 @@ image_refresh() {
   log "$(_t common.image_checking "$1")"
   image_pull "$1"
   case $IMG_STATE in
-    stale) warn "$(image_msg "$1")" ;;
+    stale|slow) warn "$(image_msg "$1")" ;;
     missing) (( ${IMAGE_SOFT:-0} )) || die "$(image_msg "$1")"; warn "$(image_msg "$1")"; return 1 ;;
     *) log "$(image_msg "$1")" ;;
   esac
