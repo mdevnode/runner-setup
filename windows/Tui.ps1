@@ -3,7 +3,7 @@ $script:TuiOn = $false
 $script:MinW = 70; $script:MinH = 40
 $script:Mk = [char]1
 $script:TuiApp = 'RUNNER SETUP · Windows'
-$script:TuiSteps = @(); $script:TuiStep = 0; $script:TuiTitle = ''; $script:TuiFoot = ''; $script:TuiSub = ''
+$script:TuiSteps = @(); $script:TuiStep = 0; $script:TuiTitle = ''; $script:TuiFoot = ''; $script:TuiFlash = ''; $script:TuiSub = ''
 $script:TuiInfo = New-Object -TypeName System.Collections.Generic.List[string]
 $script:Body = New-Object -TypeName System.Collections.Generic.List[string]
 $script:CurRow = -1; $script:CurCol = 0
@@ -273,7 +273,8 @@ function Show-TuiListCore([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [in
             $script:Body.Add($line)
         }
         $foot = $script:TuiFoot
-        if ($script:ListN -gt $bh) { $script:TuiFoot = "$foot · $($script:Cur + 1)/$($script:ListN)" }
+        if ($script:TuiFlash) { $script:TuiFoot = $script:TuiFlash; $script:TuiFlash = '' }
+        if ($script:ListN -gt $bh) { $script:TuiFoot = "$($script:TuiFoot) · $($script:Cur + 1)/$($script:ListN)" }
         $script:CurRow = -1; Show-TuiFrame; $script:TuiFoot = $foot
         Read-TuiKey
         while ($script:Key -in 'UP', 'DOWN', 'PGUP', 'PGDN') {
@@ -322,29 +323,45 @@ function Get-MenuNumbers([string[]]$Items) {
     $disp = New-Object -TypeName System.Collections.Generic.List[string]
     foreach ($it in @($Items)) {
         $k = ([string]$it).Split('|')[0]
-        if ($k -match '^[1-9][0-9]*$') { $n++; $disp.Add([string]$n) } else { $disp.Add($k) }
+        if ($k -eq '-' -or $k -eq '0') { $disp.Add($k) } else { $n++; $disp.Add([string]$n) }
     }
     return ,[string[]]$disp.ToArray()
+}
+# Все пункты, и буквенные (r, l), нумеруются по порядку; 0 — только у последнего пункта (выход/отмена).
+# На экране метка только у 1–9 и 0, пункты 10+ выбирают стрелками.
+function Get-MenuMark([string]$Disp) { if ($Disp -match '^[0-9]$') { return "$Disp)" } else { return '  ' } }
+# Пункт «ключ|текст|пояснение|off:причина» виден серым, с причиной в скобках; выбрать его нельзя.
+# Возвращает $null для доступного пункта, иначе причину (может быть пустой).
+function Get-MenuOff([string]$Item) {
+    $p = $Item.Split('|')
+    if ($p.Count -lt 4 -or -not $p[3].StartsWith('off')) { return $null }
+    return $p[3].Substring(3).TrimStart(':')
 }
 function Get-MenuDispIndex([string[]]$Disp, [string]$Value) {
     for ($i = 0; $i -lt @($Disp).Count; $i++) { if ($Disp[$i] -ne '-' -and $Disp[$i] -eq $Value) { return $i } }
     return -1
 }
 function Show-TuiMenu([string]$Default, [string[]]$Items) {
-    $script:MenuItems = @($Items | Where-Object -FilterScript { $_ -notlike '*|off' })
+    $script:MenuItems = @($Items); $script:TuiFlash = ''
     $script:MenuDisp = Get-MenuNumbers $script:MenuItems
     $start = 0
     for ($i = 0; $i -lt $script:MenuItems.Count; $i++) { if ($script:MenuItems[$i].Split('|')[0] -eq $Default) { $start = $i } }
     if (-not $script:TuiFoot) { $script:TuiFoot = T tui.v_move_enter_next }
     $row = { param($i) $p = $script:MenuItems[$i].Split('|'); $k = $p[0]
-        @{ Mark = $(if ($k -ne '-') { "$($script:MenuDisp[$i]))" } else { '' }); MC = 'D'; Text = $p[1]; Note = $(if ($p.Count -gt 2) { $p[2] } else { '' }); Head = ($k -eq '-') } }
+        $why = Get-MenuOff $script:MenuItems[$i]; $text = $p[1]; $note = $(if ($p.Count -gt 2) { $p[2] } else { '' })
+        if ($null -ne $why) { $note = ''; if ($why) { $text += " ($why)" } }
+        @{ Mark = $(if ($k -ne '-') { Get-MenuMark $script:MenuDisp[$i] } else { '' }); MC = 'D'; Text = $text; Note = $note; Off = ($null -ne $why); Head = ($k -eq '-') } }
     $keys = {
         switch ($script:Key) {
             'ENTER' { return 1 }
             'ESC' { return 2 }
             'CHAR' {
                 $i = Get-MenuDispIndex $script:MenuDisp $script:KCh
-                if ($i -ge 0) { $script:Cur = $i; return 1 }
+                if ($i -ge 0) {
+                    $why = Get-MenuOff $script:MenuItems[$i]
+                    if ($null -ne $why) { $script:TuiFlash = T menu.item_unavailable $(if ($why) { $why } else { '—' }); return 0 }
+                    $script:Cur = $i; return 1
+                }
             }
         }
         return 0

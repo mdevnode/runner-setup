@@ -3,7 +3,7 @@
 shopt -s extglob
 
 T_FR=$'\e[36m' T_B=$'\e[1m' T_DM=$'\e[2m' T_RV=$'\e[7m' T_G=$'\e[32m' T_Y=$'\e[33m' T_R=$'\e[31m' T_C=$'\e[36m' T_0=$'\e[0m'
-TUI_ON=0 TUI_APP="RUNNER SETUP" TUI_TITLE="" TUI_FOOT="" TUI_STEP=0
+TUI_ON=0 TUI_APP="RUNNER SETUP" TUI_TITLE="" TUI_FOOT="" TUI_FLASH="" TUI_STEP=0
 TUI_STEPS=() TUI_INFO=() BODY=()
 TUI_RESIZED=0 TUI_STTY=""
 TUI_MIN_W=70 TUI_MIN_H=40
@@ -168,7 +168,7 @@ tui_list() {
       BODY+=("$line")
     done
     pos=""; (( TUI_N > bh )) && pos=" · $(( CUR + 1 ))/$TUI_N"
-    local f=$TUI_FOOT; TUI_FOOT="$f$pos"; TUI_CUR_ROW=0; tui_draw; TUI_FOOT=$f
+    local f=$TUI_FOOT; TUI_FOOT="${TUI_FLASH:-$f}$pos"; TUI_FLASH=""; TUI_CUR_ROW=0; tui_draw; TUI_FOOT=$f
     tui_key
     while [[ $KEY == UP || $KEY == DOWN || $KEY == PGUP || $KEY == PGDN ]]; do
       case $KEY in UP) tui_list_move -1 ;; DOWN) tui_list_move 1 ;; PGUP) tui_list_move $(( -bh + 1 )) ;; PGDN) tui_list_move $(( bh - 1 )) ;; esac
@@ -215,28 +215,37 @@ MENU_DISP=()
 menu_number() {
   local i k n=0
   MENU_DISP=()
-  for i in "$@"; do k=${i%%|*}; if [[ $k =~ ^[1-9][0-9]*$ ]]; then n=$(( n + 1 )); MENU_DISP+=("$n"); else MENU_DISP+=("$k"); fi; done
+  for i in "$@"; do k=${i%%|*}; if [[ $k == - || $k == 0 ]]; then MENU_DISP+=("$k"); else n=$(( n + 1 )); MENU_DISP+=("$n"); fi; done
   return 0
 }
+# Все пункты, и буквенные (r, l), нумеруются по порядку; 0 — только у последнего пункта (выход/отмена).
+# На экране метка только у 1–9 и 0, пункты 10+ выбирают стрелками.
+menu_mark() { [[ ${MENU_DISP[$1]} =~ ^[0-9]$ ]] && MENU_MARK="${MENU_DISP[$1]})" || MENU_MARK="  "; return 0; }
 menu_disp_index() {
   local i
   MENU_IDX=-1
   for i in "${!MENU_DISP[@]}"; do [[ ${MENU_DISP[i]} != - && ${MENU_DISP[i]} == "$1" ]] && { MENU_IDX=$i; return 0; }; done
   return 1
 }
-_menu_row() { local IFS='|' k t n o; read -r k t n o <<<"${MENU_ITEMS[$1]}"; R_TEXT=$t; R_NOTE=$n; [[ $o == off ]] && R_OFF=1; [[ $k == '-' ]] && R_HEAD=1; [[ $k != '-' ]] && R_MARK="${MENU_DISP[$1]})"; R_MC=$T_DM; return 0; }
+# Пункт «ключ|текст|пояснение|off:причина» виден серым, с причиной в скобках; выбрать его нельзя.
+menu_off() { local IFS='|' k t n o; read -r k t n o <<<"$1"; MENU_OFF_WHY=""; [[ $o == off* ]] || return 1; MENU_OFF_WHY=${o#off}; MENU_OFF_WHY=${MENU_OFF_WHY#:}; return 0; }
+_menu_row() { local IFS='|' k t n o; read -r k t n o <<<"${MENU_ITEMS[$1]}"; R_TEXT=$t; R_NOTE=$n
+  if menu_off "${MENU_ITEMS[$1]}"; then R_OFF=1; R_NOTE=""; [[ -n $MENU_OFF_WHY ]] && R_TEXT+=" ($MENU_OFF_WHY)"; fi
+  [[ $k == '-' ]] && R_HEAD=1; [[ $k != '-' ]] && { menu_mark "$1"; R_MARK=$MENU_MARK; }; R_MC=$T_DM; return 0; }
 _menu_key() {
   case $KEY in
     ENTER) return 1 ;;
     ESC) return 2 ;;
-    CHAR) if menu_disp_index "$KCH"; then CUR=$MENU_IDX; return 1; fi ;;
+    CHAR) if menu_disp_index "$KCH"; then
+            if menu_off "${MENU_ITEMS[MENU_IDX]}"; then TUI_FLASH="$(_t menu.item_unavailable "${MENU_OFF_WHY:-—}")"; return 0; fi
+            CUR=$MENU_IDX; return 1; fi ;;
   esac
   return 0
 }
 tui_menu() {
   local def=${1:-} i k start=0
   shift; MENU_ITEMS=()
-  for i in "$@"; do [[ $i == *'|off' ]] || MENU_ITEMS+=("$i"); done
+  MENU_ITEMS=("$@"); TUI_FLASH=""
   menu_number "${MENU_ITEMS[@]}"
   for i in "${!MENU_ITEMS[@]}"; do k=${MENU_ITEMS[i]%%|*}; [[ $k == "$def" ]] && start=$i; done
   [[ -z $TUI_FOOT ]] && TUI_FOOT="$(_t tui.v_move_enter_next)"

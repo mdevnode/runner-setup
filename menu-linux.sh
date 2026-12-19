@@ -427,20 +427,25 @@ ui_menu() {
 plain_menu() {
   local def=$1 it k t n o i
   shift; PM_ITEMS=(); PM_DEF=""
-  for it in "$@"; do [[ $it == *'|off' ]] || PM_ITEMS+=("$it"); done
+  PM_ITEMS=("$@")
   menu_number "${PM_ITEMS[@]}"
   for i in "${!PM_ITEMS[@]}"; do
     IFS='|' read -r k t n o <<<"${PM_ITEMS[i]}"
     if [[ $k == - ]]; then echo "${B}$t${RS}"; continue; fi
+    menu_mark "$i"
+    if menu_off "${PM_ITEMS[i]}"; then echo "  ${D}$MENU_MARK $t${MENU_OFF_WHY:+ ($MENU_OFF_WHY)}${RS}"; continue; fi
     [[ -n $def && $k == "$def" ]] && PM_DEF=${MENU_DISP[i]}
-    echo "  ${MENU_DISP[i]}) $t${n:+ ${D}($n)${RS}}"
+    echo "  $MENU_MARK $t${n:+ ${D}($n)${RS}}"
   done
   return 0
 }
 plain_menu_ask() {
   while :; do
     if [[ -n $PM_DEF ]]; then ask "$(_t menu.choice)" "$PM_DEF"; else ask_required "$(_t menu.choice)"; fi
-    if menu_disp_index "$REPLY"; then MENU_KEY=${PM_ITEMS[MENU_IDX]%%|*}; return 0; fi
+    if menu_disp_index "$REPLY"; then
+      if menu_off "${PM_ITEMS[MENU_IDX]}"; then warn "$(_t menu.item_unavailable "${MENU_OFF_WHY:-—}")"; continue; fi
+      MENU_KEY=${PM_ITEMS[MENU_IDX]%%|*}; return 0
+    fi
     warn "$(_t menu.unknown_option): $REPLY"
   done
 }
@@ -673,8 +678,7 @@ _step_detect_run() {
         vis=$(_dr_vis "$i")
         items+=("$((i + 1))|$(printf '%-4s  %s' "$(_dr_kind "$i")" "$(_dr_name "$i")")  [$(case $vis in current) _t detect.vis_current ;; private) _t detect.vis_private ;; *) _t detect.vis_public ;; esac)]||")
       done
-      (( ${#DT_LIST[@]} )) || items+=("0|$msg||")
-      items+=("b|$(_t detect.back)||")
+      items+=("0|$(_t detect.back)||")
       UI_INFO=("${DT_SUMMARY[@]}")
       ui_menu "=3" "$(_t detect.repos)" 1 "${items[@]}" || continue
       key=$MENU_KEY
@@ -851,14 +855,15 @@ scope_sync() {
   env_args
 }
 step_scope() {
-  local u; u=$(scope_user)
-  [[ -n $u && $u != root ]] || { SCOPE_ARGS=(); return 0; }
+  local u off=""; u=$(scope_user)
+  # Как в Windows: экран есть всегда, «только для пользователя» без пользователя или для root — серым с причиной
+  if [[ -z $u ]]; then off="off:$(_t menu.off_no_user)"; elif [[ $u == root ]]; then off="off:$(_t menu.off_is_root)"; fi
   UI_INFO=("$(_t menu.one_user_tools_go)" "$(scope_machine_text)")
-  [[ $ACTION == install ]] && UI_INFO+=("$(_t menu.user_one_runner_will): $u$(id "$u" >/dev/null 2>&1 || _t menu.created_before_tools_are).")
-  ui_menu "=3" "$(_t menu.install_tools_whom)" "$([[ ${SCOPE_ARGS[1]:-all} == user ]] && echo 2 || echo 1)" \
+  [[ $ACTION == install && -n $u && -z $off ]] && UI_INFO+=("$(_t menu.user_one_runner_will): $u$(id "$u" >/dev/null 2>&1 || _t menu.created_before_tools_are).")
+  ui_menu "=3" "$(_t menu.install_tools_whom)" "$([[ ${SCOPE_ARGS[1]:-all} == user && -z $off ]] && echo 2 || echo 1)" \
     "1|$(_t menu.all_users)|/usr/local, /opt|" \
-    "2|$(_t menu.only_user) $u|~$u/.local|" || return 1
-  if [[ $MENU_KEY == 2 ]]; then SCOPE_ARGS=(--scope user --scope-user "$u"); else SCOPE_ARGS=(--scope all); fi
+    "2|$(_t menu.only_user)${u:+ $u}|${u:+~$u/.local}|$off" || return 1
+  if [[ $MENU_KEY == 2 && -z $off ]]; then SCOPE_ARGS=(--scope user --scope-user "$u"); else SCOPE_ARGS=(--scope all); fi
   return 0
 }
 scope_user_missing() { [[ $ACTION == install && ${SCOPE_ARGS[1]:-all} == user && $USER_KIND != new ]] && ! id "$RUSER" >/dev/null 2>&1; }
@@ -1018,9 +1023,9 @@ step_user() {
     unset RUNNER_USER_PASSWORD; USER_KIND=service; NEW_GROUPS=""; NEW_SUDO=none; DOCKER_GROUP=0
     UI_INFO=("$(_t menu.docker_socket_access_sudo)")
     items=("1|$(_t menu.service_user): $svc|$(_t menu.no_sudo_no_docker)|")
-    items+=("2|$(_t menu.current_user): $cur|$(_t menu.not_recommended_jobs_see)|$([[ $cur == root ]] && echo off)")
+    items+=("2|$(_t menu.current_user): $cur|$(_t menu.not_recommended_jobs_see)|$([[ $cur == root ]] && echo "off:$(_t menu.off_is_root)")")
     items+=("3|$(_t menu.choose_existing_user)||"
-      "4|$(_t menu.create_new_user_with)||$([[ $ACTION == install ]] || echo off)"
+      "4|$(_t menu.create_new_user_with)||$([[ $ACTION == install ]] || echo "off:$(_t menu.off_install_only)")"
       "5|$(_t menu.superuser): root|$(_t menu.full_access_host_not)|")
     ui_menu "=2" "$(_t menu.user_runner_will_run)" 1 "${items[@]}" || return 1
     case $MENU_KEY in
@@ -1066,7 +1071,7 @@ step_place() {
          fi
          UI_INFO=("$(_t menu.docker_mode_files_are)")
          ui_menu "=2" "$(_t menu.runner_directory)" "$( (( REPO_MODE )) && echo r || echo 1)" \
-           "r|$home/git-runner/$RP_NAME/$PLAT$(docker_sub)|$(_t menu.from_link)|$( (( REPO_MODE )) || echo off)" \
+           "r|$( (( REPO_MODE )) && echo "$home/git-runner/$RP_NAME/$PLAT$(docker_sub)" || _t menu.folder_from_link)|$( (( REPO_MODE )) && _t menu.from_link)|$( (( REPO_MODE )) || echo "off:$(_t menu.off_no_link)")" \
            "1|$home/runner$(docker_sub)|$( (( REPO_MODE )) || _t menu.default)|" \
            "2|$home/git-runner/<$(_t menu.name)>/$PLAT$(docker_sub)||" \
            "3|$(_t menu.custom_path)||" || { s=1; continue; }
@@ -1367,10 +1372,10 @@ step_summary() {
   summary_rows
   items=("r|> $(_t menu.run)||" \
     "1|$(_t menu.start_over)||" \
-    "2|$(_t menu.change_user_directory)||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
-    "3|$(_t menu.change_tools)||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
-    "4|$(_t menu.change_token_registration)||$([[ $ACTION == prepare || $ACTION == install || $ACTION == uninst || $ACTION == purge || ( $ACTION == remove && $SYS != 1 ) ]] && echo off)" \
-    "l|$( (( MENU_LIC_AUTO )) && echo '[x]' || echo '[ ]') $(_t menu.automatically_accept_license_terms)||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo off)" \
+    "2|$(_t menu.change_user_directory)||$([[ $ACTION == prepare || $ACTION == uninst || $ACTION == purge ]] && echo "off:$(_t menu.off_not_this_mode)")" \
+    "3|$(_t menu.change_tools)||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo "off:$(_t menu.off_not_this_mode)")" \
+    "4|$(_t menu.change_token_registration)||$(if [[ $ACTION == remove && $SYS != 1 ]]; then echo "off:$(_t menu.off_github_only)"; elif [[ $ACTION != remove ]]; then echo "off:$(_t menu.off_not_this_mode)"; fi)" \
+    "l|$( (( MENU_LIC_AUTO )) && echo '[x]' || echo '[ ]') $(_t menu.automatically_accept_license_terms)||$([[ $ACTION == remove || $ACTION == uninst || $ACTION == purge ]] && echo "off:$(_t menu.off_not_this_mode)")" \
     "0|$(_t menu.cancel)||")
   if (( TUI )); then
     UI_INFO=(); TUI_INFO=()

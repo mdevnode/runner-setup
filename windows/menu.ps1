@@ -448,22 +448,29 @@ function Invoke-Menu([string]$Step, [string]$Title, [string]$Default, [string[]]
     return $true
 }
 function Write-PlainMenu([string]$Default, [string[]]$Items) {
-    $script:PmItems = @($Items | Where-Object -FilterScript { $_ -notlike '*|off' })
+    $script:PmItems = @($Items)
     $script:PmDisp = Get-MenuNumbers $script:PmItems
     $script:PmDef = ''
     for ($i = 0; $i -lt $script:PmItems.Count; $i++) {
         $p = $script:PmItems[$i].Split('|')
         if ($p[0] -eq '-') { Write-Host -Object $p[1] -ForegroundColor White; continue }
+        $mark = Get-MenuMark $script:PmDisp[$i]
+        $why = Get-MenuOff $script:PmItems[$i]
+        if ($null -ne $why) { Write-Host -Object "  $mark $($p[1])$(if ($why) { " ($why)" })" -ForegroundColor DarkGray; continue }
         if ($Default -and $p[0] -eq $Default) { $script:PmDef = $script:PmDisp[$i] }
         $note = ''; if ($p.Count -gt 2 -and $p[2]) { $note = " ($($p[2]))" }
-        Write-Host -Object "  $($script:PmDisp[$i])) $($p[1])$note"
+        Write-Host -Object "  $mark $($p[1])$note"
     }
 }
 function Read-PlainMenu {
     while ($true) {
         if ($script:PmDef) { $c = Read-Value (T menu.choice) $script:PmDef } else { $c = Read-Value (T menu.choice) -Required }
         $i = Get-MenuDispIndex $script:PmDisp ([string]$c)
-        if ($i -ge 0) { $script:MenuKey = $script:PmItems[$i].Split('|')[0]; return }
+        if ($i -ge 0) {
+            $why = Get-MenuOff $script:PmItems[$i]
+            if ($null -ne $why) { Write-Warn (T menu.item_unavailable $(if ($why) { $why } else { '—' })); continue }
+            $script:MenuKey = $script:PmItems[$i].Split('|')[0]; return
+        }
         Write-Warn "$(T menu.unknown_option): $c"
     }
 }
@@ -723,8 +730,7 @@ function Step-Detect {
                 $vs = switch ($e.Vis) { 'private' { T detect.vis_private } 'public' { T detect.vis_public } default { T detect.vis_current } }
                 $items += ('{0}|{1,-4}  {2}  [{3}]||' -f ($i + 1), $kd, $e.Name.Substring($e.Name.IndexOf(':') + 1), $vs)
             }
-            if (-not $script:DrList.Count) { $items += "0|$msg||" }
-            $items += "b|$(T detect.back)||"
+            $items += "0|$(T detect.back)||"
             foreach ($d in $script:DtSummary) { $script:UiInfo.Add($d) }
             if (-not (Invoke-Menu '=3' (T detect.repos) '1' $items)) { continue }
             if ($script:MenuKey -in 'b', '0') { continue }
@@ -901,7 +907,7 @@ function Step-Scope {
     $shown = $(if ($u) { $u } else { T menu.none_service_account })
     if (-not (Invoke-Menu '=3' (T menu.install_tools_whom) $def @(
             "1|$(T menu.all_users)|C:\, C:\hostedtoolcache|",
-            "2|$(T menu.only_user) $shown|$(T menu.user_profile)|$(if (-not $u) { 'off' })"))) { return $false }
+            "2|$(T menu.only_user) $shown|$(T menu.user_profile)|$(if (-not $u) { "off:$(T menu.off_no_user)" })"))) { return $false }
     $script:ScopeArgs = if ($script:MenuKey -eq '2' -and $u) { @{ Scope = 'User'; ScopeUser = $u } } else { @{ Scope = 'All' } }
     return $true
 }
@@ -1033,28 +1039,29 @@ function Step-User([hashtable]$p) {
         $script:UiInfo.Add((T menu.service_account_has_no))
         $ok = Invoke-Menu '=2' (T menu.user_service_account_runner) '1' @(
             "1|$(T menu.service_account): $svcName|$(T menu.default_no_password_no)|",
-            "2|$(T menu.system_account): NT AUTHORITY\SYSTEM|$(T menu.full_access_host_not)|",
-            "3|$(T menu.current_user): $cur|$(T menu.not_recommended_jobs_see)|",
-            "4|$(T menu.choose_existing_local_user)||",
-            "5|$(T menu.create_new_user_with)||$(if ($w.Action -ne 'install') { 'off' })")
+            "2|$(T menu.current_user): $cur|$(T menu.not_recommended_jobs_see)|",
+            "3|$(T menu.choose_existing_local_user)||",
+            "4|$(T menu.create_new_user_with)||$(if ($w.Action -ne 'install') { "off:$(T menu.off_install_only)" })",
+            "5|$(T menu.system_account): NT AUTHORITY\SYSTEM|$(T menu.full_access_host_not)|")
         if (-not $ok) { return $false }
+        # Порядок как в Linux: служебная, текущий, существующий, новый, суперпользователь (SYSTEM / root)
         switch ($script:MenuKey) {
             '1' { return $true }
-            '2' {
-                if ($w.Action -eq 'install' -and -not (Invoke-Confirm (T menu.runner_as_system) (T menu.nt_authority_system_has) $false)) { continue userLoop }
-                $w.UserKind = 'system'; $p.RunAs = 'System'; return $true
-            }
-            '3' { $w.UserKind = 'current'; $p.RunAs = 'User'; $p.ServiceUser = $cur }
-            '4' {
+            '2' { $w.UserKind = 'current'; $p.RunAs = 'User'; $p.ServiceUser = $cur }
+            '3' {
                 $u = Select-ExistingUser
                 if (-not $u) { continue userLoop }
                 if ($u -notmatch '\\') { $u = "$env:COMPUTERNAME\$u" }
                 $w.UserKind = 'existing'; $p.RunAs = 'User'; $p.ServiceUser = $u
             }
-            '5' {
+            '4' {
                 if (-not (Read-NewUser)) { continue userLoop }
                 $w.UserKind = 'new'; $p.RunAs = 'User'; $p.ServiceUser = "$env:COMPUTERNAME\$($w.NewName)"
                 return $true
+            }
+            '5' {
+                if ($w.Action -eq 'install' -and -not (Invoke-Confirm (T menu.runner_as_system) (T menu.nt_authority_system_has) $false)) { continue userLoop }
+                $w.UserKind = 'system'; $p.RunAs = 'System'; return $true
             }
         }
         if ($w.Action -eq 'install' -and $w.UserKind -in 'current', 'existing') { if (-not (Read-AccountPassword $p.ServiceUser)) { continue userLoop } }
@@ -1138,7 +1145,7 @@ function Step-Place {
                 }
                 $script:UiInfo.Add((T menu.docker_mode_files_are_2))
                 if (-not (Invoke-Menu '=2' (T menu.runner_directory) $(if ($rp) { 'r' } else { '1' }) @(
-                        "r|$profile_\git-runner\$(if ($rp) { $rp.Name })\$($w.Plat)$sub|$(T menu.from_link)|$(if (-not $rp) { 'off' })",
+                        "r|$(if ($rp) { "$profile_\git-runner\$($rp.Name)\$($w.Plat)$sub" } else { T menu.folder_from_link })|$(if ($rp) { T menu.from_link })|$(if (-not $rp) { "off:$(T menu.off_no_link)" })",
                         "1|$profile_\runner$sub|$(if (-not $rp) { T menu.default })|",
                         "2|$profile_\git-runner\<$(T menu.name)>\$($w.Plat)$sub||",
                         "3|$(T menu.custom_path)||"))) {
@@ -1451,10 +1458,10 @@ function Step-Summary {
     $items = @(
         "r|> $(T menu.run)||",
         "1|$(T menu.start_over)||",
-        "2|$(T menu.change_user_directory)||$(if ($w.Action -in 'prepare', 'uninst', 'purge') { 'off' })",
-        "3|$(T menu.change_tools)||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
-        "4|$(T menu.change_token_registration)||$(if ($w.Action -in 'prepare', 'install', 'uninst', 'purge' -or ($w.Action -eq 'remove' -and $w.Sys -ne '1')) { 'off' })",
-        "l|$(if ($script:LicAutoMenu) { '[x]' } else { '[ ]' }) $(T menu.automatically_accept_license_terms)||$(if ($w.Action -in 'remove', 'uninst', 'purge') { 'off' })",
+        "2|$(T menu.change_user_directory)||$(if ($w.Action -in 'prepare', 'uninst', 'purge') { "off:$(T menu.off_not_this_mode)" })",
+        "3|$(T menu.change_tools)||$(if ($w.Action -in 'remove', 'uninst', 'purge') { "off:$(T menu.off_not_this_mode)" })",
+        "4|$(T menu.change_token_registration)||$(if ($w.Action -eq 'remove' -and $w.Sys -ne '1') { "off:$(T menu.off_github_only)" } elseif ($w.Action -ne 'remove') { "off:$(T menu.off_not_this_mode)" })",
+        "l|$(if ($script:LicAutoMenu) { '[x]' } else { '[ ]' }) $(T menu.automatically_accept_license_terms)||$(if ($w.Action -in 'remove', 'uninst', 'purge') { "off:$(T menu.off_not_this_mode)" })",
         "0|$(T menu.cancel)||")
     if ($script:Tui) {
         $script:TuiInfo.Clear()
