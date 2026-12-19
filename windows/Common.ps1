@@ -343,7 +343,7 @@ function Write-Summary {
 function Assert-Admin {
     $id = [Security.Principal.WindowsIdentity]::GetCurrent()
     if (-not (New-Object -TypeName Security.Principal.WindowsPrincipal -ArgumentList $id).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-        throw 'Запустите PowerShell от имени администратора.'
+        throw (T common.need_admin)
     }
 }
 
@@ -351,7 +351,7 @@ function Get-RunnerArch {
     switch ($env:PROCESSOR_ARCHITECTURE) {
         'AMD64' { 'x64' }
         'ARM64' { 'arm64' }
-        default { throw "Неподдерживаемая архитектура: $env:PROCESSOR_ARCHITECTURE" }
+        default { throw (T common.arch_unsupported $env:PROCESSOR_ARCHITECTURE) }
     }
 }
 
@@ -371,7 +371,7 @@ function Save-File([string]$Url, [string]$Path) {
 
 function Assert-Sha256([string]$Path, [string]$Expected) {
     $got = (Get-FileHash -LiteralPath $Path -Algorithm SHA256).Hash
-    if (-not $Expected -or $got -ne $Expected.Trim().ToUpperInvariant()) { throw "Контрольная сумма не совпала: $Path (ожидалось '$Expected', получено $got)" }
+    if (-not $Expected -or $got -ne $Expected.Trim().ToUpperInvariant()) { throw (T common.checksum_mismatch $Path $Expected $got) }
 }
 
 
@@ -379,7 +379,7 @@ $script:NameRegex = '^[a-z0-9-]+$'
 function Test-RunnerName([string]$Name) { $Name -cmatch $script:NameRegex }
 function Assert-RunnerName([string]$Name) {
     if (-not (Test-RunnerName $Name)) {
-        throw "Недопустимое имя раннера «$Name»: разрешены только строчные латинские буквы, цифры и тире (без кириллицы, заглавных букв, пробелов и других символов)."
+        throw (T common.bad_runner_name $Name)
     }
 }
 
@@ -608,7 +608,7 @@ function Get-ToolState([string]$Key) {
     elseif ($inst) { $s.Installed = $true; $s.Source = 'installer'; $s.Broken = $true }
     elseif ($cmdok) { $s.Installed = $true; $s.Source = 'command'; $s.Version = $ver }
     $script:TsCache[$k] = $s
-    Write-ToolStateLog ("$k = $(if ($s.Installed) { 'стоит' } else { 'нет' }), версия $(if ($s.Version) { $s.Version } else { '?' }), источник $(if ($s.Source) { $s.Source } else { '-' })$(if ($s.Broken) { ', команда не отвечает' }), проба $(if ($s.Probe) { $s.Probe } else { '-' }), команда $cmd $($va -join ' ')")
+    Write-ToolStateLog (T common.tool_state_log $k $(if ($s.Installed) { T common.ts_installed } else { T common.ts_missing }) $(if ($s.Version) { $s.Version } else { '?' }) $(if ($s.Source) { $s.Source } else { '-' }) $(if ($s.Broken) { T common.ts_broken } else { '' }) $(if ($s.Probe) { $s.Probe } else { '-' }) "$cmd $($va -join ' ')")
     return $s
 }
 function Get-ToolStateNote($State) {
@@ -664,7 +664,6 @@ function Format-WslDistroError([string]$Name, [string[]]$Found, [string]$WslText
     $lines += (T menu.wsl_distro_per_user "$env:USERDOMAIN\$env:USERNAME")
     return ($lines -join "`n")
 }
-# Аргументы wsl.exe отдельными элементами: WSL 2.7 из строки Start-Process -ArgumentList берёт кавычки в имя ("Ubuntu" -> WSL_E_DISTRO_NOT_FOUND)
 function Get-WslMenuArgs([string]$Distro, [string]$Lang, [string]$MenuPath) {
     return @('--distribution', $Distro, '--user', 'root', '--', 'env', "MENU_LANG=$Lang", 'bash', $MenuPath)
 }
@@ -689,8 +688,6 @@ function Test-WslInstalled { return [bool](Get-WslState).Installed }
 
 function Get-DockerOs { try { ((& docker info --format '{{.OSType}}') | Select-Object -First 1).Trim() } catch { '' } }
 
-$script:DockerInstallHint = 'Установите Docker Desktop: .\Prepare-Env.ps1 -Docker (или winget install --exact --id Docker.DockerDesktop --source winget; либо скачайте установщик с https://www.docker.com/products/docker-desktop/), затем перезагрузите хост, запустите Docker Desktop и выберите нужный режим контейнеров. Docker Desktop использует WSL 2: при необходимости сначала .\Prepare-Env.ps1 -Wsl. Без Docker используйте нативный режим (-Mode Native).'
-$script:WslInstallHint = 'Установите WSL: wsl --install --no-distribution (затем wsl --install --distribution Ubuntu) или .\Prepare-Env.ps1 -Wsl; потребуется перезагрузка. Нужна Windows 10 2004+ / Windows 11 / Server 2022+ и включённая виртуализация в BIOS/UEFI.'
 
 function Read-Confirm([string]$Question, [bool]$Default = $true) {
     $redirected = try { [Console]::IsInputRedirected } catch { $true }
@@ -741,19 +738,19 @@ function Invoke-WingetInstall([string]$Id, [string]$Override = '', [bool]$Agree 
     if ($script:WingetRebootCodes -contains $code) { $script:WingetRebootNeeded = $true; Write-CmdResult 'reboot' $r; return $true }
     Write-CmdResult 'fail' $r
     if ($code -eq $script:WingetCertCode) {
-        Write-Warn "$Id`: сертификат сервера не прошёл проверку. Обычно это прокси или антивирус, подменяющий HTTPS. Добавьте исключение для winget / *.cdn.winget.microsoft.com или установите пакет вручную."
+        Write-Warn (T common.winget_cert_failed $Id)
     }
     if (-not $script:WingetFailed.Contains($Id)) { $script:WingetFailed.Add($Id) }
     return $false
 }
 
 function Install-DockerDesktop {
-    if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) { Write-Warn "winget не найден, автоматическая установка невозможна. $script:DockerInstallHint"; return $false }
-    if (-not (Test-WslInstalled)) { Write-Warn 'WSL не установлен: Docker Desktop (бэкенд WSL 2) может не запуститься. Рекомендуется сначала установить WSL.'; if (Read-Confirm 'Установить WSL сейчас?') { [void](Install-Wsl) } }
+    if (-not (Get-Command -Name winget -ErrorAction SilentlyContinue)) { Write-Warn (T common.winget_missing_auto $(T common.docker_install_hint)); return $false }
+    if (-not (Test-WslInstalled)) { Write-Warn (T common.wsl_missing_docker_warn); if (Read-Confirm (T common.install_wsl_now)) { [void](Install-Wsl) } }
     if (-not (Test-License 'docker')) { Write-Warn (T common.docker_desktop_not_installed); return $false }
     Write-Step (T common.installing_docker_desktop_winget)
-    if (-not (Invoke-WingetInstall 'Docker.DockerDesktop' '' $true)) { Write-Warn $script:DockerInstallHint; return $false }
-    Write-Warn 'Docker Desktop установлен. Дальше: перезагрузите хост, запустите Docker Desktop, примите лицензию и дождитесь «Engine running». Группа docker-users создана установщиком: добавьте в неё нужных пользователей (Add-LocalGroupMember -Group docker-users -Member NAME) и попросите их перелогиниться.'
+    if (-not (Invoke-WingetInstall 'Docker.DockerDesktop' '' $true)) { Write-Warn $(T common.docker_install_hint); return $false }
+    Write-Warn (T common.docker_desktop_installed)
     return $true
 }
 
@@ -761,29 +758,29 @@ function Install-WslDistro([string]$Name = 'Ubuntu') {
     & wsl.exe --install --distribution $Name --web-download --no-launch
     if ($LASTEXITCODE -ne 0) { & wsl.exe --install --distribution $Name --no-launch }
     if ($LASTEXITCODE -ne 0) { & wsl.exe --install --distribution $Name }
-    if ($LASTEXITCODE -ne 0) { Write-Warn "wsl --install --distribution $Name вернул код $LASTEXITCODE"; return $false }
+    if ($LASTEXITCODE -ne 0) { Write-Warn (T common.wsl_distro_code $Name $LASTEXITCODE); return $false }
     Write-Warn (T common.your_input_needed_start "$Name")
     return $true
 }
 
 function Install-Wsl {
-    Write-Step 'Включаю WSL'
+    Write-Step (T common.enabling_wsl)
     try {
-        if (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { Invoke-Cmd wsl.exe --install --no-distribution; if ($LASTEXITCODE -ne 0) { throw "wsl --install вернул код $LASTEXITCODE" } }
+        if (Get-Command -Name wsl.exe -ErrorAction SilentlyContinue) { Invoke-Cmd wsl.exe --install --no-distribution; if ($LASTEXITCODE -ne 0) { throw (T common.wsl_install_code $LASTEXITCODE) } }
         else {
             Invoke-Cmd dism.exe /online /enable-feature /featurename:Microsoft-Windows-Subsystem-Linux /all /norestart
             Invoke-Cmd dism.exe /online /enable-feature /featurename:VirtualMachinePlatform /all /norestart
         }
-    } catch { Write-Warn "Автоматическая установка WSL не удалась ($($_.Exception.Message)). $script:WslInstallHint"; return $false }
+    } catch { Write-Warn (T common.wsl_auto_failed $($_.Exception.Message) $(T common.wsl_install_hint)); return $false }
     $script:WslState = $null
-    Write-Warn 'WSL включён. Перезагрузите хост, затем при необходимости установите дистрибутив: wsl --install --distribution Ubuntu.'
+    Write-Warn (T common.wsl_enabled_reboot)
     return $true
 }
 
 function Start-DockerDesktop {
     $exe = Join-Path -Path $env:ProgramFiles -ChildPath 'Docker\Docker\Docker Desktop.exe'
     if (-not (Test-Path -Path $exe)) { return $false }
-    Write-Step 'Запускаю Docker Desktop и жду готовности демона (до 3 минут)'
+    Write-Step (T common.starting_docker_desktop)
     Start-Process -FilePath $exe
     for ($i = 0; $i -lt 36; $i++) { Start-Sleep -Seconds 5; if (Test-DockerReady) { return $true } }
     return $false
@@ -792,7 +789,7 @@ function Start-DockerDesktop {
 function Switch-DockerOs([string]$Os) {
     $cli = Join-Path -Path $env:ProgramFiles -ChildPath 'Docker\Docker\DockerCli.exe'
     if (-not (Test-Path -Path $cli)) { return $false }
-    Write-Step "Переключаю Docker Desktop на $Os-контейнеры"
+    Write-Step (T common.switching_docker_os $Os)
     & $cli -SwitchDaemon
     for ($i = 0; $i -lt 24; $i++) { Start-Sleep -Seconds 5; if ((Test-DockerReady) -and (Get-DockerOs) -eq $Os) { return $true } }
     return $false
@@ -805,14 +802,14 @@ function Assert-Docker([string]$Os = '') {
     if ($Os -eq 'windows') { Assert-WinContainerLicense }
     switch (Get-DockerState) {
         'missing' {
-            if (Read-Confirm 'Docker не установлен. Установить Docker Desktop сейчас?') {
-                if (Install-DockerDesktop) { throw 'Docker Desktop установлен, но для работы нужна перезагрузка и первый запуск. Выполните их и повторите команду.' }
+            if (Read-Confirm (T common.install_docker_now)) {
+                if (Install-DockerDesktop) { throw (T common.docker_desktop_needs_reboot) }
             }
-            throw "Docker не установлен. $script:DockerInstallHint"
+            throw (T common.docker_not_installed_hint $(T common.docker_install_hint))
         }
         'stopped' {
-            if (-not ((Read-Confirm 'Docker установлен, но не запущен. Запустить Docker Desktop сейчас?') -and (Start-DockerDesktop))) {
-                throw 'Docker установлен, но не запущен. Запустите Docker Desktop, дождитесь статуса «Engine running» и повторите.'
+            if (-not ((Read-Confirm (T common.start_docker_now)) -and (Start-DockerDesktop))) {
+                throw (T common.docker_not_running)
             }
         }
     }
@@ -820,8 +817,8 @@ function Assert-Docker([string]$Os = '') {
         $cur = Get-DockerOs
         if ($cur -and $cur -ne $Os) {
             $sw = if ($Os -eq 'windows') { 'Switch to Windows containers' } else { 'Switch to Linux containers' }
-            if ((Read-Confirm "Docker сейчас в режиме $cur-контейнеров, а нужен $Os. Переключить автоматически?") -and (Switch-DockerOs $Os)) { return }
-            throw "Docker сейчас работает в режиме $cur-контейнеров, а нужен $Os. В трее Docker Desktop выберите «$sw» (или: & `"`$env:ProgramFiles\Docker\Docker\DockerCli.exe`" -SwitchDaemon)."
+            if ((Read-Confirm (T common.switch_docker_now $cur $Os)) -and (Switch-DockerOs $Os)) { return }
+            throw (T common.docker_wrong_os $cur $Os $sw)
         }
     }
 }
@@ -830,13 +827,13 @@ function Invoke-Docker {
     [string[]]$a = @($args | ForEach-Object -Process { [string]$_ })
     $r = Invoke-Logged 'docker' $a
     Write-CmdResult $(if ($r.Code -eq 0) { 'ok' } else { 'fail' }) $r
-    if ($r.Code) { throw "docker $($a[0]) завершился с кодом $($r.Code)" }
+    if ($r.Code) { throw (T common.docker_cmd_code $($a[0]) $($r.Code)) }
 }
 
 function Write-EnvFile([string]$Path, [string[]]$Lines) {
     [IO.File]::WriteAllText($Path, '')
     $ic = @(Invoke-NativeText { & icacls.exe $Path /inheritance:r /grant:r "$($env:USERNAME):F" "SYSTEM:F" "Administrators:F" })
-    if ($LASTEXITCODE) { Remove-Item -Path $Path -Force -ErrorAction SilentlyContinue; throw "Не удалось ограничить доступ к $Path (icacls код $LASTEXITCODE): $($ic -join ' ')" }
+    if ($LASTEXITCODE) { Remove-Item -Path $Path -Force -ErrorAction SilentlyContinue; throw (T common.icacls_restrict_failed $Path $LASTEXITCODE $($ic -join ' ')) }
     [IO.File]::WriteAllLines($Path, $Lines, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
 }
 
@@ -888,13 +885,12 @@ function Install-EphemeralTask([string]$Task, [string]$RunAs, [string]$Account, 
     $d = Get-EphemeralDir $Task
     New-Item -ItemType Directory -Force -Path $d | Out-Null
     $ic = @(Invoke-NativeText { & icacls.exe $d /inheritance:r /grant:r 'SYSTEM:(OI)(CI)F' 'Administrators:(OI)(CI)F' })
-    if ($LASTEXITCODE) { throw "Не удалось ограничить доступ к $d (icacls код $LASTEXITCODE): $($ic -join ' ')" }
+    if ($LASTEXITCODE) { throw (T common.icacls_restrict_failed $d $LASTEXITCODE $($ic -join ' ')) }
     Copy-Item -Path "$PSScriptRoot\Forge.ps1", "$PSScriptRoot\Lang.ps1" -Destination $d -Force
     New-Item -ItemType Directory -Force -Path (Join-Path -Path $d -ChildPath 'lang') | Out-Null
     Copy-Item -Path (Join-Path -Path $script:LangDir -ChildPath '*.lang') -Destination (Join-Path -Path $d -ChildPath 'lang') -Force
     [IO.File]::WriteAllText((Join-Path -Path $d -ChildPath 'secrets.json'), ($Secrets | ConvertTo-Json), (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
     $loop = @"
-# Цикл одноразового раннера (задача $Task): свежая регистрация → одно задание → снова. Создан runner-setup.
 `$ErrorActionPreference = 'Stop'
 `$ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
@@ -920,7 +916,7 @@ $Body
     if ($RunAs -ne 'System') {
         $log = Join-Path -Path $d -ChildPath 'ephemeral.log'; if (-not (Test-Path -LiteralPath $log)) { [IO.File]::WriteAllText($log, '') }
         $ic = @(Invoke-NativeText { & icacls.exe $d /grant "$($id):(OI)(CI)RX" })
-        if ($LASTEXITCODE) { throw "Не удалось выдать $id доступ к $d (icacls код $LASTEXITCODE): $($ic -join ' ')" }
+        if ($LASTEXITCODE) { throw (T common.icacls_grant_failed $id $d $LASTEXITCODE $($ic -join ' ')) }
         [void](Invoke-NativeText { & icacls.exe $log /grant "$($id):M" })
         Grant-DirAccess $WorkDir $id
     }
@@ -958,16 +954,16 @@ function Find-ExistingRunner([string]$Platform, [string]$Dir, [string]$Folder, [
 function Assert-RunnerNotExists([string]$Platform, [string]$Dir, [string]$Folder, [string]$User) {
     $e = Find-ExistingRunner $Platform $Dir $Folder $User
     if ($e) {
-        throw "Раннер с таким именем и площадкой уже существует: $e. Выберите другое место (-Dir PATH) или уберите его, чтобы раннер встал в свободную папку, либо сначала удалите текущий раннер (-Action Remove)."
+        throw (T common.runner_exists_win $e)
     }
 }
 
 function Get-ServicePassword([string]$File) {
     if ($File) {
-        if (-not (Test-Path -Path $File)) { throw "Файл с паролем не найден: $File" }
+        if (-not (Test-Path -Path $File)) { throw (T common.password_file_missing $File) }
         $allowed = @('NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators', [Security.Principal.WindowsIdentity]::GetCurrent().Name)
         $extra = (Get-Acl -LiteralPath $File).Access | Where-Object -FilterScript { $_.AccessControlType -eq 'Allow' -and $allowed -notcontains $_.IdentityReference.Value }
-        if ($extra) { throw "Файл с паролем доступен другим пользователям ($($extra[0].IdentityReference)). Оставьте доступ только владельцу, Administrators и SYSTEM (аналог chmod 600)." }
+        if ($extra) { throw (T common.password_file_acl $($extra[0].IdentityReference)) }
         return (Get-Content -Path $File -TotalCount 1)
     }
     return $env:RUNNER_SERVICE_PASSWORD
@@ -1022,7 +1018,7 @@ function Register-RunnerTask([string]$Task, $Action, [string]$RunAs, [string]$Us
     $set = New-ScheduledTaskSettingsSet -RestartCount 999 -RestartInterval (New-TimeSpan -Minutes 1) -ExecutionTimeLimit ([TimeSpan]::Zero) -StartWhenAvailable
     switch ($RunAs) {
         'User' {
-            if (-not $Password) { throw 'Для учётной записи задачи нужен пароль (RUNNER_SERVICE_PASSWORD или -ServicePasswordFile)' }
+            if (-not $Password) { throw (T common.task_needs_password) }
             Register-ScheduledTask -TaskName $Task -Action $Action -Trigger $trg -Settings $set -User $User -Password $Password -RunLevel Highest -Force | Out-Null
             $script:RunAsAccount = $User
             return $User
@@ -1061,10 +1057,10 @@ function Set-ServiceAccount([string]$Service, [string]$Account, [string[]]$Full 
 
 function Assert-ServiceAccount([string]$User, [string]$Password) {
     if (-not $User) { return }
-    if (Test-BuiltinAccount $User) { Write-Step "Учётная запись $User встроенная: пароль и проверка входа не нужны"; return }
-    if (-not $Password) { throw "Для учётной записи $User нужен пароль: переменная RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки)." }
-    if (-not (Test-WindowsLogon $User $Password)) { throw "Не удалось войти от имени ${User}: неверный пароль, учётная запись не существует, отключена или заблокирована." }
-    Write-Step "Вход от имени $User проверен"
+    if (Test-BuiltinAccount $User) { Write-Step (T common.builtin_account $User); return }
+    if (-not $Password) { throw (T common.account_needs_password $User) }
+    if (-not (Test-WindowsLogon $User $Password)) { throw (T common.logon_failed $User) }
+    Write-Step (T common.logon_ok $User)
 }
 function Grant-LogonAsService([string]$Account) {
     $sid = (New-Object -TypeName Security.Principal.NTAccount -ArgumentList ($Account)).Translate([Security.Principal.SecurityIdentifier])
@@ -1092,22 +1088,22 @@ public static void AddRight(byte[] sid, string right) {
     $bytes = New-Object -TypeName byte[] -ArgumentList $sid.BinaryLength
     $sid.GetBinaryForm($bytes, 0)
     [RunnerSetup.NativeLsa]::AddRight($bytes, 'SeServiceLogonRight')
-    Write-Step "Право «Вход в качестве службы» выдано: $Account"
+    Write-Step (T common.service_logon_granted $Account)
 }
 function New-RunnerUser([string]$Name, [Security.SecureString]$Password, [bool]$Admin, [bool]$DockerUsers) {
-    if (Get-LocalUser -Name $Name -ErrorAction SilentlyContinue) { throw "Пользователь $Name уже существует" }
-    Write-Step "Создаю локального пользователя $Name"
+    if (Get-LocalUser -Name $Name -ErrorAction SilentlyContinue) { throw (T user.exists $Name) }
+    Write-Step (T common.creating_local_user $Name)
     New-LocalUser -Name $Name -Password $Password -PasswordNeverExpires -UserMayNotChangePassword -Description 'CI runner' | Out-Null
     if ($Admin) {
         $adm = ([Security.Principal.SecurityIdentifier]'S-1-5-32-544').Translate([Security.Principal.NTAccount]).Value.Split('\')[-1]
-        Add-LocalGroupMember -Group $adm -Member $Name; Write-Step "Добавлен в $adm"
+        Add-LocalGroupMember -Group $adm -Member $Name; Write-Step (T common.added_to $adm)
     }
     if ($DockerUsers) {
-        if (Get-LocalGroup -Name 'docker-users' -ErrorAction SilentlyContinue) { Add-LocalGroupMember -Group 'docker-users' -Member $Name; Write-Step 'Добавлен в docker-users' }
-        else { Write-Warn 'Группа docker-users не найдена: Docker Desktop ещё не установлен (это нормально). Она появится после установки (.\Prepare-Env.ps1 -Docker); затем добавьте пользователя: Add-LocalGroupMember -Group docker-users -Member NAME' }
+        if (Get-LocalGroup -Name 'docker-users' -ErrorAction SilentlyContinue) { Add-LocalGroupMember -Group 'docker-users' -Member $Name; Write-Step (T common.added_to_docker_users) }
+        else { Write-Warn (T common.no_docker_users_group) }
     }
     try { Grant-LogonAsService "$env:COMPUTERNAME\$Name" }
-    catch { Write-Warn "Не удалось выдать право «Вход в качестве службы» ($($_.Exception.Message)): выдайте его вручную (secpol.msc -> Локальные политики -> Назначение прав пользователя)" }
+    catch { Write-Warn (T common.service_logon_failed $($_.Exception.Message)) }
 }
 
 
@@ -1381,7 +1377,7 @@ function Initialize-RunnerScript([string]$InitForge, [Collections.IDictionary]$I
     $script:RunnerBase = Get-RunnerBaseName $InitForge $ri $Url $Name $initGroup
     Set-RunnerTarget $InitForge $ri $Url $Name $initGroup
     $initNum = [int]$Number
-    if ($initNum -lt 0 -or $initNum -gt 999) { throw '-Number: число от 1 до 999' }
+    if ($initNum -lt 0 -or $initNum -gt 999) { throw (T common.bad_number_win) }
     if ($Action -eq 'Install') {
         $initNum = Select-RunnerNumber (Get-AccountHome $ServiceUser) $initNum (-not $Dir -and -not $Folder)
         if (-not $initNum) { throw (T common.runner_numbers_exhausted $script:RunnerBase) }
@@ -1395,11 +1391,6 @@ function Initialize-RunnerScript([string]$InitForge, [Collections.IDictionary]$I
     $container = $(if ($script:RunnerTag) { $script:RunnerTag } else { "$InitForge-runner-$(Get-SafeName $Name)" })
 }
 
-# Имя раннера (решение владельца 19.12): контейнер, служба GitLab и задачи планировщика называются
-# <площадка>.repo.<владелец>.<репозиторий>-N или <площадка>.org.<организация>.<группа раннеров>-N;
-# без ссылки — <площадка>.runner.<имя раннера>-N. Точки делят части, «-» только перед номером.
-# N — первый свободный номер для этой цели на этой машине. Имя и N пишутся в .runner-setup (RUNNER=, NUMBER=).
-# Служба GitHub в нативном режиме по-прежнему называется самим config.cmd (actions.runner.*).
 function ConvertTo-RunnerPart([string]$s) { return (($s.ToLowerInvariant().Replace('/', '.') -replace '[^a-z0-9_.-]', '-').Trim('.', '-')) }
 function Get-MachineIdShort {
     $v = ''
@@ -1433,7 +1424,6 @@ function Set-RunnerTarget([string]$Plat, $RepoInfo, [string]$Url, [string]$Name,
     elseif ($kind -eq 'org') { $script:RunnerKind = 'org'; $script:RunnerArg1 = $path; $script:RunnerArg2 = $(if ($Group) { $Group } else { 'default' }) }
     else { $i = $path.LastIndexOf('/'); $script:RunnerKind = 'repo'; $script:RunnerArg1 = $path.Substring(0, [Math]::Max($i, 0)); $script:RunnerArg2 = $path.Substring($i + 1) }
 }
-# Занятые имена: из маркеров раннеров, контейнеров Docker, служб и задач планировщика (один раз за запуск).
 function Get-RunnerUsedNames {
     if ($null -ne $script:RunnerUsed) { return ,$script:RunnerUsed }
     $script:RunnerNums = New-Object -TypeName 'System.Collections.Generic.HashSet[int]'
@@ -1454,7 +1444,7 @@ function Test-RunnerNameTaken([string]$Tag) { return (Get-RunnerUsedNames).Conta
 function Get-RunnerUsedNumbers([string]$Base) { return (@(1..999 | Where-Object -FilterScript { Test-RunnerNameTaken "$Base-$_" }) -join ', ') }
 
 function Get-DockerSockArgs([bool]$Enabled, [bool]$Win, [switch]$GroupAdd, [string]$Missing = '') {
-    if ($Win) { if ($Enabled) { Write-Warn '-DockerSocket не применяется к Windows-контейнерам' }; return @() }
+    if ($Win) { if ($Enabled) { Write-Warn (T common.sock_not_for_windows) }; return @() }
     if ($Enabled) { return @('-v', '/var/run/docker.sock:/var/run/docker.sock') + $(if ($GroupAdd) { @('--group-add', '0') } else { @() }) }
     if ($Missing) { Write-Warn $Missing }
     return @()
@@ -1482,13 +1472,13 @@ function Start-RunnerContainer([string]$Dir, [string]$Container, [string]$Image,
     $run = @('run', '-d', '--name', $Container, '--restart', $Restart, '--env-file', "$Dir\.env", '-v', "$Dir\data:$(if ($Win) { 'C:\data' } else { '/data' })") + @($Sock)
     Invoke-Docker @run $Image
     Set-Marker $Dir 'docker' $Container
-    Write-Step "Готово: docker logs -f $Container"
+    Write-Step (T common.done_docker_logs $Container)
 }
 
 function Remove-RunnerContainer([string]$Dir, [string[]]$ExecArgs = @(), [string[]]$Command = @()) {
     $c = Get-Marker $Dir 'CONTAINER'
-    if (-not (Test-DockerReady)) { Write-Warn "Docker не установлен или не запущен: контейнер $c не остановлен, регистрацию удалите вручную в веб-интерфейсе"; return }
-    if ($Command) { & docker exec @ExecArgs $c @Command; if ($LASTEXITCODE) { Write-Warn 'Не удалось снять регистрацию' } }
+    if (-not (Test-DockerReady)) { Write-Warn (T common.docker_down_container_left $c); return }
+    if ($Command) { & docker exec @ExecArgs $c @Command; if ($LASTEXITCODE) { Write-Warn (T common.unregister_failed) } }
     [void](Invoke-NativeText { & docker rm -f $c })
 }
 

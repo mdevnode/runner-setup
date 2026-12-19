@@ -192,7 +192,7 @@ _detect_scan() {
   local url=$1 tmp=$2 pid fmt=${5:-}  errf="$2/.fetch.err" line i n k oid path depth rec sel=() soids=() max=${DETECT_MAX_FILES:-50} cap=${DETECT_MAX_BYTES:-1048576}
   local -a lp lo
   ST_SRC=() ST_VERS=() DT_UNKNOWN=() DT_ERR=fetch
-  [[ -n $fmt ]] || { fmt=sha1; (( ${#4} == 64 )) && { fmt=sha256; _dlog "репозиторий использует SHA-256, временный репозиторий создан с SHA-256"; }; }
+  [[ -n $fmt ]] || { fmt=sha1; (( ${#4} == 64 )) && { fmt=sha256; _dlog "$(_t detect.log_sha256)"; }; }
   _dgit init -q --object-format="$fmt" >/dev/null 2>&1 || return 1
   _dgit remote add origin "$url" >/dev/null 2>&1 || return 1
   : > "$errf"
@@ -206,7 +206,7 @@ _detect_scan() {
     DT_ERR=$(_dclass "$(cat "$errf" 2>/dev/null)"); DT_DETAIL=$(_ddetail "$(cat "$errf" 2>/dev/null)")
     if [[ $DT_ERR == hash && -z ${5:-} ]]; then
       local other=sha256; [[ $fmt == sha256 ]] && other=sha1
-      _dlog "формат объектов $fmt не подошёл (${DT_DETAIL}), повторяем с $other"
+      _dlog "$(_t detect.log_format_retry "$fmt" "${DT_DETAIL}" "$other")"
       rm -rf "$tmp"/.git "$tmp"/* 2>/dev/null; _detect_scan "$url" "$tmp" "$3" "$4" "$other"; return $?
     fi
     return 1
@@ -366,7 +366,7 @@ detect_apply_many() {
   DT_MSG=$(detect_report "$DT_JSON" "$DT_COUNT")
   (( DT_FAILED && ${#ok[@]} )) && DT_MSG+=" $(_t detect.partial "$DT_FAILED")"
   local d; for d in "${DT_DIAG[@]}"; do _dlog "list: $d"; done
-  _dlog "итог: $DT_MSG"
+  _dlog "$(_t detect.log_result "$DT_MSG")"
   return 0
 }
 
@@ -415,23 +415,23 @@ detect_list() {
   DL_TOK=${6:-}; DL_NAMES=''
   DT_LIST=() DT_DIAG=() DT_LIST_ERR=none DT_TOK_STATE=none DT_SUMMARY=() DT_ORG_CODE=000
   if [[ -n $DL_TOK ]]; then
-    if detect_token_check "$plat" "$srv" "$DL_TOK"; then DT_TOK_STATE=ok; DT_DIAG+=("token: yes, проверка: HTTP 200 (${DT_TOK_USER:-?})")
-    else DT_TOK_STATE=bad; DT_LIST_ERR=token; DT_DIAG+=("token: yes, проверка: HTTP $DT_TOK_CODE"); return 0; fi
-  else DT_DIAG+=("token: no (поиск только публичных)"); fi
+    if detect_token_check "$plat" "$srv" "$DL_TOK"; then DT_TOK_STATE=ok; DT_DIAG+=("$(_t detect.diag_token_ok "${DT_TOK_USER:-?}")")
+    else DT_TOK_STATE=bad; DT_LIST_ERR=token; DT_DIAG+=("$(_t detect.diag_token_bad "$DT_TOK_CODE")"); return 0; fi
+  else DT_DIAG+=("$(_t detect.diag_no_token)"); fi
   DG_END=$(( SECONDS + 30 )); DG_HDR=''; DG_DIR=''; DG_BASE=${srv%%://*}://${srv#*://}/
   if [[ $kind != org ]]; then
     command -v git >/dev/null 2>&1 || return 0
-    if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote без токена: ok"); DL_NAMES=$path$'\tcurrent\t-\tpublic'
+    if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("$(_t detect.diag_lsremote_anon_ok)"); DL_NAMES=$path$'\tcurrent\t-\tpublic'
     else
-      DT_DIAG+=("git ls-remote без токена: нет доступа")
+      DT_DIAG+=("$(_t detect.diag_lsremote_anon_denied)")
       if [[ -z $DL_TOK ]]; then DT_LIST_ERR=auth; return 0; fi
       DG_HDR="Authorization: Basic $(printf 'x-access-token:%s' "$DL_TOK" | base64 -w0)"
-      if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("git ls-remote с токеном: ok"); DL_NAMES=$path$'\tcurrent\t-\tprivate'
-      else DT_DIAG+=("git ls-remote с токеном: нет доступа"); fi
+      if out=$(_dgit_t ls-remote "$url" HEAD); then DT_DIAG+=("$(_t detect.diag_lsremote_token_ok)"); DL_NAMES=$path$'\tcurrent\t-\tprivate'
+      else DT_DIAG+=("$(_t detect.diag_lsremote_token_denied)"); fi
     fi
     if [[ -z $DL_TOK ]]; then _dl_finish "$plat" "$srv" "$path" "$kind"; return 0; fi
   fi
-  command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { DT_DIAG+=("нет curl или jq"); _dl_finish "$plat" "$srv" "$path" "$kind"; return 0; }
+  command -v curl >/dev/null 2>&1 && command -v jq >/dev/null 2>&1 || { DT_DIAG+=("$(_t detect.diag_no_curl_jq)"); _dl_finish "$plat" "$srv" "$path" "$kind"; return 0; }
   case $plat in
     github) b=$([[ ${srv#*://} == github.com ]] && echo https://api.github.com || echo "$srv/api/v3")
             [[ $kind != org ]] || { _dl_pages "$b/orgs/$path/repos?per_page=100"; DT_ORG_CODE=$DL_FIRST

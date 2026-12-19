@@ -1,20 +1,4 @@
 #!/usr/bin/env bash
-# GitHub Actions self-hosted runner: нативно (systemd) или в Docker-контейнере.
-#
-#   sudo ./github-runner.sh install (--repo OWNER/REPO|ССЫЛКА | --url https://github.com/OWNER[/REPO]) [--token TOKEN] \
-#        [--mode native|docker] [--user runner] [--dir PATH | --folder NAME] [--number N] \
-#        [--name NAME] [--labels a,b] [--group G] [--ephemeral | --once] [--docker-socket] [--docker-group]
-#   sudo ./github-runner.sh remove [--purge] [--local] [--token REMOVE_TOKEN] [--user ..] [--dir PATH | --folder NAME]
-#
-# --repo: ссылка или owner/repo; из неё — URL регистрации, папка ~/git-runner/repos.<владелец>/N (организация — orgs.<орг>/N).
-# Имя контейнера и служб: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — общий номер раннера на машине (тот же, что у папки), --number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
-# Каталог: по умолчанию ~/git-runner/repos.<владелец>/N (организация — orgs.<орг>/N), N — общий номер раннера (первый свободный, --number N — свой); --folder NAME => старое ~/git-runner/NAME/github; Docker-файлы — в подпапке docker.
-# Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
-# Токен: RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
-# --ephemeral: одно задание на регистрацию; служба systemd регистрирует раннер заново перед каждым заданием
-#   (нужен личный токен (PAT) или вход gh; в Docker-режиме каждый раз — новый контейнер). --docker-socket пробрасывает docker.sock.
-# --once: одно задание по токену self-hosted раннера, затем раннер снимается с регистрации (без повторной регистрации).
-# --user: по умолчанию отдельный пользователь runner без sudo и без группы docker (создаётся, если его нет); root и
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
@@ -30,13 +14,13 @@ EPH_UNIT=${RUNNER_TAG:-github-runner-eph-$RUNNER_ID}
 run_as() { sudo -u "$RUNNER_USER" -H --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN,RUNNER_ALLOW_RUNASROOT bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$@"; }
 latest_ver() {
   local v; v=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/^v//')
-  [[ -n $v && $v != null ]] || die "Не удалось получить версию actions/runner"; echo "$v"
+  [[ -n $v && $v != null ]] || die "$(_t runner.gh_version_failed)"; echo "$v"
 }
 
 case $CMD in
   install)
     install_checks github
-    [[ -n $URL ]] || die "Нужен --url или --repo"
+    [[ -n $URL ]] || die "$(_t runner.need_url_or_repo)"
     reg_target github
     EPH_API=""
     if [[ $EPHEMERAL -eq 1 && $ONCE -eq 0 ]]; then
@@ -49,17 +33,17 @@ case $CMD in
     [[ -n $EPH_API ]] || ensure_token github
     setup_runner_user "$RUNNER_USER"
     prepare_dir
-    log "Каталог раннера: $RUNNER_DIR (пользователь $RUNNER_USER, режим $MODE${EPH_API:+, ephemeral})"
+    log "$(_t runner.dir_user_mode_eph "$RUNNER_DIR" "$RUNNER_USER" "$MODE" "${EPH_API:+, ephemeral}")"
     EPH_KV=("RUNNER_API_TOKEN=$EPH_API" "T_SERVER=$T_SERVER" "T_PATH=$T_PATH" "R_NAME=$NAME")
     if [[ $MODE == native ]]; then
       if (( DOCKER_GROUP )); then grant_docker "$RUNNER_USER" "--docker-group"
       else log "$(_t runner.no_docker_group_jobs)"; fi
       if [[ ! -x $RUNNER_DIR/config.sh ]]; then
-        VER=$(latest_ver); log "Скачиваю runner $VER ($ARCH_GH)"
+        VER=$(latest_ver); log "$(_t runner.downloading_gh "$VER" "$ARCH_GH")"
         run_sh "curl -fsSL 'https://github.com/actions/runner/releases/download/v${VER}/actions-runner-linux-${ARCH_GH}-${VER}.tar.gz' | tar -xz -C '$RUNNER_DIR'"
       fi
       chown -R "$RUNNER_USER": "$RUNNER_DIR"
-      "$RUNNER_DIR/bin/installdependencies.sh" || warn "installdependencies.sh завершился с ошибкой"
+      "$RUNNER_DIR/bin/installdependencies.sh" || warn "$(_t runner.installdeps_failed)"
       ARGS=(--unattended --replace --url "$URL" --name "$NAME")
       [[ -n $LABELS ]] && ARGS+=(--labels "$LABELS"); [[ -n $GROUP ]] && ARGS+=(--runnergroup "$GROUP")
       [[ $EPHEMERAL -eq 1 ]] && ARGS+=(--ephemeral)
@@ -72,15 +56,15 @@ ACTIONS_RUNNER_INPUT_TOKEN=\$(<.reg-token); rm -f .reg-token; export ACTIONS_RUN
 unset ACTIONS_RUNNER_INPUT_TOKEN
 exec ./run.sh" _work .runner .credentials .credentials_rsaparams
       else
-        log "Регистрирую раннер"
+        log "$(_t runner.registering)"
         ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh "${ARGS[@]}"
         toolcache_env "$RUNNER_DIR/.env"
         (cd "$RUNNER_DIR" && ./svc.sh install "$RUNNER_USER" && ./svc.sh start)
-        write_marker native; log "Готово"
+        write_marker native; log "$(_t runner.done)"
       fi
     else
       ensure_docker; VER=$(latest_ver)
-      log "Собираю образ gh-runner:$VER"
+      log "$(_t runner.building_image "$VER")"
       sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/build"
       cp "$DIR/docker/github/"{Dockerfile,entrypoint.sh} "$RUNNER_DIR/build/"; chown -R "$RUNNER_USER": "$RUNNER_DIR/build"
       run docker build -t "gh-runner:$VER" --build-arg RUNNER_VERSION="$VER" --build-arg ARCH="$ARCH_GH" \
@@ -93,7 +77,7 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
     fi
     ;;
   remove)
-    [[ -d $RUNNER_DIR ]] || die "Каталог $RUNNER_DIR не найден"
+    [[ -d $RUNNER_DIR ]] || die "$(_t runner.dir_not_found "$RUNNER_DIR")"
     if eph_teardown; then
       if forge_delete_runner github "${T_SERVER:-}" "${T_PATH:-}" "${R_NAME:-$NAME}"; then log "$(_t runner.registration_removed)"
       else warn "$(_t runner.could_not_remove_registration)"; fi
@@ -115,7 +99,7 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
         if [[ -n $TOKEN ]]; then ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN docker_remove -e ACTIONS_RUNNER_INPUT_TOKEN -w /actions-runner -- ./config.sh remove
         else docker_remove; fi
       else
-        cd "$RUNNER_DIR" || die "Нет каталога раннера: $RUNNER_DIR"; ./svc.sh stop || true; ./svc.sh uninstall || true
+        cd "$RUNNER_DIR" || die "$(_t runner.no_dir "$RUNNER_DIR")"; ./svc.sh stop || true; ./svc.sh uninstall || true
         if [[ -n $TOKEN ]]; then ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh remove || { (( LOCAL )) || die "$(_t runner.config_sh_remove_failed)"; warn "$(_t runner.could_not_remove_registration_2)"; }; fi
         cd /
       fi
@@ -123,5 +107,5 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
     log "$(_t runner.runner_removed)"
     runner_purge
     ;;
-  *) sed -n '2,16p' "$0"; exit 1 ;;
+  *) _t help.github_runner; echo; exit 1 ;;
 esac

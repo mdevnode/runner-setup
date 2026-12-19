@@ -327,11 +327,7 @@ function Get-MenuNumbers([string[]]$Items) {
     }
     return ,[string[]]$disp.ToArray()
 }
-# Все пункты, и буквенные (r, l), нумеруются по порядку; 0 — только у последнего пункта (выход/отмена).
-# На экране метка только у 1–9 и 0, пункты 10+ выбирают стрелками.
 function Get-MenuMark([string]$Disp) { if ($Disp -match '^[0-9]$') { return "$Disp)" } else { return '  ' } }
-# Пункт «ключ|текст|пояснение|off:причина» виден серым, с причиной в скобках; выбрать его нельзя.
-# Возвращает $null для доступного пункта, иначе причину (может быть пустой).
 function Get-MenuOff([string]$Item) {
     $p = $Item.Split('|')
     if ($p.Count -lt 4 -or -not $p[3].StartsWith('off')) { return $null }

@@ -1,26 +1,6 @@
-﻿<#
-.SYNOPSIS  GitLab Runner на Windows: нативно (служба) или в Docker-контейнере (Linux-контейнер).
-.EXAMPLE
-  .\GitLab-Runner.ps1 -Action Install (-Repo ССЫЛКА|group/project | -Url https://gitlab.example.com) [-Token glrt-XXXX] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Folder NAME] [-Number N] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Executor shell|docker-windows|docker] [-DockerSocket]
-  .\GitLab-Runner.ps1 -Action Remove [-Purge] [-Local] [-Dir PATH | -Folder NAME]
-.NOTES
-  -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
-  Имя контейнера, службы и задач: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — общий номер раннера на машине (тот же, что у папки), -Number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
-  Каталог: по умолчанию ~\git-runner\repos.<владелец>\N (организация — orgs.<орг>\N), N — общий номер раннера (первый свободный, -Number N — свой); -Folder NAME => старое ~\git-runner\NAME\gitlab; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
-  Токен: -Token или RUNNER_TOKEN (при регистрации передаётся через окружение CI_SERVER_TOKEN, а не аргументом); пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile (не параметром командной строки).
-  -DockerSocket: в Docker-режиме с executor docker пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
-  -Repo: ссылка или group/project; из неё — сервер, имя и папка ~\git-runner\<group-project>\gitlab. Без -Token раннер проекта
-  создаётся через API (RUNNER_API_TOKEN: личный токен (PAT) со scope create_runner, роль Maintainer) и получает свой токен self-hosted раннера (glrt-...).
-  Одноразового режима у GitLab Runner нет: чистую среду на каждое задание даёт executor docker.
-  В Docker-режиме executor: shell или docker (Linux-контейнеры).
-  От чьего имени (-RunAs): Virtual (по умолчанию) — виртуальная учётная запись службы NT SERVICE\gitlab-runner-<id> без пароля
-  и прав администратора; System — LocalSystem (полный доступ к хосту, с предупреждением); User — -ServiceUser с паролем
-  (текущий пользователь не рекомендуется). executor docker-windows с Virtual: учётка добавляется в docker-users (доступ к Docker = администратор).
-#>
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
+    [ValidateSet('Install','Remove')][string]$Action,
     [ValidateSet('Native','Docker')][string]$Mode = 'Native',
     [ValidateSet('Linux','Windows')][string]$ContainerOs = 'Linux',
     [string]$Url = 'https://gitlab.com',
@@ -39,8 +19,10 @@ param(
     [switch]$AcceptLicenses,
     [switch]$Purge,
     [switch]$Local,
-    [switch]$NoSpaceCheck
+    [switch]$NoSpaceCheck,
+    [switch]$Help
 )
+if ($Help -or -not $Action) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1'); Write-Host -Object (T help.gitlab_runner_win); exit $(if ($Help) { 0 } else { 1 }) }
 . "$PSScriptRoot\Common.ps1"
 . Initialize-RunnerScript 'gitlab' $PSBoundParameters
 $cfgDir = Join-Path -Path $Dir -ChildPath 'config'; $cfg = Join-Path -Path $cfgDir -ChildPath 'config.toml'
@@ -57,7 +39,7 @@ switch ($Action) {
         $env:RS_GITLAB_TAGS = $tags
         try { $Token = Resolve-RegToken $Token 'gitlab' (Get-RegTarget 'gitlab' $ri $Url) $Name } finally { Remove-Item -Path Env:\RS_GITLAB_TAGS -ErrorAction SilentlyContinue }
         New-Item -ItemType Directory -Force -Path $cfgDir | Out-Null
-        Write-Step "Каталог раннера: $Dir (режим $Mode)"
+        Write-Step (T runner.dir_mode $Dir $Mode)
         if (-not $Image) { $Image = if ($Mode -eq 'Docker') { 'alpine:latest' } else { 'mcr.microsoft.com/windows/servercore:ltsc2022' } }
         $env:CI_SERVER_TOKEN = $Token
         $reg = @('register','--non-interactive','--url',$Url,'--executor',$Executor,'--description',$Name)
@@ -66,7 +48,7 @@ switch ($Action) {
         $reg += Get-GitLabTagArgs -Token $Token -Tags $tags
         if ($Token.StartsWith('glrt-') -and $tokenGiven) { Write-Warn "$(T runner.glrt_token_was_created): $tags" }
         if ($Mode -eq 'Native') {
-            if ($Executor -eq 'docker') { throw 'Для нативного режима используйте executor shell или docker-windows' }
+            if ($Executor -eq 'docker') { throw (T runner.native_executor) }
             if ($Executor -eq 'docker-windows') { Assert-WinContainerLicense; Assert-Docker }
             if (-not (Test-Path -Path $exe)) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
@@ -74,11 +56,11 @@ switch ($Action) {
                 Save-File "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-windows-$arch.exe" $exe
             }
             Grant-DirAccess $Dir $ServiceUser
-            & $exe @reg --config $cfg;  if ($LASTEXITCODE) { throw 'register не удался' }
+            & $exe @reg --config $cfg;  if ($LASTEXITCODE) { throw (T runner.register_failed) }
             Remove-Item -Path Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
             $inst = @('install','--service',$service,'--working-directory',$Dir,'--config',$cfg)
             if ($ServiceUser) { $inst += @('--user',$ServiceUser); if ($ServicePassword) { $inst += @('--password',$ServicePassword) } }
-            & $exe @inst;               if ($LASTEXITCODE) { Write-Warn 'Служба уже установлена' }
+            & $exe @inst;               if ($LASTEXITCODE) { Write-Warn (T runner.service_already) }
             if ($RunAs -eq 'Virtual') {
                 Set-ServiceAccount -Service $service -Account "NT SERVICE\$service" -Full @($Dir) -Read @((Split-Path -Path $exe))
                 [void](Invoke-NativeText { & $exe stop --service $service })
@@ -87,14 +69,14 @@ switch ($Action) {
                     Write-Warn (T runner.nt_service_docker_users "$service")
                 }
             } else { $script:RunAsAccount = $(if ($RunAs -eq 'System') { 'NT AUTHORITY\SYSTEM' } else { $ServiceUser }) }
-            & $exe start --service $service; if ($LASTEXITCODE) { throw 'start не удался' }
-            Set-Marker $Dir 'native'; Write-Step "Готово: служба $service"
+            & $exe start --service $service; if ($LASTEXITCODE) { throw (T runner.start_failed) }
+            Set-Marker $Dir 'native'; Write-Step (T runner.done_service_win $service)
         } else {
-            if ($Executor -eq 'docker-windows') { throw 'В Docker-режиме используйте executor shell или docker' }
+            if ($Executor -eq 'docker-windows') { throw (T runner.docker_executor) }
             if ($ContainerOs -eq 'Windows') {
-                if ($Executor -ne 'shell') { throw 'Для Windows-контейнера доступен только executor shell (PowerShell внутри контейнера)' }
+                if ($Executor -ne 'shell') { throw (T runner.wincontainer_shell_only) }
                 Assert-Docker 'windows'
-                Write-Step 'Собираю образ gl-runner-win (Windows-контейнер)'
+                Write-Step (T runner.building_gl_win)
                 New-Item -ItemType Directory -Force -Path "$Dir\build" | Out-Null
                 Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath 'docker\gitlab\*') -Destination "$Dir\build" -Force
                 $garch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
@@ -106,14 +88,14 @@ switch ($Action) {
             Assert-Docker 'linux'
             Invoke-Docker run --rm -e CI_SERVER_TOKEN -v "${cfgDir}:/etc/gitlab-runner" $glImage @reg
             $run = @('run','-d','--name',$container,'--restart','unless-stopped','-v',"${cfgDir}:/etc/gitlab-runner")
-            if ($Executor -eq 'docker') { $run += Get-DockerSockArgs ([bool]$DockerSocket) $false -Missing 'docker.sock не проброшен (нужен -DockerSocket): executor docker не сможет запускать задания' }
+            if ($Executor -eq 'docker') { $run += Get-DockerSockArgs ([bool]$DockerSocket) $false -Missing (T runner.sock_missing_executor_win) }
             [void](Invoke-NativeText { & docker rm -f $container })
             Invoke-Docker @run $glImage
-            Set-Marker $Dir 'docker' $container; Write-Step "Готово: docker logs -f $container"
+            Set-Marker $Dir 'docker' $container; Write-Step (T common.done_docker_logs $container)
         }
     }
     'Remove' {
-        if (-not (Test-Path -Path $Dir)) { throw "Каталог $Dir не найден" }
+        if (-not (Test-Path -Path $Dir)) { throw (T runner.dir_not_found $Dir) }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') { Remove-RunnerContainer $Dir -Command @('gitlab-runner', 'unregister', '--all-runners')
         } else {
             & $exe stop --service $service; & $exe unregister --all-runners --config $cfg; & $exe uninstall --service $service

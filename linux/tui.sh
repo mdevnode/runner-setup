@@ -218,8 +218,6 @@ menu_number() {
   for i in "$@"; do k=${i%%|*}; if [[ $k == - || $k == 0 ]]; then MENU_DISP+=("$k"); else n=$(( n + 1 )); MENU_DISP+=("$n"); fi; done
   return 0
 }
-# Все пункты, и буквенные (r, l), нумеруются по порядку; 0 — только у последнего пункта (выход/отмена).
-# На экране метка только у 1–9 и 0, пункты 10+ выбирают стрелками.
 menu_mark() { [[ ${MENU_DISP[$1]} =~ ^[0-9]$ ]] && MENU_MARK="${MENU_DISP[$1]})" || MENU_MARK="  "; return 0; }
 menu_disp_index() {
   local i
@@ -227,7 +225,6 @@ menu_disp_index() {
   for i in "${!MENU_DISP[@]}"; do [[ ${MENU_DISP[i]} != - && ${MENU_DISP[i]} == "$1" ]] && { MENU_IDX=$i; return 0; }; done
   return 1
 }
-# Пункт «ключ|текст|пояснение|off:причина» виден серым, с причиной в скобках; выбрать его нельзя.
 menu_off() { local IFS='|' k t n o; read -r k t n o <<<"$1"; MENU_OFF_WHY=""; [[ $o == off* ]] || return 1; MENU_OFF_WHY=${o#off}; MENU_OFF_WHY=${MENU_OFF_WHY#:}; return 0; }
 _menu_row() { local IFS='|' k t n o; read -r k t n o <<<"${MENU_ITEMS[$1]}"; R_TEXT=$t; R_NOTE=$n
   if menu_off "${MENU_ITEMS[$1]}"; then R_OFF=1; R_NOTE=""; [[ -n $MENU_OFF_WHY ]] && R_TEXT+=" ($MENU_OFF_WHY)"; fi

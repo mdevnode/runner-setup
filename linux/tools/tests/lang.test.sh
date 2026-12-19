@@ -4,7 +4,7 @@ HERE=$(cd "$(dirname "$0")/../../.." && pwd); cd "$HERE" || exit 1
 export LC_ALL=C.UTF-8
 fail=0
 bad() { echo "FAIL $*"; fail=1; }
-CODE=(menu-linux.sh linux/*.sh windows/*.ps1)
+CODE=(menu-linux.sh linux/*.sh windows/*.ps1 linux/tools/refresh-sizes.sh)
 keys() { sed -n 's/^\([^#=][^=]*\)=.*/\1/p' "$1" | sort; }
 phs() { grep -o '{[0-9]}' <<<"$1" | sort -u | tr -d '\n'; }
 

@@ -1,26 +1,6 @@
-﻿<#
-.SYNOPSIS  Удаление того, что поставил runner-setup: всё сразу или раннеры по отдельности.
-.DESCRIPTION
-  -Action List     установленные раннеры и журналы установки инструментов
-  -Action Runner   один раннер: -Target НОМЕР (из List) или каталог; служба/задача/контейнер, регистрация, каталог
-                   (-KeepDir — каталог оставить; -Local — без remove-токена только на этой машине)
-  -Action Items    что найдено, по пунктам для выбора: КЛЮЧ<TAB>ПОДПИСЬ<TAB>ПОДРОБНО (runner:КАТАЛОГ, tool:ШАГ —
-                   инструменты шага Prepare-Env, tool:- — без шага, own — служебные файлы, logs — логи)
-  -Action All      всё или только выбранные пункты (-Only КЛЮЧ,КЛЮЧ): раннеры, пакеты winget из журналов, каталоги,
-                   переменные окружения и записи PATH, служебные файлы runner-setup (%ProgramData%\runner-setup).
-                   Пакет или путь, который записан и за невыбранным шагом, остаётся.
-                   -Scope All|User [-ScopeUser ИМЯ] — только инструменты этой области; -KeepPackages, -KeepRunners, -KeepLogs.
-  Перед удалением показывается список и спрашивается подтверждение (-Yes — без вопроса). -DryRun — только показать список.
-  Регистрация раннера GitHub снимается remove-токеном: RUNNER_TOKEN, RUNNER_API_TOKEN или вход gh; без него — только локально.
-  Пакеты удаляются только те, которых не было до установки (winget вернул «установлено», а не «уже было»).
-.EXAMPLE   .\Uninstall.ps1 -Action List
-.EXAMPLE   .\Uninstall.ps1 -Action Runner -Target 2
-.EXAMPLE   .\Uninstall.ps1 -Action All -DryRun
-.EXAMPLE   .\Uninstall.ps1 -Action All -Only 'tool:Node','tool:Go' -Yes
-#>
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('List','Runner','All','Items')][string]$Action,
+    [ValidateSet('List','Runner','All','Items')][string]$Action,
     [string[]]$Only = @(),
     [string]$Target = '',
     [ValidateSet('','All','User')][string]$Scope = '',
@@ -31,8 +11,10 @@ param(
     [switch]$KeepDir,
     [switch]$Local,
     [switch]$DryRun,
-    [switch]$Yes
+    [switch]$Yes,
+    [switch]$Help
 )
+if ($Help -or -not $Action) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1'); Write-Host -Object (T help.uninstall_win); exit $(if ($Help) { 0 } else { 1 }) }
 . "$PSScriptRoot\Common.ps1"
 Assert-Admin
 if ($ScopeUser) { $Scope = 'User' }

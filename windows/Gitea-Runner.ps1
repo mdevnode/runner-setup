@@ -1,30 +1,6 @@
-﻿<#
-.SYNOPSIS  Gitea / Forgejo Actions runner (act_runner) на Windows: нативно (задача планировщика) или в Docker-контейнере.
-.EXAMPLE
-  .\Gitea-Runner.ps1 -Action Install (-Repo ССЫЛКА|owner/repo | -Url https://gitea.example.com) [-Token TOKEN] [-Mode Native|Docker] [-ContainerOs Linux|Windows]
-        [-Dir PATH | -Folder NAME] [-Number N] [-RunAs Virtual|System|User] [-ServiceUser DOMAIN\user -ServicePasswordFile FILE] [-Labels "a,b"] [-Ephemeral | -Once] [-DockerSocket]
-  .\Gitea-Runner.ps1 -Action Remove [-Purge] [-Local] [-Dir PATH | -Folder NAME]
-.NOTES
-  -Purge (Remove): удалить и каталог раннера. -Local (Remove): без remove-токена удалить только на этой машине. -NoSpaceCheck (Install): не останавливаться при нехватке места.
-  Имя контейнера, службы и задач: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — общий номер раннера на машине (тот же, что у папки), -Number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
-  Каталог: по умолчанию ~\git-runner\repos.<владелец>\N (организация — orgs.<орг>\N), N — общий номер раннера (первый свободный, -Number N — свой); -Folder NAME => старое ~\git-runner\NAME\gitea; файлы Docker-режима — в подпапке docker. ~ — профиль учётной записи службы или текущего пользователя.
-  -Repo: ссылка или owner/repo; из неё — сервер, имя и папка ~\git-runner\repos.<владелец>\N (организация — orgs.<орг>\N) (регистрация — на репозиторий).
-  Токен: -Token или RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: write:repository, администратор репозитория).
-  act_runner принимает токен ТОЛЬКО аргументом --token (переменной окружения у register нет): он виден в списке процессов
-  на время регистрации; на экране и в логах маскируется. Пароль: RUNNER_SERVICE_PASSWORD или -ServicePasswordFile.
-  От чьего имени (-RunAs): Virtual (по умолчанию) — служебная учётная запись без пароля и прав администратора (служба — NT SERVICE\<служба>,
-  задача планировщика — NETWORK SERVICE с SID задачи NT TASK\<задача>); System — NT AUTHORITY\SYSTEM (полный доступ к хосту,
-  с предупреждением); User — -ServiceUser с паролем (текущий пользователь не рекомендуется). Docker-режим: задача от SYSTEM.
-  -Ephemeral: одно задание на регистрацию (act_runner 0.2.12+); задача регистрирует раннер заново перед каждым заданием,
-  в Docker-режиме — каждый раз новый контейнер. Кэша между заданиями нет.
-  -Once: одно задание, затем снятие с регистрации (без повторной регистрации).
-  -DockerSocket: в Docker-режиме пробросить /var/run/docker.sock в контейнер (права root на хосте; по умолчанию выключено).
-  Метки: обязательные (self-hosted, ОС, архитектура, docker в контейнере) + -Labels; без -Labels — метки по умолчанию из data\labels.tsv
-  (Windows: windows:host, Linux-контейнер: образы ubuntu-*).
-#>
-[CmdletBinding()]
+﻿[CmdletBinding()]
 param(
-    [Parameter(Mandatory)][ValidateSet('Install','Remove')][string]$Action,
+    [ValidateSet('Install','Remove')][string]$Action,
     [ValidateSet('Native','Docker')][string]$Mode = 'Native',
     [ValidateSet('Linux','Windows')][string]$ContainerOs = 'Linux',
     [string]$Url,
@@ -44,8 +20,10 @@ param(
     [switch]$AcceptLicenses,
     [switch]$Purge,
     [switch]$Local,
-    [switch]$NoSpaceCheck
+    [switch]$NoSpaceCheck,
+    [switch]$Help
 )
+if ($Help -or -not $Action) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1'); Write-Host -Object (T help.gitea_runner_win); exit $(if ($Help) { 0 } else { 1 }) }
 . "$PSScriptRoot\Common.ps1"
 . Initialize-RunnerScript 'gitea' $PSBoundParameters
 $exe = 'C:\act_runner\act_runner.exe'
@@ -57,13 +35,13 @@ switch ($Action) {
     'Install' {
         Assert-RunnerSpace 'gitea' $Dir ($Mode -eq 'Docker') ([bool]$NoSpaceCheck)
         if ($Mode -ne 'Docker') { Write-RunAs $RunAs $ServiceUser; Assert-ServiceAccount $ServiceUser $ServicePassword }
-        if (-not $Url) { throw 'Нужен -Url или -Repo' }
+        if (-not $Url) { throw (T runner.need_url_or_repo_win) }
         $tg = Get-RegTarget 'gitea' $ri $Url
         $Token = Resolve-RegToken $Token 'gitea' $tg $Name
         $sec = @{ RUNNER_TOKEN = $Token; T_PLAT = 'gitea'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
         $Labels = Get-RunnerLabels -Forge 'gitea' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode -User $Labels; Write-RunnerLabels $Labels
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
-        Write-Step "Каталог раннера: $Dir (режим $Mode)"
+        Write-Step (T runner.dir_mode $Dir $Mode)
         if ($Mode -eq 'Native') {
             if (-not (Test-Path -Path $exe)) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
@@ -95,26 +73,26 @@ switch ($Action) {
             try {
                 Write-Host -Object "  `$ $(Format-CommandLine $exe ($reg + @('--token', $Token)))" -ForegroundColor DarkGray
                 & $exe @reg --token $Token
-                if ($LASTEXITCODE) { throw 'register не удался' }
+                if ($LASTEXITCODE) { throw (T runner.register_failed) }
             } finally { Pop-Location }
             $act = New-ScheduledTaskAction -Execute $exe -Argument 'daemon --config config.yaml' -WorkingDirectory $Dir
             $id = Register-RunnerTask $task $act $RunAs $ServiceUser $ServicePassword
             Grant-DirAccess $Dir $id; Grant-DirAccess (Split-Path -Path $exe) $id 'RX'
             Start-ScheduledTask -TaskName $task
-            Set-Marker $Dir 'native'; Write-Step "Готово: задача планировщика $task запущена"
+            Set-Marker $Dir 'native'; Write-Step (T runner.done_task $task)
         } else {
             $win = ($ContainerOs -eq 'Windows')
             Assert-Docker $ContainerOs.ToLower()
             New-Item -ItemType Directory -Force -Path "$Dir\data" | Out-Null
             if ($win) {
-                Write-Step 'Собираю образ gitea-runner-win (Windows-контейнер)'
+                Write-Step (T runner.building_gitea_win)
                 New-Item -ItemType Directory -Force -Path "$Dir\build" | Out-Null
                 Copy-Item -Path (Join-Path -Path $PSScriptRoot -ChildPath 'docker\gitea\*') -Destination "$Dir\build" -Force
                 $ver = (Invoke-RestMethod -Uri 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
                 $aarch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
                 Invoke-Docker build -t gitea-runner-win --build-arg "ACT_VERSION=$ver" --build-arg "ARCH=$aarch" "$Dir\build"
             }
-            $sock = Get-DockerSockArgs ([bool]$DockerSocket) $win -Missing 'docker.sock не проброшен (нужен -DockerSocket): задания в контейнерах работать не будут'
+            $sock = Get-DockerSockArgs ([bool]$DockerSocket) $win -Missing (T runner.sock_missing_jobs_win)
             $img = $(if ($win) { 'gitea-runner-win' } else { 'gitea/act_runner:latest' })
             $kv = @("GITEA_INSTANCE_URL=$Url", "GITEA_RUNNER_NAME=$Name", "GITEA_RUNNER_LABELS=$Labels")
             if ($Ephemeral) { Install-EphemeralContainer $etask $Dir $container $img ($kv + 'GITEA_RUNNER_EPHEMERAL=1') 'GITEA_RUNNER_REGISTRATION_TOKEN' $sock $sec }
@@ -123,7 +101,7 @@ switch ($Action) {
         }
     }
     'Remove' {
-        if (-not (Test-Path -Path $Dir)) { throw "Каталог $Dir не найден" }
+        if (-not (Test-Path -Path $Dir)) { throw (T runner.dir_not_found $Dir) }
         $eph = Remove-EphemeralRunner $Dir
         if (-not $eph -and (Get-Marker $Dir 'MODE') -eq 'docker') { Remove-RunnerContainer $Dir }
         elseif (-not $eph) {

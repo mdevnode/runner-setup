@@ -23,14 +23,14 @@ choose_language() {
       if (( TUI )); then
         local items=()
         for i in "${!langs[@]}"; do items+=("$((i + 1))|${langs[i]#*|}||"); done
-        tui_start; TUI_STEP=0; TUI_SUB="Linux"; TUI_TITLE="Язык / Language"; TUI_INFO=()
-        TUI_FOOT="^v · Enter · Esc — выход / exit"
+        tui_start; TUI_STEP=0; TUI_SUB="Linux"; TUI_TITLE="$(_t lang.pick_title)"; TUI_INFO=()
+        TUI_FOOT="$(_t lang.pick_foot)"
         tui_menu 1 "${items[@]}" || exit 0
         UI_LANG=${codes[MENU_KEY - 1]}
       else
         echo; for i in "${!langs[@]}"; do echo "  $((i + 1))) ${langs[i]#*|}"; done
         local r; while :; do
-          read -r -p "> Язык / Language [1]: " r; r=${r:-1}
+          read -r -p "$(_t lang.pick_prompt): " r; r=${r:-1}
           if [[ $r =~ ^[0-9]+$ ]] && (( r >= 1 && r <= ${#codes[@]} )); then UI_LANG=${codes[r - 1]}; break; fi
           for l in "${codes[@]}"; do [[ ${r,,} == "$l" ]] && { UI_LANG=$l; break 2; }; done
         done
@@ -278,7 +278,7 @@ tools_space_lines() {
     if (( need > fr )); then SP_BAD=1; w="R"; nd=$(_t menu.sz_short "$(_mb $(( need - fr )))"); else w="G"; nd=$(_t menu.sz_ok); fi
     SP_LINES+=("$w$(_t menu.sz_mount "$m" "$(_mb "$fr")" "$(_mb "${SP_TOT[$m]:-0}")" "$(_mb "${need_m[$m]}")" "$RS_RESERVE_PCT" "$(_mb "$res")") — $nd")
   done
-  (( CACHE_ON )) && SP_LINES+=("N$(_t menu.sz_cache_on "$(_mb "$cache")" "$(store_root)")")
+  (( CACHE_ON )) && SP_LINES+=("N$(_t common.beta) $(_t menu.sz_cache_on "$(_mb "$cache")" "$(store_root)")")
   SP_LINES+=("D$(_t menu.sz_legend)")
   return $SP_BAD
 }
@@ -343,7 +343,7 @@ sel_load() {
 }
 sel_save() {
   local k d; d=$(dirname "$SEL_FILE"); mkdir -p "$d" 2>/dev/null || return 0
-  { printf '# runner-setup: выбор инструментов в меню (читается при следующем запуске)\ncache=%s\n' "$CACHE_ON"
+  { printf '# %s\ncache=%s\n' "$(_t menu.sel_file_header)" "$CACHE_ON"
     for k in "${STACK_KEYS[@]}"; do
       printf 'sel.%s=%s\n' "$k" "${SEL[$k]:-0}"
       if has_vers "$k"; then printf 'ver.%s=%s\n' "$k" "${VER_SEL[$k]}"; [[ -n ${VER_DEF[$k]:-} ]] && printf 'def.%s=%s\n' "$k" "${VER_DEF[$k]}"; fi
@@ -369,7 +369,7 @@ choose_env() {
   while :; do
     header 3 "$(_t menu.tool_set)"
     printf '  %s%s%s\n' "$B" "$(_t menu.sz_head_opts)" "$RS"
-    printf '    c) [%s] %s %s— %s%s\n' "$( (( CACHE_ON )) && echo x || echo ' ')" "$(_t menu.sz_cache)" "$D" "$(_t menu.sz_cache_note)" "$RS"
+    printf '    c) [%s] %s %s— %s%s\n' "$( (( CACHE_ON )) && echo x || echo ' ')" "$(_t common.beta) $(_t menu.sz_cache)" "$D" "$(_t menu.sz_cache_note)" "$RS"
     printf '    u) %s %s— %s%s\n' "$(_t menu.sz_refresh)" "$D" "$(_t menu.sz_refresh_note)" "$RS"
     printf '    i) %s %s— %s%s\n' "$(_t detect.field)" "$D" "$(_t detect.field_note)" "$RS"
     if _dt_mark_on; then printf '       %s%s%s\n' "$([[ $DT_MARK == fail ]] && printf '\e[31m' || printf '\e[32m')" "$DT_MARK_TXT" "$RS"; fi
@@ -515,7 +515,7 @@ _tools_row() {
           R_TEXT="$(_t menu.base_group_git_jq)"; R_NOTE="$(_t menu.enabled_by_default)" ;;
     hdr:opts) R_HEAD=1; R_TEXT=$(_t menu.sz_head_opts) ;;
     hdr:pkgs) R_HEAD=1; R_TEXT=$(_t menu.sz_head_pkgs) ;;
-    cache) if (( CACHE_ON )); then R_MARK="[x]"; else R_MARK="[ ]"; fi; R_TEXT=$(_t menu.sz_cache); R_NOTE=$(_t menu.sz_cache_note) ;;
+    cache) if (( CACHE_ON )); then R_MARK="[x]"; else R_MARK="[ ]"; fi; R_TEXT="$(_t common.beta) $(_t menu.sz_cache)"; R_NOTE=$(_t menu.sz_cache_note) ;;
     refresh) R_TEXT="> $(_t menu.sz_refresh)"; R_NOTE=$(_t menu.sz_refresh_note) ;;
     detect) R_TEXT="> $(_t detect.field)"; R_NOTE=$(_t detect.field_note)
             if _dt_mark_on; then R_NOTE=''; R_TEXT+=" · $DT_MARK_TXT"; if [[ $DT_MARK == fail ]]; then R_MARK='[!]' R_MC=$T_R; else R_MARK='[+]' R_MC=$T_G; fi; fi ;;
@@ -881,7 +881,6 @@ scope_sync() {
 }
 step_scope() {
   local u off=""; u=$(scope_user)
-  # Как в Windows: экран есть всегда, «только для пользователя» без пользователя или для root — серым с причиной
   if [[ -z $u ]]; then off="off:$(_t menu.off_no_user)"; elif [[ $u == root ]]; then off="off:$(_t menu.off_is_root)"; fi
   UI_INFO=("$(_t menu.one_user_tools_go)" "$(scope_machine_text)")
   [[ $ACTION == install && -n $u && -z $off ]] && UI_INFO+=("$(_t menu.user_one_runner_will): $u$(id "$u" >/dev/null 2>&1 || _t menu.created_before_tools_are).")

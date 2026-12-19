@@ -60,11 +60,11 @@ cat_load_sizes() {
         printf "SZ_BASE[%s]=0 SZ_PERV[%s]=0 SZ_WHERE[%s]=%s SZ_CHECK[%s]=%s\n", k, k, k, a[2], k, (a[3] == "" ? "-" : a[3]) }
       close(pk)
       while ((getline l < ix) > 0) { if (l ~ /^[[:space:]]*#/ || l == "") continue; split(l, a, "\t"); if (a[3] != os) continue; k = tolower(a[1])
-        if (a[4] == "-") {   # источник «-» — оценка: версия «-» — база, «*» — за каждую версию
+        if (a[4] == "-") {
           if (a[6] ~ /^[0-9]+$/) { if (a[2] == "-") printf "SZ_BASE[%s]=%d\n", k, int((a[6] + 1023) / 1024); else if (a[2] == "*") printf "SZ_PERV[%s]=%d\n", k, int((a[6] + 1023) / 1024) }
           continue }
         if (a[5] ~ /^[0-9]+$/) printf "SZ_DL[%s|%s]=%d\n", k, a[2], int((a[5] + 1023) / 1024)
-        if (a[6] ~ /^[0-9]+$/ && a[2] != "-") printf "SZ_INSTV[%s|%s]=%d\n", k, a[2], int((a[6] + 1023) / 1024)   # установка конкретной версии
+        if (a[6] ~ /^[0-9]+$/ && a[2] != "-") printf "SZ_INSTV[%s|%s]=%d\n", k, a[2], int((a[6] + 1023) / 1024)
         if (a[6] ~ /^[0-9]+$/ && a[2] == "-") printf "SZ_MEAS[%s]=%d\n", k, int((a[6] + 1023) / 1024) }
     }' 2>/dev/null) || return 0
   eval "${out//$'\n'/;}"; SZ_LOADED=1
@@ -122,7 +122,7 @@ tool_state() {
   elif (( inst )); then TS_INSTALLED=1 TS_SOURCE=installer TS_BROKEN=1
   elif (( cmdok )); then TS_INSTALLED=1 TS_SOURCE=command TS_VERSION=$ver; fi
   TS_CACHE[$k]=$TS_INSTALLED$'\x1f'$TS_VERSION$'\x1f'$TS_SOURCE$'\x1f'$TS_BROKEN$'\x1f'$TS_PROBE
-  _ts_log "$k = $( ((TS_INSTALLED)) && echo стоит || echo нет ), версия ${TS_VERSION:-?}, источник ${TS_SOURCE:--}$( ((TS_BROKEN)) && echo ', команда не отвечает' ), проба ${TS_PROBE:--}, команда $cmd ${va}"
+  _ts_log "$(_t common.tool_state_log "$k" "$( ((TS_INSTALLED)) && _t common.ts_installed || _t common.ts_missing )" "${TS_VERSION:-?}" "${TS_SOURCE:--}" "$( ((TS_BROKEN)) && _t common.ts_broken )" "${TS_PROBE:--}" "$cmd ${va}")"
   return 0
 }
 ts_note() {
