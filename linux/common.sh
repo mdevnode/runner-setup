@@ -441,6 +441,25 @@ runners_map() {
 prepare_dir() { sudo -u "$RUNNER_USER" -H mkdir -p "$RUNNER_DIR"; }
 
 docker_ready() { command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1; }
+image_id() { docker image inspect --format '{{.Id}}' "$1" 2>/dev/null; }
+dockerfile_bases() {
+  awk 'toupper($1)=="FROM" { img=""; for (i = 2; i <= NF; i++) if ($i !~ /^--/) { img=$i; break }
+         for (j = i + 1; j < NF; j++) if (toupper($j)=="AS") alias[$(j+1)]=1
+         if (img != "" && img != "scratch" && img !~ /\$/ && !(img in alias) && !(img in seen)) { seen[img]=1; print img } }' "$1"
+}
+image_refresh() {
+  local img=$1 old new sf=$SEC_FAIL
+  old=$(image_id "$img")
+  log "$(_t common.image_checking "$img")"
+  if RUN_TIMEOUT=${RS_PULL_TIMEOUT:-900} run docker pull --quiet "$img"; then
+    new=$(image_id "$img")
+    if [[ -z $old ]]; then log "$(_t common.image_downloaded "$img" "${new:7:12}")"
+    elif [[ $old == "$new" ]]; then log "$(_t common.image_current "$img" "${new:7:12}")"
+    else log "$(_t common.image_updated "$img" "${old:7:12}" "${new:7:12}")"; fi
+  elif [[ -n $old ]]; then SEC_FAIL=$sf; warn "$(_t common.image_pull_failed_local "$img" "${old:7:12}")"
+  else die "$(_t common.image_pull_failed_missing "$img")"; fi
+}
+images_refresh() { local i; for i in "$@"; do image_refresh "$i"; done; }
 
 ensure_docker() {
   if ! command -v docker >/dev/null; then

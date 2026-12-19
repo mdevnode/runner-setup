@@ -45,7 +45,7 @@ case $CMD in
       "$BIN" start --service "$SERVICE" || "$BIN" restart --service "$SERVICE"
       write_marker native; log "$(_t runner.done_service "$SERVICE")"
     else
-      ensure_docker
+      ensure_docker; image_refresh "$GL_IMAGE"
       log "$(_t runner.registering_container)"
       run docker run --rm -e CI_SERVER_TOKEN -v "$RUNNER_DIR/config:/etc/gitlab-runner" "$GL_IMAGE" "${REG[@]}"
       DARGS=(-d --name "$CONTAINER" --restart unless-stopped -v "$RUNNER_DIR/config:/etc/gitlab-runner")
