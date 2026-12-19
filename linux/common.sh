@@ -457,9 +457,22 @@ image_refresh() {
     elif [[ $old == "$new" ]]; then log "$(_t common.image_current "$img" "${new:7:12}")"
     else log "$(_t common.image_updated "$img" "${old:7:12}" "${new:7:12}")"; fi
   elif [[ -n $old ]]; then SEC_FAIL=$sf; warn "$(_t common.image_pull_failed_local "$img" "${old:7:12}")"
+  elif (( ${IMAGE_SOFT:-0} )); then warn "$(_t common.image_pull_failed_missing "$img")"; return 1
   else die "$(_t common.image_pull_failed_missing "$img")"; fi
 }
-images_refresh() { local i; for i in "$@"; do image_refresh "$i"; done; }
+images_refresh() { local i rc=0; for i in "$@"; do image_refresh "$i" || rc=1; done; return $rc; }
+GL_IMAGE=gitlab/gitlab-runner:latest
+GITEA_IMAGE=gitea/act_runner:latest
+linux_images() {
+  local f fs=("$@"); (( $# )) || fs=(github gitlab gitea)
+  for f in "${fs[@]}"; do
+    case $f in
+      github) dockerfile_bases "$(dirname "${BASH_SOURCE[0]}")/docker/github/Dockerfile" ;;
+      gitlab) echo "$GL_IMAGE" ;; gitea) echo "$GITEA_IMAGE" ;;
+      *) return 2 ;;
+    esac
+  done
+}
 
 ensure_docker() {
   if ! command -v docker >/dev/null; then

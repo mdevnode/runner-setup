@@ -44,4 +44,26 @@ rm -f "$T/local"
 out=$( (image_refresh img:1) 2>&1); chk 'pull не удался, локального нет: остановка' "$?" 1
 has 'остановка: сообщение' "$out" 'а локальной копии нет'
 
+chk 'список образов по умолчанию' "$(linux_images | paste -sd ' ')" 'ubuntu:24.04 gitlab/gitlab-runner:latest gitea/act_runner:latest'
+chk 'список образов --only' "$(linux_images gitea github | paste -sd ' ')" 'gitea/act_runner:latest ubuntu:24.04'
+linux_images nope >/dev/null; chk 'неизвестная площадка' "$?" 2
+
+mkdir -p "$T/bin"; cat > "$T/bin/docker" <<'SH'
+#!/usr/bin/env bash
+case $1 in
+  info) exit 0 ;;
+  image) f="$FAKE/$(tr '/:' '__' <<<"$5")"; [[ -f $f ]] && cat "$f" || exit 1 ;;
+  pull) [[ $3 == gitea* ]] && exit 1; echo "sha256:cccccccccccc0000" > "$FAKE/$(tr '/:' '__' <<<"$3")" ;;
+esac
+SH
+chmod +x "$T/bin/docker"
+SCRIPT=$(dirname "$0")/../refresh-images.sh
+out=$(FAKE=$T PATH=$T/bin:$PATH RS_LOG_DIR=$T/log bash "$SCRIPT" --only github,gitlab 2>&1); chk 'скрипт: github,gitlab загружены' "$?" 0
+has 'скрипт: сообщение' "$out" 'Образ ubuntu:24.04 загружен (cccccccccccc)'
+out=$(FAKE=$T PATH=$T/bin:$PATH RS_LOG_DIR=$T/log bash "$SCRIPT" 2>&1); chk 'скрипт: gitea не загрузился, код 1' "$?" 1
+has 'скрипт: остальные актуальны' "$out" 'Образ gitlab/gitlab-runner:latest уже актуален'
+has 'скрипт: сбой gitea без остановки' "$out" 'Часть образов не удалось загрузить'
+out=$(bash "$SCRIPT" --only nope 2>&1); chk 'скрипт: неизвестная площадка' "$?" 1
+out=$(bash "$SCRIPT" --help 2>&1); has 'скрипт: справка' "$out" 'refresh-images.sh [--only'
+
 exit $fail

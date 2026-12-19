@@ -7,7 +7,6 @@ runner_opt() { case $1 in --labels) LABELS=$2; OPT_N=2 ;; --ephemeral) EPHEMERAL
 runner_init gitea act_runner "$@"
 (( ONCE )) && EPHEMERAL=0
 BIN=/usr/local/bin/act_runner
-GITEA_IMAGE=gitea/act_runner:latest
 UNIT_NAME=${RUNNER_TAG:-act_runner-$RUNNER_ID}; UNIT=/etc/systemd/system/$UNIT_NAME.service
 EPH_UNIT=${RUNNER_TAG:-act_runner-eph-$RUNNER_ID}
 
