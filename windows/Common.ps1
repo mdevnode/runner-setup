@@ -569,6 +569,10 @@ function Format-WslDistroError([string]$Name, [string[]]$Found, [string]$WslText
     $lines += (T menu.wsl_distro_per_user "$env:USERDOMAIN\$env:USERNAME")
     return ($lines -join "`n")
 }
+# Аргументы wsl.exe отдельными элементами: WSL 2.7 из строки Start-Process -ArgumentList берёт кавычки в имя ("Ubuntu" -> WSL_E_DISTRO_NOT_FOUND)
+function Get-WslMenuArgs([string]$Distro, [string]$Lang, [string]$MenuPath) {
+    return @('--distribution', $Distro, '--user', 'root', '--', 'env', "MENU_LANG=$Lang", 'bash', $MenuPath)
+}
 $script:WslState = $null
 function Get-WslState([switch]$Refresh) {
     if ($script:WslState -and -not $Refresh) { return $script:WslState }

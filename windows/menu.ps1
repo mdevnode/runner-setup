@@ -1511,8 +1511,9 @@ function Invoke-WslSetup {
     if (-not $linuxMenu) { Stop-Tui; throw (T menu.could_not_get_path) }
     Stop-Tui
     Write-Step (T menu.starting_linux_menu "$d")
-    $wslArgs = '--distribution "{0}" --user root -- env MENU_LANG={1} bash "{2}"' -f $d, $script:Lang, $linuxMenu
-    $code = (Start-Process -FilePath 'wsl.exe' -ArgumentList $wslArgs -NoNewWindow -Wait -PassThru).ExitCode
+    $wslArgs = @(Get-WslMenuArgs $d $script:Lang $linuxMenu)
+    & wsl.exe @wslArgs
+    $code = $LASTEXITCODE
     if ($code -eq 4) {
         if (Read-YesNo (T menu.restart_wsl_now_wsl) $true) { wsl.exe --shutdown; Write-Step (T menu.wsl_has_been_stopped) }
         return

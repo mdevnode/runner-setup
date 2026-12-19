@@ -6,7 +6,7 @@ function Test-Check([string]$Name, $Got, $Want) {
 }
 $tk = $null; $er = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path -Path $root -ChildPath 'windows\Common.ps1'), [ref]$tk, [ref]$er)
-foreach ($name in 'Get-WslDefaultVersion', 'Get-WslDistros', 'Get-WslState', 'Test-WslInstalled', 'ConvertTo-WslName', 'Get-WslDistroNames', 'Find-WslDistros', 'Test-WslDistro', 'Format-WslDistroError') {
+foreach ($name in 'Get-WslDefaultVersion', 'Get-WslDistros', 'Get-WslState', 'Test-WslInstalled', 'ConvertTo-WslName', 'Get-WslDistroNames', 'Find-WslDistros', 'Test-WslDistro', 'Format-WslDistroError', 'Get-WslMenuArgs') {
     $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
     . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -79,4 +79,10 @@ Test-Check 'сообщение называет найденные дистри�
 Test-Check 'сообщение называет выбранное имя и ответ WSL' ((($e -split "`n")[0]) + ' / ' + (($e -split "`n")[2]).Substring(0, 14)) 'menu.wsl_distro_not_found|Ubuntu / menu.wsl_said|'
 $e = Format-WslDistroError 'Ubuntu' @() ''
 Test-Check 'без дистрибутивов: «ни одного», подсказка про пользователя' ((($e -split "`n")[1]) + ' ' + ($e -split "`n").Count) 'menu.wsl_distros_found|menu.wsl_distro_none_found 3'
+Write-Host -Object '== запуск Linux-меню в WSL'
+$a = @(Get-WslMenuArgs 'Ubuntu' 'ru' '/mnt/b/Documents/GitHub/runner-setup/menu-linux.sh')
+Test-Check 'аргументы wsl.exe отдельными элементами' ($a -join '|') '--distribution|Ubuntu|--user|root|--|env|MENU_LANG=ru|bash|/mnt/b/Documents/GitHub/runner-setup/menu-linux.sh'
+Test-Check 'имя дистрибутива без кавычек (WSL 2.7 берёт их в имя)' (@($a | Where-Object -FilterScript { $_ -match '"' }).Count) 0
+$m = Get-Content -Raw -Path (Join-Path -Path $root -ChildPath 'windows\menu.ps1')
+Test-Check 'меню не запускает wsl.exe строкой через Start-Process' ($m -match "Start-Process -FilePath 'wsl\.exe'") $false
 exit $script:fail
