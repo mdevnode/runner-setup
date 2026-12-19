@@ -66,4 +66,16 @@ has 'скрипт: сбой gitea без остановки' "$out" 'Часть 
 out=$(bash "$SCRIPT" --only nope 2>&1); chk 'скрипт: неизвестная площадка' "$?" 1
 out=$(bash "$SCRIPT" --help 2>&1); has 'скрипт: справка' "$out" 'refresh-images.sh [--only'
 
+unset -f docker
+ROOT=$(cd "$(dirname "$0")/../../.." && pwd)
+eval "$(sed -n '/^IMG_INFO=()/,/^step_place()/p' "$ROOT/menu-linux.sh" | sed '$d')"
+sys_forge() { echo gitlab; }
+rm -f "$T"/gitlab_gitlab-runner_latest
+docker_ready() { false; }; menu_images_check
+chk 'меню: Docker ещё нет — образы при установке' "${IMG_INFO[*]}" 'Docker ещё не установлен: образы загрузятся и проверятся при установке раннера'
+docker_ready() { true; }; FAKE=$T PATH=$T/bin:$PATH menu_images_check
+chk 'меню: образ площадки загружен тихо' "${IMG_INFO[*]}" 'Образ gitlab/gitlab-runner:latest загружен (cccccccccccc)'
+FAKE=$T PATH=$T/bin:$PATH menu_images_check
+chk 'меню: повторно — актуален' "${IMG_INFO[*]}" 'Образ gitlab/gitlab-runner:latest уже актуален (cccccccccccc)'
+
 exit $fail

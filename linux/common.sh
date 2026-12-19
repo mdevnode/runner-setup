@@ -447,18 +447,35 @@ dockerfile_bases() {
          for (j = i + 1; j < NF; j++) if (toupper($j)=="AS") alias[$(j+1)]=1
          if (img != "" && img != "scratch" && img !~ /\$/ && !(img in alias) && !(img in seen)) { seen[img]=1; print img } }' "$1"
 }
+image_pull() {
+  local img=$1 sf=$SEC_FAIL ok=0
+  IMG_OLD=$(image_id "$img")
+  if (( ${IMAGE_QUIET:-0} )); then timeout "${RS_PULL_TIMEOUT:-900}" docker pull --quiet "$img" >> "${RS_LOG:-/dev/null}" 2>&1 && ok=1
+  elif RUN_TIMEOUT=${RS_PULL_TIMEOUT:-900} run docker pull --quiet "$img"; then ok=1
+  else SEC_FAIL=$sf; fi
+  IMG_NEW=$(image_id "$img")
+  if (( ok )); then
+    if [[ -z $IMG_OLD ]]; then IMG_STATE=downloaded; elif [[ $IMG_OLD == "$IMG_NEW" ]]; then IMG_STATE=current; else IMG_STATE=updated; fi
+  elif [[ -n $IMG_OLD ]]; then IMG_STATE=stale
+  else IMG_STATE=missing; fi
+}
+image_msg() {
+  case $IMG_STATE in
+    downloaded) _t common.image_downloaded "$1" "${IMG_NEW:7:12}" ;;
+    current)    _t common.image_current "$1" "${IMG_NEW:7:12}" ;;
+    updated)    _t common.image_updated "$1" "${IMG_OLD:7:12}" "${IMG_NEW:7:12}" ;;
+    stale)      _t common.image_pull_failed_local "$1" "${IMG_OLD:7:12}" ;;
+    *)          _t common.image_pull_failed_missing "$1" ;;
+  esac
+}
 image_refresh() {
-  local img=$1 old new sf=$SEC_FAIL
-  old=$(image_id "$img")
-  log "$(_t common.image_checking "$img")"
-  if RUN_TIMEOUT=${RS_PULL_TIMEOUT:-900} run docker pull --quiet "$img"; then
-    new=$(image_id "$img")
-    if [[ -z $old ]]; then log "$(_t common.image_downloaded "$img" "${new:7:12}")"
-    elif [[ $old == "$new" ]]; then log "$(_t common.image_current "$img" "${new:7:12}")"
-    else log "$(_t common.image_updated "$img" "${old:7:12}" "${new:7:12}")"; fi
-  elif [[ -n $old ]]; then SEC_FAIL=$sf; warn "$(_t common.image_pull_failed_local "$img" "${old:7:12}")"
-  elif (( ${IMAGE_SOFT:-0} )); then warn "$(_t common.image_pull_failed_missing "$img")"; return 1
-  else die "$(_t common.image_pull_failed_missing "$img")"; fi
+  log "$(_t common.image_checking "$1")"
+  image_pull "$1"
+  case $IMG_STATE in
+    stale) warn "$(image_msg "$1")" ;;
+    missing) (( ${IMAGE_SOFT:-0} )) || die "$(image_msg "$1")"; warn "$(image_msg "$1")"; return 1 ;;
+    *) log "$(image_msg "$1")" ;;
+  esac
 }
 images_refresh() { local i rc=0; for i in "$@"; do image_refresh "$i" || rc=1; done; return $rc; }
 GL_IMAGE=gitlab/gitlab-runner:latest

@@ -752,7 +752,7 @@ menu_slot() {
 }
 docker_sub() { [[ ${MODE:-native} == docker ]] && printf '/docker'; return 0; }
 repo_confirm() {
-  local grp=0
+  local grp=0 i
   [[ $RP_PLAT == github && $RP_KIND == org ]] && grp=1
   while :; do
     menu_runner_num "${R_GROUP:-}"
@@ -760,6 +760,7 @@ repo_confirm() {
              "$(_t menu.server): $RP_SERVER" "$(_t menu.registration): $(repo_target_desc)"
              "$(_t menu.mode): $([[ $MODE == docker ]] && _t menu.docker_container_linux || _t menu.native_systemd)")
     (( grp )) && UI_INFO+=("$(_t menu.runner_group): ${R_GROUP:-Default}")
+    [[ $MODE == docker ]] && for i in "${IMG_INFO[@]}"; do UI_INFO+=("$(_t menu.images): $i"); done
     UI_INFO+=("$(_t menu.runner_name): $R_NAME" "$(_t menu.runner_service_name): $R_TAG" "$(_t menu.directory): $(menu_slot "$(user_home "${RUSER:-${SUDO_USER:-root}}")" '~')$(docker_sub)")
     [[ -n $R_NUMS_USED ]] && UI_INFO+=("$(_t menu.runner_numbers_used "$R_NUMS_USED" "$R_NUM")")
     ui_menu "=2" "$(_t menu.what_link_gives)" 1 "1|$(_t menu.continue)||" "2|$(_t menu.change_link)||" \
@@ -1076,6 +1077,15 @@ step_user() {
   done
 }
 
+IMG_INFO=()
+menu_images_check() {
+  local i imgs=()
+  IMG_INFO=()
+  if ! docker_ready; then IMG_INFO=("$(_t menu.images_later)"); return 0; fi
+  mapfile -t imgs < <(linux_images "$(sys_forge)")
+  for i in "${imgs[@]}"; do IMAGE_QUIET=1 image_pull "$i"; IMG_INFO+=("$(image_msg "$i")"); done
+  return 0
+}
 step_place() {
   local s=0 home
   [[ $ACTION == install ]] || { s=1; (( TUI )) || header 2 "$(_t menu.user_directory)"; }
@@ -1084,7 +1094,7 @@ step_place() {
       0) ui_menu 2 "$(_t menu.install_mode)" "$([[ ${MODE:-native} == docker ]] && echo 2 || echo 1)" \
            "1|$(_t menu.native_systemd_service)||" \
            "2|$(_t menu.docker_container)||" || return 1
-         if [[ $MENU_KEY == 2 ]]; then MODE=docker; else MODE=native; fi
+         if [[ $MENU_KEY == 2 ]]; then MODE=docker; tui_busy "$(_t menu.images_checking)" menu_images_check; else MODE=native; IMG_INFO=(); fi
          if (( REPO_MODE )) && ! repo_confirm; then step_repo || return 1; continue; fi
          s=1 ;;
       1) if step_user; then s=2; elif [[ $ACTION == install ]]; then s=0; else return 1; fi ;;
@@ -1308,7 +1318,7 @@ token_desc() {
   return 0
 }
 summary_rows() {
-  local lbl=("" "GitHub Actions" "GitLab Runner" "Gitea / Forgejo")
+  local l lbl=("" "GitHub Actions" "GitLab Runner" "Gitea / Forgejo")
   SR=()
   [[ $ACTION == install || $ACTION == prepare ]] && scope_sync
   case $ACTION in
@@ -1328,7 +1338,8 @@ summary_rows() {
              [[ -n ${R_GROUP:-} ]] && SR+=("$(_t menu.runner_group)|$R_GROUP")
              local forge; forge=$(sys_forge)
              SR+=("$(labels_title "$forge")|$(runner_labels "$forge" Linux "$MODE" "") $(_t menu.your_own_after_environment)")
-             [[ -n ${R_TYPE:-} ]] && SR+=("$(_t menu.runner_type)|$(rtype_label "$R_TYPE")") ;;
+             [[ -n ${R_TYPE:-} ]] && SR+=("$(_t menu.runner_type)|$(rtype_label "$R_TYPE")")
+             [[ $MODE == docker ]] && for l in "${IMG_INFO[@]}"; do SR+=("$(_t menu.images)|$l"); done ;;
   esac
   if [[ $ACTION == install || $ACTION == prepare ]]; then
     SR+=("$(_t menu.scope)|$([[ ${SCOPE_ARGS[1]:-all} == user ]] && echo "$(_t menu.user_only) ${SCOPE_ARGS[3]} (~/.local)" || _t menu.all_users_2)")
@@ -1633,7 +1644,7 @@ run_tui() {
 menu_pass() {
   trap 'pg_abort; tui_stop' EXIT
   trap 'pg_abort; tui_stop; printf "\n%s\n" "$(_t menu.interrupted)" >&2; exit 130' INT
-  R_URL=; R_NAME=; R_LABELS=; R_TYPE=; MODE=native; REPO=; REPO_IN=; REPO_ORG=0; RP_KIND=; REPO_MODE=0; RP_NAME=; RP_PATH=; RP_SERVER=; ENV_ARGS=(); LIC_ARGS=()
+  R_URL=; R_NAME=; R_LABELS=; R_TYPE=; MODE=native; IMG_INFO=(); REPO=; REPO_IN=; REPO_ORG=0; RP_KIND=; REPO_MODE=0; RP_NAME=; RP_PATH=; RP_SERVER=; ENV_ARGS=(); LIC_ARGS=()
   (( TUI )) && tui_start
   run_wizard
   lic_menu_args
