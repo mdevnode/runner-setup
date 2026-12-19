@@ -32,7 +32,7 @@ $script:RegLin = $false
 $cases = @(
     @('1', 'repo', 'persistent', '013', 'GitHub, постоянный: токен раннера'),
     @('1', 'repo', 'auto', '014', 'GitHub, одноразовый авто: PAT'),
-    @('1', 'org', 'once', '0124', 'GitHub, организация: группа и PAT'),
+    @('1', 'org', 'once', '014', 'GitHub, организация: PAT, группа — на экране ссылки'),
     @('3', 'org', 'persistent', '014', 'Gitea, организация: PAT, группы нет'),
     @('3', 'repo', 'once', '013', 'Gitea: токен раннера')
 )

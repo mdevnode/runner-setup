@@ -50,7 +50,7 @@ function Remove-OneRunner($R, [bool]$ForceLocal) {
     }
     $script_ = Join-Path -Path $PSScriptRoot -ChildPath (@{ github = 'GitHub-Runner.ps1'; gitlab = 'GitLab-Runner.ps1'; gitea = 'Gitea-Runner.ps1' }[$R.Platform])
     $p = @{ Action = 'Remove' }
-    if ($R.Folder) { $p.Folder = $R.Folder } elseif ($R.CustomDir) { $p.Dir = $R.CustomDir }
+    if ($R.Folder) { $p.Folder = $R.Folder } elseif ($R.Slot) { $p.Slot = $R.Slot } elseif ($R.CustomDir) { $p.Dir = $R.CustomDir }
     if ($R.User) { $p.ServiceUser = $R.User }
     if (-not $KeepDir) { $p.Purge = $true }
     if ($Local -or $ForceLocal) { $p.Local = $true }

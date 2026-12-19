@@ -27,8 +27,8 @@ MODE=native
 SYS=1 RP_KIND=repo FV=("$(rtype_label persistent)");  chk 'GitHub, постоянный: метки и токен раннера' "$(rows)" 013
 SYS=1 RP_KIND=repo FV=("$(rtype_label once)");        chk 'GitHub, одноразовый: токен раннера' "$(rows)" 013
 SYS=1 RP_KIND=repo FV=("$(rtype_label auto)");        chk 'GitHub, одноразовый авто: PAT' "$(rows)" 014
-SYS=1 RP_KIND=org  FV=("$(rtype_label auto)");        chk 'GitHub, организация: и группа' "$(rows)" 0124
-SYS=1 RP_KIND=org  FV=("$(rtype_label persistent)");  chk 'GitHub, организация, постоянный: PAT' "$(rows)" 0124
+SYS=1 RP_KIND=org  FV=("$(rtype_label auto)");        chk 'GitHub, организация: PAT, группа — на экране ссылки' "$(rows)" 014
+SYS=1 RP_KIND=org  FV=("$(rtype_label persistent)");  chk 'GitHub, организация, постоянный: PAT' "$(rows)" 014
 SYS=3 RP_KIND=org  FV=("$(rtype_label once)");        chk 'Gitea, организация: PAT, группы нет' "$(rows)" 014
 SYS=3 RP_KIND=repo FV=("$(rtype_label once)");        chk 'Gitea: группы нет' "$(rows)" 013
 SYS=2 RP_KIND=org  FV=("" "" shell);                  chk 'GitLab, группа: без токена раннера' "$(rows)" 025

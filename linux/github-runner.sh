@@ -2,13 +2,13 @@
 # GitHub Actions self-hosted runner: нативно (systemd) или в Docker-контейнере.
 #
 #   sudo ./github-runner.sh install (--repo OWNER/REPO|ССЫЛКА | --url https://github.com/OWNER[/REPO]) [--token TOKEN] \
-#        [--mode native|docker] [--user runner] [--dir PATH | --folder NAME] [--number N] \
+#        [--mode native|docker] [--user runner] [--dir PATH | --slot repo.N | --folder NAME] [--number N] \
 #        [--name NAME] [--labels a,b] [--group G] [--ephemeral | --once] [--docker-socket] [--docker-group]
-#   sudo ./github-runner.sh remove [--purge] [--local] [--token REMOVE_TOKEN] [--user ..] [--dir PATH | --folder NAME]
+#   sudo ./github-runner.sh remove [--purge] [--local] [--token REMOVE_TOKEN] [--user ..] [--dir PATH | --slot repo.N | --folder NAME]
 #
-# --repo: ссылка или owner/repo; из неё — URL регистрации, папка ~/git-runner/<owner-repo>/github.
+# --repo: ссылка или owner/repo; из неё — URL регистрации, папка ~/git-runner/repos/N (организация — orgs/N).
 # Имя контейнера и служб: <площадка>.repo.<владелец>.<репозиторий>-N (организация: .org.<орг>.<группа>-N); N — первый свободный номер для цели, --number N — свой. По ссылке имя раннера на площадке — <имя машины>-N.
-# Каталог: по умолчанию ~/runner; --folder NAME => ~/git-runner/NAME/github; Docker-файлы — в подпапке docker.
+# Каталог: по умолчанию ~/git-runner/repos/N (организация — orgs/N), N — первая свободная папка; --slot repo.N|org.N — своя; --folder NAME => старое ~/git-runner/NAME/github; Docker-файлы — в подпапке docker.
 # Пароль пользователя (необязателен): RUNNER_USER_PASSWORD или --password-file ФАЙЛ (0600), не аргументом.
 # Токен: RUNNER_TOKEN; без него — через API (RUNNER_API_TOKEN: PAT с правом Administration: write) или gh (gh auth login).
 # --ephemeral: одно задание на регистрацию; служба systemd регистрирует раннер заново перед каждым заданием

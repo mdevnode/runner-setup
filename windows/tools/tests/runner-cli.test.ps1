@@ -28,9 +28,10 @@ foreach ($t in 'github.repo.octo.hello-2', 'github.repo.other.hello-1') { [void]
 $bound = @{ Repo = $Repo }
 . Initialize-RunnerScript 'github' $bound
 Test-Eq 'URL из ссылки'           $Url 'https://github.com/Octo/Hello'
-Test-Eq 'имя на площадке <машина>-N и папка из ссылки' "$Name/$Folder/$id" 'pc1-1/octo-hello/octo-hello'
-Test-Eq 'папка в $PSBoundParameters' $bound['Folder'] 'octo-hello'
-Test-Eq 'каталог Docker-режима'   $Dir (Join-Path -Path $env:USERPROFILE -ChildPath 'git-runner\octo-hello\github\docker')
+Test-Eq 'имя на площадке <машина>-N, папка repos\N' "$Name/$Folder/$id/$script:RunnerSlot" 'pc1-1//repo-1/repo.1'
+Test-Eq 'ссылка не задаёт -Folder' ([string]$bound['Folder']) ''
+Test-Eq 'каталог Docker-режима'   $Dir (Join-Path -Path $env:USERPROFILE -ChildPath 'git-runner\repos\1\docker')
+Test-Eq 'поля цели' "$script:RunnerKind|$script:RunnerServer|$script:RunnerArg1|$script:RunnerArg2" 'repo|https://github.com|Octo|Hello'
 Test-Eq 'контейнер = имя службы' "$container/$script:RunnerTag/$script:RunnerNum" 'github.repo.octo.hello-1/github.repo.octo.hello-1/1'
 [void]$script:RunnerUsed.Add('github.repo.octo.hello-1')
 $Name = 'pc'; $Folder = ''; $Dir = ''; $bound = @{ Repo = $Repo }
@@ -52,6 +53,44 @@ Test-Eq 'без ссылки' (Get-RunnerBaseName 'gitea' $null 'https://g.examp
 $Name = 'pc'; $Folder = ''; $Dir = ''; $Repo = 'https://github.com/Octo/Hello'; $bound = @{ Repo = $Repo }
 Test-Eq 'учётка по умолчанию'     "$RunAs/$ServiceUser" 'Virtual/'
 Test-Eq 'площадка и лицензии'     "$script:RunnerForge/$script:LicAuto" 'github/True'
+
+$G = Join-Path -Path $env:USERPROFILE -ChildPath 'git-runner'
+Remove-Item -LiteralPath $G -Recurse -Force -ErrorAction SilentlyContinue
+function New-TestMarker([string]$D, [string]$Tag, [string]$Kind, [string]$A1, [string]$A2) {
+    New-Item -ItemType Directory -Force -Path $D | Out-Null
+    Set-Content -LiteralPath (Join-Path -Path $D -ChildPath '.runner-setup') -Value @('MODE=native', 'PLATFORM=github', "RUNNER=$Tag", "NUMBER=$($Tag.Split('-')[-1])", "KIND=$Kind", 'SERVER=https://github.com', "ARG1=$A1", "ARG2=$A2")
+}
+New-TestMarker (Join-Path -Path $G -ChildPath 'repos\1') 'github.repo.octo.hello-1' repo octo hello
+$Name = 'pc'; $Folder = ''; $Dir = ''; $Mode = 'Native'; $bound = @{ Repo = $Repo }
+. Initialize-RunnerScript 'github' $bound
+Test-Eq 'папка: первая свободная в repos' "$script:RunnerSlot|$Dir" "repo.2|$(Join-Path -Path $G -ChildPath 'repos\2')"
+Test-Eq 'папка: занята сразу при выборе' (Test-Path -LiteralPath (Join-Path -Path $G -ChildPath 'repos\2')) 'True'
+$Name = 'pc'; $Dir = ''; $Repo = 'https://github.com/MyOrg'; $Group = 'Build'; $bound = @{ Repo = $Repo }
+. Initialize-RunnerScript 'github' $bound
+Test-Eq 'организация: свой счёт в orgs' "$script:RunnerSlot|$script:RunnerArg2" 'org.1|Build'
+$Group = ''; $Repo = 'https://github.com/Octo/Hello'
+New-Item -ItemType Directory -Force -Path (Join-Path -Path $G -ChildPath 'repos\3') | Out-Null; Set-Content -LiteralPath (Join-Path -Path $G -ChildPath 'repos\3\junk') -Value 'x'
+New-TestMarker (Join-Path -Path $G -ChildPath 'repos\2') 'github.repo.octo.hello-2' repo octo hello
+$Name = 'pc'; $Dir = ''; $bound = @{ Repo = $Repo }
+. Initialize-RunnerScript 'github' $bound
+Test-Eq 'папка с файлами — занята' $script:RunnerSlot 'repo.4'
+$Name = 'pc'; $Dir = ''; $Slot = 'repo.7'; $bound = @{ Slot = 'repo.7' }
+. Initialize-RunnerScript 'github' $bound
+Test-Eq '-Slot: своё место' "$Dir|$id" "$(Join-Path -Path $G -ChildPath 'repos\7')|repo-7"
+$Slot = 'x.1'; $Dir = ''; $err = ''; try { . Initialize-RunnerScript 'github' @{ Slot = 'x.1' } } catch { $err = 'bad' }
+Test-Eq '-Slot: неверный — ошибка' $err 'bad'
+$Slot = ''
+$Action = 'Remove'; $Name = 'pc'; $Dir = ''; $Number = 2; $bound = @{ Repo = $Repo; Number = 2 }
+. Initialize-RunnerScript 'github' $bound
+Test-Eq 'удаление по -Repo и -Number' "$Dir|$script:RunnerSlot|$script:RunnerTag" "$(Join-Path -Path $G -ChildPath 'repos\2')|repo.2|github.repo.octo.hello-2"
+$Number = 0; $Action = 'Install'
+Update-RunnerMap $env:USERPROFILE
+$map = @(Get-Content -LiteralPath (Join-Path -Path $G -ChildPath 'runners.tsv') | Where-Object -FilterScript { $_ -notlike '#*' })
+Test-Eq 'карта: строки из маркеров' $map.Count 2
+Test-Eq 'карта: поля' ((($map | Where-Object -FilterScript { $_ -like 'repo.2*' }) -split "`t")[0..7] -join '|') 'repo.2|github|repo|https://github.com|octo|hello|2|github.repo.octo.hello-2'
+Remove-Item -LiteralPath (Join-Path -Path $G -ChildPath 'repos') -Recurse -Force
+Update-RunnerMap $env:USERPROFILE
+Test-Eq 'карта: без раннеров удаляется' (Test-Path -LiteralPath (Join-Path -Path $G -ChildPath 'runners.tsv')) 'False'
 
 Test-Eq 'сокет: Linux + GroupAdd' ((Get-DockerSockArgs $true $false -GroupAdd) -join ' ') '-v /var/run/docker.sock:/var/run/docker.sock --group-add 0'
 Test-Eq 'сокет: Windows-контейнер' ((Get-DockerSockArgs $true $true 3>$null) -join ' ') ''

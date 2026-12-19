@@ -24,7 +24,7 @@ runner_opt() { case $1 in --labels) LABELS=$2; OPT_N=2 ;; --group) GROUP=$2; OPT
 runner_init github runner install --repo octo/hello --labels a,b --ephemeral --group G --user root
 chk 'свои флаги площадки' "$LABELS/$GROUP/$EPHEMERAL" a,b/G/1
 chk '--repo: URL'         "$URL" https://github.com/octo/hello
-chk '--repo: имя на площадке <машина>-N, папка' "$NAME/$RUNNER_ID/$RUNNER_DIR" "host1-1/octo-hello/$T/home/git-runner/octo-hello/github"
+chk '--repo: имя на площадке <машина>-N, папка repos/N' "$NAME/$RUNNER_SLOT/$RUNNER_DIR" "host1-1/repo.1/$T/home/git-runner/repos/1"
 chk '--repo: имя контейнера и службы' "$RUNNER_TAG/$CONTAINER/$RUNNER_NUM" "github.repo.octo.hello-1/github.repo.octo.hello-1/1"
 
 # Номер: первый свободный для цели (занятые — из маркеров, контейнеров, служб)
@@ -53,6 +53,41 @@ chk 'удаление: имя и номер из маркера' "$RUNNER_TAG/$R
 mkdir -p "$T/old"; printf 'MODE=docker\nCONTAINER=github-runner-old\n' > "$T/old/.runner-setup"
 runner_init github runner remove --dir "$T/old" --user root
 chk 'удаление раннера до номеров: прежние имена' "$RUNNER_TAG/$CONTAINER" "/github-runner-host1"
+
+G=$T/home/git-runner
+mk() { mkdir -p "$1"; printf 'MODE=native\nPLATFORM=github\nRUNNER=%s\nNUMBER=%s\nKIND=%s\nSERVER=https://github.com\nARG1=%s\nARG2=%s\n' "$2" "${2##*-}" "$3" "$4" "$5" > "$1/.runner-setup"; }
+rm -rf "$G"; RUNNER_USED=$'\n'
+mk "$G/repos/1" github.repo.octo.hello-1 repo octo hello
+runner_init github runner install --repo octo/hello --user root
+chk 'папка: первый свободный номер в repos' "$RUNNER_SLOT/$BASE_DIR" "repo.2/$G/repos/2"
+chk 'папка: занята сразу при выборе' "$([[ -d $G/repos/2 ]] && echo 1)" 1
+runner_init github runner install --repo https://github.com/MyOrg --group Build --user root
+chk 'организация: свой счёт в orgs' "$RUNNER_SLOT/$BASE_DIR" "org.1/$G/orgs/1"
+mkdir -p "$G/repos/3"; touch "$G/repos/3/junk"
+mk "$G/repos/2" github.repo.octo.hello-2 repo octo hello
+runner_init github runner install --repo octo/hello --user root --mode docker
+chk 'папка с чужими файлами — занята, пустая — свободна' "$RUNNER_SLOT/$RUNNER_DIR" "repo.4/$G/repos/4/docker"
+runner_init github runner install --slot repo.7 --user root
+chk '--slot: своё место' "$BASE_DIR/$RUNNER_ID" "$G/repos/7/repo-7"
+out=$(runner_init github runner install --slot repos.1 --user root 2>&1); chk '--slot: неверный вид — ошибка' "$?" 1
+runner_init github runner remove --repo octo/hello --number 2 --user root
+chk 'удаление по --repo и --number: папка по маркеру' "$BASE_DIR/$RUNNER_SLOT/$RUNNER_TAG" "$G/repos/2/repo.2/github.repo.octo.hello-2"
+runner_init github runner remove --repo octo/hello --user root
+chk 'удаление по --repo без номера: несколько раннеров — прежний путь' "$BASE_DIR" "$T/home/runner"
+mkdir -p "$G/legacy-x/github"; printf 'MODE=native\nPLATFORM=github\n' > "$G/legacy-x/github/.runner-setup"
+runner_init github runner remove --repo legacy/x --user root
+chk 'удаление по --repo: старая папка <имя>/<площадка>' "$BASE_DIR" "$G/legacy-x/github"
+RUNNER_USER=root; runners_map "$T/home"
+chk 'карта: строки из маркеров' "$(grep -c -v '^#' "$G/runners.tsv")" 3
+chk 'карта: поля' "$(grep '^repo.2' "$G/runners.tsv" | cut -f1-8 | tr '\t' '|')" 'repo.2|github|repo|https://github.com|octo|hello|2|github.repo.octo.hello-2'
+registry_add github root "$G/repos/2"
+chk 'список удаления: --slot' "$(runners_scan | grep -F "$G/repos/2|" | cut -d'|' -f4)" '--slot repo.2'
+rm -rf "$G"/repos "$G"/orgs "$G"/legacy-x; runners_map "$T/home"
+chk 'карта: без раннеров удаляется' "$([[ -e $G/runners.tsv ]] && echo 1 || echo 0)" 0
+mk "$T/m" github.repo.octo.hello-9 repo octo hello
+RUNNER_DIR=$T/m BASE_DIR=$T/m RUNNER_KIND=repo RUNNER_SERVER=https://github.com RUNNER_ARG1=octo RUNNER_ARG2=hello RUNNER_SLOT=repo.9 RUNNER_TAG=x RUNNER_NUM=9
+( registry_add() { :; }; runners_map() { :; }; chown() { :; }; basename() { echo github; }; write_marker native c )
+chk 'маркер: новые поля' "$(grep -E '^(KIND|SERVER|ARG1|ARG2|SLOT)=' "$T/m/.runner-setup" | tr '\n' '|')" 'KIND=repo|SERVER=https://github.com|ARG1=octo|ARG2=hello|SLOT=repo.9|'
 chk 'TOKEN из RUNNER_TOKEN' "$(RUNNER_TOKEN=tk; runner_init github runner install; echo "$TOKEN")" tk
 unset -f runner_opt
 out=$(runner_init gitlab gitlab-runner install --labels a 2>&1); chk 'чужой флаг — ошибка' "$?/${out##*: }" '1/--labels'

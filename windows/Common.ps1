@@ -393,17 +393,90 @@ function Get-RunnerId([string]$Dir, [string]$Folder) {
 $script:DockerSubdirs = @('docker', 'docker-win')
 function Get-DockerSubdir([string]$ContainerOs) { if ($ContainerOs -eq 'Windows') { 'docker-win' } else { 'docker' } }
 function Get-RunnerBase([string]$Dir) { if ((Split-Path -Path $Dir -Leaf) -in $script:DockerSubdirs) { Split-Path -Path $Dir -Parent } else { $Dir } }
-function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [bool]$Docker, [bool]$Remove, [string]$ContainerOs = 'Linux') {
+function Resolve-RunnerDir([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [bool]$Docker, [bool]$Remove, [string]$ContainerOs = 'Linux', [string]$Slot = '', [switch]$Claim) {
     $home_ = Get-AccountHome $User
+    $script:RunnerSlot = ''
     if ($Dir) { $base = if ($Dir.StartsWith('~')) { $home_ + $Dir.Substring(1) } else { $Dir } }
     elseif ($Folder) { $base = Join-Path -Path $home_ -ChildPath "git-runner\$(Get-RunnerId '' $Folder)\$Platform" }
-    else      { $base = Join-Path -Path $home_ -ChildPath 'runner' }
+    elseif ($Slot) {
+        $sd = ConvertFrom-RunnerSlot $Slot; if (-not $sd) { throw (T common.slot_invalid "$Slot") }
+        $base = Join-Path -Path $home_ -ChildPath "git-runner\$sd"; $script:RunnerSlot = $Slot
+    }
+    elseif ($Remove) {
+        $base = Find-RunnerByTag $home_
+        if (-not $base) { $base = Join-Path -Path $home_ -ChildPath 'runner' }
+        $script:RunnerSlot = Get-RunnerSlotOf $base $home_
+    }
+    elseif ($Claim) {
+        $root = Join-Path -Path $home_ -ChildPath "git-runner\$(Get-SlotKindDir)"
+        $base = Request-RunnerSlot $root; if (-not $base) { throw (T common.slot_no_free "$root") }
+        $script:RunnerSlot = Get-RunnerSlotOf $base $home_
+    }
+    else { return '' }
     if ($Remove) {
         foreach ($sd in $script:DockerSubdirs) { $d = Join-Path -Path $base -ChildPath $sd; if (Test-Path -Path (Join-Path -Path $d -ChildPath '.runner-setup')) { return $d } }
         return $base
     }
     if ($Docker) { return (Join-Path -Path $base -ChildPath (Get-DockerSubdir $ContainerOs)) }
     return $base
+}
+function Get-SlotKindDir { if ([string]$script:RunnerKind -eq 'org') { 'orgs' } else { 'repos' } }
+function ConvertFrom-RunnerSlot([string]$Slot) { if ($Slot -cmatch '^(repo|org)\.([1-9][0-9]{0,2})$') { return "$($Matches[1])s\$($Matches[2])" }; return '' }
+function Get-RunnerSlotOf([string]$Base, [string]$Home_) {
+    $root = Join-Path -Path $Home_ -ChildPath 'git-runner'
+    if ($Base -match ('^' + [regex]::Escape($root) + '[\\/](repo|org)s[\\/]([1-9][0-9]*)$')) { return "$($Matches[1]).$($Matches[2])" }
+    return ''
+}
+function Test-SlotFree([string]$Path) { return (-not (Test-Path -LiteralPath $Path)) -or ((Test-Path -LiteralPath $Path -PathType Container) -and -not @(Get-ChildItem -LiteralPath $Path -Force -ErrorAction SilentlyContinue).Count) }
+function Get-FreeSlotNumber([string]$Root) { for ($n = 1; $n -le 999; $n++) { if (Test-SlotFree (Join-Path -Path $Root -ChildPath "$n")) { return $n } }; return 0 }
+function Request-RunnerSlot([string]$Root) {
+    New-Item -ItemType Directory -Force -Path $Root | Out-Null
+    for ($n = 1; $n -le 999; $n++) {
+        $d = Join-Path -Path $Root -ChildPath "$n"
+        if (Test-Path -LiteralPath $d) { if (Test-SlotFree $d) { return $d }; continue }
+        try { [void][IO.Directory]::CreateDirectory($d); return $d } catch { continue }
+    }
+    return ''
+}
+function Find-RunnerByTag([string]$Home_) {
+    $want = [string]$script:RunnerBase; if (-not $want) { return '' }
+    $num = [int](Get-Variable -Name Number -ValueOnly -ErrorAction SilentlyContinue)
+    $hits = New-Object -TypeName System.Collections.Generic.List[string]
+    $cand = @(Get-ChildItem -Path (Join-Path -Path $Home_ -ChildPath 'git-runner\*\*') -Directory -ErrorAction SilentlyContinue | ForEach-Object -Process { $_.FullName })
+    foreach ($r in @(Get-InstalledRunners)) { $cand += $r.Dir }
+    foreach ($b in ($cand | Select-Object -Unique)) {
+        foreach ($d in @($b) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $b -ChildPath $_ })) {
+            $t = Get-Marker $d 'RUNNER'; if (-not $t) { continue }
+            $ok = $(if ($num) { $t -eq "$want-$num" } else { $t -match ('^' + [regex]::Escape($want) + '-[0-9]+$') })
+            if ($ok -and -not $hits.Contains($b)) { $hits.Add($b) }
+        }
+    }
+    if ($hits.Count -eq 1) { return $hits[0] }
+    if ($script:RepoInfo) {
+        $legacy = Join-Path -Path $Home_ -ChildPath "git-runner\$($script:RepoInfo.Name)\$($script:RunnerForge)"
+        foreach ($d in @($legacy) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $legacy -ChildPath $_ })) { if (Test-Path -LiteralPath (Join-Path -Path $d -ChildPath '.runner-setup')) { return $legacy } }
+    }
+    return ''
+}
+function Update-RunnerMap([string]$Home_) {
+    $root = Join-Path -Path $Home_ -ChildPath 'git-runner'
+    if (-not (Test-Path -LiteralPath $root)) { return }
+    $rows = New-Object -TypeName System.Collections.Generic.List[string]
+    $seen = @{}
+    $dirs = @()
+    foreach ($k in 'repos\*', 'orgs\*', '*\*') { $dirs += @(Get-ChildItem -Path (Join-Path -Path $root -ChildPath $k) -Directory -ErrorAction SilentlyContinue | ForEach-Object -Process { $_.FullName }) }
+    foreach ($b in $dirs) {
+        if ($seen.ContainsKey($b)) { continue }
+        $m = $null
+        foreach ($d in @($b) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $b -ChildPath $_ })) { if (-not $m -and (Test-Path -LiteralPath (Join-Path -Path $d -ChildPath '.runner-setup'))) { $m = $d } }
+        if (-not $m) { continue }
+        $seen[$b] = $true
+        $slot = Get-RunnerSlotOf $b $Home_; if (-not $slot) { $slot = '-' }
+        $rows.Add((@($slot) + @('PLATFORM', 'KIND', 'SERVER', 'ARG1', 'ARG2', 'NUMBER', 'RUNNER', 'MODE', 'USER' | ForEach-Object -Process { Get-Marker $m $_ }) + @($b)) -join "`t")
+    }
+    $map = Join-Path -Path $root -ChildPath 'runners.tsv'
+    if ($rows.Count) { Set-Content -LiteralPath $map -Encoding UTF8 -Value (@("#slot`tplatform`tkind`tserver`targ1`targ2`tnumber`trunner`tmode`tuser`tdir") + $rows) }
+    elseif (Test-Path -LiteralPath $map) { Remove-Item -LiteralPath $map -Force }
 }
 
 function Format-ServiceDiag($Service, [object[]]$Events = @(), [string]$LogName = '', [string[]]$LogLines = @()) {
@@ -752,9 +825,11 @@ function Set-Marker([string]$Dir, [string]$Mode, [string]$Container = '', [strin
     if (-not $User) { $User = [string](Get-Variable -Name ServiceUser -Scope Script -ValueOnly -ErrorAction SilentlyContinue) }
     $tag = [string](Get-Variable -Name RunnerTag -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
     $num = [string](Get-Variable -Name RunnerNum -Scope Script -ValueOnly -ErrorAction SilentlyContinue)
-    Set-Content -Path (Join-Path -Path $Dir -ChildPath '.runner-setup') -Value @("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral", "PLATFORM=$plat", "USER=$User", "RUNNER=$tag", "NUMBER=$num")
+    $extra = @('KIND', 'SERVER', 'ARG1', 'ARG2', 'SLOT' | ForEach-Object -Process { "$_=$([string](Get-Variable -Name "Runner$(@{ KIND = 'Kind'; SERVER = 'Server'; ARG1 = 'Arg1'; ARG2 = 'Arg2'; SLOT = 'Slot' }[$_])" -Scope Script -ValueOnly -ErrorAction SilentlyContinue))" })
+    Set-Content -Path (Join-Path -Path $Dir -ChildPath '.runner-setup') -Value (@("MODE=$Mode", "CONTAINER=$Container", "EPHEMERAL=$Ephemeral", "PLATFORM=$plat", "USER=$User", "RUNNER=$tag", "NUMBER=$num") + $extra)
     $base = Get-RunnerBase $Dir
     Add-RunnerRegistry $plat $User $base
+    $mh = $(if ($base -match '^(.+?)[\\/]git-runner[\\/]') { $Matches[1] } else { '' }); if ($mh) { Update-RunnerMap $mh }
 }
 
 . "$PSScriptRoot\Forge.ps1"
@@ -766,7 +841,6 @@ function Resolve-RepoParams([string]$Repo, [string]$Plat, [Collections.IDictiona
     if ($r.Plat -ne $Plat) { throw (T common.link_points_but_this "$($r.Plat)" "$Plat") }
     if (-not $Bound.ContainsKey('Url')) { $Url.Value = $(if ($Plat -eq 'github') { $r.Url } else { $r.Server }) }
     if (-not $Bound.ContainsKey('Name')) { $Name.Value = $r.Name }
-    if (-not $Bound.ContainsKey('Folder') -and -not $Bound.ContainsKey('Dir')) { $Folder.Value = $r.Name }
     return $r
 }
 function Get-RegTarget([string]$Plat, $RepoInfo, [string]$Url) {
@@ -851,17 +925,18 @@ function Get-Marker([string]$Dir, [string]$Key) {
     if ($l) { $l.Substring($Key.Length + 1) } else { '' }
 }
 
-function Find-ExistingRunner([string]$Platform, [string]$Dir, [string]$Folder, [string]$User) {
-    $base = Resolve-RunnerDir $Platform $Dir $Folder $User $false $false
+function Find-ExistingRunner([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [string]$Slot = '') {
+    $base = Resolve-RunnerDir $Platform $Dir $Folder $User $false $false 'Linux' $Slot
+    if (-not $base) { return $null }
     foreach ($d in @($base) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $base -ChildPath $_ })) {
         if (Test-Path -Path (Join-Path -Path $d -ChildPath '.runner-setup')) { return $base }
     }
     return $null
 }
-function Assert-RunnerNotExists([string]$Platform, [string]$Dir, [string]$Folder, [string]$User) {
-    $e = Find-ExistingRunner $Platform $Dir $Folder $User
+function Assert-RunnerNotExists([string]$Platform, [string]$Dir, [string]$Folder, [string]$User, [string]$Slot = '') {
+    $e = Find-ExistingRunner $Platform $Dir $Folder $User $Slot
     if ($e) {
-        throw "Раннер с таким именем и площадкой уже существует: $e. Выберите другое имя (-Folder NAME) или сначала удалите текущий раннер (-Action Remove)."
+        throw "Раннер с таким именем и площадкой уже существует: $e. Выберите другое место (-Slot repo.N, -Dir PATH) или сначала удалите текущий раннер (-Action Remove)."
     }
 }
 
@@ -1064,13 +1139,14 @@ function Get-InstalledRunners {
         $plat = Get-RunnerPlatform $b
         $user = Get-Marker $m 'USER'; if (-not $user) { $user = $c[0] }
         $prof = if ($b -match '^(.+?\\Users\\[^\\]+)\\') { $Matches[1] } else { '' }
-        $folder = ''; $custom = ''
+        $folder = ''; $custom = ''; $slot = $(if ($prof) { Get-RunnerSlotOf $b $prof } else { '' })
         if ($prof -and $b -eq (Join-Path -Path $prof -ChildPath 'runner')) { }
+        elseif ($slot) { }
         elseif ($prof -and $b -match '\\git-runner\\([^\\]+)\\[^\\]+$' -and $b -eq (Join-Path -Path $prof -ChildPath "git-runner\$($Matches[1])\$plat")) { $folder = $Matches[1] }
         else { $custom = $b }
         if (-not $user -and $prof -and $prof -ne $env:USERPROFILE) { $user = Split-Path -Path $prof -Leaf }
         $mode = Get-Marker $m 'MODE'; if (-not $mode) { $mode = 'native' }
-        [pscustomobject]@{ Platform = $plat; User = $user; Dir = $b; Folder = $folder; CustomDir = $custom; Mode = $mode }
+        [pscustomobject]@{ Platform = $plat; User = $user; Dir = $b; Folder = $folder; CustomDir = $custom; Slot = $slot; Mode = $mode }
     }
 }
 function Remove-RunnerServicesUnder([string]$Dir) {
@@ -1088,6 +1164,7 @@ function Remove-RunnerDir([string]$Dir, [bool]$Purge) {
     Stop-ProcessUnder $base
     Remove-Item -LiteralPath $base -Recurse -Force -ErrorAction SilentlyContinue
     if (Test-Path -LiteralPath $base) { Write-Warn (T common.directory_not_fully_deleted "$base") }
+    if ($base -match '^(.+?)[\\/]git-runner[\\/]') { Update-RunnerMap $Matches[1] }
     $parent = Split-Path -Path $base -Parent
     foreach ($d in @($parent, (Split-Path -Path $parent -Parent))) {
         if ((Split-Path -Path $d -Leaf) -ne 'git-runner' -and (Split-Path -Path (Split-Path -Path $d -Parent) -Leaf) -ne 'git-runner') { continue }
@@ -1276,12 +1353,15 @@ function Initialize-RunnerScript([string]$InitForge, [Collections.IDictionary]$I
     $RunAs = Resolve-RunAs $RunAs $ServiceUser
     if ($RunAs -ne 'User') { $ServiceUser = '' }
     $ri = Resolve-RepoParams $Repo $InitForge $InitBound ([ref]$Url) ([ref]$Name) ([ref]$Folder)
-    if ($ri -and -not $InitBound.ContainsKey('Folder') -and -not $Dir) { $InitBound['Folder'] = $Folder }
+    $script:RepoInfo = $ri
     if ($InitBound.ContainsKey('Folder')) { $Folder = $Folder.ToLowerInvariant(); Assert-RunnerName $Folder }
-    if ($Action -eq 'Install') { Assert-RunnerNotExists $InitForge $Dir $Folder $ServiceUser }
-    $id = Get-RunnerId $Dir $Folder
-    $Dir = Resolve-RunnerDir $InitForge $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove') $ContainerOs
-    $script:RunnerBase = Get-RunnerBaseName $InitForge $ri $Url $Name ([string](Get-Variable -Name Group -ValueOnly -ErrorAction SilentlyContinue))
+    $initSlot = [string](Get-Variable -Name Slot -ValueOnly -ErrorAction SilentlyContinue)
+    if ($Action -eq 'Install') { Assert-RunnerNotExists $InitForge $Dir $Folder $ServiceUser $initSlot }
+    $initGroup = [string](Get-Variable -Name Group -ValueOnly -ErrorAction SilentlyContinue)
+    $script:RunnerBase = Get-RunnerBaseName $InitForge $ri $Url $Name $initGroup
+    Set-RunnerTarget $InitForge $ri $Url $Name $initGroup
+    $Dir = Resolve-RunnerDir $InitForge $Dir $Folder $ServiceUser ($Mode -eq 'Docker') ($Action -eq 'Remove') $ContainerOs $initSlot -Claim:($Action -eq 'Install')
+    $id = $(if ($script:RunnerSlot) { $script:RunnerSlot.Replace('.', '-') } else { Get-RunnerId $Dir $Folder })
     if ($Action -eq 'Install') {
         $initNum = [int]$Number
         if ($initNum) {
@@ -1310,6 +1390,16 @@ function Get-RunnerBaseName([string]$Plat, $RepoInfo, [string]$Url, [string]$Nam
     else { $i = $path.LastIndexOf('/'); $b = "$Plat.repo.$(ConvertTo-RunnerPart $path.Substring(0, [Math]::Max($i, 0))).$(ConvertTo-RunnerPart $path.Substring($i + 1))" }
     if ($b.Length -gt 60) { $b = $b.Substring(0, 60) }
     return $b.TrimEnd('.', '-')
+}
+function Set-RunnerTarget([string]$Plat, $RepoInfo, [string]$Url, [string]$Name, [string]$Group) {
+    $kind = 'repo'; $path = ''; $server = ''
+    if ($RepoInfo) { $kind = $RepoInfo.Kind; $path = $RepoInfo.Path; $server = $RepoInfo.Server }
+    elseif ($Plat -eq 'github' -and $Url) { $r = ConvertFrom-RepoRef $Url 'github'; if ($r.Ok) { $kind = $r.Kind; $path = $r.Path } }
+    if (-not $server -and $Url -match '^([A-Za-z]+://[^/]+)') { $server = $Matches[1] }
+    $script:RunnerServer = $server
+    if (-not $path) { $script:RunnerKind = 'runner'; $script:RunnerArg1 = $Name; $script:RunnerArg2 = '' }
+    elseif ($kind -eq 'org') { $script:RunnerKind = 'org'; $script:RunnerArg1 = $path; $script:RunnerArg2 = $(if ($Group) { $Group } else { 'default' }) }
+    else { $i = $path.LastIndexOf('/'); $script:RunnerKind = 'repo'; $script:RunnerArg1 = $path.Substring(0, [Math]::Max($i, 0)); $script:RunnerArg2 = $path.Substring($i + 1) }
 }
 # Занятые имена: из маркеров раннеров, контейнеров Docker, служб и задач планировщика (один раз за запуск).
 function Get-RunnerUsedNames {
