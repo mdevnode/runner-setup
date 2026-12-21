@@ -20,18 +20,17 @@ done
 MENU_LANG=ru
 chk 'неизвестное значение — постоянный' "$(rtype_key xyz)" persistent
 chk 'строка токена по типу' "$(rtype_token persistent)/$(rtype_token once)/$(rtype_token auto)" runner/runner/pat
-chk 'организация: всегда PAT' "$(rtype_token persistent org)/$(rtype_token once org)" pat/pat
 chk 'флаги скрипта по типу' "[$(rtype_args persistent)]/$(rtype_args once)/$(rtype_args auto)" '[]/--once/--ephemeral'
 
 MODE=native
 SYS=1 RP_KIND=repo FV=("$(rtype_label persistent)");  chk 'GitHub, постоянный: метки и токен раннера' "$(rows)" 013
 SYS=1 RP_KIND=repo FV=("$(rtype_label once)");        chk 'GitHub, одноразовый: токен раннера' "$(rows)" 013
-SYS=1 RP_KIND=repo FV=("$(rtype_label auto)");        chk 'GitHub, одноразовый авто: PAT' "$(rows)" 014
+SYS=1 RP_KIND=repo FV=("$(rtype_label auto)");        chk 'GitHub, пересоздаваемый: PAT' "$(rows)" 014
 SYS=1 RP_KIND=org  FV=("$(rtype_label auto)");        chk 'GitHub, организация: PAT, группа — на экране ссылки' "$(rows)" 014
-SYS=1 RP_KIND=org  FV=("$(rtype_label persistent)");  chk 'GitHub, организация, постоянный: PAT' "$(rows)" 014
-SYS=3 RP_KIND=org  FV=("$(rtype_label once)");        chk 'Gitea, организация: PAT, группы нет' "$(rows)" 014
+SYS=1 RP_KIND=org  FV=("$(rtype_label persistent)");  chk 'GitHub, организация, постоянный: токен раннера' "$(rows)" 013
+SYS=3 RP_KIND=org  FV=("$(rtype_label once)");        chk 'Gitea, организация, одноразовый: токен раннера, группы нет' "$(rows)" 013
 SYS=3 RP_KIND=repo FV=("$(rtype_label once)");        chk 'Gitea: группы нет' "$(rows)" 013
-SYS=2 RP_KIND=org  FV=("" "" shell);                  chk 'GitLab, группа: без токена раннера' "$(rows)" 025
+SYS=2 RP_KIND=org  FV=("" "" shell);                  chk 'GitLab, группа: оба токена' "$(rows)" 0125
 SYS=2 RP_KIND=repo FV=("" "" shell);                  chk 'GitLab, проект: оба токена' "$(rows)" 0125
 MODE=docker
 SYS=3 RP_KIND=repo FV=("$(rtype_label auto)");        chk 'Gitea в Docker: PAT и docker.sock' "$(rows)" 0145
@@ -49,10 +48,11 @@ GH=1; SYS=1 FV=("$(rtype_label auto)" "" "" "" "");     chk 'авто GitHub: х
 GH=0; SYS=3 FV=("$(rtype_label auto)" "" "" "" "");         chk 'авто Gitea без PAT — ошибка' "$(check)" err@4
 SYS=3 FV=("$(rtype_label auto)" "" "" "" "pat");        chk 'авто Gitea с PAT' "$(check)" ok
 RP_KIND=org
-SYS=3 FV=("$(rtype_label persistent)" "" "" "rt" "");  chk 'организация Gitea: токена раннера мало' "$(check)" err@4
-SYS=2 FV=("" "glrt" shell);                            chk 'группа GitLab: glrt мало' "$(check)" err@0
+SYS=3 FV=("$(rtype_label persistent)" "" "" "rt" "");  chk 'организация Gitea: постоянный по токену раннера' "$(check)" ok
+SYS=2 FV=("" "glrt" shell);                            chk 'группа GitLab: хватает glrt' "$(check)" ok
 SYS=2 FV=("pat" "" shell);                             chk 'группа GitLab с PAT' "$(check)" ok
-GH=1; SYS=1 FV=("$(rtype_label once)" "" "" "" "");   chk 'организация GitHub: вход gh' "$(check)" ok
+GH=1; SYS=1 FV=("$(rtype_label once)" "" "" "" "");   chk 'организация GitHub, одноразовый: нужен токен раннера' "$(check)" err@3
+GH=1; SYS=1 FV=("$(rtype_label auto)" "" "" "" "");   chk 'организация GitHub, пересоздаваемый: вход gh' "$(check)" ok
 
 unset -f runner_opt
 source <(sed -n '/^runner_opt() {/,/^esac; }$/p' "$HERE/linux/github-runner.sh")

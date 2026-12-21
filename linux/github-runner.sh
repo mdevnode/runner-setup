@@ -13,7 +13,7 @@ EPH_UNIT=${RUNNER_TAG:-github-runner-eph-$RUNNER_ID}
 [[ $RUNNER_USER == root ]] && export RUNNER_ALLOW_RUNASROOT=1
 run_as() { sudo -u "$RUNNER_USER" -H --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN,RUNNER_ALLOW_RUNASROOT bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$@"; }
 latest_ver() {
-  local v; v=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/^v//')
+  local v; v=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/^v//') || v=""
   [[ -n $v && $v != null ]] || die "$(_t runner.gh_version_failed)"; echo "$v"
 }
 

@@ -131,6 +131,6 @@ ts_note() {
   if (( TS_BROKEN )); then t=$(_t menu.state_broken "$src")
   elif [[ -n $TS_VERSION ]]; then t=$(_t menu.state_have "$src" "$TS_VERSION")
   else t=$(_t menu.state_have_nov "$src"); fi
-  [[ $TS_PROBE == fail ]] && t+=" · $(_t menu.state_probe_fail)"
+  [[ $TS_PROBE == fail ]] && t+=" / $(_t menu.state_probe_fail)"
   printf '%s' "$t"
 }

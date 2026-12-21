@@ -91,7 +91,7 @@ cache_foreign() {
     <(awk -F'\t' 'NF >= 3 { print $3 }' "$1/index.tsv" 2>/dev/null | sort -u) | head -n 3 | paste -sd ' ' || true
 }
 ask_shared() {
-  if (( YES )) || [[ ! -t 0 ]]; then warn "$1 — $(_t uninst.kept_shared)"; return 1; fi
+  if (( YES )) || [[ ! -t 0 ]]; then warn "$1 - $(_t uninst.kept_shared)"; return 1; fi
   local a; read -r -p "$1. $(_t uninst.remove_anyway) [y/N] " a; [[ ${a,,} == y || ${a,,} == yes || ${a,,} == д || ${a,,} == да ]]
 }
 

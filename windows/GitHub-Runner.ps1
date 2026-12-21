@@ -5,7 +5,6 @@ param(
     [ValidateSet('Linux','Windows')][string]$ContainerOs = 'Linux',
     [string]$Url,
     [string]$Repo = '',
-    [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
     [string]$Labels = '',
     [string]$Group = '',
@@ -24,6 +23,7 @@ param(
     [switch]$NoSpaceCheck,
     [switch]$Help
 )
+$Token = $env:RUNNER_TOKEN
 if ($Help -or -not $Action) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1'); Write-Host -Object (T help.github_runner_win); exit $(if ($Help) { 0 } else { 1 }) }
 . "$PSScriptRoot\Common.ps1"
 . Initialize-RunnerScript 'github' $PSBoundParameters
@@ -146,7 +146,9 @@ switch ($Action) {
         } elseif ($Token) {
             Push-Location -Path $Dir
             $env:ACTIONS_RUNNER_INPUT_TOKEN = $Token
-            try { & .\config.cmd remove } finally { Pop-Location; Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
+            $rmCode = 0
+            try { Invoke-NativeText { & .\config.cmd remove } | ForEach-Object -Process { Write-Host -Object $_ }; $rmCode = $LASTEXITCODE } finally { Pop-Location; Remove-Item -Path Env:\ACTIONS_RUNNER_INPUT_TOKEN -ErrorAction SilentlyContinue }
+            if ($rmCode) { if (-not $Local) { throw (T runner.config_sh_remove_failed) }; Write-Warn (T runner.could_not_remove_registration_2) }
             Remove-RunnerServicesUnder $Dir
         } else { Remove-RunnerServicesUnder $Dir }
         Write-Step (T runner.runner_removed)

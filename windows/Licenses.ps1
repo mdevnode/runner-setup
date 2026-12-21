@@ -42,7 +42,7 @@ function Write-LicBanner([string[]]$Ids) {
     Write-Host -Object "== $(T lic.third_party_license_agreements) ==" -ForegroundColor Magenta
     foreach ($id in $Ids) {
         $i = Get-LicInfo $id
-        Write-Host -Object "  $($script:Sym.Lic) " -ForegroundColor Magenta -NoNewline; Write-Host -Object $i.Vendor -ForegroundColor White -NoNewline; Write-Host -Object " — $(Get-LicTerms $i)"
+        Write-Host -Object "  $($script:Sym.Lic) " -ForegroundColor Magenta -NoNewline; Write-Host -Object $i.Vendor -ForegroundColor White -NoNewline; Write-Host -Object " - $(Get-LicTerms $i)"
         if ($i.Url) { Write-Host -Object "      $($i.Url)" -ForegroundColor DarkGray }
         $n = Get-LicNote $i; if ($n) { Write-Host -Object "      $n" -ForegroundColor DarkGray }
     }
@@ -66,7 +66,7 @@ function Test-License([string]$Id) {
     } elseif (Test-LicCanAsk) {
         Write-Host -Object ''
         Write-Host -Object "$ind$($script:Sym.Lic) $(T lic.your_consent_these_terms)" -ForegroundColor Magenta
-        Write-Host -Object "$ind  " -NoNewline; Write-Host -Object $i.Vendor -ForegroundColor White -NoNewline; Write-Host -Object " — $t"
+        Write-Host -Object "$ind  " -NoNewline; Write-Host -Object $i.Vendor -ForegroundColor White -NoNewline; Write-Host -Object " - $t"
         if ($i.Url) { Write-Host -Object "$ind  $($i.Url)" }
         $n = Get-LicNote $i; if ($n) { Write-Host -Object "$ind  $n" -ForegroundColor DarkGray }
         try { $a = Read-Host -Prompt "$ind  $(T lic.accept_terms_y_accept_2)" } catch { $a = '' }
@@ -78,12 +78,12 @@ function Test-License([string]$Id) {
     $how = switch ($by) { 'auto' { T lic.automatically_acceptlicenses } 'user' { T lic.by_you } default { T lic.no_console_ask } }
     $st = if ($ok) { T lic.accepted } else { T lic.declined }
     Write-Host -Object "$ind$($script:Sym.Lic) " -ForegroundColor Magenta -NoNewline
-    Write-Host -Object "$(T lic.license): $t ($($i.Vendor)) — " -NoNewline
+    Write-Host -Object "$(T lic.license): $t ($($i.Vendor)) - " -NoNewline
     Write-Host -Object $st -ForegroundColor $(if ($ok) { 'Green' } else { 'Yellow' }) -NoNewline
     Write-Host -Object ", $how"
-    Send-Event lic $Id $(if ($ok) { 'y' } else { 'n' }) "$($i.Vendor) — ${t}: $st"
+    Send-Event lic $Id $(if ($ok) { 'y' } else { 'n' }) "$($i.Vendor) - ${t}: $st"
     try {
-        $line = '{0:yyyy-MM-dd HH:mm:ss} LICENSE {1}: {2} — {3}{4} ({5})' -f (Get-Date), $(if ($ok) { 'ACCEPTED' } else { 'DECLINED' }), $i.Vendor, $t, $(if ($i.Url) { " <$($i.Url)>" } else { '' }), $by
+        $line = '{0:yyyy-MM-dd HH:mm:ss} LICENSE {1}: {2} - {3}{4} ({5})' -f (Get-Date), $(if ($ok) { 'ACCEPTED' } else { 'DECLINED' }), $i.Vendor, $t, $(if ($i.Url) { " <$($i.Url)>" } else { '' }), $by
         [IO.File]::AppendAllText((Get-InstallLog), $line + [Environment]::NewLine, (New-Object -TypeName Text.UTF8Encoding -ArgumentList $false))
     } catch { }
     return $ok
@@ -95,7 +95,7 @@ function Write-LicSummary {
         $i = Get-LicInfo $r.Id
         $st = if ($r.Ok) { T lic.accepted } else { T lic.declined }
         Write-Host -Object ('  {0,-10} ' -f $st) -ForegroundColor $(if ($r.Ok) { 'Green' } else { 'Yellow' }) -NoNewline
-        Write-Host -Object "$($i.Vendor) — $(Get-LicTerms $i)"
+        Write-Host -Object "$($i.Vendor) - $(Get-LicTerms $i)"
     }
 }
 

@@ -5,7 +5,6 @@ param(
     [ValidateSet('Linux','Windows')][string]$ContainerOs = 'Linux',
     [string]$Url,
     [string]$Repo = '',
-    [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
     [string]$Labels = '',
     [string]$Dir = '',
@@ -23,6 +22,7 @@ param(
     [switch]$NoSpaceCheck,
     [switch]$Help
 )
+$Token = $env:RUNNER_TOKEN
 if ($Help -or -not $Action) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1'); Write-Host -Object (T help.gitea_runner_win); exit $(if ($Help) { 0 } else { 1 }) }
 . "$PSScriptRoot\Common.ps1"
 . Initialize-RunnerScript 'gitea' $PSBoundParameters

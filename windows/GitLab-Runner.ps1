@@ -5,7 +5,6 @@ param(
     [ValidateSet('Linux','Windows')][string]$ContainerOs = 'Linux',
     [string]$Url = 'https://gitlab.com',
     [string]$Repo = '',
-    [string]$Token = $env:RUNNER_TOKEN,
     [string]$Name = $env:COMPUTERNAME,
     [ValidateSet('shell','docker-windows','docker')][string]$Executor = 'shell',
     [string]$Image = '',
@@ -22,6 +21,7 @@ param(
     [switch]$NoSpaceCheck,
     [switch]$Help
 )
+$Token = $env:RUNNER_TOKEN
 if ($Help -or -not $Action) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1'); Write-Host -Object (T help.gitlab_runner_win); exit $(if ($Help) { 0 } else { 1 }) }
 . "$PSScriptRoot\Common.ps1"
 . Initialize-RunnerScript 'gitlab' $PSBoundParameters
@@ -59,8 +59,9 @@ switch ($Action) {
             & $exe @reg --config $cfg;  if ($LASTEXITCODE) { throw (T runner.register_failed) }
             Remove-Item -Path Env:\CI_SERVER_TOKEN -ErrorAction SilentlyContinue
             $inst = @('install','--service',$service,'--working-directory',$Dir,'--config',$cfg)
-            if ($ServiceUser) { $inst += @('--user',$ServiceUser); if ($ServicePassword) { $inst += @('--password',$ServicePassword) } }
+            if ($ServiceUser -and -not $ServicePassword) { $inst += @('--user',$ServiceUser) }
             & $exe @inst;               if ($LASTEXITCODE) { Write-Warn (T runner.service_already) }
+            if ($ServiceUser -and $ServicePassword) { Set-ServiceLogon -Service $service -User $ServiceUser -Password $ServicePassword }
             if ($RunAs -eq 'Virtual') {
                 Set-ServiceAccount -Service $service -Account "NT SERVICE\$service" -Full @($Dir) -Read @((Split-Path -Path $exe))
                 [void](Invoke-NativeText { & $exe stop --service $service })
@@ -98,7 +99,10 @@ switch ($Action) {
         if (-not (Test-Path -Path $Dir)) { throw (T runner.dir_not_found $Dir) }
         if ((Get-Marker $Dir 'MODE') -eq 'docker') { Remove-RunnerContainer $Dir -Command @('gitlab-runner', 'unregister', '--all-runners')
         } else {
-            & $exe stop --service $service; & $exe unregister --all-runners --config $cfg; & $exe uninstall --service $service
+            Invoke-NativeText { & $exe stop --service $service } | ForEach-Object -Process { Write-Host -Object $_ }
+            Invoke-NativeText { & $exe unregister --all-runners --config $cfg } | ForEach-Object -Process { Write-Host -Object $_ }
+            if ($LASTEXITCODE) { if (-not $Local) { throw (T common.unregister_failed) }; Write-Warn (T runner.could_not_remove_registration_2) }
+            Invoke-NativeText { & $exe uninstall --service $service } | ForEach-Object -Process { Write-Host -Object $_ }
         }
         Write-Step (T runner.runner_removed)
         Remove-RunnerDir $Dir ([bool]$Purge)

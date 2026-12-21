@@ -2,7 +2,7 @@
 $script:TuiOn = $false
 $script:MinW = 70; $script:MinH = 40
 $script:Mk = [char]1
-$script:TuiApp = 'RUNNER SETUP · Windows'
+$script:TuiApp = 'RUNNER SETUP / Windows'
 $script:TuiSteps = @(); $script:TuiStep = 0; $script:TuiTitle = ''; $script:TuiFoot = ''; $script:TuiFlash = ''; $script:TuiSub = ''
 $script:TuiInfo = New-Object -TypeName System.Collections.Generic.List[string]
 $script:Body = New-Object -TypeName System.Collections.Generic.List[string]
@@ -102,7 +102,7 @@ function Write-TuiLine([int]$Row, [string]$Line) {
 }
 function Format-TuiRow([string]$s) {
     $pad = $script:IW - (Get-VLen $s); if ($pad -lt 0) { $pad = 0 }
-    return (Cl 'F' '│') + ' ' + $s + (' ' * $pad) + ' ' + (Cl 'F' '│')
+    return (Cl 'F' '|') + ' ' + $s + (' ' * $pad) + ' ' + (Cl 'F' '|')
 }
 function Get-StepBar {
     $n = $script:TuiSteps.Count
@@ -128,17 +128,17 @@ function Show-TuiFrame {
     }
     $top = 0; try { $top = [Console]::WindowTop } catch { }
     $app = " $($script:TuiApp) "; $tag = " $($(if ($env:MENU_LANG) { $env:MENU_LANG } else { 'ru' }).ToUpper()) "
-    $hr = '─' * ($script:TW - 2)
+    $hr = '-' * ($script:TW - 2)
     $lines = New-Object -TypeName System.Collections.Generic.List[string]
-    $lines.Add((Cl 'F' '┌─') + (Cl 'W' $app) + (Cl 'F' ('─' * [Math]::Max(0, $script:TW - 4 - $app.Length - $tag.Length))) + (Cl 'D' $tag) + (Cl 'F' '─┐'))
+    $lines.Add((Cl 'F' '+-') + (Cl 'W' $app) + (Cl 'F' ('-' * [Math]::Max(0, $script:TW - 4 - $app.Length - $tag.Length))) + (Cl 'D' $tag) + (Cl 'F' '-+'))
     $lines.Add((Format-TuiRow (Get-StepBar)))
-    $lines.Add((Cl 'F' "├$hr┤"))
+    $lines.Add((Cl 'F' "+$hr+"))
     $lines.Add((Format-TuiRow (Cl 'W' (Get-Fit $script:TuiTitle $script:IW))))
     $lines.Add((Format-TuiRow ''))
     for ($i = 0; $i -lt $script:BH; $i++) { $l = ''; if ($i -lt $script:Body.Count) { $l = $script:Body[$i] }; $lines.Add((Format-TuiRow $l)) }
-    $lines.Add((Cl 'F' "├$hr┤"))
+    $lines.Add((Cl 'F' "+$hr+"))
     foreach ($f in (Get-Fit2 $script:TuiFoot $script:IW)) { $lines.Add((Format-TuiRow (Cl 'D' $f))) }
-    $lines.Add((Cl 'F' "└$hr┘"))
+    $lines.Add((Cl 'F' "+$hr+"))
     for ($r = 0; $r -lt $lines.Count; $r++) { Write-TuiLine ($top + $r) $lines[$r] }
     if ($script:CurRow -ge 0) {
         [Console]::SetCursorPosition($script:CurCol, $top + $script:CurRow)
@@ -274,7 +274,7 @@ function Show-TuiListCore([scriptblock]$RowFn, [int]$N, [scriptblock]$KeyFn, [in
         }
         $foot = $script:TuiFoot
         if ($script:TuiFlash) { $script:TuiFoot = $script:TuiFlash; $script:TuiFlash = '' }
-        if ($script:ListN -gt $bh) { $script:TuiFoot = "$($script:TuiFoot) · $($script:Cur + 1)/$($script:ListN)" }
+        if ($script:ListN -gt $bh) { $script:TuiFoot = "$($script:TuiFoot) / $($script:Cur + 1)/$($script:ListN)" }
         $script:CurRow = -1; Show-TuiFrame; $script:TuiFoot = $foot
         Read-TuiKey
         while ($script:Key -in 'UP', 'DOWN', 'PGUP', 'PGDN') {
@@ -355,7 +355,7 @@ function Show-TuiMenu([string]$Default, [string[]]$Items) {
                 $i = Get-MenuDispIndex $script:MenuDisp $script:KCh
                 if ($i -ge 0) {
                     $why = Get-MenuOff $script:MenuItems[$i]
-                    if ($null -ne $why) { $script:TuiFlash = T menu.item_unavailable $(if ($why) { $why } else { '—' }); return 0 }
+                    if ($null -ne $why) { $script:TuiFlash = T menu.item_unavailable $(if ($why) { $why } else { '-' }); return 0 }
                     $script:Cur = $i; return 1
                 }
             }
@@ -433,7 +433,7 @@ function Show-TuiForm([string]$Title) {
                 }
             }
             if ($j -eq $f) { $row += (Cl 'S' $shown) }
-            elseif ($x.Type -in 'text', 'name', 'secret' -and -not $x.Value) { $row += (Cl 'D' ($shown -replace ' ', '·')) }
+            elseif ($x.Type -in 'text', 'name', 'secret' -and -not $x.Value) { $row += (Cl 'D' ($shown -replace ' ', '.')) }
             else { $row += $shown }
             $script:Body.Add($row)
         }
@@ -615,7 +615,7 @@ function Show-PgScreen {
         if ($nrows -eq 0) { $m = $script:PgMsg; if (-not $m) { $m = (T tui.waiting_output) + $script:Sym.Ell }; $script:Body.Add((Cl 'D' (Get-Fit $m $script:IW))) }
         if ($script:PgCmd) { $script:Body.Add((Cl 'D' (Get-Fit "  `$ $($script:PgCmd)" $script:IW))) } else { $script:Body.Add('') }
     }
-    $script:Body.Add((Cl 'D' ('─' * $script:IW)))
+    $script:Body.Add((Cl 'D' ('-' * $script:IW)))
     $from = [Math]::Max(0, $script:PgLines.Count - $logh)
     for ($i = $from; $i -lt $script:PgLines.Count; $i++) { $script:Body.Add((Format-PgLogLine $script:PgLines[$i])) }
     $script:CurRow = -1; Show-TuiFrame
@@ -689,7 +689,7 @@ exit `$code
             $tmp = Join-Path -Path $askDir -ChildPath "$q.tmp"; [IO.File]::WriteAllText($tmp, $ans)
             Move-Item -LiteralPath $tmp -Destination (Join-Path -Path $askDir -ChildPath "$q.ans") -Force
         }
-        $script:TuiTitle = "$($ph.Title) · $(Format-PgDur $sw.Elapsed.TotalSeconds)"; $script:TuiFoot = $foot
+        $script:TuiTitle = "$($ph.Title) / $(Format-PgDur $sw.Elapsed.TotalSeconds)"; $script:TuiFoot = $foot
         Show-PgScreen
         Read-TuiKey 300
         if ($script:Key -eq 'CHAR' -and $script:KCh -in 'l', 'L', 'д', 'Д') { $script:PgFull = -not $script:PgFull }
@@ -726,7 +726,7 @@ function Get-PgFinishLines([string]$Message) {
     $lines = New-Object -TypeName System.Collections.Generic.List[string]
     foreach ($ph in $script:PgPhases) {
         $s = switch ($ph.State) { 'fail' { T tui.failed } 'warn' { T tui.with_warnings } 'ok' { T tui.done } default { T tui.not_run } }
-        $lines.Add((Get-PgMark $ph.State) + ' ' + (Get-Fit $ph.Title ($script:IW - 30)) + ' ' + (Cl 'D' "$s · $(Format-PgDur $ph.Seconds)"))
+        $lines.Add((Get-PgMark $ph.State) + ' ' + (Get-Fit $ph.Title ($script:IW - 30)) + ' ' + (Cl 'D' "$s / $(Format-PgDur $ph.Seconds)"))
     }
     $lines.Add('')
     if ($script:PgLogs.Count) { $lines.Add((T tui.detailed_command_log)); foreach ($l in $script:PgLogs) { $lines.Add('  ' + (Cl 'D' $l)) } }
@@ -748,7 +748,7 @@ function Show-PgFinish([string]$Title, [string]$Message = '', [string]$Foot = ''
             $ok = Show-TuiMenu '1' @("1|$(T tui.back_to_main_menu)||", "2|$(T menu.open_log_folder)|$($script:PgDir)|", "l|$(T tui.show_screen_output)||")
             $script:TuiInfo.Clear()
             if (-not $ok -or $script:MenuKey -eq '1') { $script:PgFinishKey = 'ESC'; break }
-            if ($script:MenuKey -eq '2') { $note = $(if (Open-PgLogFolder) { "$($script:PgDir) — $(T menu.opened_explorer)" } else { $script:PgDir }) }
+            if ($script:MenuKey -eq '2') { $note = $(if (Open-PgLogFolder) { "$($script:PgDir) - $(T menu.opened_explorer)" } else { $script:PgDir }) }
             if ($script:MenuKey -eq 'l') { Show-PgOutput }
         }
         return

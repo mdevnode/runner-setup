@@ -16,14 +16,14 @@ function Get-Fit([string]$s, [int]$w) {
     return $s + (' ' * ($w - $s.Length))
 }
 function Get-Fit2([string]$s, [int]$w) {
-    $parts = @($s -split ' · ')
+    $parts = @($s -split ' / ')
     if ($s.Length -le $w -or $parts.Count -lt 2) { return @((Get-Fit $s $w), (Get-Fit '' $w)) }
     $best = 1; $bd = [int]::MaxValue
     for ($k = 1; $k -lt $parts.Count; $k++) {
-        $l = [Math]::Max(($parts[0..($k - 1)] -join ' · ').Length, ($parts[$k..($parts.Count - 1)] -join ' · ').Length)
+        $l = [Math]::Max(($parts[0..($k - 1)] -join ' / ').Length, ($parts[$k..($parts.Count - 1)] -join ' / ').Length)
         if ($l -lt $bd) { $best = $k; $bd = $l }
     }
-    return @((Get-Fit ($parts[0..($best - 1)] -join ' · ') $w), (Get-Fit ($parts[$best..($parts.Count - 1)] -join ' · ') $w))
+    return @((Get-Fit ($parts[0..($best - 1)] -join ' / ') $w), (Get-Fit ($parts[$best..($parts.Count - 1)] -join ' / ') $w))
 }
 function Get-TokenName([ValidateSet('Pat', 'Runner')][string]$Kind) {
     if ($Kind -eq 'Pat') { return (T common.personal_access_token_pat) }
@@ -41,7 +41,7 @@ function Get-RunnerTypeKey([string]$Label) {
     foreach ($k in @('persistent', 'once', 'auto')) { if ($Label -ceq (Get-RunnerTypeLabel -Type $k) -or $Label -ceq $k) { return $k } }
     return 'persistent'
 }
-function Get-RunnerTypeToken([string]$Type, [string]$Kind = '') { if ($Type -eq 'auto' -or $Kind -eq 'org') { return 'pat' }; return 'runner' }
+function Get-RunnerTypeToken([string]$Type) { if ($Type -eq 'auto') { return 'pat' }; return 'runner' }
 $script:Sec = $null
 $script:SecN = 0; $script:PlanTotal = 0
 $script:SumRows = New-Object -TypeName System.Collections.Generic.List[object]
@@ -102,7 +102,7 @@ function Test-ProgressLine([string]$Line) {
     $t = $Line.Trim()
     if ($t -eq '') { return $true }
     if ($t -match '^[-\\|/]+$') { return $true }
-    if ($t -match '[▀-▟]') { return $true }
+    if ($t -match '[\u2580-\u259F]') { return $true }
     if ($t -match '[\d.,]+\s*[KMGT]?i?B\s*/\s*[\d.,]+\s*[KMGT]?i?B\s*$') { return $true }
     if ($t -match '^\S{0,40}\s*\d{1,3}(\.\d+)?\s*%$') { return $true }
     return $false
@@ -162,7 +162,7 @@ function Invoke-Logged([string]$Exe, [string[]]$Arguments = @(), [string]$Show =
             $el = $sw.Elapsed.TotalSeconds
             if ($BeatSec -gt 0 -and $el -ge $nextBeat) {
                 $nextBeat += $BeatSec
-                $msg = '{0} {1} · {2}: {3}' -f (T common.running), (Format-Duration $el), (T common.last_line), (Get-Fit $last 100).TrimEnd()
+                $msg = '{0} {1} / {2}: {3}' -f (T common.running), (Format-Duration $el), (T common.last_line), (Get-Fit $last 100).TrimEnd()
                 Write-Host -Object "$($script:Indent)  $($script:Sym.Ell) $msg" -ForegroundColor DarkGray
                 Send-Event msg $msg
             }
@@ -228,7 +228,7 @@ function Write-CmdResult([string]$Kind, $R) {
         'reboot'  { $tag = '[OK]'; $c = 'Yellow';   $m = T common.installed_reboot_required }
         default   { $tag = '[!!]'; $c = 'Red';      $m = '{0} {1} (0x{1:X8})' -f (T common.failed_code), $R.Code }
     }
-    Write-Host -Object "$($script:Indent)  " -NoNewline; Write-Host -Object $tag -ForegroundColor $c -NoNewline; Write-Host -Object " $m · $t"
+    Write-Host -Object "$($script:Indent)  " -NoNewline; Write-Host -Object $tag -ForegroundColor $c -NoNewline; Write-Host -Object " $m / $t"
     Send-Event res $(if ($Kind -eq 'fail') { $R.Code } else { 0 }) ([int]$R.Seconds)
     if ($Kind -eq 'fail') {
         foreach ($l in $R.Tail) { Write-Host -Object "$($script:Indent)     | $l" -ForegroundColor DarkGray }
@@ -303,8 +303,8 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
     return $true
 }
 function Format-SummaryCounts([hashtable]$Counts, [int]$FailedPackages = 0) {
-    $line = '  {0}: {1}: {2} · {3}: {4} · {5}: {6} · {7}: {8} · {9}: {10}' -f (T common.summary_steps), (T common.installed), $Counts.ok, (T common.present), $Counts.present, (T common.warnings), $Counts.warn, (T common.failed_2), $Counts.fail, (T common.skipped), $Counts.skipped
-    if ($FailedPackages -gt 0) { $line += ' · ' + (T common.summary_packages_failed "$FailedPackages") }
+    $line = '  {0}: {1}: {2} / {3}: {4} / {5}: {6} / {7}: {8} / {9}: {10}' -f (T common.summary_steps), (T common.installed), $Counts.ok, (T common.present), $Counts.present, (T common.warnings), $Counts.warn, (T common.failed_2), $Counts.fail, (T common.skipped), $Counts.skipped
+    if ($FailedPackages -gt 0) { $line += ' / ' + (T common.summary_packages_failed "$FailedPackages") }
     return $line
 }
 function Get-EnvVerdict([hashtable]$Counts, [int]$FailedPackages = 0) {
@@ -613,7 +613,7 @@ function Get-ToolState([string]$Key) {
 function Get-ToolStateNote($State) {
     $src = $(if ($State.Source -eq 'installer') { T menu.state_src_installer } else { T menu.state_src_command })
     $t = $(if ($State.Broken) { T menu.state_broken $src } elseif ($State.Version) { T menu.state_have $src $State.Version } else { T menu.state_have_nov $src })
-    if ($State.Probe -eq 'fail') { $t += ' · ' + (T menu.state_probe_fail) }
+    if ($State.Probe -eq 'fail') { $t += ' / ' + (T menu.state_probe_fail) }
     return $t
 }
 
@@ -690,7 +690,7 @@ function Get-DockerOs { try { ((& docker info --format '{{.OSType}}') | Select-O
 function Read-Confirm([string]$Question, [bool]$Default = $true) {
     $redirected = try { [Console]::IsInputRedirected } catch { $true }
     if ($env:RUNNER_NONINTERACTIVE -eq '1' -or -not [Environment]::UserInteractive -or $redirected) {
-        Write-Warn "$Question — $(T common.no_console_answer_no)"
+        Write-Warn "$Question - $(T common.no_console_answer_no)"
         return $false
     }
     try { $a = Read-Host -Prompt "$Question [$(if ($Default) { 'Y/n' } else { 'y/N' })]" } catch { return $false }
@@ -1041,11 +1041,17 @@ function Register-RunnerTask([string]$Task, $Action, [string]$RunAs, [string]$Us
         }
     }
 }
+function Set-ServiceLogon([string]$Service, [string]$User, [string]$Password) {
+    $svc = Get-CimInstance -ClassName Win32_Service -Filter "Name='$($Service -replace "'", "''")'"
+    if (-not $svc) { throw (T runner.service_logon_failed $Service 'not found') }
+    $r = Invoke-CimMethod -InputObject $svc -MethodName Change -Arguments @{ StartName = $User; StartPassword = $Password }
+    if ($r.ReturnValue -ne 0) { throw (T runner.service_logon_failed $Service "$($r.ReturnValue)") }
+}
 function Set-ServiceAccount([string]$Service, [string]$Account, [string[]]$Full = @(), [string[]]$Read = @()) {
     if (-not $Account) { $Account = "NT SERVICE\$Service" }
     Stop-Service -Name $Service -Force -ErrorAction SilentlyContinue
     Invoke-Cmd sc.exe config $Service obj= $Account
-    if ($LASTEXITCODE) { throw "sc.exe config $Service obj= ${Account}: $LASTEXITCODE" }
+    if ($LASTEXITCODE) { throw (T runner.service_logon_failed $Service "$LASTEXITCODE") }
     foreach ($p in $Full) { Grant-DirAccess $p $Account 'F' }
     foreach ($p in $Read) { Grant-DirAccess $p $Account 'RX' }
     Start-Service -Name $Service
@@ -1343,7 +1349,7 @@ function Show-SpaceReport {
         $free = if ($di) { [int]($di.AvailableFreeSpace / 1MB) } else { 0 }
         $res = if ($di) { [int]($di.TotalSize / 1MB * $script:ReservePct / 100) } else { 0 }
         $need = $script:SpaceNeed[$root] + $res
-        Write-Host -Object ('  {0,-6} {1} {2} (+{3}% {4} {5}) · {6} {7} · ' -f $root, (T common.need), (Format-MB $script:SpaceNeed[$root]), $script:ReservePct, (T common.reserve), (Format-MB $res), (T common.free), (Format-MB $free)) -NoNewline
+        Write-Host -Object ('  {0,-6} {1} {2} (+{3}% {4} {5}) / {6} {7} / ' -f $root, (T common.need), (Format-MB $script:SpaceNeed[$root]), $script:ReservePct, (T common.reserve), (Format-MB $res), (T common.free), (Format-MB $free)) -NoNewline
         if ($need -gt $free) { $ok = $false; Write-Host -Object "$(T common.not_enough) $(Format-MB ($need - $free))" -ForegroundColor Red }
         else { Write-Host -Object 'OK' -ForegroundColor Green }
         Send-Event msg "$(T common.space) $root`: $(T common.need) $(Format-MB $need), $(T common.free) $(Format-MB $free)"

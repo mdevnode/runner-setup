@@ -168,7 +168,7 @@ forge_check_org() {
   RP_ERR=''
   case $(forge_auth_kind "$p" "$srv") in
     gh)  out=$(_gh api --hostname "$(_gh_host "$srv")" "orgs/$org/actions/runners" --jq .total_count 2>&1) && return 0
-         RP_ERR="gh: ${out##*$'\n'} — $(_org_need github)"; return 1 ;;
+         RP_ERR="gh: ${out##*$'\n'} - $(_org_need github)"; return 1 ;;
     api) case $p in
            github) _api GET "$(_gh_api_base "$srv")/orgs/$org/actions/runners?per_page=1" Bearer
                    [[ $FC == 200 ]] && return 0

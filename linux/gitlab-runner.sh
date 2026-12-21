@@ -63,7 +63,7 @@ case $CMD in
     else
       CFG=$RUNNER_DIR/config/config.toml
       "$BIN" stop --service "$SERVICE" || true
-      "$BIN" unregister --all-runners --config "$CFG" || true
+      "$BIN" unregister --all-runners --config "$CFG" || { (( LOCAL )) || die "$(_t common.unregister_failed)"; warn "$(_t runner.could_not_remove_registration_2)"; }
       "$BIN" uninstall --service "$SERVICE" || true
     fi
     log "$(_t runner.runner_removed)"

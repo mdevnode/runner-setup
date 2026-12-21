@@ -4,7 +4,7 @@
 Assert-Admin
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 $script:Tui = Test-TuiAvailable
-$script:TuiApp = 'RUNNER SETUP · Windows'
+$script:TuiApp = 'RUNNER SETUP / Windows'
 $script:WinDirQ = $WinDir -replace "'", "''"
 
 $script:Lang = $env:MENU_LANG
@@ -43,9 +43,9 @@ $script:StepNames = @((T menu.step_platform), (T menu.step_user), (T menu.step_t
 function Show-Header([int]$N, [string]$Title) {
     try { Clear-Host } catch { }
     $inner = (Get-Width) - 2
-    Write-Host -Object ('┌' + ('─' * $inner) + '┐') -ForegroundColor Cyan
-    Write-Host -Object '│ ' -NoNewline -ForegroundColor Cyan; Write-Host -Object (Get-Fit "RUNNER SETUP · Windows · $Title" ($inner - 1)) -NoNewline; Write-Host -Object '│' -ForegroundColor Cyan
-    Write-Host -Object ('└' + ('─' * $inner) + '┘') -ForegroundColor Cyan
+    Write-Host -Object ('+' + ('-' * $inner) + '+') -ForegroundColor Cyan
+    Write-Host -Object '| ' -NoNewline -ForegroundColor Cyan; Write-Host -Object (Get-Fit "RUNNER SETUP / Windows / $Title" ($inner - 1)) -NoNewline; Write-Host -Object '|' -ForegroundColor Cyan
+    Write-Host -Object ('+' + ('-' * $inner) + '+') -ForegroundColor Cyan
     if ($N -gt 0) {
         Write-Host -Object ' ' -NoNewline
         for ($i = 0; $i -lt $script:StepNames.Count; $i++) {
@@ -60,7 +60,7 @@ function Show-Header([int]$N, [string]$Title) {
     Write-Host -Object ''
 }
 function Write-Hint([string]$t) { Write-Host -Object $t -ForegroundColor DarkGray }
-function Write-Rule { Write-Host -Object ('─' * (Get-Width)) -ForegroundColor DarkGray }
+function Write-Rule { Write-Host -Object ('-' * (Get-Width)) -ForegroundColor DarkGray }
 function Write-Row([string]$k, [string]$v) { Write-Host -Object (Get-Fit $k 14) -NoNewline -ForegroundColor DarkGray; Write-Host -Object " $v" }
 
 function Read-Value([string]$Prompt, [string]$Default = '', [switch]$Required) {
@@ -143,7 +143,7 @@ function Get-VerSummary([string]$k) {
     $s = @($script:VerSel[$k]); if (-not $s.Count) { return (T menu.default_set) }
     $t = $s -join ' '; if ($k -ne 'Dotnetall' -and $script:VerDef[$k]) { $t += " *$($script:VerDef[$k])" }; return $t
 }
-function Get-StackLabel([string]$k) { if (Test-HasVers $k) { "$($script:Stacks[$k]) · $(Get-VerSummary $k)" } else { $script:Stacks[$k] } }
+function Get-StackLabel([string]$k) { if (Test-HasVers $k) { "$($script:Stacks[$k]) / $(Get-VerSummary $k)" } else { $script:Stacks[$k] } }
 function Get-EnvArgs {
     $e = @{}
     if (Test-AllSelected) { $e.Full = $true } else { foreach ($k in $script:Stacks.Keys) { if ($script:Sel[$k]) { $e[$k] = $true } } }
@@ -159,7 +159,7 @@ function Get-EnvArgs {
 function Show-VersionScreen([string]$k) {
     $opts = @($script:VerOpts[$k] -split ' ')
     while ($true) {
-        Show-Header 3 "$(T menu.tools) · $($script:VerName[$k]) · $(T menu.versions)"
+        Show-Header 3 "$(T menu.tools) / $($script:VerName[$k]) / $(T menu.versions)"
         for ($i = 0; $i -lt $opts.Count; $i++) {
             $m = if (Test-VerOn $k $opts[$i]) { 'x' } else { ' ' }
             Write-Host -Object ('  {0,2}) [{1}] {2} {3}' -f ($i + 1), $m, $script:VerName[$k], $opts[$i]) -NoNewline
@@ -285,7 +285,7 @@ function Get-KeySizeRaw([string]$k) {
 function Format-SizeText($r) {
     if ($r.MB -le 0) { return '' }
     if ($null -ne $r.Dl -and $r.Est) { return (T menu.sz_dl (Format-MB $r.Dl)) }
-    $o = ''; if ($null -ne $r.Dl) { $o = (T menu.sz_dl (Format-MB $r.Dl)) + ' · ' }
+    $o = ''; if ($null -ne $r.Dl) { $o = (T menu.sz_dl (Format-MB $r.Dl)) + ' / ' }
     if ($r.Est) { $o += '~' }
     return $o + (Format-MB $r.MB)
 }
@@ -315,7 +315,7 @@ function Get-ToolsSpaceLines {
     foreach ($root in ($need.Keys | Sort-Object)) {
         $d = $script:SpDisk[$root]; $res = [int]($d.Total * $script:ReservePct / 100); $nn = $need[$root] + $res
         $tail = if ($nn -gt $d.Free) { T menu.sz_short (Format-MB ($nn - $d.Free)) } else { T menu.sz_ok }
-        $lines.Add(@{ C = $(if ($nn -gt $d.Free) { 'R' } else { 'G' }); Text = "$(T menu.sz_mount $root (Format-MB $d.Free) (Format-MB $d.Total) (Format-MB $need[$root]) $script:ReservePct (Format-MB $res)) — $tail" })
+        $lines.Add(@{ C = $(if ($nn -gt $d.Free) { 'R' } else { 'G' }); Text = "$(T menu.sz_mount $root (Format-MB $d.Free) (Format-MB $d.Total) (Format-MB $need[$root]) $script:ReservePct (Format-MB $res)) - $tail" })
     }
     if ($script:CacheOn) { $lines.Add(@{ C = ''; Text = "$(T common.beta) $(T menu.sz_cache_on (Format-MB $cache) (Get-StoreRoot))" }) }
     $lines.Add(@{ C = 'D'; Text = (T menu.sz_legend) })
@@ -345,7 +345,7 @@ function Write-ToolsSpace {
 function Show-GroupScreen([string]$g) {
     $keys = Get-GroupKeys $g
     while ($true) {
-        Show-Header 3 "$(T menu.tools) · $(Get-GroupLabel $g)"
+        Show-Header 3 "$(T menu.tools) / $(Get-GroupLabel $g)"
         $st = Get-GroupState $g
         Write-Host -Object ("  [{0}] {3} ({1}/{2})   " -f (Get-GroupMark $g), $st.On, $st.Total, (T menu.all_group)) -NoNewline
         Write-Hint (T menu.select_clear_all)
@@ -358,7 +358,7 @@ function Show-GroupScreen([string]$g) {
                 $m = if ($script:Sel[$keys[$n]]) { 'x' } else { ' ' }
                 $lbl = Get-StackLabel $keys[$n]; $ks = Get-KeySize $keys[$n]
                 $sz = if ($ks.Have -and $ks.Note) { $ks.Note } elseif ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks }
-                if ($sz) { $lbl = (Get-Fit $lbl ($colw - 13 - $sz.Length)) + " · $sz" }
+                if ($sz) { $lbl = (Get-Fit $lbl ($colw - 13 - $sz.Length)) + " / $sz" }
                 $line += ('  {0,2}) [{1}] ' -f ($n + 1), $m) + (Get-Fit $lbl ($colw - 10))
             }
             Write-Host -Object $line
@@ -387,9 +387,9 @@ function Select-Tools {
         if (Test-DtMark) { Write-Host -Object "       $($script:DtMarkTxt)" -ForegroundColor $(if ($script:DtMark -eq 'fail') { 'Red' } else { 'Green' }) }
         Write-Host -Object ''
         Write-Host -Object "  $(T menu.sz_head_pkgs)" -ForegroundColor White
-        Write-Host -Object '  [x] ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object (T menu.base_group) -NoNewline; Write-Host -Object (' — ' + (T menu.git_jq_cmake_python)) -ForegroundColor DarkGray
+        Write-Host -Object '  [x] ' -NoNewline -ForegroundColor DarkGray; Write-Host -Object (T menu.base_group) -NoNewline; Write-Host -Object (' - ' + (T menu.git_jq_cmake_python)) -ForegroundColor DarkGray
         $m = if (Test-AllSelected) { 'x' } else { ' ' }
-        Write-Host -Object ("   0) [{0}] Full package — {3}  ({4} {1}/{2})" -f $m, (Get-SelectedCount), $script:Stacks.Count, (T menu.all_groups), (T menu.selected))
+        Write-Host -Object ("   0) [{0}] Full package - {3}  ({4} {1}/{2})" -f $m, (Get-SelectedCount), $script:Stacks.Count, (T menu.all_groups), (T menu.selected))
         Write-Host -Object ''
         for ($i = 0; $i -lt $names.Count; $i++) {
             $s = Get-GroupState $names[$i]
@@ -459,7 +459,7 @@ function Read-PlainMenu {
         $i = Get-MenuDispIndex $script:PmDisp ([string]$c)
         if ($i -ge 0) {
             $why = Get-MenuOff $script:PmItems[$i]
-            if ($null -ne $why) { Write-Warn (T menu.item_unavailable $(if ($why) { $why } else { '—' })); continue }
+            if ($null -ne $why) { Write-Warn (T menu.item_unavailable $(if ($why) { $why } else { '-' })); continue }
             $script:MenuKey = $script:PmItems[$i].Split('|')[0]; return
         }
         Write-Warn "$(T menu.unknown_option): $c"
@@ -547,27 +547,27 @@ function Select-ToolsTui {
         if ($r -eq 'cache') { return @{ Mark = $(if ($script:CacheOn) { '[x]' } else { '[ ]' }); Text = "$(T common.beta) $(T menu.sz_cache)"; Note = (T menu.sz_cache_note) } }
         if ($r -eq 'refresh') { return @{ Mark = ''; Text = "> $(T menu.sz_refresh)"; Note = (T menu.sz_refresh_note) } }
         if ($r -eq 'detect') {
-            if (Test-DtMark) { return @{ Mark = $(if ($script:DtMark -eq 'fail') { '[!]' } else { '[+]' }); MC = $(if ($script:DtMark -eq 'fail') { 'R' } else { 'G' }); Text = "> $(T detect.field) · $($script:DtMarkTxt)" } }
+            if (Test-DtMark) { return @{ Mark = $(if ($script:DtMark -eq 'fail') { '[!]' } else { '[+]' }); MC = $(if ($script:DtMark -eq 'fail') { 'R' } else { 'G' }); Text = "> $(T detect.field) / $($script:DtMarkTxt)" } }
             return @{ Mark = ''; Text = "> $(T detect.field)"; Note = (T detect.field_note) }
         }
-        if ($r -eq 'full') { return @{ Mark = $(if (Test-AllSelected) { '[x]' } else { '[ ]' }); Text = "Full package — $(T menu.all_groups)"; Note = ("$(T menu.selected) $(Get-SelectedCount)/$($script:Stacks.Count)" + $(if (Get-SumText @($script:Stacks.Keys)) { " · $(Get-SumText @($script:Stacks.Keys))" } else { '' })) } }
+        if ($r -eq 'full') { return @{ Mark = $(if (Test-AllSelected) { '[x]' } else { '[ ]' }); Text = "Full package - $(T menu.all_groups)"; Note = ("$(T menu.selected) $(Get-SelectedCount)/$($script:Stacks.Count)" + $(if (Get-SumText @($script:Stacks.Keys)) { " / $(Get-SumText @($script:Stacks.Keys))" } else { '' })) } }
         if ($r.StartsWith('g:')) {
             $g = $r.Substring(2); $s = Get-GroupState $g
             $arrow = $(if ($script:Exp[$g]) { 'v' } else { '>' })
             $gs = Get-SumText (Get-GroupKeys $g)
-            return @{ Mark = "[$(Get-GroupMark $g)]"; Text = "$arrow $(Get-GroupLabel $g)"; Note = "$($s.On)/$($s.Total)$(if ($gs) { " · $gs" })" }
+            return @{ Mark = "[$(Get-GroupMark $g)]"; Text = "$arrow $(Get-GroupLabel $g)"; Note = "$($s.On)/$($s.Total)$(if ($gs) { " / $gs" })" }
         }
         if ($r.StartsWith('v:')) {
             $p = $r.Split('|'); $k = $p[1]; $v = $p[2]
             $h = @{ Mark = $(if (Test-VerOn $k $v) { '        [x]' } else { '        [ ]' }); Text = "$($script:VerName[$k]) $v" }
             if ($k -ne 'Dotnetall' -and $v -eq $script:VerDef[$k]) { $h.Note = "* $(T menu.default)" }
             $lk = $k.ToLowerInvariant(); $one = @{ MB = $(if ($script:SizeInstV.ContainsKey("$lk|$v")) { $script:SizeInstV["$lk|$v"] } elseif ($script:SizeTab.ContainsKey($lk)) { $script:SizeTab[$lk].Perv } else { 0 }); Est = (-not $script:SizeInstV.ContainsKey("$lk|$v")); Dl = $(if ($script:SizeDl.ContainsKey("$lk|$v")) { $script:SizeDl["$lk|$v"] } else { $null }) }
-            $sz = Format-SizeText $one; if ($sz) { $h.Note = $(if ($h.Note) { "$($h.Note) · $sz" } else { $sz }) }
+            $sz = Format-SizeText $one; if ($sz) { $h.Note = $(if ($h.Note) { "$($h.Note) / $sz" } else { $sz }) }
             return $h
         }
         $k = $r.Split('|')[1]
         $h = @{ Mark = $(if (-not $script:Sel[$k]) { '    [ ]' } elseif (Test-VerPartial $k) { '    [+]' } else { '    [x]' }); Text = $script:Stacks[$k] }
-        if (Test-HasVers $k) { $h.Text = $(if ($script:ExpK[$k]) { 'v ' } else { '> ' }) + $h.Text + " · $(Get-VerSummary $k)" }
+        if (Test-HasVers $k) { $h.Text = $(if ($script:ExpK[$k]) { 'v ' } else { '> ' }) + $h.Text + " / $(Get-VerSummary $k)" }
         $ks = Get-KeySize $k; $h.Note = $(if ($ks.Have -and $k -eq 'Wsl' -and (Get-WslState).Version) { T menu.wsl_installed_ver (Get-WslState).Version } elseif ($ks.Have -and $ks.Note) { $ks.Note } elseif ($ks.Have) { T menu.sz_installed } else { Format-SizeText $ks })
         return $h
     }
@@ -748,7 +748,7 @@ function Step-Repo {
     $w = $script:W
     while ($true) {
         Reset-Form
-        Add-FormField text (T menu.repository_or_organization_link) ([string]$w.RepoRef) -Required -Hint 'https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG'
+        Add-FormField text (T menu.repository_or_organization_link) ([string]$w.RepoRef) -Required -Hint 'https://github.com/owner/repo / https://github.com/ORG / https://gitlab.com/groups/GROUP / https://gitea.example.com/owner/repo / owner/repo / ORG'
         Add-FormField choice (T menu.service) $(if ($w.RepoHint) { $w.RepoHint } else { 'auto' }) -Options 'auto/github/gitlab/gitea' -Hint (T menu.auto_from_link_short)
         Add-FormField bool (T menu.organization) ([bool]$w.RepoOrg) -Hint (T menu.organization_gitlab_group_runner)
         $script:AmbigFor = $(if ($w.RepoOrg) { [string]$w.RepoRef } else { '' })
@@ -812,7 +812,7 @@ function Get-RepoTargetDesc($R) {
 function Step-PickRunner {
     $w = $script:W
     $rs = @(Invoke-TuiBusy (T menu.looking_installed_runners) { Get-InstalledRunners }); $items = @(); $i = 0
-    foreach ($r in $rs) { $i++; $items += "$i|$($r.Platform) · $($r.Mode) · $(if ($r.User) { $r.User } else { 'LocalSystem' })|$($r.Dir)|" }
+    foreach ($r in $rs) { $i++; $items += "$i|$($r.Platform) / $($r.Mode) / $(if ($r.User) { $r.User } else { 'LocalSystem' })|$($r.Dir)|" }
     if (-not $rs.Count) { $script:UiInfo.Add((T menu.no_installed_runners_found_2)) }
     $items += "m|$(T menu.enter_manually_platform_account)||"
     if (-not (Invoke-Menu '1' (T menu.which_runner_remove) $(if ($rs.Count) { '1' } else { 'm' }) $items)) { return $false }
@@ -936,10 +936,16 @@ function Get-SpaceDesc {
     }
     $out = @(Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -Command "& '$($script:WinDirQ)\Prepare-Env.ps1' $(ConvertTo-PsArgs $ea)" } | ForEach-Object -Process { $_.Trim() } | Where-Object -FilterScript { $_ })
     $code = $LASTEXITCODE
+    $script:SpaceBad = ($code -eq 5)
     if ($code -notin 0, 5) { return (T menu.estimate_unavailable) + $(if ($out) { $out[0] } else { "exit $code" }) }
     $d = (@($out | Select-Object -Skip 1) -replace '\s+', ' ') -join '; '
     if ($code -eq 5) { $d = (T menu.not_enough_install_will) + $d }
     return $d
+}
+
+function Test-SpaceShort {
+    if ($null -eq $script:SpaceBad) { $null = Get-SpaceDesc }
+    return [bool]$script:SpaceBad
 }
 
 function Open-LogFolder {
@@ -1177,7 +1183,7 @@ function Step-Place {
 
 function Get-EphHint { T menu.one_job_per_registration_2 }
 function Test-RegRepoRow([int]$i) {
-    $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value)) -Kind $script:RegRepo.Kind
+    $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value))
     switch ($i) {
         2 { return $false }
         3 { return ($tok -eq 'runner') }
@@ -1223,7 +1229,7 @@ function Step-RegisterRepo {
             Add-FormField secret ((Get-TokenField -Kind Manual) + ' (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access_2)
             Add-FormField choice 'Executor' $ex -Options $opts -Hint (T menu.shell_jobs_run_directly)
             Add-FormField bool (T menu.pass_docker_sock) ([bool]$old.DockerSocket) -Hint (T menu.docker_executor_container_needs)
-            $script:FormShow = { param($i) if ($i -eq 1) { return (-not $script:RegOrg) }; if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
+            $script:FormShow = { param($i) if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
         }
         '3' {
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
@@ -1242,10 +1248,10 @@ function Step-RegisterRepo {
         $tok = 'runner'; $focus = 0
         if ($script:RegSys -eq '2') {
             $env:RUNNER_API_TOKEN = [string]$script:Fields[0].Value
-            if ($rp.Kind -eq 'org') { $tok = 'pat' } else { $env:RUNNER_TOKEN = [string]$script:Fields[1].Value }
+            $env:RUNNER_TOKEN = [string]$script:Fields[1].Value
         }
         else {
-            $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value)) -Kind $rp.Kind
+            $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value))
             if ($tok -eq 'pat') { $env:RUNNER_API_TOKEN = [string]$script:Fields[4].Value; $focus = 4 } else { $env:RUNNER_TOKEN = [string]$script:Fields[3].Value; $focus = 3 }
         }
         $busy = $(if ($rp.Kind -eq 'org') { T menu.checking_organization_access } else { T menu.checking_repository_access })
@@ -1269,19 +1275,19 @@ function Step-RegisterRepo {
             return $true
         } finally { Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue }
     }
-    if (-not (Invoke-Form '4' "$(if ($org) { T menu.organization_access } else { T menu.repository_access }) · $($rp.Path)")) { return $false }
+    if (-not (Invoke-Form '4' "$(if ($org) { T menu.organization_access } else { T menu.repository_access }) / $($rp.Path)")) { return $false }
     Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_TOKEN -ErrorAction SilentlyContinue
     $p = @{ Repo = $rp.Url }
     switch ($w.Sys) {
         '2' {
             if (Get-FieldValue 0) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 0) }
-            if ((Get-FieldValue 1) -and -not $org) { $env:RUNNER_TOKEN = [string](Get-FieldValue 1) }
+            if (Get-FieldValue 1) { $env:RUNNER_TOKEN = [string](Get-FieldValue 1) }
             $p.Executor = [string](Get-FieldValue 2)
             if ($lin -and $p.Executor -eq 'docker' -and (Get-FieldValue 3)) { $p.DockerSocket = $true }
         }
         default {
             $type = Get-RunnerTypeKey -Label ([string](Get-FieldValue 0))
-            if ((Get-RunnerTypeToken -Type $type -Kind $rp.Kind) -eq 'pat') { if (Get-FieldValue 4) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 4) } }
+            if ((Get-RunnerTypeToken -Type $type) -eq 'pat') { if (Get-FieldValue 4) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 4) } }
             else { $env:RUNNER_TOKEN = [string](Get-FieldValue 3) }
             $w.RegType = $type
             if (Get-FieldValue 1) { $p.Labels = [string](Get-FieldValue 1) }
@@ -1422,7 +1428,7 @@ function Get-SummaryRows {
     $ids = @(Get-MenuLicenses)
     for ($i = 0; $i -lt $ids.Count; $i++) {
         $li = Get-LicInfo $ids[$i]
-        $rows.Add(@($(if ($i -eq 0) { "$($script:Sym.Lic) $(T menu.licenses)" } else { '' }), "$($li.Vendor) — $(Get-LicTerms $li)"))
+        $rows.Add(@($(if ($i -eq 0) { "$($script:Sym.Lic) $(T menu.licenses)" } else { '' }), "$($li.Vendor) - $(Get-LicTerms $li)"))
     }
     if ($ids.Count) { $rows.Add(@('', $(if ($script:LicAutoMenu) { T menu.accepted_automatically_enabled_below } else { T menu.consent_asked_at_each }))) }
     if ($w.Action -in 'install', 'prepare') {
@@ -1450,7 +1456,7 @@ function Invoke-PgAsk([string]$Id) {
     $script:TuiTitle = "$($script:Sym.Lic) $(T menu.license_agreement)"; $script:TuiInfo.Clear()
     Add-TuiInfo (T menu.this_step_needs_your) 'D'
     $script:TuiInfo.Add('')
-    Add-TuiInfo "$($li.Vendor) — $(Get-LicTerms $li)" 'W'
+    Add-TuiInfo "$($li.Vendor) - $(Get-LicTerms $li)" 'W'
     if ($li.Url) { Add-TuiInfo $li.Url 'C' }
     $n = Get-LicNote $li; if ($n) { Add-TuiInfo $n 'D' }
     $script:TuiFoot = T menu.v_move_enter_answer
@@ -1624,18 +1630,20 @@ function Get-EnvFailedText([int]$Code) { T menu.environment_preparation_failed_c
 function Get-RegCancelText { T menu.runner_setup_stopped_environment }
 function Invoke-Plan {
     $w = $script:W
-    function Stage([string]$t) { Write-Host -Object ''; Write-Host -Object "── $t ──" -ForegroundColor Green }
-    if ($w.Action -eq 'prepare') { Stage (T menu.environment_preparation); $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea; return }
-    if ($w.Action -eq 'uninst') { Stage (T menu.removing_runner); $ua = $w.RemArgs; & "$WinDir\Uninstall.ps1" @ua; return }
-    if ($w.Action -eq 'purge') { Stage (T menu.removing_runner_environment); $ua = $w.PurgeArgs; & "$WinDir\Uninstall.ps1" @ua; return }
+    function Stage([string]$t) { Write-Host -Object ''; Write-Host -Object "-- $t --" -ForegroundColor Green }
+    $script:PlanRc = 0; $global:LASTEXITCODE = 0
+    if ($w.Action -eq 'prepare') { Stage (T menu.environment_preparation); $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea; $script:PlanRc = [int]$LASTEXITCODE; return }
+    if ($w.Action -eq 'uninst') { Stage (T menu.removing_runner); $ua = $w.RemArgs; & "$WinDir\Uninstall.ps1" @ua; $script:PlanRc = [int]$LASTEXITCODE; return }
+    if ($w.Action -eq 'purge') { Stage (T menu.removing_runner_environment); $ua = $w.PurgeArgs; & "$WinDir\Uninstall.ps1" @ua; $script:PlanRc = [int]$LASTEXITCODE; return }
     if ($w.Action -eq 'remove') {
         Assert-Placement $w.Place; Stage (T menu.removing_runner)
         $rm = @{ Action = 'Remove' }; foreach ($k in $w.Place.Keys) { $rm[$k] = $w.Place[$k] }
-        & "$WinDir\$($w.Script)" @rm; return
+        & "$WinDir\$($w.Script)" @rm; $script:PlanRc = [int]$LASTEXITCODE; return
     }
     $p = New-InstallParams
     $pre = Resolve-RunnerConflict $p
     if (-not $pre) { return }
+    if (Test-SpaceShort) { Write-Host -Object "[x] $(T menu.not_enough_disk_space)" -ForegroundColor Red; $script:PlanRc = 5; return }
     if ($w.UserKind -eq 'new') {
         Stage (T menu.creating_user_2 "$($w.NewName)")
         $sec = ConvertTo-SecureString -String $w.NewPassword -AsPlainText -Force
@@ -1651,13 +1659,14 @@ function Invoke-Plan {
         try { & "$WinDir\$($w.Script)" @rm } finally { $env:RUNNER_TOKEN = $saved }
     }
     Stage (T menu.step_1_2_environment)
-    $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea
-    if ($LASTEXITCODE -eq 5) { throw (T menu.not_enough_disk_space) }
+    $global:LASTEXITCODE = 0; $ea = $script:EnvArgs; & "$WinDir\Prepare-Env.ps1" @ea
+    if ($LASTEXITCODE -eq 5) { Write-Host -Object "[x] $(T menu.not_enough_disk_space)" -ForegroundColor Red; $script:PlanRc = 5; return }
     if ($LASTEXITCODE) { throw (Get-EnvFailedText $LASTEXITCODE) }
     if (-not (Complete-RegAfterEnv $p)) { Write-Warn (Get-RegCancelText); return }
     Stage (T menu.step_2_2_setting)
-    & "$WinDir\$($w.Script)" @p
-    Stage (T menu.done)
+    $global:LASTEXITCODE = 0; & "$WinDir\$($w.Script)" @p
+    $script:PlanRc = [int]$LASTEXITCODE
+    if ($script:PlanRc -eq 0) { Stage (T menu.done) }
 }
 
 function Test-AutoRemoveToken { $w = $script:W; return ([bool]$w.Repo -and $w.Sys -eq '1' -and ([bool]$env:RUNNER_API_TOKEN -or (Invoke-TuiBusy (T menu.checking_gh_login) { Test-GhLoggedIn $w.Repo.Server }))) }
@@ -1703,6 +1712,7 @@ function Invoke-PlanTui {
     $titles += (T menu.environment_preparation), (T menu.runner_setup)
     Initialize-Pg $titles
     $ph = 0
+    if (Test-SpaceShort) { $null = Complete-Tui $false (T menu.not_enough_disk_space); return 5 }
     if ($w.UserKind -eq 'new') {
         $env:RS_NEW_PW = $w.NewPassword
         $nameQ = $w.NewName -replace "'", "''"; $userQ = $p.ServiceUser -replace "'", "''"
@@ -1746,12 +1756,12 @@ function Read-BackToMenu {
 
 $rc = 0
 while ($true) {
-    $script:Quit = $false; $script:SummaryShown = $false
+    $script:Quit = $false; $script:SummaryShown = $false; $script:SpaceBad = $null; $script:PlanRc = 0
     try {
         Invoke-Wizard
         if ($script:Go) {
             if ($script:LicAutoMenu) { $script:EnvArgs.AcceptLicenses = $true; if ($script:W.Reg) { $script:W.Reg.AcceptLicenses = $true } }
-            if ($script:Tui) { $rc = Invoke-PlanTui } else { Invoke-Plan; $rc = 0 }
+            if ($script:Tui) { $rc = Invoke-PlanTui } else { Invoke-Plan; $rc = $script:PlanRc }
         }
     } catch {
         Stop-PgChild; Stop-Tui
