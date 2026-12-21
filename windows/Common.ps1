@@ -587,6 +587,31 @@ function Test-ToolInstaller([string]$Id) {
 function Write-ToolStateLog([string]$Text) {
     try { Add-Content -Path (Get-InstallLog) -Value ('{0:yyyy-MM-dd HH:mm:ss} state: {1}' -f (Get-Date), $Text) -Encoding UTF8 } catch { $null = $_ }
 }
+function Test-VersionStack([string]$Key) { $Key.ToLowerInvariant() -in @('node', 'go', 'pythons', 'jdks', 'dotnetall') }
+function Test-VersionPresent([string]$Key, [string]$Ver, [string]$ToolCache = '', [string]$Arch = '', [string]$JdkRoot = '', [string]$DotnetRoot = '') {
+    if (-not $ToolCache) { $ToolCache = $(if ($env:AGENT_TOOLSDIRECTORY) { $env:AGENT_TOOLSDIRECTORY } else { 'C:\hostedtoolcache\windows' }) }
+    if (-not $Arch) { $Arch = try { Get-RunnerArch } catch { 'x64' } }
+    $tc = { param($t, $pat) [bool](@(Get-ChildItem -Path (Join-Path -Path $ToolCache -ChildPath "$t\$pat\$Arch.complete") -ErrorAction SilentlyContinue).Count) }
+    switch ($Key.ToLowerInvariant()) {
+        'node' { return (& $tc 'node' "$Ver.*") }
+        'go' { return ((& $tc 'go' "$Ver.*") -or (& $tc 'go' $Ver)) }
+        'pythons' { return (& $tc 'Python' "$Ver.*") }
+        'jdks' {
+            if (-not $JdkRoot -and $env:ProgramFiles) { $JdkRoot = Join-Path -Path $env:ProgramFiles -ChildPath 'Eclipse Adoptium' }
+            if ($JdkRoot -and @(Get-ChildItem -LiteralPath $JdkRoot -Directory -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.Name -match "^jdk-$([regex]::Escape($Ver))[.+_-]" }).Count) { return $true }
+            return (& $tc 'Java_Temurin-Hotspot_jdk' "$Ver.*")
+        }
+        'dotnetall' {
+            if (-not $DotnetRoot -and $env:ProgramFiles) { $DotnetRoot = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet' }
+            if (-not $DotnetRoot) { return $false }
+            return [bool](@(Get-ChildItem -Path (Join-Path -Path $DotnetRoot -ChildPath "sdk\$Ver.*") -Directory -ErrorAction SilentlyContinue).Count)
+        }
+    }
+    return $false
+}
+function Get-MissingVersions([string]$Key, [string[]]$Versions, [string]$ToolCache = '', [string]$Arch = '') {
+    @($Versions | Where-Object -FilterScript { $_ -and -not (Test-VersionPresent -Key $Key -Ver $_ -ToolCache $ToolCache -Arch $Arch) })
+}
 function Get-ToolState([string]$Key) {
     $k = $Key.ToLowerInvariant()
     if ($script:TsCache.ContainsKey($k)) { return $script:TsCache[$k] }
@@ -892,12 +917,13 @@ function Install-EphemeralTask([string]$Task, [string]$RunAs, [string]$Account, 
 `$ErrorActionPreference = 'Stop'
 `$ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+`$env:MENU_LANG = '$((Get-ContainerLang) -replace "'", "''")'
 . '$($d -replace "'", "''")\Forge.ps1'
 `$S = Get-Content -Raw -LiteralPath '$($d -replace "'", "''")\secrets.json' | ConvertFrom-Json
 function Get-RegTokenNow {
     foreach (`$p in `$S.PSObject.Properties) { if (`$p.Value) { Set-Item -Path "Env:\`$(`$p.Name)" -Value ([string]`$p.Value) } }
     try { return (Get-ForgeRegToken `$S.T_PLAT `$S.T_SERVER `$S.T_PATH `$S.R_NAME) }
-    finally { foreach (`$p in `$S.PSObject.Properties) { Remove-Item -Path "Env:\`$(`$p.Name)" -ErrorAction SilentlyContinue } }
+    finally { foreach (`$p in @(`$S.PSObject.Properties | ForEach-Object -Process { `$_.Name }) + 'RUNNER_API_TOKEN') { Remove-Item -Path "Env:\`$p" -ErrorAction SilentlyContinue } }
 }
 Start-Transcript -Path '$($d -replace "'", "''")\ephemeral.log' -Append | Out-Null
 Set-Location -LiteralPath '$($WorkDir -replace "'", "''")'
@@ -1059,6 +1085,50 @@ function Set-ServiceAccount([string]$Service, [string]$Account, [string[]]$Full 
     Write-Step "$(T common.service) ${Service}: $Account"
 }
 
+function Copy-ServiceExtras([string]$Name, $Reg) {
+    if (-not $Reg) { return }
+    if ($Reg.DelayedAutostart -eq 1) { Invoke-Cmd sc.exe config $Name start= delayed-auto }
+    $sid = @{ 1 = 'unrestricted'; 3 = 'restricted' }[[int]$Reg.ServiceSidType]
+    if ($sid) { Invoke-Cmd sc.exe sidtype $Name $sid }
+    if ($Reg.Description) { Invoke-Cmd sc.exe description $Name $Reg.Description }
+    $b = [byte[]]$Reg.FailureActions
+    if ($b -and $b.Length -ge 20) {
+        $n = [BitConverter]::ToUInt32($b, 12); $acts = @()
+        for ($i = 0; $i -lt $n -and (20 + 8 * $i + 8) -le $b.Length; $i++) {
+            $t = @{ 0 = 'none'; 1 = 'restart'; 2 = 'reboot'; 3 = 'run' }[[int][BitConverter]::ToUInt32($b, 20 + 8 * $i)]
+            $acts += "$t/$([BitConverter]::ToUInt32($b, 24 + 8 * $i))"
+        }
+        if ($acts) { Invoke-Cmd sc.exe failure $Name reset= ([BitConverter]::ToUInt32($b, 0)) actions= ($acts -join '/') }
+    }
+}
+function Rename-RunnerService([string]$Old, [string]$New, [string]$Dir, [string]$Password) {
+    if (-not $New -or $Old -eq $New) { return $Old }
+    $s = Get-CimInstance -ClassName Win32_Service -Filter "Name='$($Old -replace "'", "''")'"
+    if (-not $s) { throw (T runner.runner_service_not_found) }
+    $reg = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$Old" -ErrorAction SilentlyContinue
+    Stop-Service -Name $Old -Force -ErrorAction SilentlyContinue
+    Invoke-Cmd sc.exe delete $Old
+    if ($LASTEXITCODE) { throw (T runner.service_rename_failed $Old $New "sc.exe delete $LASTEXITCODE") }
+    $p = @{ Name = $New; BinaryPathName = $s.PathName; DisplayName = "$($s.DisplayName) ($New)"; StartupType = 'Automatic' }
+    if ($s.StartName -and -not (Test-BuiltinAccount $s.StartName)) {
+        if (-not $Password) { throw (T common.account_needs_password $s.StartName) }
+        $p.Credential = New-Object -TypeName System.Management.Automation.PSCredential -ArgumentList $s.StartName, (ConvertTo-SecureString -String $Password -AsPlainText -Force)
+    }
+    try { New-Service @p -ErrorAction Stop | Out-Null }
+    catch {
+        $err = $_.Exception.Message
+        $p.Name = $Old; $p.DisplayName = $s.DisplayName
+        New-Service @p -ErrorAction SilentlyContinue | Out-Null
+        if ($s.StartName -and (Test-BuiltinAccount $s.StartName)) { Invoke-Cmd sc.exe config $Old obj= $s.StartName }
+        Copy-ServiceExtras $Old $reg
+        throw (T runner.service_rename_failed $Old $New $err)
+    }
+    if ($s.StartName -and (Test-BuiltinAccount $s.StartName)) { Invoke-Cmd sc.exe config $New obj= $s.StartName }
+    Copy-ServiceExtras $New $reg
+    [IO.File]::WriteAllText((Join-Path -Path $Dir -ChildPath '.service'), $New)
+    Write-Step (T runner.service_renamed $Old $New)
+    return $New
+}
 function Assert-ServiceAccount([string]$User, [string]$Password) {
     if (-not $User) { return }
     if (Test-BuiltinAccount $User) { Write-Step (T common.builtin_account $User); return }
@@ -1122,14 +1192,30 @@ function Get-VersionStacks {
     }
 }
 $script:Manifest = $null
+function Get-RunnerRegistryRoot([string]$Dir) {
+    if ($Dir -match '^(.+?[\\/]git-runner)[\\/]') { return $Matches[1] }
+    return $Dir
+}
 function Add-RunnerRegistry([string]$Plat, [string]$User, [string]$Dir) {
     New-Item -ItemType Directory -Force -Path $script:RsState | Out-Null
-    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'; $l = "$Plat`t$User`t$Dir"
+    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'; $l = "root`t$User`t$(Get-RunnerRegistryRoot $Dir)"
     if (-not ((Test-Path -LiteralPath $f) -and (@(Get-Content -LiteralPath $f) -contains $l))) { Add-Content -LiteralPath $f -Value $l -Encoding UTF8 }
 }
 function Remove-RunnerRegistry([string]$Dir) {
     $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'
-    if (Test-Path -LiteralPath $f) { Set-Content -LiteralPath $f -Encoding UTF8 -Value @(Get-Content -LiteralPath $f | Where-Object -FilterScript { ($_ -split "`t")[2] -ne $Dir }) }
+    if (Test-Path -LiteralPath $f) {
+        Set-Content -LiteralPath $f -Encoding UTF8 -Value @(Get-Content -LiteralPath $f | Where-Object -FilterScript { $d = ($_ -split "`t")[2]; $d -and $d -ne $Dir -and (Test-Path -LiteralPath $d -PathType Container) })
+    }
+}
+function Add-RunnerRegistryDirs([System.Collections.Generic.List[object]]$List) {
+    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'
+    if (-not (Test-Path -LiteralPath $f)) { return }
+    foreach ($l in Get-Content -LiteralPath $f) {
+        $p = $l -split "`t"
+        if ($p.Count -lt 3 -or -not (Test-Path -LiteralPath $p[2] -PathType Container)) { continue }
+        $List.Add(@($p[1], $p[2]))
+        foreach ($d in @(Get-ChildItem -Path (Join-Path -Path $p[2] -ChildPath '*\*') -Directory -ErrorAction SilentlyContinue)) { $List.Add(@($p[1], $d.FullName)) }
+    }
 }
 function Get-RunnerPlatform([string]$Base) {
     foreach ($d in @($Base) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $Base -ChildPath $_ })) {
@@ -1144,8 +1230,7 @@ function Get-RunnerPlatform([string]$Base) {
 }
 function Get-InstalledRunners {
     $cand = New-Object -TypeName System.Collections.Generic.List[object]
-    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'
-    if (Test-Path -LiteralPath $f) { foreach ($l in Get-Content -LiteralPath $f) { $p = $l -split "`t"; if ($p.Count -ge 3) { $cand.Add(@($p[1], $p[2])) } } }
+    Add-RunnerRegistryDirs $cand
     foreach ($h in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -ErrorAction SilentlyContinue)) {
         $cand.Add(@('', (Join-Path -Path $h.FullName -ChildPath 'runner')))
         foreach ($d in @(Get-ChildItem -Path (Join-Path -Path $h.FullName -ChildPath 'git-runner\*\*') -Directory -ErrorAction SilentlyContinue)) { $cand.Add(@('', $d.FullName)) }

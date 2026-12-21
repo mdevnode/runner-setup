@@ -1,4 +1,4 @@
-$ErrorActionPreference = 'Stop'
+﻿$ErrorActionPreference = 'Stop'
 $root = Split-Path -Path (Split-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -Parent) -Parent
 $script:fail = 0
 function Test-Check([string]$Name, $Got, $Want) {
@@ -6,7 +6,7 @@ function Test-Check([string]$Name, $Got, $Want) {
 }
 $tk = $null; $er = $null
 $ast = [System.Management.Automation.Language.Parser]::ParseFile((Join-Path -Path $root -ChildPath 'windows\Common.ps1'), [ref]$tk, [ref]$er)
-foreach ($name in 'Get-CatalogRows', 'Reset-ToolState', 'Get-ToolState', 'Get-ToolStateNote') {
+foreach ($name in 'Get-CatalogRows', 'Reset-ToolState', 'Get-ToolState', 'Get-ToolStateNote', 'Test-VersionStack', 'Test-VersionPresent', 'Get-MissingVersions') {
     $fn = $ast.Find({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -eq $name }, $true)
     . ([scriptblock]::Create($fn.Extent.Text))
 }
@@ -48,4 +48,11 @@ $script:Installer = $false; $script:Cmd = @{ Code = 0; Text = 'podman version 5.
 $s = Run 'podman'; Test-Check 'podman: версия 5.2.1' $s.Version '5.2.1'
 $script:Cmd = @{ Code = -1; Text = '' }
 $s2 = Get-ToolState 'podman'; Test-Check 'повторный запрос берётся из кеша' $s2.Version '5.2.1'
+$tcd = Join-Path -Path ([IO.Path]::GetTempPath()) -ChildPath "rs-tc-$([guid]::NewGuid().ToString('N'))"
+foreach ($d in 'node/22.11.0', 'Python/3.12.7', 'go/1.26.1') { New-Item -ItemType Directory -Force -Path (Join-Path -Path $tcd -ChildPath $d) | Out-Null; New-Item -ItemType File -Force -Path (Join-Path -Path $tcd -ChildPath "$d/x64.complete") | Out-Null }
+Test-Check 'стек: нет только недостающих версий node' ((Get-MissingVersions -Key 'Node' -Versions @('22', '24') -ToolCache $tcd -Arch 'x64') -join ' ') '24'
+Test-Check 'стек: 3.1 не совпадает с 3.12' ((Get-MissingVersions -Key 'Pythons' -Versions @('3.1', '3.12') -ToolCache $tcd -Arch 'x64') -join ' ') '3.1'
+Test-Check 'стек: go 1.26 есть' ((Get-MissingVersions -Key 'Go' -Versions @('1.26', '1.2') -ToolCache $tcd -Arch 'x64') -join ' ') '1.2'
+Test-Check 'стек: не версионный ключ' (Test-VersionStack 'Docker') 'False'
+Remove-Item -LiteralPath $tcd -Recurse -Force
 exit $script:fail

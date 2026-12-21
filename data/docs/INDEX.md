@@ -37,10 +37,10 @@
 |---|---|
 | `common.sh` | Общая библиотека: шаги и лог (`section`, `run`, `summary`), каркас скриптов раннеров (`runner_init`), имена, папки и номера раннеров, Docker и образы, одноразовые службы, реестр, журнал установки, место на диске. Подключает `lang.sh`, `catalog.sh`, `labels.sh`, `licenses.sh`, `store.sh` |
 | `lang.sh` | Загрузка текстов: `_t КЛЮЧ [ЗНАЧЕНИЕ…]`, `lang_load`, `lang_list` |
-| `catalog.sh` | Чтение `data/catalog/*.tsv`: версии, дерево меню, способы установки, загрузки, размеры, состояние инструментов (`tool_state`, `tool_state_warm`) |
+| `catalog.sh` | Чтение `data/catalog/*.tsv`: версии, дерево меню, способы установки, загрузки, размеры, состояние инструментов (`tool_state`, `tool_state_warm`), версии стеков на хосте (`ver_missing`) |
 | `labels.sh` | Метки и теги раннера по `data/labels.tsv` (`runner_labels`) |
 | `licenses.sh` | Лицензии (`LIC_DB`, `lic_ask`) и шаги, где нужен ввод человека (`ACT_DB`), по `data/catalog/licenses.tsv` |
-| `store.sh` | Локальная папка пакетов: `fetch_pkg`, сохранение и офлайн-установка (`--save-packages`, `--offline`) |
+| `store.sh` | Локальная папка пакетов: `fetch_pkg`, сохранение и офлайн-установка (`--save-packages`, `--offline`) для apt, dnf, zypper, pacman, apk; `store_cached_mb` — уже сохранённое для оценки места |
 | `forge.sh` | Разбор ссылок и API GitHub / GitLab / Gitea: доступ, организация, токен раннера, снятие регистрации. Копия ставится в `/usr/local/lib/runner-setup/` для одноразовых служб |
 | `detect.sh` | Детектор стека репозитория для меню: `detect_run`, `detect_list`, `detect_apply` |
 | `tui.sh` | Полноэкранный интерфейс на bash: меню, списки, дерево, формы, экран хода установки, значок ожидания `tui_busy` |
@@ -62,7 +62,7 @@
 | `Lang.ps1` | Загрузка текстов: `T КЛЮЧ [ЗНАЧЕНИЕ…]`, `Import-LangText`, `Get-LangList` |
 | `Labels.ps1` | Метки и теги (`Get-RunnerLabels`) |
 | `Licenses.ps1` | Лицензии (`$script:LicDb`, `Test-License`) и шаги с вводом человека (`$script:ActDb`) |
-| `Store.ps1` | Локальная папка пакетов winget / choco / scoop и архивов |
+| `Store.ps1` | Локальная папка пакетов winget / choco / scoop и архивов; `Get-StoreCachedMB` — уже сохранённое для оценки места |
 | `Forge.ps1` | То же, что `forge.sh`, плюс `Invoke-NativeText` (вывод внешней программы без исключения от stderr) |
 | `Detect.ps1` | Детектор стека: `Invoke-RepoDetect`, `Get-DetectList`, `Invoke-DetectApply` |
 | `Tui.ps1` | Полноэкранный интерфейс на .NET Console API: `Show-TuiMenu`, `Show-TuiList`, формы, `Start-PgPhase`, `Invoke-TuiBusy` |
@@ -248,6 +248,7 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 | `--labels` | `-Labels` | GitHub, Gitea | Свои метки (обязательные добавляются всегда) |
 | `--group` | `-Group` | GitHub | Группа раннеров организации |
 | `--ephemeral` | `-Ephemeral` | GitHub, Gitea | Одноразовый авто: перерегистрация перед каждым заданием |
+| `--app-id ID --app-key-file ФАЙЛ` | `-AppId -AppKeyFile` | GitHub | GitHub App вместо PAT (или `RUNNER_APP_ID`, `RUNNER_APP_KEY_FILE` / `RUNNER_APP_KEY`): `gh_app_mint` (`forge.sh`) / `Set-GhAppToken` (`Forge.ps1`) |
 | `--once` | `-Once` | GitHub, Gitea | Одноразовый: одно задание, без перерегистрации |
 | `--executor`, `--image` | `-Executor`, `-Image` | GitLab | Executor и образ по умолчанию |
 | `--docker-socket` | `-DockerSocket` | все | Проброс `docker.sock` |
@@ -318,14 +319,14 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 | Что | Linux | Windows |
 |---|---|---|
 | Логи (два файла на запуск) | `/var/log/runner-setup/install-ДАТА.log`, `menu-ДАТА.out` | `%TEMP%\runner-setup\` |
-| Реестр раннеров и журналы установки | `/var/lib/runner-setup/` (`runners.tsv`, `manifest-*.tsv`) | `%ProgramData%\runner-setup\state\` |
+| Реестр корней раннеров (`root<TAB>пользователь<TAB>папка`: `~/git-runner` или своя папка `--dir`) и журналы установки | `/var/lib/runner-setup/` (`runners.tsv`, `manifest-*.tsv`) | `%ProgramData%\runner-setup\state\` |
 | Секреты одноразовых раннеров | `/etc/runner-setup` | `%ProgramData%\runner-setup\<задача>` |
 | Кеш детектора | `/var/cache/runner-setup/detect/` | `%ProgramData%\runner-setup\cache\detect\` |
 | Папка пакетов (по умолчанию) | `~/.cache/runner-setup/packages` | `%LOCALAPPDATA%\runner-setup\packages` |
 | Выбор инструментов | `~/.config/runner-setup/tools-selection.conf` | `%APPDATA%\runner-setup\tools-selection.conf` |
 
 - **Каталог раннера:** `~/git-runner/repos.<владелец>/N`, `orgs.<организация>/N`, без ссылки `runners/N`; Docker-файлы в подпапке `docker` (Linux-контейнер) или `docker-win`. N — один общий номер раннера на машине. Маркер `.runner-setup` в каталоге: `PLATFORM`, `USER`, `RUNNER`, `NUMBER`, `KIND`, `SERVER`, `ARG1`, `ARG2`, `SLOT`. Карта `~/git-runner/runners.tsv` пересобирается из маркеров.
-- **Имя контейнера и служб:** `<площадка>.repo.<владелец>.<репозиторий>-N`, `<площадка>.org.<организация>.<группа>-N`, `<площадка>.runner.<имя>-N`; строчные, без `:`, база не длиннее 60 символов. Имя на площадке по ссылке — `<имя машины>-<ID машины>-N`, ID — 8 знаков `/etc/machine-id` или `MachineGuid`. Исключение — нативная служба GitHub (`actions.runner.*`).
+- **Имя контейнера и служб:** `<площадка>.repo.<владелец>.<репозиторий>-N`, `<площадка>.org.<организация>.<группа>-N`, `<площадка>.runner.<имя>-N`; строчные, без `:`, база не длиннее 60 символов. Имя на площадке по ссылке — `<имя машины>-<ID машины>-N`, ID — 8 знаков `/etc/machine-id` или `MachineGuid`. Постоянный нативный GitHub тоже: свой юнит systemd вместо `svc.sh` (Linux), служба `config.cmd --runasservice` переименовывается (Windows), имя в `.service`. Старые `actions.runner.*` находятся и удаляются по `.service` и по пути.
 - **Журнал установки** `manifest-*.tsv`: строка `тип<TAB>поле<TAB>поле<TAB>шаг`, читать через `mf_split`. По нему работает удаление по пунктам.
 - Подробно о папках, местах и удалении — `runners.md` и `maintenance.md`.
 
@@ -341,7 +342,7 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 
 ## Известные ограничения
 
-**Не проверено на реальных хостах** (проверено разбором, заглушками или в pwsh 7 на Linux): Windows TUI на живой консоли (выбор цифрой, значок ожидания, Ctrl+C), `Uninstall.ps1`, область User и оценка места на Windows, `config.cmd` с диагностикой службы, `Refresh-Images.ps1`, сборка образов на реальном Docker, `winget download` и офлайн-установка из папки, choco `--source`, кэш scoop, dnf/yum офлайн, раннеры организаций на живых организациях, act_runner `--once` в службе и задаче, папки и ID машины (в том числе в WSL без systemd), открытие папки логов на рабочем столе.
+**Не проверено на реальных хостах** (проверено разбором, заглушками или в pwsh 7 на Linux): служба постоянного GitHub под общим именем (юнит systemd, пересоздание службы Windows), офлайн zypper / pacman / apk, GitHub App на живом GitHub, Windows TUI на живой консоли (выбор цифрой, значок ожидания, Ctrl+C), `Uninstall.ps1`, область User и оценка места на Windows, `config.cmd` с диагностикой службы, `Refresh-Images.ps1`, сборка образов на реальном Docker, `winget download` и офлайн-установка из папки, choco `--source`, кэш scoop, dnf/yum офлайн, раннеры организаций на живых организациях, act_runner `--once` в службе и задаче, папки и ID машины (в том числе в WSL без systemd), открытие папки логов на рабочем столе.
 
 **Платформы и установщики**
 - На хосте владельца не работает источник winget `msstore` (ошибка сертификата): все вызовы winget идут с `--source winget`.
@@ -357,11 +358,12 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 - Кэш инструментов раннер видит после перезапуска службы; act_runner и GitLab Runner кэш `setup-*` не используют.
 - Python 3.8–3.9 и Node.js 18–20 вышли из поддержки, оставлены для старых проектов.
 - Варианты .NET: в Linux `8.0`, в Windows `8` (два столбца в `versions.tsv`, решение владельца оставить).
+- Windows: пакеты winget шагов Base, BuildTools, Dotnet, Kotlin, Ant, Sbt, Buildcache, Erlang — в `methods.tsv`; кодом остаются только действия вокруг них (`git lfs install`, `Ensure-Jdk`, DeveloperPack по лицензии, choco-only ccache и elixir, модуль SqlServer для Sqltools).
 
 **Раннеры**
 - act_runner (Gitea) принимает токен только аргументом `--token`: в нативном режиме он виден в списке процессов во время регистрации.
 - Одноразовые раннеры: на Linux нужен systemd; на Windows PAT доступен учётке заданий (нужен fine-grained PAT на один репозиторий); Gitea — act_runner 0.2.12+. GitLab одноразового режима не имеет.
-- Тип «одноразовый» (`--once`): нативный GitHub-раннер остаётся службой `svc.sh`, которая завершается после задания.
+- Тип «одноразовый» (`--once`): нативный GitHub-раннер остаётся службой (общее имя), которая завершается после задания.
 - Раннер организации «Пересоздаваемый» требует PAT или вход `gh` (перерегистрация перед каждым заданием); вход `gh` администратора не виден служебной учётке Windows. «Постоянный» и «Одноразовый» регистрируются токеном раннера со страницы организации.
 - Windows-задачи (Gitea, одноразовые) работают от NETWORK SERVICE с SID задачи: планировщик не поддерживает `NT SERVICE\…`. Docker-режим Windows — от SYSTEM.
 - GitLab: токен `glrt-…`, выданный вручную, теги не принимает; раннер, созданный через API до установки, при сбое установки удаляется в GitLab вручную. Группа GitLab с подгруппами без `/groups/` в ссылке неотличима от проекта (галочка «Организация» при проверке).
@@ -373,19 +375,14 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 - Оценка места приблизительная: у части пакетов размер — оценка `~`; размеры winget-пакетов в индекс не попадают (список версий `winget-pkgs` недоступен из облака). Размеры apt одинаковы для всех менеджеров Linux.
 - Подсказки клавиш внизу TUI: на Windows две строки (`Get-Fit2`), на Linux одна; на узком окне длинные подсказки обрезаются.
 - «Раннер внутри WSL» скрыт в меню Windows. Вернуть: строку пункта и `$c = 'N'` → `Invoke-WslSetup` в `windows/menu.ps1` и ключ `menu.runner_inside_wsl_linux` в оба `.lang`.
-- Сообщения нативных одноразовых служб и задач (копии `forge.sh` / `Forge.ps1`) на русском: `MENU_LANG` им не передаётся. Одноразовый контейнер язык получает.
 
 ## Открытые вопросы
 
 Нужны проверка на реальных машинах или решение владельца.
 
 - Почему служба `actions.runner.*` не запустилась в прогоне 17.12 (учётка `runner`, профиль `C:\Users\runner.000`): нужен повторный прогон с новой диагностикой. Старую папку `C:\Users\runner` удалить вручную, если не нужна.
-- Глобальный реестр `runners.tsv` в `RS_STATE` хранит пути к каждому раннеру; предложено хранить только корни `git-runner`, решения нет.
 - 35 запасных id choco в `methods.tsv` составлены по памяти и не сверены с репозиторием Chocolatey (недоступен из облака).
 - Размеры winget-пакетов и остальных ключей: нужен запуск `refresh-sizes.sh` с доступом к `winget-pkgs` или на Windows.
-- Оценка места по `index.tsv` папки пакетов пока не используется; офлайн для zypper, pacman, apk не сделан.
-- Шаги с логикой (Base, BuildTools, Dotnet, Kotlin/Ant/Sbt, Buildcache, Erlang, Sqltools) остаются кодом, без строк в `methods.tsv`.
 - Недельное обновление каталога и фоновая подгрузка версий отложены до своего self-hosted раннера (решение владельца).
-- Состояние инструментов: у версионных стеков (`node`, `go`, `pythons`, `jdks`, `dotnetall`) строки в `state.tsv` нет намеренно (одна команда отметила бы весь стек); нужна проверка по каждой выбранной версии в кэше инструментов. Нет строк и у наборов из нескольких команд, `runner-github` и части пунктов (список — `tool-detection.md`).
-- Передавать ли язык меню нативным одноразовым службам и задачам: не решено.
+- Состояние инструментов: нет строк у наборов из нескольких команд, `runner-github` и части пунктов (список — `tool-detection.md`). Версионные стеки проверяются по каждой версии (`ver_missing` / `Get-MissingVersions`).
 - Индекс лежит в `data/docs/INDEX.md` (решение владельца): правило проекта про `docs/INDEX.md` читать как этот путь.

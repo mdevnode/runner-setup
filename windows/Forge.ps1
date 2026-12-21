@@ -111,8 +111,71 @@ function Test-GhLoggedIn([string]$Server) {
     [void](Invoke-NativeText { & gh auth status --hostname (Get-GhHost $Server) })
     return ($LASTEXITCODE -eq 0)
 }
+function Test-GhAppSet { return [bool]($env:RUNNER_APP_ID -and ($env:RUNNER_APP_KEY -or $env:RUNNER_APP_KEY_FILE)) }
+function ConvertTo-Base64Url([byte[]]$Bytes) { return ([Convert]::ToBase64String($Bytes).TrimEnd('=').Replace('+', '-').Replace('/', '_')) }
+function Read-DerItem([byte[]]$B, [ref]$Pos) {
+    $tag = $B[$Pos.Value]; $Pos.Value++
+    $len = [int]$B[$Pos.Value]; $Pos.Value++
+    if ($len -band 0x80) { $n = $len -band 0x7f; $len = 0; for ($i = 0; $i -lt $n; $i++) { $len = ($len -shl 8) -bor $B[$Pos.Value]; $Pos.Value++ } }
+    $start = $Pos.Value
+    return @{ Tag = $tag; Start = $start; Len = $len }
+}
+function Get-RsaFromPem([string]$Pem) {
+    $b64 = ($Pem -split "`r?`n" | Where-Object -FilterScript { $_ -and $_ -notmatch '^-----' }) -join ''
+    [byte[]]$der = [Convert]::FromBase64String($b64)
+    $pos = 0
+    $seq = Read-DerItem $der ([ref]$pos)
+    $ver = Read-DerItem $der ([ref]$pos); $pos = $ver.Start + $ver.Len
+    $nx = Read-DerItem $der ([ref]$pos)
+    if ($nx.Tag -eq 0x30) {
+        $pos = $nx.Start + $nx.Len
+        $oct = Read-DerItem $der ([ref]$pos)
+        [byte[]]$der = $der[$oct.Start..($oct.Start + $oct.Len - 1)]
+        $pos = 0; $seq = Read-DerItem $der ([ref]$pos); $ver = Read-DerItem $der ([ref]$pos); $pos = $ver.Start + $ver.Len
+    } else { $pos = $ver.Start + $ver.Len }
+    $parts = @()
+    for ($i = 0; $i -lt 8; $i++) {
+        $it = Read-DerItem $der ([ref]$pos)
+        [byte[]]$v = $der[$it.Start..($it.Start + $it.Len - 1)]
+        if ($v.Length -gt 1 -and $v[0] -eq 0) { [byte[]]$v = $v[1..($v.Length - 1)] }
+        $parts += , $v
+        $pos = $it.Start + $it.Len
+    }
+    $pad = { param([byte[]]$x, [int]$n) if ($x.Length -ge $n) { return , $x }; [byte[]]$r = New-Object -TypeName byte[] -ArgumentList $n; [Array]::Copy($x, 0, $r, $n - $x.Length, $x.Length); return , $r }
+    $h = [int][Math]::Ceiling($parts[0].Length / 2)
+    $rp = New-Object -TypeName System.Security.Cryptography.RSAParameters
+    $rp.Modulus = $parts[0]; $rp.Exponent = $parts[1]; $rp.D = (& $pad $parts[2] $parts[0].Length)
+    $rp.P = (& $pad $parts[3] $h); $rp.Q = (& $pad $parts[4] $h); $rp.DP = (& $pad $parts[5] $h); $rp.DQ = (& $pad $parts[6] $h); $rp.InverseQ = (& $pad $parts[7] $h)
+    $rsa = New-Object -TypeName System.Security.Cryptography.RSACryptoServiceProvider
+    $rsa.ImportParameters($rp)
+    return $rsa
+}
+function Get-GhAppJwt {
+    $pem = $(if ($env:RUNNER_APP_KEY) { $env:RUNNER_APP_KEY } else { [IO.File]::ReadAllText($env:RUNNER_APP_KEY_FILE) })
+    $rsa = try { Get-RsaFromPem $pem } catch { throw (T forge.app_key_invalid) }
+    $now = [DateTimeOffset]::UtcNow.ToUnixTimeSeconds()
+    $enc = New-Object -TypeName Text.UTF8Encoding -ArgumentList $false
+    $hd = ConvertTo-Base64Url ($enc.GetBytes('{"alg":"RS256","typ":"JWT"}'))
+    $pl = ConvertTo-Base64Url ($enc.GetBytes(('{{"iat":{0},"exp":{1},"iss":"{2}"}}' -f ($now - 60), ($now + 540), $env:RUNNER_APP_ID)))
+    $sig = $rsa.SignData($enc.GetBytes("$hd.$pl"), [Security.Cryptography.HashAlgorithmName]::SHA256, [Security.Cryptography.RSASignaturePadding]::Pkcs1)
+    $rsa.Dispose()
+    return "$hd.$pl.$(ConvertTo-Base64Url $sig)"
+}
+function Set-GhAppToken([string]$Plat, [string]$Server, [string]$Path) {
+    if ($Plat -ne 'github' -or $env:RUNNER_API_TOKEN -or -not (Test-GhAppSet)) { return }
+    $jwt = Get-GhAppJwt; $base = Get-GhApiBase $Server
+    $env:RUNNER_API_TOKEN = $jwt
+    try {
+        $r = Invoke-ForgeApi GET "$base/$(Get-ForgeEndpoint $Path)/installation" Bearer
+        if ($r.Code -ne 200 -or -not $r.Body -or -not $r.Body.id) { throw "$(T forge.app_not_installed $Path) (HTTP $($r.Code))" }
+        $t = Invoke-ForgeApi POST "$base/app/installations/$($r.Body.id)/access_tokens" Bearer
+        if (-not $t.Body -or -not $t.Body.token) { throw "$(T forge.app_token_failed) (HTTP $($t.Code))" }
+        $env:RUNNER_API_TOKEN = [string]$t.Body.token
+    } catch { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue; throw }
+}
 function Get-ForgeAuthKind([string]$Plat, [string]$Server) {
     if ($env:RUNNER_API_TOKEN) { return 'api' }
+    if ($Plat -eq 'github' -and (Test-GhAppSet)) { return 'api' }
     if ($Plat -eq 'github' -and (Test-GhLoggedIn $Server)) { return 'gh' }
     if ($env:RUNNER_TOKEN) { return 'reg' }
     return ''
@@ -169,6 +232,7 @@ function Test-ForgeOrgAccess([string]$Plat, [string]$Server, [string]$Org) {
 }
 
 function Test-ForgeAccess([string]$Plat, [string]$Server, [string]$Path) {
+    try { Set-GhAppToken $Plat $Server $Path } catch { return $_.Exception.Message }
     if (Test-ForgeOrg $Path) { return (Test-ForgeOrgAccess $Plat $Server $Path) }
     switch (Get-ForgeAuthKind $Plat $Server) {
         'gh' {
@@ -194,6 +258,7 @@ function Test-ForgeAccess([string]$Plat, [string]$Server, [string]$Path) {
 
 function Get-ForgeRegToken([string]$Plat, [string]$Server, [string]$Path, [string]$Name = 'runner', [string]$Kind = 'registration-token') {
     if ($env:RUNNER_TOKEN) { return $env:RUNNER_TOKEN }
+    Set-GhAppToken $Plat $Server $Path
     $ep = Get-ForgeEndpoint $Path; $t = ''; $r = @{ Code = 0; Text = '' }
     switch (Get-ForgeAuthKind $Plat $Server) {
         'gh' { $t = (@(Invoke-NativeText { & gh api --hostname (Get-GhHost $Server) -X POST "$ep/actions/runners/$Kind" --jq .token } -NoStderr) -join '') }
@@ -230,6 +295,7 @@ function Get-ForgeApiToken([string]$Plat, [string]$Server) {
 }
 
 function Remove-ForgeRunner([string]$Plat, [string]$Server, [string]$Path, [string]$Name) {
+    try { Set-GhAppToken $Plat $Server $Path } catch { return $false }
     if (-not $env:RUNNER_API_TOKEN) { return $false }
     $ep = Get-ForgeEndpoint $Path
     switch ($Plat) { 'github' { $base = "$(Get-GhApiBase $Server)/$ep/actions/runners"; $sch = 'Bearer' } 'gitea' { $base = "$Server/api/v1/$ep/actions/runners"; $sch = 'token' } default { return $false } }

@@ -37,4 +37,25 @@ ok https://gitlab.com/grp/sub               ''     gitlab https://gitlab.com grp
 ok https://gitlab.com/grp/sub               ''     gitlab https://gitlab.com grp/sub grp-sub repo https://gitlab.com/grp/sub
 ok https://gitlab.com/groups/grp/sub        ''     gitlab https://gitlab.com grp/sub grp-sub org https://gitlab.com/groups/grp/sub
 bad ''                                      ''
+T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
+chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }
+openssl genrsa -traditional -out "$T/app.pem" 2048 2>/dev/null || openssl genrsa -out "$T/app.pem" 2048 2>/dev/null
+openssl rsa -in "$T/app.pem" -pubout -out "$T/app.pub" 2>/dev/null
+unb64() { local s; s=$(tr -- '-_' '+/'); while (( ${#s} % 4 )); do s+='='; done; printf '%s' "$s" | base64 -d; }
+RUNNER_APP_ID=12345 RUNNER_APP_KEY_FILE=$T/app.pem; export RUNNER_APP_ID RUNNER_APP_KEY_FILE
+jwt=$(gh_app_jwt); IFS=. read -r jh jp js <<<"$jwt"
+chk 'GitHub App: в JWT издатель — ID приложения' "$(printf '%s' "$jp" | unb64 | sed -n 's/.*"iss":"\([0-9]*\)".*/\1/p')" 12345
+printf '%s' "$js" | unb64 > "$T/sig"
+chk 'GitHub App: подпись RS256 проверяется ключом' "$(printf '%s.%s' "$jh" "$jp" | openssl dgst -sha256 -verify "$T/app.pub" -signature "$T/sig" 2>/dev/null)" 'Verified OK'
+RUNNER_APP_KEY=$(cat "$T/app.pem"); unset RUNNER_APP_KEY_FILE
+chk 'GitHub App: ключ из переменной' "$(gh_app_jwt | cut -d. -f1)" "$jh"
+chk 'GitHub App: auth kind api' "$(forge_auth_kind github https://github.com)" api
+CALLS=''
+_api() { CALLS+="$1 $2 | "; FC=200; case $2 in */installation) FB='{"id": 77}' ;; */access_tokens) FC=201; FB='{"token": "ghs_x"}' ;; esac; }
+_json() { sed -n "s/.*\"$1\": *\"\{0,1\}\([^\",}]*\).*/\1/p"; }
+unset RUNNER_API_TOKEN; gh_app_mint github https://github.com myorg
+chk 'GitHub App: токен установки' "${RUNNER_API_TOKEN:-}" ghs_x
+chk 'GitHub App: запросы' "$CALLS" 'GET https://api.github.com/orgs/myorg/installation | POST https://api.github.com/app/installations/77/access_tokens | '
+CALLS=''; gh_app_mint github https://github.com myorg; chk 'GitHub App: токен уже есть — без запросов' "$CALLS" ''
+unset RUNNER_API_TOKEN; _api() { FC=404; FB='{}'; }; gh_app_mint github https://github.com o/r; chk 'GitHub App: не установлено — ошибка' "$?" 1
 exit $fail

@@ -143,15 +143,12 @@ space_plan() {
   for k in base docker node go java dotnet rust cloud installers ruby php terraform aws azure android chrome firefox gh utils llvm gradle pwsh webdrivers podman packer gcloud ndk $NEW_FLAGS; do
     [[ -n ${seen[$k]:-} ]] && continue; seen[$k]=1
     flag_on "$k" || continue
-    if tool_state "$k"; then (( TS_INSTALLED )) && continue
-    else f=$(size_check "$k"); [[ -n $f && $f != - ]] && have "$f" && continue; fi
     n=0
-    for v in $(vlist "$k"); do
-      case $k in node) compgen -G "$TOOLCACHE/node/$v.*/$TCA.complete" >/dev/null && continue ;;
-                 go)   compgen -G "$TOOLCACHE/go/$v*/$TCA.complete" >/dev/null && continue ;;
-                 pythons) compgen -G "$TOOLCACHE/Python/$v.*/$TCA.complete" >/dev/null && continue ;; esac
-      n=$((n+1))
-    done
+    if ver_stack "$k" && [[ -n $(vlist "$k") ]]; then
+      n=$(TC_ROOT=$TOOLCACHE TC_ARCH=$TCA DOTNET_DIRS="$SHAREP/dotnet" ver_missing "$k" $(vlist "$k") | grep -c .)
+      (( n )) || continue
+    elif tool_state "$k"; then (( TS_INSTALLED )) && continue
+    else f=$(size_check "$k"); [[ -n $f && $f != - ]] && have "$f" && continue; fi
     mb=$(size_of "$k" "$n"); (( mb > 0 )) || continue
     w=$(size_where "$k")
     case $w in tc) dest=$TOOLCACHE ;; own) dest=$OPT ;; *) dest=/usr ;; esac

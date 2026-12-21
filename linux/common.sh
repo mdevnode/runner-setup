@@ -583,7 +583,7 @@ eph_install() {
   install -d -m 0755 "$EPH_LIB"; install -m 0644 "$(dirname "${BASH_SOURCE[0]}")/forge.sh" "$(dirname "${BASH_SOURCE[0]}")/lang.sh" "$EPH_LIB/"
   install -d -m 0755 "$EPH_LIB/lang"; install -m 0644 "$RS_LANG_DIR"/*.lang "$EPH_LIB/lang/"
   install -d -m 0700 "$EPH_ETC"
-  ( umask 077; : > "$EPH_ETC/$unit.env"; for kv in "$@"; do printf '%s=%q\n' "${kv%%=*}" "${kv#*=}" >> "$EPH_ETC/$unit.env"; done )
+  ( umask 077; : > "$EPH_ETC/$unit.env"; for kv in "$@" "MENU_LANG=${MENU_LANG:-ru}"; do printf '%s=%q\n' "${kv%%=*}" "${kv#*=}" >> "$EPH_ETC/$unit.env"; done )
   { printf '#!/usr/bin/env bash\nset -euo pipefail\nsource %s/forge.sh\nset -a; source %s/%s.env; set +a\n' "$EPH_LIB" "$EPH_ETC" "$unit"
     printf '%s\n' "$pre"; } > "$EPH_ETC/$unit.pre"
   chmod 0700 "$EPH_ETC/$unit.pre"
@@ -679,7 +679,7 @@ runner_base() {
 runner_markers() {
   local u home b
   {
-    [[ -f $RS_STATE/runners.tsv ]] && cut -f3 "$RS_STATE/runners.tsv"
+    registry_dirs | cut -f2
     for home in "$@"; do for b in "$home/runner" "$home"/git-runner/*/*; do printf '%s\n' "$b"; done; done
     while IFS=: read -r u _ _ _ _ home _; do
       [[ -n $home && -d $home ]] || continue
@@ -846,13 +846,33 @@ setup_runner_user() {
 
 RS_STATE=${RS_STATE:-/var/lib/runner-setup}
 RS_SIZES=${RS_SIZES:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)/data/catalog/packages.tsv}
+registry_root() {
+  local home; home=$(user_home "$1")
+  if [[ -n $home && $2 == "$home/git-runner/"* ]]; then printf '%s' "$home/git-runner"; else printf '%s' "$2"; fi
+}
 registry_add() {
+  local r; r=$(registry_root "$2" "$3")
   mkdir -p "$RS_STATE"; touch "$RS_STATE/runners.tsv"
-  grep -qxF "$1"$'\t'"$2"$'\t'"$3" "$RS_STATE/runners.tsv" || printf '%s\t%s\t%s\n' "$1" "$2" "$3" >> "$RS_STATE/runners.tsv"
+  grep -qxF "root"$'\t'"$2"$'\t'"$r" "$RS_STATE/runners.tsv" || printf 'root\t%s\t%s\n' "$2" "$r" >> "$RS_STATE/runners.tsv"
 }
 registry_del() {
   [[ -f $RS_STATE/runners.tsv ]] || return 0
-  awk -F'\t' -v d="$1" '$3 != d' "$RS_STATE/runners.tsv" > "$RS_STATE/runners.tsv.new" && mv "$RS_STATE/runners.tsv.new" "$RS_STATE/runners.tsv"
+  local u d keep=() line
+  while IFS= read -r line; do
+    IFS=$'\t' read -r _ u d <<< "$line"
+    [[ $d == "$1" || ! -d $d ]] && continue
+    keep+=("$line")
+  done < "$RS_STATE/runners.tsv"
+  if (( ${#keep[@]} )); then printf '%s\n' "${keep[@]}" > "$RS_STATE/runners.tsv.new"; else : > "$RS_STATE/runners.tsv.new"; fi
+  mv "$RS_STATE/runners.tsv.new" "$RS_STATE/runners.tsv"
+}
+registry_dirs() {
+  [[ -f $RS_STATE/runners.tsv ]] || return 0
+  local u d b
+  while IFS=$'\t' read -r _ u d; do
+    [[ -n $d && -d $d ]] || continue
+    for b in "$d" "$d"/*/*; do printf '%s\t%s\n' "$u" "$b"; done
+  done < "$RS_STATE/runners.tsv"
 }
 runner_platform() {
   local b=$1 m p c
@@ -871,7 +891,7 @@ runner_platform() {
 runners_scan() {
   local seen=' ' u home b plat user args mode m
   {
-    [[ -f $RS_STATE/runners.tsv ]] && cut -f2,3 "$RS_STATE/runners.tsv"
+    registry_dirs
     while IFS=: read -r u _ _ _ _ home _; do
       [[ -n $home && -d $home ]] || continue
       for b in "$home/runner" "$home"/git-runner/*/*; do printf '%s\t%s\n' "$u" "$b"; done

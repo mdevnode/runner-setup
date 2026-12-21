@@ -261,14 +261,21 @@ function Get-KeySizeRaw([string]$k) {
     $r = @{ MB = 0; Dl = $null; Est = $false; Have = $false; Note = '' }
     $lk = $k.ToLowerInvariant(); if (-not $script:SizeTab.ContainsKey($lk)) { return $r }
     $t = $script:SizeTab[$lk]; $c = $t.Check
-    $ts = Get-ToolState $k
-    if ($ts) { $r.Have = $ts.Installed; $r.Note = $(if ($ts.Installed) { Get-ToolStateNote $ts } else { '' }) }
-    elseif ($c -and $c -ne '-') {
+    $ts = $null; $miss = $null
+    $all = @($script:VerSel[$k] | Where-Object -FilterScript { $_ })
+    if ((Test-VersionStack $k) -and (Test-HasVers $k) -and $all.Count) {
+        $miss = @(Get-MissingVersions -Key $k -Versions $all)
+        if (-not $miss.Count) { $r.Have = $true; $r.Note = (T menu.state_vers_all ($all -join ' ')) }
+        elseif ($miss.Count -lt $all.Count) { $r.Note = (T menu.state_vers_some "$($all.Count - $miss.Count)" "$($all.Count)") }
+    } else { $ts = Get-ToolState $k }
+    if ($null -eq $miss -and $ts) { $r.Have = $ts.Installed; $r.Note = $(if ($ts.Installed) { Get-ToolStateNote $ts } else { '' }) }
+    elseif ($null -eq $miss -and $c -and $c -ne '-') {
         if (-not $script:HaveCache.ContainsKey($c)) { $script:HaveCache[$c] = $(if ($c -eq '@wsl') { Test-WslInstalled } else { [bool](Get-Command -Name $c -ErrorAction SilentlyContinue) }) }
         $r.Have = $script:HaveCache[$c]
     }
     $vs = @(); $n = 0
-    if (Test-HasVers $k) { $vs = @($script:VerSel[$k] | Where-Object -FilterScript { $_ }); $n = $vs.Count; if (-not $n) { $n = 1; $vs = @() } }
+    if ($null -ne $miss) { $vs = $miss; $n = $vs.Count }
+    elseif (Test-HasVers $k) { $vs = @($script:VerSel[$k] | Where-Object -FilterScript { $_ }); $n = $vs.Count; if (-not $n) { $n = 1; $vs = @() } }
     $meas = $script:SizeMeas.ContainsKey($lk)
     $b = if ($meas) { $script:SizeMeas[$lk] } else { $t.Base }
     $r.MB = $b + $n * $t.Perv; $r.Est = ((-not $meas) -and $r.MB -gt 0)
@@ -283,11 +290,12 @@ function Get-KeySizeRaw([string]$k) {
     return $r
 }
 function Format-SizeText($r) {
-    if ($r.MB -le 0) { return '' }
-    if ($null -ne $r.Dl -and $r.Est) { return (T menu.sz_dl (Format-MB $r.Dl)) }
+    $p = $(if (-not $r.Have -and $r.Note) { "$($r.Note) / " } else { '' })
+    if ($r.MB -le 0) { return $(if ($p) { $r.Note } else { '' }) }
+    if ($null -ne $r.Dl -and $r.Est) { return $p + (T menu.sz_dl (Format-MB $r.Dl)) }
     $o = ''; if ($null -ne $r.Dl) { $o = (T menu.sz_dl (Format-MB $r.Dl)) + ' / ' }
     if ($r.Est) { $o += '~' }
-    return $o + (Format-MB $r.MB)
+    return $p + $o + (Format-MB $r.MB)
 }
 function Get-SumText([string[]]$Keys) {
     $mb = 0; $est = $false
@@ -302,7 +310,8 @@ function Get-ToolsSpaceLines {
         if ($k -ne 'Base' -and -not $script:Sel[$k]) { continue }
         $r = Get-KeySize $k; if ($r.Have -or $r.MB -le 0) { continue }
         $inst += $r.MB; if ($r.Est) { $est = $true }
-        if ($null -ne $r.Dl) { $dl += $r.Dl; $cache += $r.Dl } else { $dlbad = $true; $cache += [int]($r.MB / 2) }
+        $have = $(if ($k -eq 'Base') { 0 } else { Get-StoreCachedMB -Key $k -Versions @($script:VerSel[$k]) })
+        if ($null -ne $r.Dl) { $have = [Math]::Min($have, $r.Dl); $dl += $r.Dl - $have; $cache += $r.Dl - $have } else { $dlbad = $true; $cache += [Math]::Max(0, [int]($r.MB / 2) - $have) }
         $root = $script:SpDest[(Get-SizeWhere $k)]; if (-not $root) { $root = $script:SpDest['sys'] }
         $need[$root] = [int]$need[$root] + $r.MB
     }

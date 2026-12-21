@@ -112,6 +112,21 @@ windows	Latex	winget	MiKTeX.MiKTeX	-	-	MiKTeX.MiKTeX
 windows	Latex	choco	miktex	-	-	MiKTeX.MiKTeX
 windows	Windowssdk	winget	Microsoft.WindowsSDK.10.0.26100	-	-	Microsoft.WindowsSDK.10.0.26100
 windows	Cosmosdb	winget	Microsoft.Azure.CosmosEmulator	-	-	Microsoft.Azure.CosmosEmulator
+windows	Base	winget	Git.Git	-	-	Git.Git
+windows	Base	winget	GitHub.GitLFS	-	-	GitHub.GitLFS
+windows	Base	winget	jqlang.jq	-	-	jqlang.jq
+windows	Base	winget	7zip.7zip	-	-	7zip.7zip
+windows	Base	winget	Kitware.CMake	-	-	Kitware.CMake
+windows	Base	winget	Ninja-build.Ninja	-	-	Ninja-build.Ninja
+windows	Base	winget	Python.Python.3.12	-	-	Python.Python.3.12
+windows	BuildTools	winget	Microsoft.VisualStudio.Locator	-	-	Microsoft.VisualStudio.Locator
+windows	BuildTools	winget	Microsoft.VisualStudio.2022.BuildTools	--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended	-	Microsoft.VisualStudio.2022.BuildTools
+windows	Dotnet	winget	Microsoft.DotNet.SDK.8	-	-	Microsoft.DotNet.SDK.8
+windows	Kotlin	winget	JetBrains.Kotlin.Compiler	-	-	JetBrains.Kotlin.Compiler
+windows	Ant	winget	Apache.Ant	-	-	Apache.Ant
+windows	Sbt	winget	sbt.sbt	-	-	sbt.sbt
+windows	Buildcache	winget	Mozilla.sccache	-	-	Mozilla.sccache
+windows	Erlang	winget	Erlang.ErlangOTP	-	-	Erlang.ErlangOTP
 linux	BASE	apt	ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz-utils rsync openssh-client build-essential make cmake ninja-build pkg-config libssl-dev python3 python3-pip python3-venv	-	-	pkgs
 linux	BASE	dnf	ca-certificates curl wget gnupg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients gcc gcc-c++ make cmake ninja-build pkgconf-pkg-config openssl-devel python3 python3-pip	-	-	pkgs
 linux	BASE	zypper	ca-certificates curl wget gpg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients gcc gcc-c++ make cmake ninja pkg-config libopenssl-devel python3 python3-pip	-	-	pkgs

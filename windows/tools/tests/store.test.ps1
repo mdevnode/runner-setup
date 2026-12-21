@@ -56,5 +56,11 @@ try {
     foreach ($v in '22.1.0', '22.10.2', '220.1.0', '24.0.0') { $d = Join-Path -Path (Join-Path -Path $tc -ChildPath 'node') -ChildPath $v; New-Item -ItemType Directory -Path $d -Force | Out-Null; [System.IO.File]::WriteAllText((Join-Path -Path $d -ChildPath 'x64.complete'), '') }
     Remove-OldPatches -Cache $tc -Tool 'node' -New '22.10.2' -Line '22'
     Test-Eq -Name 'старые патчи линии удалены' -Got ((Get-ChildItem -LiteralPath (Join-Path -Path $tc -ChildPath 'node') -Directory | ForEach-Object -Process { $_.Name } | Sort-Object) -join ' ') -Want '22.10.2 220.1.0 24.0.0'
+    $script:StoreDir = Join-Path -Path $T -ChildPath 'store-mb'
+    New-Item -ItemType Directory -Path $script:StoreDir -Force | Out-Null
+    [IO.File]::WriteAllLines((Join-Path -Path $script:StoreDir -ChildPath 'index.tsv'), @("archive`tnode`t22.10.2`tarchive/node/a.zip`th`t20971520`td", "archive`tnode`t220.1.0`tarchive/node/b.zip`th`t10485760`td", "winget`tKubernetes.kubectl`t1.31.0`twinget/k/x.exe`th`t5242880`td"))
+    Test-Eq -Name 'кэш пакетов: версия 22 (не 220)' -Got (Get-StoreCachedMB -Key 'Node' -Versions @('22')) -Want '20'
+    Test-Eq -Name 'кэш пакетов: id winget по methods.tsv' -Got (Get-StoreCachedMB -Key 'Cloud') -Want '5'
+    Test-Eq -Name 'кэш пакетов: нет в папке' -Got (Get-StoreCachedMB -Key 'Rust') -Want '0'
 } finally { Remove-Item -LiteralPath $T -Recurse -Force -ErrorAction SilentlyContinue }
 exit $script:Fail
