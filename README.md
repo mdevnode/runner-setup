@@ -11,7 +11,7 @@
 | Менеджер пакетов | apt, dnf/yum, zypper, pacman или apk | winget (запасной способ — Chocolatey, Scoop, если уже стоит) |
 | Сеть | доступ к площадке (GitHub / GitLab / Gitea) и серверам загрузки; без интернета — после шага `--save-packages` (см. [stack.md](data/docs/stack.md)) | то же, `-SavePackages` |
 | Архитектура | x64, arm64 | x64, arm64 |
-| Токен | личный токен (PAT) или вход `gh` — раннер получит токен регистрации сам; либо токен self-hosted раннера вручную | то же |
+| Токен | личный токен (PAT) или вход `gh` — скрипты сами получат токен self-hosted раннера; либо токен self-hosted раннера вручную | то же |
 
 Скрипты не проверялись на реальных хостах в CI-окружении разработки: сначала попробуйте на тестовой машине.
 
@@ -89,9 +89,10 @@ sudo ./linux/github-runner.sh install --repo https://github.com/owner/repo      
 | [platforms.md](data/docs/platforms.md) | запуск без меню: Linux и Windows |
 | [maintenance.md](data/docs/maintenance.md) | для кого ставить, место на диске, удаление, логи (два файла на запуск: `install-ДАТА.log` и `menu-ДАТА.out`) |
 | [hosted-image-comparison.md](data/docs/hosted-image-comparison.md) | сравнение с образами GitHub-hosted |
-| [INDEX.md](data/docs/INDEX.md) | карта репозитория: файлы, флаги, точки входа, тексты (`data/lang/`), ограничения |
+| [tool-detection.md](data/docs/tool-detection.md) | какие файлы репозитория отмечают инструменты и как проверяется «уже установлено» |
+| [INDEX.md](data/docs/INDEX.md) | для разработчиков: карта файлов, флаги, точки входа, тексты (`data/lang/`), тесты, ограничения |
 
-Для разработчиков: тесты лежат в [linux/tools/tests](linux/tools/tests) и [windows/tools/tests](windows/tools/tests) (`bash linux/tools/tests/lang.test.sh`, `pwsh -NoProfile -File windows/tools/tests/catalog.test.ps1`), тексты интерфейса — в [data/lang](data/lang), данные каталога — в [data/catalog](data/catalog).
+Для разработчиков: тесты, тексты интерфейса и данные каталога описаны в [INDEX.md](data/docs/INDEX.md).
 
 ## Безопасность
 

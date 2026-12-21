@@ -1,4 +1,4 @@
-# Состояние инструментов (data/docs/INDEX.md, «Определение состояния инструментов»): сначала установщик, затем команда и её вывод.
+# Состояние инструментов (data/docs/tool-detection.md): сначала установщик, затем команда и её вывод.
 # Читают linux/catalog.sh (tool_state) и windows/Common.ps1 (Get-ToolState). Ключи без строки определяются по столбцу check из packages.tsv.
 # key	os	installer	command	version_args	version_regex	probe_args
 # installer: пакеты (Linux, через пробел; к ним добавляются пакеты группы ключа из manifest-*.tsv) или id winget (Windows); - — нет
