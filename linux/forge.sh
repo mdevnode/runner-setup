@@ -116,8 +116,37 @@ forge_is_org() { [[ ${RP_KIND:-} == org || $1 != */* ]]; }
 _forge_ep() { if forge_is_org "$1"; then echo "orgs/$1"; else echo "repos/$1"; fi; }
 _gl_enc() { printf '%s' "${1//\//%2F}"; }
 
+gh_app_set() { [[ -n ${RUNNER_APP_ID:-} && ( -n ${RUNNER_APP_KEY:-} || -n ${RUNNER_APP_KEY_FILE:-} ) ]]; }
+_b64url() { base64 -w0 | tr '+/' '-_' | tr -d '='; }
+gh_app_jwt() {
+  local kf now h p sig
+  command -v openssl >/dev/null 2>&1 || { RP_ERR=$(_t forge.app_needs_openssl); return 1; }
+  kf=$(umask 077; mktemp) || return 1
+  if [[ -n ${RUNNER_APP_KEY:-} ]]; then printf '%s\n' "$RUNNER_APP_KEY" > "$kf"; else cat -- "$RUNNER_APP_KEY_FILE" > "$kf" 2>/dev/null; fi
+  now=$(date +%s)
+  h=$(printf '{"alg":"RS256","typ":"JWT"}' | _b64url)
+  p=$(printf '{"iat":%d,"exp":%d,"iss":"%s"}' $((now - 60)) $((now + 540)) "$RUNNER_APP_ID" | _b64url)
+  sig=$(printf '%s.%s' "$h" "$p" | openssl dgst -sha256 -sign "$kf" -binary 2>/dev/null | _b64url)
+  rm -f -- "$kf"
+  [[ -n $sig ]] || { RP_ERR=$(_t forge.app_key_invalid); return 1; }
+  printf '%s.%s.%s' "$h" "$p" "$sig"
+}
+gh_app_mint() {
+  [[ $1 == github && -z ${RUNNER_API_TOKEN:-} ]] && gh_app_set || return 0
+  local base jwt id t
+  jwt=$(gh_app_jwt) || return 1
+  base=$(_gh_api_base "$2")
+  RUNNER_API_TOKEN=$jwt _api GET "$base/$(_forge_ep "$3")/installation" Bearer
+  id=$(printf '%s' "$FB" | _json id)
+  [[ $FC == 200 && -n $id ]] || { RP_ERR="$(_t forge.app_not_installed "$3") (HTTP $FC)"; return 1; }
+  RUNNER_API_TOKEN=$jwt _api POST "$base/app/installations/$id/access_tokens" Bearer
+  t=$(printf '%s' "$FB" | _json token)
+  [[ -n $t ]] || { RP_ERR="$(_t forge.app_token_failed) (HTTP $FC)"; return 1; }
+  RUNNER_API_TOKEN=$t
+}
 forge_auth_kind() {
   if [[ -n ${RUNNER_API_TOKEN:-} ]]; then echo api
+  elif [[ $1 == github ]] && gh_app_set; then echo api
   elif [[ $1 == github ]] && gh_logged_in "$2"; then echo gh
   elif [[ -n ${RUNNER_TOKEN:-} ]]; then echo reg
   else echo ''; fi
@@ -136,6 +165,7 @@ _http_err() {
 forge_check() {
   local p=$1 srv=$2 path=$3 adm
   RP_ERR=''
+  gh_app_mint "$p" "$srv" "$path" || return 1
   if forge_is_org "$path"; then forge_check_org "$@"; return; fi
   case $(forge_auth_kind "$p" "$srv") in
     gh)  adm=$(_gh api --hostname "$(_gh_host "$srv")" "repos/$path" --jq .permissions.admin 2>&1) || { RP_ERR="gh: ${adm##*$'\n'}"; return 1; }
@@ -200,6 +230,7 @@ forge_check_org() {
 forge_reg_token() {
   local p=$1 srv=$2 path=$3 name=${4:-runner} kind=${5:-registration-token} t id ep
   [[ -n ${RUNNER_TOKEN:-} ]] && { printf '%s' "$RUNNER_TOKEN"; return 0; }
+  gh_app_mint "$p" "$srv" "$path" || return 1
   ep=$(_forge_ep "$path")
   case $(forge_auth_kind "$p" "$srv") in
     gh)  t=$(_gh api --hostname "$(_gh_host "$srv")" -X POST "$ep/actions/runners/$kind" --jq .token 2>/dev/null) ;;
@@ -233,6 +264,7 @@ forge_api_token() {
 
 forge_delete_runner() {
   local p=$1 srv=$2 path=$3 name=$4 base scheme id
+  gh_app_mint "$p" "$srv" "$path" || return 1
   [[ -n ${RUNNER_API_TOKEN:-} ]] && command -v jq >/dev/null 2>&1 || return 1
   local ep; ep=$(_forge_ep "$path")
   case $p in github) base="$(_gh_api_base "$srv")/$ep/actions/runners"; scheme=Bearer ;;

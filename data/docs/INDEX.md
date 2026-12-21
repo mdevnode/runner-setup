@@ -248,6 +248,7 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 | `--labels` | `-Labels` | GitHub, Gitea | Свои метки (обязательные добавляются всегда) |
 | `--group` | `-Group` | GitHub | Группа раннеров организации |
 | `--ephemeral` | `-Ephemeral` | GitHub, Gitea | Одноразовый авто: перерегистрация перед каждым заданием |
+| `--app-id ID --app-key-file ФАЙЛ` | `-AppId -AppKeyFile` | GitHub | GitHub App вместо PAT (или `RUNNER_APP_ID`, `RUNNER_APP_KEY_FILE` / `RUNNER_APP_KEY`): `gh_app_mint` (`forge.sh`) / `Set-GhAppToken` (`Forge.ps1`) |
 | `--once` | `-Once` | GitHub, Gitea | Одноразовый: одно задание, без перерегистрации |
 | `--executor`, `--image` | `-Executor`, `-Image` | GitLab | Executor и образ по умолчанию |
 | `--docker-socket` | `-DockerSocket` | все | Проброс `docker.sock` |
@@ -341,7 +342,7 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 
 ## Известные ограничения
 
-**Не проверено на реальных хостах** (проверено разбором, заглушками или в pwsh 7 на Linux): служба постоянного GitHub под общим именем (юнит systemd, пересоздание службы Windows), офлайн zypper / pacman / apk, Windows TUI на живой консоли (выбор цифрой, значок ожидания, Ctrl+C), `Uninstall.ps1`, область User и оценка места на Windows, `config.cmd` с диагностикой службы, `Refresh-Images.ps1`, сборка образов на реальном Docker, `winget download` и офлайн-установка из папки, choco `--source`, кэш scoop, dnf/yum офлайн, раннеры организаций на живых организациях, act_runner `--once` в службе и задаче, папки и ID машины (в том числе в WSL без systemd), открытие папки логов на рабочем столе.
+**Не проверено на реальных хостах** (проверено разбором, заглушками или в pwsh 7 на Linux): служба постоянного GitHub под общим именем (юнит systemd, пересоздание службы Windows), офлайн zypper / pacman / apk, GitHub App на живом GitHub, Windows TUI на живой консоли (выбор цифрой, значок ожидания, Ctrl+C), `Uninstall.ps1`, область User и оценка места на Windows, `config.cmd` с диагностикой службы, `Refresh-Images.ps1`, сборка образов на реальном Docker, `winget download` и офлайн-установка из папки, choco `--source`, кэш scoop, dnf/yum офлайн, раннеры организаций на живых организациях, act_runner `--once` в службе и задаче, папки и ID машины (в том числе в WSL без systemd), открытие папки логов на рабочем столе.
 
 **Платформы и установщики**
 - На хосте владельца не работает источник winget `msstore` (ошибка сертификата): все вызовы winget идут с `--source winget`.

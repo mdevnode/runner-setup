@@ -5,6 +5,7 @@ require_root
 GROUP=""; EPHEMERAL=0; ONCE=0; DOCKER_GROUP=0
 runner_opt() { case $1 in
   --labels) LABELS=$2; OPT_N=2 ;; --group) GROUP=$2; OPT_N=2 ;;
+  --app-id) export RUNNER_APP_ID=$2; OPT_N=2 ;; --app-key-file) export RUNNER_APP_KEY_FILE=$2; OPT_N=2 ;;
   --ephemeral) EPHEMERAL=1; OPT_N=1 ;; --once) EPHEMERAL=1; ONCE=1; OPT_N=1 ;; --docker-group) DOCKER_GROUP=1; OPT_N=1 ;;
 esac; }
 runner_init github runner "$@"
@@ -61,7 +62,8 @@ case $CMD in
     EPH_API=""
     if [[ $EPHEMERAL -eq 1 && $ONCE -eq 0 ]]; then
       eph_require
-      EPH_API=$(forge_api_token github "$T_SERVER")
+      if gh_app_set; then gh_app_mint github "$T_SERVER" "$T_PATH" || die "$RP_ERR"; EPH_API=app
+      else EPH_API=$(forge_api_token github "$T_SERVER"); fi
       [[ -n $EPH_API ]] || warn "$(_t runner.re_registration_after_each)"
     fi
     detect_arch; ensure_cmds curl tar jq
@@ -71,6 +73,9 @@ case $CMD in
     prepare_dir
     log "$(_t runner.dir_user_mode_eph "$RUNNER_DIR" "$RUNNER_USER" "$MODE" "${EPH_API:+, ephemeral}")"
     EPH_KV=("RUNNER_API_TOKEN=$EPH_API" "T_SERVER=$T_SERVER" "T_PATH=$T_PATH" "R_NAME=$NAME")
+    if [[ $EPH_API == app ]]; then
+      EPH_KV=("RUNNER_APP_ID=$RUNNER_APP_ID" "RUNNER_APP_KEY=${RUNNER_APP_KEY:-$(cat -- "$RUNNER_APP_KEY_FILE")}" "T_SERVER=$T_SERVER" "T_PATH=$T_PATH" "R_NAME=$NAME")
+    fi
     if [[ $MODE == native ]]; then
       if (( DOCKER_GROUP )); then grant_docker "$RUNNER_USER" "--docker-group"
       else log "$(_t runner.no_docker_group_jobs)"; fi

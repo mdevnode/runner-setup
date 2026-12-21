@@ -14,6 +14,8 @@ param(
     [string]$ServiceUser = '',
     [ValidateSet('','Virtual','System','User')][string]$RunAs = '',
     [string]$ServicePasswordFile = '',
+    [string]$AppId = '',
+    [string]$AppKeyFile = '',
     [switch]$Ephemeral,
     [switch]$Once,
     [switch]$DockerSocket,
@@ -27,6 +29,8 @@ $Token = $env:RUNNER_TOKEN
 if ($Help -or -not $Action) { . (Join-Path -Path $PSScriptRoot -ChildPath 'Lang.ps1'); Write-Host -Object (T help.github_runner_win); exit $(if ($Help) { 0 } else { 1 }) }
 . "$PSScriptRoot\Common.ps1"
 . Initialize-RunnerScript 'github' $PSBoundParameters
+if ($AppId) { $env:RUNNER_APP_ID = $AppId }
+if ($AppKeyFile) { $env:RUNNER_APP_KEY_FILE = $AppKeyFile }
 $task = $(if ($script:RunnerTag) { $script:RunnerTag } else { "github-runner-eph-$id" })
 
 switch ($Action) {
@@ -38,11 +42,17 @@ switch ($Action) {
         $api = ''
         if ($Once) { $Ephemeral = [switch]$true }
         if ($Ephemeral -and -not $Once) {
-            $api = Get-ForgeApiToken 'github' $tg.Server
+            if (Test-GhAppSet) { Set-GhAppToken 'github' $tg.Server $tg.Path; $api = 'app' }
+            else { $api = Get-ForgeApiToken 'github' $tg.Server }
             if (-not $api) { Write-Warn (T runner.re_registration_after_each) }
         }
         if (-not $api) { $Token = Resolve-RegToken $Token 'github' $tg $Name }
         $sec = @{ RUNNER_API_TOKEN = $api; T_PLAT = 'github'; T_SERVER = $tg.Server; T_PATH = $tg.Path; R_NAME = $Name }
+        if ($api -eq 'app') {
+            $sec.Remove('RUNNER_API_TOKEN')
+            $sec.RUNNER_APP_ID = $env:RUNNER_APP_ID
+            $sec.RUNNER_APP_KEY = $(if ($env:RUNNER_APP_KEY) { $env:RUNNER_APP_KEY } else { [IO.File]::ReadAllText($env:RUNNER_APP_KEY_FILE) })
+        }
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Write-Step (T runner.dir_mode_eph $Dir $Mode $(if ($api) { ', ephemeral' }))
         $Labels = Get-RunnerLabels -Forge 'github' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode -User $Labels; Write-RunnerLabels $Labels
@@ -120,6 +130,9 @@ switch ($Action) {
             if ($s -and $s.RUNNER_API_TOKEN) {
                 $env:RUNNER_API_TOKEN = $s.RUNNER_API_TOKEN
                 try { $ok = Remove-ForgeRunner 'github' $s.T_SERVER $s.T_PATH $s.R_NAME } finally { Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue }
+            } elseif ($s -and $s.RUNNER_APP_ID) {
+                $env:RUNNER_APP_ID = $s.RUNNER_APP_ID; $env:RUNNER_APP_KEY = $s.RUNNER_APP_KEY
+                try { $ok = Remove-ForgeRunner 'github' $s.T_SERVER $s.T_PATH $s.R_NAME } finally { Remove-Item -Path Env:\RUNNER_API_TOKEN, Env:\RUNNER_APP_ID, Env:\RUNNER_APP_KEY -ErrorAction SilentlyContinue }
             }
             if ($ok) { Write-Step (T runner.registration_removed) }
             else { Write-Warn (T runner.could_not_remove_registration) }

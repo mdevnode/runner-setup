@@ -923,7 +923,7 @@ function Install-EphemeralTask([string]$Task, [string]$RunAs, [string]$Account, 
 function Get-RegTokenNow {
     foreach (`$p in `$S.PSObject.Properties) { if (`$p.Value) { Set-Item -Path "Env:\`$(`$p.Name)" -Value ([string]`$p.Value) } }
     try { return (Get-ForgeRegToken `$S.T_PLAT `$S.T_SERVER `$S.T_PATH `$S.R_NAME) }
-    finally { foreach (`$p in `$S.PSObject.Properties) { Remove-Item -Path "Env:\`$(`$p.Name)" -ErrorAction SilentlyContinue } }
+    finally { foreach (`$p in @(`$S.PSObject.Properties | ForEach-Object -Process { `$_.Name }) + 'RUNNER_API_TOKEN') { Remove-Item -Path "Env:\`$p" -ErrorAction SilentlyContinue } }
 }
 Start-Transcript -Path '$($d -replace "'", "''")\ephemeral.log' -Append | Out-Null
 Set-Location -LiteralPath '$($WorkDir -replace "'", "''")'
