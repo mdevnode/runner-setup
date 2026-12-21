@@ -8,7 +8,7 @@ function Test-Eq([string]$Name, [string]$Got, [string]$Want) {
 }
 $env:PROCESSOR_ARCHITECTURE = 'AMD64'
 $a = Get-ArchLabel
-foreach ($line in [System.IO.File]::ReadAllLines((Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\tools\shared\labels.cases.tsv'))) {
+foreach ($line in [System.IO.File]::ReadAllLines((Join-Path -Path $PSScriptRoot -ChildPath '..\..\..\data\tests\labels.cases.tsv'))) {
     if (-not $line -or $line.StartsWith('#')) { continue }
     $f = $line.Split("`t")
     $usr = $(if ($f[4] -eq '-') { '' } else { $f[4].Replace('{arch_lc}', $a.ToLowerInvariant()) })

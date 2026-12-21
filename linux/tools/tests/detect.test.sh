@@ -12,7 +12,7 @@ check() {
 }
 
 T=$(mktemp -d); trap 'rm -rf "$T"' EXIT
-source "$HERE/tools/shared/detect.fixture.sh" "$T"
+source "$HERE/linux/tools/tests/detect.fixture.sh" "$T"
 export PATH="$T/bin:$PATH"
 fetches() { grep -c '^fetch ' "$MOCK_LOG"; }
 j() { jq -r "$2" <<<"$1"; }

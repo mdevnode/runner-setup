@@ -80,33 +80,49 @@ for k in "${STACK_KEYS[@]}"; do
 done
 
 bad=$(cat_rows methods.tsv | awk -F'\t' 'NF != 7 { print $2; exit }'); chk 'methods.tsv: 7 столбцов' "$bad" ''
-bad=$(cat_rows methods.tsv | awk -F'\t' '!(($1 == "windows" && $3 ~ /^(winget|choco|scoop)$/) || ($1 == "linux" && $3 ~ /^(apt|dnf|zypper|pacman|other)$/)) { print $2; exit }'); chk 'methods.tsv: ОС и способ известны' "$bad" ''
+bad=$(cat_rows methods.tsv | awk -F'\t' '!(($1 == "windows" && $3 ~ /^(winget|choco|scoop)$/) || ($1 == "linux" && $3 ~ /^(apt|dnf|zypper|pacman|other|any)$/)) { print $2; exit }'); chk 'methods.tsv: ОС и способ известны' "$bad" ''
 bad=$(cat_rows methods.tsv | awk -F'\t' 'seen[$1 FS $2 FS $3 FS $4]++ { print $4; exit }'); chk 'methods.tsv: пакеты без повторов' "$bad" ''
 bad=$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows" && $4 !~ /^[A-Za-z0-9][A-Za-z0-9.+_-]*$/ { print $4; exit }'); chk 'methods.tsv: id winget и choco' "$bad" ''
 bad=$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux" && $4 !~ /^[A-Za-z0-9][A-Za-z0-9.+_ -]*$/ { print $2; exit }'); chk 'methods.tsv: пакеты Linux' "$bad" ''
-chk 'methods.tsv: число строк windows' "$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows"' | wc -l)" 113
-chk 'methods.tsv: строк choco (запасные)' "$(cat_rows methods.tsv | awk -F'\t' '$3 == "choco"' | wc -l)" 35
-bad=$(cat_rows methods.tsv | awk -F'\t' '$3 == "choco" && !(($2 FS $7) in w) { } $3 == "winget" { w[$2 FS $7] = 1 } $3 == "choco" && !(($2 FS $7) in w) { print $7; exit }'); chk 'methods.tsv: у запасной строки есть основная (item)' "$bad" ''
+chk 'methods.tsv: число строк windows' "$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows"' | wc -l)" 146
+chk 'methods.tsv: строк choco' "$(cat_rows methods.tsv | awk -F'\t' '$3 == "choco"' | wc -l)" 44
+bad=$(cat_rows methods.tsv | awk -F'\t' '$3 == "winget" { w[$2 FS $7] = 1 } $3 == "choco" && !(($2 FS $7) in w) && $4 != $7 { print $7; exit }'); chk 'methods.tsv: choco без основной строки winget только с item = id' "$bad" ''
 bad=$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows" && $3 == "winget" && $4 != $7 { print $4; exit }'); chk 'methods.tsv: item основной строки = её id' "$bad" ''
 used=$(grep -o "Install-Catalog '[A-Za-z0-9]*'" "$(dirname "$0")/../../../windows/Prepare-Env.ps1" | sed "s/Install-Catalog '//;s/'//" | sort -u)
 have=$(cat_rows methods.tsv | awk -F'\t' '$1 == "windows" { print $2 }' | sort -u)
 chk 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' "$(diff <(echo "$used") <(echo "$have") | wc -l)" 0
-chk 'шагов из каталога' "$(wc -l <<<"$have")" 47
+chk 'шагов из каталога' "$(wc -l <<<"$have")" 64
 chk 'Kind: id и порядок' "$(cat_rows methods.tsv | awk -F'\t' '$2 == "Kind" && $3 == "winget" { printf "%s ", $4 }')" 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize '
 
 usedl=$(grep -o 'pkg_catalog [A-Za-z0-9]*' "$(dirname "$0")/../../../linux/prepare-env.sh" | sed 's/pkg_catalog //' | sort -u)
 havel=$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux" { print $2 }' | sort -u)
 chk 'prepare-env.sh: вызовы pkg_catalog = ключи каталога' "$(diff <(echo "$usedl") <(echo "$havel") | wc -l)" 0
-chk 'шагов Linux из каталога' "$(wc -l <<<"$havel")" 8
-chk 'число строк linux' "$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux"' | wc -l)" 33
-pkg_install() { echo "INSTALL:$*"; }
+chk 'шагов Linux из каталога' "$(wc -l <<<"$havel")" 34
+chk 'число строк linux' "$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux"' | wc -l)" 100
+bad=$(cat_rows methods.tsv | awk -F'\t' '$1 == "linux" && $6 !~ /^(-|optional)$/ { print $2; exit }'); chk 'methods.tsv: флаги Linux' "$bad" ''
+chk 'prepare-env.sh: нет прямых вызовов pkg_install, кроме rpm Chrome' "$(grep -c 'pkg_install' "$(dirname "$0")/../../../linux/prepare-env.sh")" 1
+PKG_FAIL=" "
+pkg_install() { echo "INSTALL:$*"; [[ $PKG_FAIL != *" $1 "* ]]; }
 mgr_have() { have() { local c; for c in $MGRS; do [[ $1 == "$c" ]] && return 0; done; return 1; }; }
 MGRS="apt-get"; mgr_have; chk 'apt: Ruby'            "$(pkg_catalog RUBY)" 'INSTALL:ruby-full'
 MGRS="yum";     mgr_have; chk 'yum как dnf: Ruby'    "$(pkg_catalog RUBY)" 'INSTALL:ruby ruby-devel'
 MGRS="zypper";  mgr_have; chk 'zypper: R'            "$(pkg_catalog r)" 'INSTALL:R-base'
 MGRS="pacman";  mgr_have; chk 'pacman: Fortran'      "$(pkg_catalog fortran)" 'INSTALL:gcc-fortran'
 MGRS="apk";     mgr_have; chk 'неизвестный менеджер: BASE — набор other' "$(pkg_catalog BASE)" 'INSTALL:ca-certificates curl wget git jq zip unzip tar gzip make gcc python3'
-MGRS="apk";     mgr_have; pkg_catalog RUBY >/dev/null; chk 'неизвестный менеджер: Ruby — код 1' $? 1
+MGRS="apk";     mgr_have; pkg_catalog RUBY >/dev/null; chk 'неизвестный менеджер: Ruby — код 2 (нет строк)' $? 2
+MGRS="apk";     mgr_have; chk 'any для неизвестного менеджера: Podman' "$(pkg_catalog PODMAN)" 'INSTALL:podman buildah skopeo'
+MGRS="apt-get"; mgr_have; chk 'строка менеджера важнее any: JDK apt' "$(pkg_catalog JAVA jdk17)" 'INSTALL:openjdk-17-jdk'
+MGRS="pacman";  mgr_have; chk 'any без строки менеджера: JDK pacman' "$(pkg_catalog JAVA jdk17)" 'INSTALL:java-17-openjdk-devel'
+MGRS="apt-get"; mgr_have; chk 'item: только выбранный' "$(pkg_catalog UTILS upx)" 'INSTALL:upx-ucl'
+PKG_FAIL=" upx-ucl "; chk 'item: запасная строка после ошибки' "$(pkg_catalog UTILS upx | tr '\n' ' ')" 'INSTALL:upx-ucl INSTALL:upx '
+PKG_FAIL=" upx-ucl upx "; pkg_catalog UTILS upx >/dev/null; chk 'item: все строки упали — код 1' $? 1
+PKG_FAIL=" clang-17 "; pkg_catalog LLVM >/dev/null; chk 'optional: ошибка не портит код' $? 0
+chk 'optional: версии LLVM по порядку' "$(pkg_catalog LLVM | tr '\n' ' ')" 'INSTALL:clang clang-format clang-tidy lld llvm INSTALL:clang-16 clang-format-16 clang-tidy-16 INSTALL:clang-17 clang-format-17 clang-tidy-17 INSTALL:clang-18 clang-format-18 clang-tidy-18 '
+PKG_FAIL=" "
+chk 'pkg_catalog_items: версии GCC' "$(pkg_catalog_items gccs | tr '\n' ' ')" '12 13 14 '
+MGRS="dnf";     mgr_have; chk 'pkg_catalog_items: GCC только apt' "$(pkg_catalog_items gccs)" ''
+pkg_catalog docs proto >/dev/null; chk 'dnf: item есть' $? 0
+MGRS="zypper";  mgr_have; pkg_catalog docs proto >/dev/null; chk 'zypper: item нет — код 2' $? 2
 MGRS="apt-get dnf"; mgr_have; chk 'порядок менеджеров: apt раньше dnf' "$(pkg_mgr_group)" apt
 unset -f have pkg_install
 

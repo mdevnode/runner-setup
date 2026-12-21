@@ -772,7 +772,8 @@ function Install-DockerDesktop {
     if (-not (Test-WslInstalled)) { Write-Warn (T common.wsl_missing_docker_warn); if (Read-Confirm (T common.install_wsl_now)) { [void](Install-Wsl) } }
     if (-not (Test-License 'docker')) { Write-Warn (T common.docker_desktop_not_installed); return $false }
     Write-Step (T common.installing_docker_desktop_winget)
-    if (-not (Invoke-WingetInstall 'Docker.DockerDesktop' '' $true)) { Write-Warn $(T common.docker_install_hint); return $false }
+    $id = @(Get-CatalogRows -Name 'methods.tsv' | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[1] -eq 'Docker' -and $_[2] -eq 'winget' })[0][3]
+    if (-not (Invoke-WingetInstall $id '' $true)) { Write-Warn $(T common.docker_install_hint); return $false }
     Write-Warn (T common.docker_desktop_installed)
     return $true
 }

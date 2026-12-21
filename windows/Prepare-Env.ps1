@@ -70,7 +70,7 @@ function Install-Item([object[]]$Rows) {
         switch ($m) {
             'winget' {
                 if ($script:OfflineMode) { $ok = Install-FromStoreWinget -Id $id -Override $extra }
-                else { Write-Step (T env.installing $id); $ok = Invoke-WingetInstall $id $extra ($r[5] -eq 'agree') }
+                else { Write-Step (T env.installing $id); $ok = Invoke-WingetInstall $id $extra (@(([string]$r[5]).Split(',')) -contains 'agree') }
             }
             'choco' {
                 if ($script:OfflineMode) { $ok = Install-FromStoreChoco -Id $id; break }
@@ -102,13 +102,17 @@ function Install-Item([object[]]$Rows) {
     }
     return $false
 }
-function Install-Catalog([string]$Key) {
+function Install-Catalog([string]$Key, [string]$Item = '') {
     if (-not $script:MethodRows) { $script:MethodRows = @(Get-CatalogRows -Name 'methods.tsv' | Where-Object -FilterScript { $_[0] -eq 'windows' }) }
-    $rows = @($script:MethodRows | Where-Object -FilterScript { $_[1] -eq $Key })
-    foreach ($item in @($rows | ForEach-Object -Process { $_[6] } | Select-Object -Unique)) {
-        [void](Install-Item -Rows @($rows | Where-Object -FilterScript { $_[6] -eq $item }))
+    $rows = @($script:MethodRows | Where-Object -FilterScript { $_[1] -eq $Key -and (-not $Item -or $_[6] -eq $Item) })
+    foreach ($it in @($rows | ForEach-Object -Process { $_[6] } | Select-Object -Unique)) {
+        $ir = @($rows | Where-Object -FilterScript { $_[6] -eq $it })
+        $lic = @(([string]$ir[0][5]).Split(',') | Where-Object -FilterScript { $_.StartsWith('lic:') } | ForEach-Object -Process { $_.Substring(4) })
+        if ($lic.Count -and -not (Test-License $lic[0])) { continue }
+        [void](Install-Item -Rows $ir)
     }
 }
+function Ensure-Jdk { if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Catalog 'Java' 'EclipseAdoptium.Temurin.17.JDK' } }
 
 if ($ScopeUser) { $Scope = 'User' }
 $script:ToolRoot = $env:SystemDrive
@@ -231,11 +235,11 @@ if (Section 'Docker' 'Docker Desktop') {
         Write-Warn (T env.wsl_missing_docker)
         if (Read-Confirm (T common.install_wsl_now)) { [void](Install-Wsl) } else { Write-Warn $script:WslInstallHint }
     }
-    Install-Pkg 'Docker.DockerDesktop'
+    Install-Catalog 'Docker'
     Write-Warn (T env.docker_desktop_after)
 }
 if (Section 'Node' "Node.js $(if ($NodeList.Count) { Format-VersionTitle $NodeList $NodeDef } else { 'LTS' })") {
-    if (-not $NodeList.Count) { Install-Pkg 'OpenJS.NodeJS.LTS' }
+    if (-not $NodeList.Count) { Install-Catalog 'Node' }
     else {
         $na = $(if ($script:TcArch -eq 'arm64') { 'arm64' } else { 'x64' })
         $idx = $(if ($script:OfflineMode) { @() } else { Invoke-RestMethod -Uri 'https://nodejs.org/dist/index.json' })
@@ -262,7 +266,7 @@ if (Section 'Node' "Node.js $(if ($NodeList.Count) { Format-VersionTitle $NodeLi
     }
 }
 if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
-    if (-not $GoList.Count) { Install-Pkg 'GoLang.Go' }
+    if (-not $GoList.Count) { Install-Catalog 'Go' }
     else {
         $ga = $(if ($script:TcArch -eq 'arm64') { 'arm64' } else { 'amd64' })
         $gj = $(if ($script:OfflineMode) { @() } else { Invoke-RestMethod -Uri 'https://go.dev/dl/?mode=json&include=all' })
@@ -291,9 +295,9 @@ if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
     }
 }
 if (Section 'Java' 'Temurin JDK 17 + Maven')       { Install-Catalog 'Java' }
-if (Section 'Dotnet' '.NET SDK 8')     { Install-Catalog 'Dotnet'; if (Test-License 'mssdk') { Install-Pkg 'Microsoft.DotNet.Framework.DeveloperPack_4' '' $true } }
+if (Section 'Dotnet' '.NET SDK 8')     { Install-Catalog 'Dotnet' }
 if (Section 'Rust' 'Rust (rustup)') {
-    Install-Pkg 'Rustlang.Rustup'
+    Install-Catalog 'Rust'
     $rustup = Join-Path -Path $env:USERPROFILE -ChildPath '.cargo\bin\rustup.exe'
     if (Test-Path -Path $rustup) { Invoke-Cmd $rustup default stable; Invoke-Cmd $rustup component add clippy rustfmt }
     else { Write-Warn (T env.rustup_missing) }
@@ -304,14 +308,14 @@ if (Section 'Gh' 'GitHub CLI')         { Install-Catalog 'Gh' }
 if (Section 'Utils' 'yq, shellcheck, zstd, aria2, OpenSSL, SWIG, NuGet')      { Install-Catalog 'Utils' }
 if (Section 'Llvm' 'LLVM / Clang')       { Install-Catalog 'Llvm' }
 if (Section 'Gradle' 'Gradle') {
-    if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' }
-    Install-Pkg 'Gradle.Gradle'
+    Ensure-Jdk
+    Install-Catalog 'Gradle'
 }
 if (Section 'Podman' 'Podman')     { Install-Catalog 'Podman' }
 if (Section 'Packer' 'Packer')     { Install-Catalog 'Packer' }
 if (Section 'Gcloud' 'Google Cloud SDK')     { Install-Catalog 'Gcloud' }
 if (Section 'Mingw' 'MSYS2 + MinGW (gcc, gdb, make)') {
-    Install-Pkg 'MSYS2.MSYS2'
+    Install-Catalog 'Mingw'
     $bash = 'C:\msys64\usr\bin\bash.exe'
     if (Test-Path -Path $bash) { Invoke-Cmd $bash --login -c 'pacman --sync --noconfirm --needed mingw-w64-ucrt-x86_64-gcc mingw-w64-ucrt-x86_64-gdb make' }
     else { Write-Warn (T env.msys2_missing) }
@@ -322,7 +326,7 @@ if (Section 'Chocolatey' 'Chocolatey' -Present ([bool](Get-Command -Name choco -
     Invoke-Expression -Command ((New-Object -TypeName Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
 }
 if (Section 'Pwsh' 'PowerShell 7 + Pester, PSScriptAnalyzer') {
-    Install-Pkg 'Microsoft.PowerShell'
+    Install-Catalog 'Pwsh'
     $pwshExe = Join-Path -Path $env:ProgramFiles -ChildPath 'PowerShell\7\pwsh.exe'
     if (Test-Path -Path $pwshExe) {
         Invoke-Cmd $pwshExe -NoProfile -Command 'Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Pester,PSScriptAnalyzer -Repository PSGallery -Scope AllUsers -Force -SkipPublisherCheck'
@@ -374,7 +378,7 @@ function Invoke-SdkManager([string[]]$Packages) {
     Invoke-LoggedTimed $script:SdkManager (@("--sdk_root=$($script:AndroidSdk)") + $Packages) $yes 3600 900
 }
 if (Section 'Android' 'Android SDK') {
-    if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' }
+    Ensure-Jdk
     $sdk = $script:AndroidSdk
     $sdkm = $script:SdkManager
     if (-not (Test-Path -Path $sdkm)) {
@@ -401,7 +405,6 @@ if (Section 'Ndk' 'Android NDK 27.3.13750724' -Skip (-not (Test-Path -Path $scri
     Set-ScopedEnv 'ANDROID_NDK_ROOT' "$($script:ToolRoot)\Android\sdk\ndk\27.3.13750724"
 }
 
-function Ensure-Jdk { if (-not (Get-Command -Name java -ErrorAction SilentlyContinue) -and -not $Java) { Install-Pkg 'EclipseAdoptium.Temurin.17.JDK' } }
 function Ensure-Choco {
     if (-not (Get-Command -Name choco -ErrorAction SilentlyContinue)) {
         Write-Step (T env.installing_choco)
@@ -443,7 +446,7 @@ if (Section 'Dotnetall' ".NET SDK $($DotnetList -join ' ')") {
 if (Section 'Kotlin' 'Kotlin')    { Ensure-Jdk; Install-Catalog 'Kotlin' }
 if (Section 'Swift' 'Swift')     { Install-Catalog 'Swift' }
 if (Section 'Bazel' 'Bazelisk')     { Install-Catalog 'Bazel' }
-if (Section 'Haskell' 'Haskell (GHC, Cabal, Stack)')   { Ensure-Choco; Invoke-Cmd choco install ghc cabal haskell-stack --yes --no-progress }
+if (Section 'Haskell' 'Haskell (GHC, Cabal, Stack)')   { Install-Catalog 'Haskell' }
 if (Section 'Julia' 'Julia')     { Install-Catalog 'Julia' }
 if (Section 'R' 'R')         { Install-Catalog 'R' }
 if (Section 'Perl' 'Strawberry Perl')      { Install-Catalog 'Perl' }
@@ -458,20 +461,20 @@ if (Section 'Vcpkg' 'vcpkg (C:\vcpkg)' -Present (Test-Path -Path "$($script:Tool
 if (Section 'Ant' 'Apache Ant')       { Ensure-Jdk; Install-Catalog 'Ant' }
 if (Section 'Sbt' 'sbt')       { Ensure-Jdk; Install-Catalog 'Sbt' }
 if (Section 'Databases' 'PostgreSQL, MySQL, MongoDB') {
-    Install-Pkg 'PostgreSQL.PostgreSQL.17'; Install-Pkg 'Oracle.MySQL'; if (Test-License 'mongodb') { Install-Pkg 'MongoDB.Server' '' $true }; Install-Pkg 'MongoDB.Shell'
+    Install-Catalog 'Databases'
     Disable-Svc @('postgresql*','MySQL*','MongoDB')
     Write-Step (T env.db_services_disabled)
 }
 if (Section 'Redis' (T env.sec_redis)) {
-    Ensure-Choco; Invoke-Cmd choco install redis-64 --yes --no-progress
+    Install-Catalog 'Redis'
     Disable-Svc @('Redis*')
 }
 if (Section 'Rabbitmq' (T env.sec_rabbitmq)) {
-    Ensure-Choco; Invoke-Cmd choco install rabbitmq --yes --no-progress
+    Install-Catalog 'Rabbitmq'
     Disable-Svc @('RabbitMQ*')
 }
 if (Section 'Webservers' 'nginx, Apache') {
-    Ensure-Choco; Invoke-Cmd choco install nginx apache-httpd --yes --no-progress
+    Install-Catalog 'Webservers'
     Disable-Svc @('nginx','Apache*')
 }
 if (Section 'Bicep' 'Bicep')     { Install-Catalog 'Bicep' }
@@ -536,7 +539,7 @@ if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher
             Set-ScopedEnv 'PY_PYTHON' $v
         }
     }
-    Install-Pkg 'astral-sh.uv'
+    Install-Catalog 'Pythons'
     Update-SessionPath
     if (Get-Command -Name uv -ErrorAction SilentlyContinue) {
         Invoke-Cmd uv python install pypy3.10 pypy3.11
@@ -564,14 +567,14 @@ if (Section 'Pwshmodules' 'Az, Microsoft.Graph, AWS modules') {
 if (Section 'Security' 'trivy, grype, syft, cosign, hadolint, gitleaks')   { Install-Catalog 'Security' }
 if (Section 'K8stools' 'k9s, argocd, flux, skaffold')   { Install-Catalog 'K8stools' }
 if (Section 'Iactools' 'tflint, terragrunt, terraform-docs, checkov') {
-    foreach ($id in 'TerraformLinters.tflint','Gruntwork.Terragrunt','Hashicorp.TerraformDocs') { Install-Pkg $id }
+    Install-Catalog 'Iactools'
     if (Get-Command -Name python -ErrorAction SilentlyContinue) { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input checkov } else { Write-Warn (T env.python_missing_checkov) }
 }
 if (Section 'Golangci' 'golangci-lint')   { Install-Catalog 'Golangci' }
-if (Section 'Buildcache' 'sccache, ccache') { Install-Catalog 'Buildcache'; Ensure-Choco; Invoke-Cmd choco install ccache --yes --no-progress }
+if (Section 'Buildcache' 'sccache, ccache') { Install-Catalog 'Buildcache' }
 if (Section 'Webtools' 'pnpm, Deno, Bun')   { Install-Catalog 'Webtools' }
 if (Section 'Zig' 'Zig')        { Install-Catalog 'Zig' }
-if (Section 'Erlang' 'Erlang + Elixir')     { Install-Catalog 'Erlang'; Ensure-Choco; Invoke-Cmd choco install elixir --yes --no-progress }
+if (Section 'Erlang' 'Erlang + Elixir')     { Install-Catalog 'Erlang' }
 if (Section 'Flutter' 'Flutter (C:\flutter)' -Present (Test-Path -Path "$($script:ToolRoot)\flutter")) {
     Write-Step (T env.installing_flutter)
     Invoke-Cmd git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$($script:ToolRoot)\flutter"
@@ -590,9 +593,9 @@ if (Section 'Docs' 'pandoc, graphviz, doxygen')       { Install-Catalog 'Docs' }
 if (Section 'Latex' 'MiKTeX')      { Install-Catalog 'Latex' }
 if (Section 'Windowssdk' 'Windows SDK 10.0.26100') { Install-Catalog 'Windowssdk' }
 if (Section 'Vs' 'Visual Studio 2022 Community') {
-    Install-Pkg 'Microsoft.VisualStudio.2022.Community' '--wait --quiet --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.NetWeb --add Microsoft.VisualStudio.Workload.Azure --includeRecommended'
+    Install-Catalog 'Vs'
 }
-if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { Initialize-PsGallery; try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn (T env.sqlserver_failed) }; Install-Pkg 'Microsoft.Sqlcmd'; if (Test-License 'mssdk') { foreach ($id in 'Microsoft.SqlPackage','Microsoft.OLEDBDriver.19') { Install-Pkg $id '' $true } }; Install-Pkg 'MongoDB.Shell' }
+if (Section 'Sqltools' 'SQL tools (sqlcmd, SqlPackage, SqlServer)')   { Initialize-PsGallery; try { Install-Module -Name SqlServer -Repository PSGallery -Scope AllUsers -Force -AllowClobber } catch { Write-Warn (T env.sqlserver_failed) }; Install-Catalog 'Sqltools' }
 if (Section 'Cosmosdb' 'Cosmos DB Emulator')   { Install-Catalog 'Cosmosdb' }
 if (Section 'Servicefabric' 'Service Fabric Runtime + SDK') {
     Write-Step (T env.installing_sf)
@@ -620,9 +623,7 @@ if (Section 'Wsl' 'WSL') {
 }
 
 if (Section 'Installers' 'NSIS, Inno Setup, WiX (MSI/EXE)') {
-    Install-Pkg 'NSIS.NSIS'
-    Install-Pkg 'JRSoftware.InnoSetup'
-    Install-Pkg 'Microsoft.DotNet.SDK.8'
+    Install-Catalog 'Installers'
     $dotnetExe = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet\dotnet.exe'
     $wixDir = Join-Path -Path $env:ProgramFiles -ChildPath 'WiX-CLI'
     Write-Step (T env.installing_wix)

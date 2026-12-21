@@ -62,15 +62,19 @@ foreach ($r in $win) { if ($r[3].StartsWith('@') -and $ru -notmatch "(?m)^$([reg
 
 $mt = @(Get-CatalogRows -Name 'methods.tsv')
 Test-Eq -Name 'methods.tsv: 7 столбцов' -Got (@($mt | Where-Object -FilterScript { $_.Count -ne 7 }).Count) -Want '0'
-Test-Eq -Name 'methods.tsv: пакеты без повторов' -Got (@($mt | Group-Object -Property { $_[0..3] -join '|' } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
+Test-Eq -Name 'methods.tsv: пакеты без повторов' -Got (@($mt | Group-Object -CaseSensitive -Property { $_[0..3] -join '|' } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
 Test-Eq -Name 'methods.tsv: id winget и choco' -Got (@($mt | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[3] -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]*$' }).Count) -Want '0'
 $mw = @($mt | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[2] -eq 'winget' })
-Test-Eq -Name 'methods.tsv: число строк winget' -Got $mw.Count -Want '78'
-Test-Eq -Name 'methods.tsv: строк choco (запасные)' -Got (@($mt | Where-Object -FilterScript { $_[2] -eq 'choco' }).Count) -Want '35'
+Test-Eq -Name 'methods.tsv: число строк winget' -Got $mw.Count -Want '102'
+Test-Eq -Name 'methods.tsv: строк choco' -Got (@($mt | Where-Object -FilterScript { $_[2] -eq 'choco' }).Count) -Want '44'
+Test-Eq -Name 'methods.tsv: choco без winget только как основной способ (item = id)' -Got (@($mt | Where-Object -FilterScript { $r = $_; $r[2] -eq 'choco' -and -not ($mw | Where-Object -FilterScript { $_[1] -eq $r[1] -and $_[6] -eq $r[6] }) -and $r[3] -ne $r[6] }).Count) -Want '0'
+Test-Eq -Name 'methods.tsv: флаги Windows' -Got (@($mt | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[5] -notmatch '^(-|(agree|lic:[a-z]+)(,(agree|lic:[a-z]+))*)$' }).Count) -Want '0'
+$pe0 = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\Prepare-Env.ps1'))
+Test-Eq -Name 'Prepare-Env.ps1: нет вызовов choco install и Install-Pkg с постоянным id' -Got ([regex]::Matches($pe0, "choco install|Install-Pkg '").Count) -Want '0'
 $used = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\Prepare-Env.ps1')), "Install-Catalog '([A-Za-z0-9]+)'") | ForEach-Object -Process { $_.Groups[1].Value } | Sort-Object -Unique)
-$have = @($mw | ForEach-Object -Process { $_[1] } | Sort-Object -Unique)
+$have = @($mt | Where-Object -FilterScript { $_[0] -eq 'windows' } | ForEach-Object -Process { $_[1] } | Sort-Object -Unique)
 Test-Eq -Name 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' -Got (($used -join ',') -ceq ($have -join ',')).ToString() -Want 'True'
-Test-Eq -Name 'шагов из каталога' -Got $have.Count -Want '47'
+Test-Eq -Name 'шагов из каталога' -Got $have.Count -Want '64'
 Test-Eq -Name 'Kind: id и порядок' -Got (($mw | Where-Object -FilterScript { $_[1] -eq 'Kind' } | ForEach-Object -Process { $_[3] }) -join ' ') -Want 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize'
 
 $lt = @(Get-CatalogRows -Name 'licenses.tsv')
@@ -111,6 +115,16 @@ $script:FailWinget = @(); $script:FailChoco = @(); $script:WingetFailed.Clear();
 Test-Eq -Name 'способ: разные item шага ставятся все по порядку' -Got (Get-Calls) -Want 'winget:Kubernetes.kind | winget:Kubernetes.minikube | winget:Kubernetes.kustomize'
 $script:Calls.Clear(); $script:FailWinget = @('Kubernetes.minikube'); Install-Catalog -Key 'Kind'
 Test-Eq -Name 'способ: запасной только у упавшего item' -Got (Get-Calls) -Want 'winget:Kubernetes.kind | winget:Kubernetes.minikube | warn:Kubernetes.minikube: способ winget не сработал, пробую запасной способ choco | choco:install minikube --yes --no-progress | manifest:pkg,minikube,choco | winget:Kubernetes.kustomize'
+$script:FailWinget = @(); $script:Lic = @{ mssdk = $false }
+function Test-License([string]$Id) { $script:Calls.Add("lic:$Id"); return [bool]$script:Lic[$Id] }
+$script:Calls.Clear(); Install-Catalog -Key 'Dotnet'
+Test-Eq -Name 'lic: условия не приняты, пакет пропущен' -Got (Get-Calls) -Want 'winget:Microsoft.DotNet.SDK.8 | lic:mssdk'
+$script:Lic.mssdk = $true; $script:Calls.Clear(); Install-Catalog -Key 'Dotnet'
+Test-Eq -Name 'lic: условия приняты, пакет ставится' -Got (Get-Calls) -Want 'winget:Microsoft.DotNet.SDK.8 | lic:mssdk | winget:Microsoft.DotNet.Framework.DeveloperPack_4'
+$script:Calls.Clear(); Install-Catalog -Key 'Erlang'
+Test-Eq -Name 'choco как основной способ' -Got (Get-Calls) -Want 'winget:Erlang.ErlangOTP | choco:install elixir --yes --no-progress | manifest:pkg,elixir,choco'
+$script:Calls.Clear(); Install-Catalog -Key 'Java' -Item 'EclipseAdoptium.Temurin.17.JDK'
+Test-Eq -Name 'Install-Catalog: один item шага' -Got (Get-Calls) -Want 'winget:EclipseAdoptium.Temurin.17.JDK'
 Test-Eq -Name 'winget: коды успеха' -Got ($script:WingetOkCodes -join ',') -Want '0,-1978335189,-1978335135,-1978334963'
 Test-Eq -Name 'winget: код перезагрузки' -Got ($script:WingetRebootCodes -join ',') -Want '-1978334967'
 Test-Eq -Name 'winget: код сертификата' -Got "$($script:WingetCertCode)" -Want '-1978335138'

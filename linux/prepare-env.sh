@@ -235,6 +235,7 @@ else log "$(_t env.install_scope_all_users)"; fi
 lic_banner
 act_banner
 plan_init "$0"
+ensure_jdk() { have java || { warn "$(_t env.jdk_missing_openjdk)"; pkg_catalog JAVA jdk17; }; }
 section BASE "$(_t env.base_set)"
 pkg_catalog BASE
 run git lfs install --system || warn "$(_t env.git_lfs_failed)"
@@ -290,13 +291,9 @@ if section GO "Go ${VERS[go]:+$(vtitle go)}"; then
 fi
 
 if section JAVA "$([[ -n ${VERS[jdks]:-} ]] && echo Maven || echo 'OpenJDK 17 + Maven')"; then
-  if [[ -n ${VERS[jdks]:-} ]]; then { have mvn && present mvn; } || pkg_install maven
+  if [[ -n ${VERS[jdks]:-} ]]; then { have mvn && present mvn; } || pkg_catalog JAVA maven
   elif present java; then :
-  elif have apt-get; then pkg_install openjdk-17-jdk maven
-  elif have dnf || have yum; then pkg_install java-17-openjdk-devel maven
-  elif have zypper; then pkg_install java-17-openjdk-devel maven
-  elif have pacman; then pkg_install jdk17-openjdk maven
-  else warn "$(_t env.java_no_pm)"; fi
+  else pkg_catalog JAVA jdk; (( $? != 2 )) || warn "$(_t env.java_no_pm)"; fi
 fi
 
 if section DOTNET ".NET SDK (LTS)" && ! present dotnet; then
@@ -328,8 +325,8 @@ if section RUBY "Ruby" && ! present ruby; then
 fi
 
 if section PHP "PHP + Composer" && ! present php; then
-  pkg_catalog PHP || warn "$(_t env.php_no_pm)"
-  have composer || pkg_install composer || warn "$(_t env.composer_not_in_repo)"
+  pkg_catalog PHP pkgs || warn "$(_t env.php_no_pm)"
+  have composer || pkg_catalog PHP composer || warn "$(_t env.composer_not_in_repo)"
 fi
 
 if section TERRAFORM "Terraform" && ! present terraform; then
@@ -341,7 +338,7 @@ fi
 
 if section AWS "AWS CLI v2" && ! present aws; then
   case $(uname -m) in x86_64) AA=x86_64 ;; aarch64) AA=aarch64 ;; *) AA="" ;; esac
-  have apt-get && pkg_install amazon-ecr-credential-helper || true
+  pkg_catalog AWS ecr
   if [[ -n $AA ]]; then
     run curl -fsSL -o $TMPD/awscliv2.zip "https://awscli.amazonaws.com/awscli-exe-linux-$AA.zip"
     rm -rf $TMPD/aws-install; unzip -oq $TMPD/awscliv2.zip -d $TMPD/aws-install
@@ -364,7 +361,7 @@ sdkm_install() {
   RUN_INPUT=$y RUN_TIMEOUT=3600 RUN_STALL=900 RUN_BEAT=30 run "$s" --sdk_root=$OPT/android-sdk "$@"
 }
 if section ANDROID "Android SDK (command-line tools, platform-tools, build-tools 34, platform 34)"; then
-  have java || { warn "$(_t env.jdk_missing_openjdk)"; if have apt-get; then pkg_install openjdk-17-jdk; else pkg_install java-17-openjdk-devel; fi; }
+  ensure_jdk
   export ANDROID_HOME=$OPT/android-sdk
   if [[ $(uname -m) != x86_64 ]]; then warn "$(_t env.android_x86_only)"
   else
@@ -395,14 +392,14 @@ if section CHROME "Google Chrome" && ! present google-chrome google-chrome-stabl
     pkg_install https://dl.google.com/linux/direct/google-chrome-stable_current_x86_64.rpm
   else
     warn "$(_t env.chrome_x86_only)"
-    pkg_install chromium || pkg_install chromium-browser || warn "$(_t env.chromium_failed)"
+    pkg_catalog CHROME chromium || warn "$(_t env.chromium_failed)"
   fi
 fi
 
 if section FIREFOX "$(_t env.sec_firefox)" && ! present firefox; then
   case $(uname -m) in x86_64) FO=linux64 ;; aarch64) FO=linux64-aarch64 ;; *) FO="" ;; esac
   if [[ -n $FO ]]; then
-    if have apt-get; then pkg_install libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libx11-xcb1 2>/dev/null || pkg_install libgtk-3-0 libdbus-glib-1-2 libasound2 libx11-xcb1 || true; fi
+    pkg_catalog FIREFOX libs
     run_sh "curl -fsSL 'https://download.mozilla.org/?product=firefox-latest&os=$FO&lang=en-US' | tar -xJ -C $OPT"
     ln -sf $OPT/firefox/firefox $PREFIX/bin/firefox
   else warn "$(_t env.firefox_arch "$(uname -m)")"; fi
@@ -419,31 +416,20 @@ if section GH "GitHub CLI" && ! present gh; then
 fi
 
 if section UTILS "$(_t env.sec_utils)"; then
-  if have apt-get; then
-    pkg_install shellcheck zstd xvfb rpm autoconf automake libtool m4 bison flex libicu-dev libsqlite3-dev libyaml-dev sqlite3 p7zip-full parallel
-    pkg_install mercurial sshpass telnet netcat-openbsd dnsutils tree aria2 pigz patchelf swig mediainfo || warn "$(_t env.utils_extra_partial)"
-    pkg_install upx-ucl || pkg_install upx || true
-    pkg_install time ftp net-tools iputils-ping iproute2 texinfo tk acl brotli lz4 libnss3-dev fonts-noto-color-emoji libnss3-tools || true
-    pkg_install haveged git-ftp yamllint sphinxsearch || warn "$(_t env.utils_haveged_partial)"
-  elif have dnf || have yum; then
-    pkg_install ShellCheck zstd xorg-x11-server-Xvfb rpm-build autoconf automake libtool m4 bison flex libicu-devel sqlite-devel libyaml-devel sqlite p7zip parallel
-  elif have zypper; then
-    pkg_install ShellCheck zstd xvfb-run rpm-build autoconf automake libtool m4 bison flex libicu-devel sqlite3-devel libyaml-devel sqlite3
-  elif have pacman; then
-    pkg_install shellcheck zstd xorg-server-xvfb rpm-tools autoconf automake libtool m4 bison flex icu sqlite libyaml
-  else warn "$(_t env.utils_no_pm)"; fi
+  pkg_catalog UTILS pkgs
+  if (( $? == 2 )); then warn "$(_t env.utils_no_pm)"
+  else
+    pkg_catalog UTILS extra; (( $? != 1 )) || warn "$(_t env.utils_extra_partial)"
+    pkg_catalog UTILS upx; pkg_catalog UTILS misc
+    pkg_catalog UTILS haveged; (( $? != 1 )) || warn "$(_t env.utils_haveged_partial)"
+  fi
   if ! have yq; then
     run curl -fsSL -o $PREFIX/bin/yq "https://github.com/mikefarah/yq/releases/latest/download/yq_linux_${ARCH_GO}"; chmod +x $PREFIX/bin/yq
   fi
 fi
 
 if section LLVM "Clang / LLVM (clang-format, clang-tidy, lld)" && ! present clang; then
-  if have apt-get; then pkg_install clang clang-format clang-tidy lld llvm
-    for v in 16 17 18; do pkg_install clang-$v clang-format-$v clang-tidy-$v || true; done
-  elif have dnf || have yum; then pkg_install clang clang-tools-extra lld llvm
-  elif have zypper; then pkg_install clang clang-tools lld llvm
-  elif have pacman; then pkg_install clang lld llvm
-  else warn "$(_t env.llvm_no_pm)"; fi
+  pkg_catalog LLVM; (( $? != 2 )) || warn "$(_t env.llvm_no_pm)"
 fi
 
 if section GRADLE "Gradle" && ! present gradle; then
@@ -460,12 +446,12 @@ if section PWSH "$(_t env.sec_pwsh)" && ! present pwsh; then
   mkdir -p $OPT/microsoft/powershell/7
   run_sh "curl -fsSL 'https://github.com/PowerShell/PowerShell/releases/download/v$PV/powershell-$PV-linux-$PA.tar.gz' | tar -xz -C $OPT/microsoft/powershell/7"
   chmod +x $OPT/microsoft/powershell/7/pwsh; ln -sf $OPT/microsoft/powershell/7/pwsh $PREFIX/bin/pwsh
-  if have apt-get; then pkg_install libicu-dev; elif have dnf || have yum; then pkg_install libicu; fi
+  pkg_catalog PWSH libicu
   run pwsh -NoProfile -Command "Set-PSRepository PSGallery -InstallationPolicy Trusted; Install-Module Pester,PSScriptAnalyzer -Scope AllUsers -Force -SkipPublisherCheck" || warn "$(_t env.pwsh_modules_failed)"
 fi
 
 if section PODMAN "Podman, Buildah, Skopeo" && ! present podman; then
-  pkg_install podman buildah skopeo
+  pkg_catalog PODMAN
 fi
 
 if section PACKER "Packer" && ! present packer; then
@@ -500,7 +486,6 @@ if section WEBDRIVERS "$(_t env.sec_webdrivers)"; then
   printf 'export CHROMEWEBDRIVER=%s\nexport GECKOWEBDRIVER=%s\n' "$BIN" "$BIN" > $PROFILED/webdrivers.sh
 fi
 
-ensure_jdk() { have java || { warn "$(_t env.jdk_missing_openjdk)"; if have apt-get; then pkg_install openjdk-17-jdk; else pkg_install java-17-openjdk-devel; fi; }; }
 dl_gh_asset() {
   curl -fsSL "https://api.github.com/repos/$1/releases/latest" | jq -r --arg re "$2" '.assets[]|select(.name|test($re))|.browser_download_url' | head -n1
 }
@@ -553,7 +538,7 @@ fi
 if section swift "$(_t env.sec_swift)" && ! present swift; then
   . /etc/os-release
   if [[ ${ID:-} == ubuntu ]]; then
-    pkg_install binutils libcurl4-openssl-dev libxml2-dev libedit-dev libsqlite3-dev libncurses-dev libpython3-dev tzdata unzip zlib1g-dev git gnupg2 || true
+    pkg_catalog swift deps
     SV=$(curl -fsSL https://www.swift.org/api/v1/install/releases.json | jq -r '.[-1].name')
     [[ $(uname -m) == aarch64 ]] && SUF=-aarch64 || SUF=""
     DIRP=ubuntu${VERSION_ID//./}$SUF; FILEP=ubuntu$VERSION_ID$SUF
@@ -571,13 +556,13 @@ fi
 
 if section homebrew "$(_t env.sec_homebrew)" && ! present /home/linuxbrew/.linuxbrew/bin/brew; then
   id linuxbrew >/dev/null 2>&1 || useradd -m -s /bin/bash linuxbrew
-  pkg_install procps file
+  pkg_catalog homebrew deps
   run_sh 'sudo -u linuxbrew -H env NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"' || warn "$(_t env.homebrew_failed)"
   log "$(_t env.homebrew_use)"
 fi
 
 if section haskell "Haskell (ghcup: GHC, Cabal, Stack)" && ! present $OPT/ghcup/.ghcup/bin/ghc $OPT/ghcup/.ghcup/bin/ghcup; then
-  if have apt-get; then pkg_install libgmp-dev libffi-dev libncurses-dev zlib1g-dev; elif have dnf || have yum; then pkg_install gmp-devel libffi-devel ncurses-devel zlib-devel; fi
+  pkg_catalog haskell deps
   export GHCUP_INSTALL_BASE_PREFIX=$OPT/ghcup BOOTSTRAP_HASKELL_NONINTERACTIVE=1 BOOTSTRAP_HASKELL_INSTALL_STACK=1 BOOTSTRAP_HASKELL_ADJUST_BASHRC=0
   run_sh 'curl -fsSL https://get-ghcup.haskell.org | sh' || warn "$(_t env.ghcup_failed)"
   for b in $OPT/ghcup/.ghcup/bin/*; do [[ -x $b ]] && ln -sf "$b" "$PREFIX/bin/$(basename "$b" | sed 's/-[0-9][0-9.]*$//')"; done
@@ -610,7 +595,7 @@ if section miniconda "$(_t env.sec_miniconda "$SHAREP")" && ! present $SHAREP/mi
 fi
 
 if section pipx "pipx" && ! present pipx; then
-  if have apt-get; then pkg_install pipx; elif have dnf || have yum; then pkg_install pipx; else python3 -m pip install --quiet --disable-pip-version-check --no-input --break-system-packages pipx || pip3 install --quiet --disable-pip-version-check --no-input pipx; fi
+  pkg_catalog pipx; if (( $? == 2 )); then python3 -m pip install --quiet --disable-pip-version-check --no-input --break-system-packages pipx || pip3 install --quiet --disable-pip-version-check --no-input pipx; fi
 fi
 
 if section vcpkg "vcpkg ($PREFIX/share/vcpkg)" && ! present $PREFIX/share/vcpkg; then
@@ -619,7 +604,7 @@ if section vcpkg "vcpkg ($PREFIX/share/vcpkg)" && ! present $PREFIX/share/vcpkg;
   echo "export VCPKG_INSTALLATION_ROOT=$PREFIX/share/vcpkg" > $PROFILED/vcpkg.sh
 fi
 
-if section ant "Apache Ant" && ! present ant; then ensure_jdk; pkg_install ant; fi
+if section ant "Apache Ant" && ! present ant; then ensure_jdk; pkg_catalog ant; fi
 
 if section sbt "sbt" && ! present sbt; then
   ensure_jdk
@@ -628,16 +613,13 @@ if section sbt "sbt" && ! present sbt; then
 fi
 
 if section databases "$(_t env.sec_databases)"; then
-  if have apt-get; then pkg_install postgresql mysql-server sqlite3
-  elif have dnf || have yum; then pkg_install postgresql-server mysql-server sqlite
-  else warn "$(_t env.databases_pm)"; fi
+  pkg_catalog databases; (( $? != 2 )) || warn "$(_t env.databases_pm)"
   svc_off postgresql mysql mysqld
 fi
 
 if section webservers "$(_t env.sec_webservers)"; then
-  if have apt-get; then pkg_install nginx apache2; svc_off nginx apache2
-  elif have dnf || have yum; then pkg_install nginx httpd; svc_off nginx httpd
-  else warn "$(_t env.webservers_pm)"; fi
+  pkg_catalog webservers
+  if (( $? == 2 )); then warn "$(_t env.webservers_pm)"; else for s in nginx apache2 httpd; do svc_off "$s"; done; fi
 fi
 
 if section ansible "Ansible (venv $OPT/ansible)" && ! present ansible; then
@@ -698,7 +680,7 @@ if section edge "Microsoft Edge" && ! present microsoft-edge microsoft-edge-stab
   else warn "$(_t env.edge_apt_only)"; fi
 fi
 
-if section imagemagick "ImageMagick" && ! present convert magick; then pkg_install imagemagick || pkg_install ImageMagick; fi
+if section imagemagick "ImageMagick" && ! present convert magick; then pkg_catalog imagemagick; fi
 
 if section androidextra "$(_t env.sec_androidextra)" && [[ -x $OPT/android-sdk/cmdline-tools/latest/bin/sdkmanager ]]; then
   sdkm_install "emulator" "platforms;android-35" "platforms;android-36" "build-tools;35.0.0" "build-tools;36.0.0" "cmake;3.31.5" "extras;google;m2repository" "extras;android;m2repository" "extras;google;google_play_services"
@@ -730,7 +712,8 @@ gh_install() {
 AX=$(uname -m)
 
 if section gccs "$(_t env.sec_gccs)"; then
-  if have apt-get; then for v in 12 13 14; do pkg_install "gcc-$v" "g++-$v" "gfortran-$v" || warn "$(_t env.gcc_unavailable "$v")"; done
+  GCI=$(pkg_catalog_items gccs)
+  if [[ -n $GCI ]]; then for v in $GCI; do pkg_catalog gccs "$v" || warn "$(_t env.gcc_unavailable "$v")"; done
   else warn "$(_t env.gcc_apt_only)"; fi
 fi
 
@@ -766,7 +749,7 @@ if section pythons "Python $(vtitle pythons) (uv), PyPy, Poetry"; then
 fi
 
 if section phpextras "PHPUnit, Xdebug, PCOV"; then
-  have apt-get && { pkg_install php-xdebug php-pcov || warn "$(_t env.xdebug_unavailable)"; }
+  pkg_catalog phpextras; (( $? != 1 )) || warn "$(_t env.xdebug_unavailable)"
   if have composer; then
     COMPOSER_HOME=$OPT/composer composer global require phpunit/phpunit --no-interaction && ln -sf $OPT/composer/vendor/bin/phpunit $PREFIX/bin/phpunit
   else warn "$(_t env.composer_missing_php)"; fi
@@ -810,7 +793,7 @@ if section golangci "golangci-lint"; then
 fi
 
 if section buildcache "ccache, sccache"; then
-  pkg_install ccache || warn "$(_t env.ccache_unavailable)"
+  pkg_catalog buildcache || warn "$(_t env.ccache_unavailable)"
   gh_install sccache mozilla/sccache "^sccache-v[0-9.]+-$AX-unknown-linux-musl\\.tar\\.gz\$"
 fi
 
@@ -836,7 +819,7 @@ fi
 
 if section clojure "Clojure, Leiningen" && ! present clojure; then
   ensure_jdk
-  if have apt-get; then pkg_install clojure leiningen; else warn "$(_t env.clojure_apt_only)"; fi
+  pkg_catalog clojure; (( $? != 2 )) || warn "$(_t env.clojure_apt_only)"
 fi
 
 if section ocaml "$(_t env.sec_ocaml)" && ! present ocaml; then
@@ -844,7 +827,7 @@ if section ocaml "$(_t env.sec_ocaml)" && ! present ocaml; then
 fi
 
 if section flutter "Flutter / Dart (stable)" && ! present $OPT/flutter; then
-  pkg_install clang cmake ninja-build pkg-config libgtk-3-dev 2>/dev/null || true
+  pkg_catalog flutter deps
   run git clone --depth 1 -b stable https://github.com/flutter/flutter.git $OPT/flutter
   ln -sf $OPT/flutter/bin/flutter $PREFIX/bin/flutter; ln -sf $OPT/flutter/bin/dart $PREFIX/bin/dart
   git config --system --add safe.directory $OPT/flutter
@@ -859,7 +842,7 @@ if section playwright "$(_t env.sec_playwright "$OPT")"; then
 fi
 
 if section redis "$(_t env.sec_redis)"; then
-  if have apt-get; then pkg_install redis-server; svc_off redis-server redis; elif have dnf || have yum; then pkg_install redis; svc_off redis; elif have pacman; then pkg_install redis; svc_off redis; fi
+  pkg_catalog redis; (( $? == 2 )) || for s in redis-server redis; do svc_off "$s"; done
 fi
 
 if section mongodb "$(_t env.sec_mongodb)" && ! present mongod; then
@@ -873,23 +856,21 @@ if section mongodb "$(_t env.sec_mongodb)" && ! present mongod; then
 fi
 
 if section rabbitmq "$(_t env.sec_rabbitmq)"; then
-  if have apt-get || have dnf || have yum || have zypper || have pacman; then pkg_install rabbitmq-server || warn "$(_t env.rabbitmq_unavailable)"; svc_off rabbitmq-server; fi
+  pkg_catalog rabbitmq
+  case $? in 1) warn "$(_t env.rabbitmq_unavailable)"; svc_off rabbitmq-server ;; 0) svc_off rabbitmq-server ;; esac
 fi
 
 if section docs "$(_t env.sec_docs)"; then
-  pkg_install pandoc graphviz doxygen || warn "$(_t env.docs_partial)"
-  if have apt-get; then pkg_install protobuf-compiler python3-sphinx || true; elif have dnf || have yum; then pkg_install protobuf-compiler python3-sphinx || true; fi
+  pkg_catalog docs pkgs || warn "$(_t env.docs_partial)"
+  pkg_catalog docs proto
 fi
 
 if section latex "$(_t env.sec_latex)"; then
-  if have apt-get; then pkg_install texlive-latex-base texlive-latex-extra texlive-fonts-recommended texlive-xetex latexmk
-  elif have dnf || have yum; then pkg_install texlive-scheme-medium latexmk
-  else warn "$(_t env.latex_pm)"; fi
+  pkg_catalog latex; (( $? != 2 )) || warn "$(_t env.latex_pm)"
 fi
 
 if section INSTALLERS "$(_t env.sec_installers)"; then
-  if have apt-get; then pkg_install dpkg-dev fakeroot file squashfs-tools desktop-file-utils libfuse2 2>/dev/null || pkg_install dpkg-dev fakeroot file squashfs-tools desktop-file-utils libfuse2t64
-  else pkg_install dpkg-dev fakeroot file squashfs-tools desktop-file-utils || warn "$(_t env.dpkg_dev_unavailable)"; fi
+  pkg_catalog INSTALLERS || warn "$(_t env.dpkg_dev_unavailable)"
   if ! have appimagetool; then
     case $(uname -m) in x86_64) AT=x86_64 ;; aarch64) AT=aarch64 ;; armv7l) AT=armhf ;; *) AT="" ;; esac
     if [[ -n $AT ]]; then
