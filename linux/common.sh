@@ -25,7 +25,7 @@ tok_field()  { if [[ $1 == auto ]]; then printf '%s: %s' "$(_t common.automatic)
 rtype_label() { case $1 in once) _t common.rtype_once ;; auto) _t common.rtype_auto ;; *) _t common.rtype_persistent ;; esac; }
 rtype_opts()  { printf '%s/%s/%s' "$(rtype_label persistent)" "$(rtype_label once)" "$(rtype_label auto)"; }
 rtype_key()   { local k; for k in persistent once auto; do [[ $1 == "$(rtype_label "$k")" || $1 == "$k" ]] && { printf '%s' "$k"; return 0; }; done; printf persistent; }
-rtype_token() { if [[ $1 == auto || ${2:-} == org ]]; then printf pat; else printf runner; fi; }
+rtype_token() { if [[ $1 == auto ]]; then printf pat; else printf runner; fi; }
 rtype_args()  { case $1 in once) printf '%s' --once ;; auto) printf '%s' --ephemeral ;; esac; }
 source "$(dirname "${BASH_SOURCE[0]}")/catalog.sh"
 source "$(dirname "${BASH_SOURCE[0]}")/store.sh"

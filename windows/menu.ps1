@@ -1183,7 +1183,7 @@ function Step-Place {
 
 function Get-EphHint { T menu.one_job_per_registration_2 }
 function Test-RegRepoRow([int]$i) {
-    $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value)) -Kind $script:RegRepo.Kind
+    $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value))
     switch ($i) {
         2 { return $false }
         3 { return ($tok -eq 'runner') }
@@ -1229,7 +1229,7 @@ function Step-RegisterRepo {
             Add-FormField secret ((Get-TokenField -Kind Manual) + ' (glrt-...)') ([string]$env:RUNNER_TOKEN) -Hint (T menu.only_without_personal_access_2)
             Add-FormField choice 'Executor' $ex -Options $opts -Hint (T menu.shell_jobs_run_directly)
             Add-FormField bool (T menu.pass_docker_sock) ([bool]$old.DockerSocket) -Hint (T menu.docker_executor_container_needs)
-            $script:FormShow = { param($i) if ($i -eq 1) { return (-not $script:RegOrg) }; if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
+            $script:FormShow = { param($i) if ($i -eq 2) { return ($script:Fields[2].Options.Contains('/')) }; if ($i -eq 3) { return ($script:RegLin -and $script:Fields[2].Value -eq 'docker') }; return $true }
         }
         '3' {
             $lab = $(if ($null -ne $old.Labels) { $old.Labels } else { '' })
@@ -1248,10 +1248,10 @@ function Step-RegisterRepo {
         $tok = 'runner'; $focus = 0
         if ($script:RegSys -eq '2') {
             $env:RUNNER_API_TOKEN = [string]$script:Fields[0].Value
-            if ($rp.Kind -eq 'org') { $tok = 'pat' } else { $env:RUNNER_TOKEN = [string]$script:Fields[1].Value }
+            $env:RUNNER_TOKEN = [string]$script:Fields[1].Value
         }
         else {
-            $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value)) -Kind $rp.Kind
+            $tok = Get-RunnerTypeToken -Type (Get-RunnerTypeKey -Label ([string]$script:Fields[0].Value))
             if ($tok -eq 'pat') { $env:RUNNER_API_TOKEN = [string]$script:Fields[4].Value; $focus = 4 } else { $env:RUNNER_TOKEN = [string]$script:Fields[3].Value; $focus = 3 }
         }
         $busy = $(if ($rp.Kind -eq 'org') { T menu.checking_organization_access } else { T menu.checking_repository_access })
@@ -1281,13 +1281,13 @@ function Step-RegisterRepo {
     switch ($w.Sys) {
         '2' {
             if (Get-FieldValue 0) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 0) }
-            if ((Get-FieldValue 1) -and -not $org) { $env:RUNNER_TOKEN = [string](Get-FieldValue 1) }
+            if (Get-FieldValue 1) { $env:RUNNER_TOKEN = [string](Get-FieldValue 1) }
             $p.Executor = [string](Get-FieldValue 2)
             if ($lin -and $p.Executor -eq 'docker' -and (Get-FieldValue 3)) { $p.DockerSocket = $true }
         }
         default {
             $type = Get-RunnerTypeKey -Label ([string](Get-FieldValue 0))
-            if ((Get-RunnerTypeToken -Type $type -Kind $rp.Kind) -eq 'pat') { if (Get-FieldValue 4) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 4) } }
+            if ((Get-RunnerTypeToken -Type $type) -eq 'pat') { if (Get-FieldValue 4) { $env:RUNNER_API_TOKEN = [string](Get-FieldValue 4) } }
             else { $env:RUNNER_TOKEN = [string](Get-FieldValue 3) }
             $w.RegType = $type
             if (Get-FieldValue 1) { $p.Labels = [string](Get-FieldValue 1) }

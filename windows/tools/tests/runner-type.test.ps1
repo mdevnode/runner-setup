@@ -25,15 +25,15 @@ foreach ($l in 'ru', 'en') {
 $env:MENU_LANG = 'ru'
 Test-Eq -Name 'неизвестное значение — постоянный' -Got (Get-RunnerTypeKey -Label 'xyz') -Want 'persistent'
 Test-Eq -Name 'строка токена по типу' -Got (((@('persistent', 'once', 'auto') | ForEach-Object -Process { Get-RunnerTypeToken -Type $_ })) -join '/') -Want 'runner/runner/pat'
-Test-Eq -Name 'организация: всегда PAT' -Got (Get-RunnerTypeToken -Type 'persistent' -Kind 'org') -Want 'pat'
 $script:Fields = New-Object -TypeName System.Collections.Generic.List[object]
 $script:Fields.Add([pscustomobject]@{ Value = '' })
 $script:RegLin = $false
 $cases = @(
     @('1', 'repo', 'persistent', '013', 'GitHub, постоянный: токен раннера'),
     @('1', 'repo', 'auto', '014', 'GitHub, пересоздаваемый: PAT'),
-    @('1', 'org', 'once', '014', 'GitHub, организация: PAT, группа — на экране ссылки'),
-    @('3', 'org', 'persistent', '014', 'Gitea, организация: PAT, группы нет'),
+    @('1', 'org', 'once', '013', 'GitHub, организация, одноразовый: токен раннера'),
+    @('1', 'org', 'auto', '014', 'GitHub, организация, пересоздаваемый: PAT'),
+    @('3', 'org', 'persistent', '013', 'Gitea, организация, постоянный: токен раннера'),
     @('3', 'repo', 'once', '013', 'Gitea: токен раннера')
 )
 foreach ($c in $cases) {

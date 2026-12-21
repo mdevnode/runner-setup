@@ -41,7 +41,7 @@ function Get-RunnerTypeKey([string]$Label) {
     foreach ($k in @('persistent', 'once', 'auto')) { if ($Label -ceq (Get-RunnerTypeLabel -Type $k) -or $Label -ceq $k) { return $k } }
     return 'persistent'
 }
-function Get-RunnerTypeToken([string]$Type, [string]$Kind = '') { if ($Type -eq 'auto' -or $Kind -eq 'org') { return 'pat' }; return 'runner' }
+function Get-RunnerTypeToken([string]$Type) { if ($Type -eq 'auto') { return 'pat' }; return 'runner' }
 $script:Sec = $null
 $script:SecN = 0; $script:PlanTotal = 0
 $script:SumRows = New-Object -TypeName System.Collections.Generic.List[object]

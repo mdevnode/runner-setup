@@ -1132,12 +1132,11 @@ _reg_show() {
 eph_hint() { _t menu.one_job_per_registration; }
 _repo_reg_show() {
   case $SYS:$1 in
-    2:1) [[ $RP_KIND != org ]] ;;
     2:3) [[ ${FV[2]} == docker ]] ;;
     2:4) [[ ${FV[2]} == docker && $MODE == docker ]] ;;
     1:2|3:2) return 1 ;;
-    1:3|3:3) [[ $(rtype_token "$(rtype_key "${FV[0]}")" "$RP_KIND") == runner ]] ;;
-    1:4|3:4) [[ $(rtype_token "$(rtype_key "${FV[0]}")" "$RP_KIND") == pat ]] ;;
+    1:3|3:3) [[ $(rtype_token "$(rtype_key "${FV[0]}")") == runner ]] ;;
+    1:4|3:4) [[ $(rtype_token "$(rtype_key "${FV[0]}")") == pat ]] ;;
     1:5|3:5) [[ $MODE == docker ]] ;;
     *) return 0 ;;
   esac
@@ -1147,9 +1146,8 @@ _check_repo_access() {
   local kind tok=runner focus=0
   if [[ $SYS == 2 ]]; then
     RUNNER_API_TOKEN=${FV[0]} RUNNER_TOKEN=${FV[1]}
-    [[ $RP_KIND == org ]] && { tok=pat; RUNNER_TOKEN=''; }
   else
-    tok=$(rtype_token "$(rtype_key "${FV[0]}")" "$RP_KIND")
+    tok=$(rtype_token "$(rtype_key "${FV[0]}")")
     if [[ $tok == pat ]]; then RUNNER_API_TOKEN=${FV[4]} RUNNER_TOKEN=''; focus=4; else RUNNER_API_TOKEN='' RUNNER_TOKEN=${FV[3]}; focus=3; fi
   fi
   if [[ $SYS != 2 && $tok == runner && -z $RUNNER_TOKEN ]]; then
@@ -1215,7 +1213,7 @@ step_register_repo() {
   REG_ARGS=(--repo "$REPO")
   case $SYS in
     1|3) R_TYPE=$(rtype_key "${FV[0]}")
-         if [[ $(rtype_token "$R_TYPE" "$RP_KIND") == pat ]]; then [[ -n ${FV[4]} ]] && export RUNNER_API_TOKEN=${FV[4]}
+         if [[ $(rtype_token "$R_TYPE") == pat ]]; then [[ -n ${FV[4]} ]] && export RUNNER_API_TOKEN=${FV[4]}
          else export RUNNER_TOKEN=${FV[3]}; fi
          R_LABELS=${FV[1]}; R_SOCK=${FV[5]:-0}
          [[ -n $R_LABELS ]] && REG_ARGS+=(--labels "$R_LABELS")
@@ -1223,7 +1221,7 @@ step_register_repo() {
          [[ $R_TYPE == auto ]] && R_EPH=1
          [[ -n $(rtype_args "$R_TYPE") ]] && REG_ARGS+=("$(rtype_args "$R_TYPE")") ;;
     2)   [[ -n ${FV[0]} ]] && export RUNNER_API_TOKEN=${FV[0]}
-         [[ -n ${FV[1]} && $RP_KIND != org ]] && export RUNNER_TOKEN=${FV[1]}
+         [[ -n ${FV[1]} ]] && export RUNNER_TOKEN=${FV[1]}
          R_EXEC=${FV[2]}; R_IMAGE=${FV[3]}; R_SOCK=${FV[4]}
          REG_ARGS+=(--executor "$R_EXEC"); [[ $R_EXEC == docker ]] && REG_ARGS+=(--image "$R_IMAGE") ;;
   esac
