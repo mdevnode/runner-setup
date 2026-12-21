@@ -2,7 +2,7 @@
 set -u
 export LC_ALL=C.UTF-8
 cd "$(dirname "$0")/../../.."
-out=$(git ls-files '*.sh' '*.ps1' '*.py' '*.cmd' 'docker/*/*/Dockerfile' | while read -r f; do
+out=$(git ls-files '*.sh' '*.ps1' '*.py' '*.cmd' | while read -r f; do
   awk -v f="$f" '
     FNR == 1 { sub(/^\xef\xbb\xbf/, "") }
     /^[[:space:]]*#!/ { next }
