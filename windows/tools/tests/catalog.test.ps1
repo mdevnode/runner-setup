@@ -65,12 +65,12 @@ Test-Eq -Name 'methods.tsv: 7 столбцов' -Got (@($mt | Where-Object -Filt
 Test-Eq -Name 'methods.tsv: пакеты без повторов' -Got (@($mt | Group-Object -Property { $_[0..3] -join '|' } | Where-Object -FilterScript { $_.Count -gt 1 }).Count) -Want '0'
 Test-Eq -Name 'methods.tsv: id winget и choco' -Got (@($mt | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[3] -notmatch '^[A-Za-z0-9][A-Za-z0-9.+_-]*$' }).Count) -Want '0'
 $mw = @($mt | Where-Object -FilterScript { $_[0] -eq 'windows' -and $_[2] -eq 'winget' })
-Test-Eq -Name 'methods.tsv: число строк winget' -Got $mw.Count -Want '63'
+Test-Eq -Name 'methods.tsv: число строк winget' -Got $mw.Count -Want '78'
 Test-Eq -Name 'methods.tsv: строк choco (запасные)' -Got (@($mt | Where-Object -FilterScript { $_[2] -eq 'choco' }).Count) -Want '35'
 $used = @([regex]::Matches([System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\Prepare-Env.ps1')), "Install-Catalog '([A-Za-z0-9]+)'") | ForEach-Object -Process { $_.Groups[1].Value } | Sort-Object -Unique)
 $have = @($mw | ForEach-Object -Process { $_[1] } | Sort-Object -Unique)
 Test-Eq -Name 'Prepare-Env.ps1: вызовы Install-Catalog = ключи каталога' -Got (($used -join ',') -ceq ($have -join ',')).ToString() -Want 'True'
-Test-Eq -Name 'шагов из каталога' -Got $have.Count -Want '39'
+Test-Eq -Name 'шагов из каталога' -Got $have.Count -Want '47'
 Test-Eq -Name 'Kind: id и порядок' -Got (($mw | Where-Object -FilterScript { $_[1] -eq 'Kind' } | ForEach-Object -Process { $_[3] }) -join ' ') -Want 'Kubernetes.kind Kubernetes.minikube Kubernetes.kustomize'
 
 $lt = @(Get-CatalogRows -Name 'licenses.tsv')

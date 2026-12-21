@@ -222,10 +222,10 @@ if ($Scope -eq 'User') {
 Write-LicBanner (Get-LicNeeded -Extra @('@winget'))
 Write-ActBanner (Get-ActNeeded)
 Start-Plan $PSCommandPath
-if (Section 'Base' (T env.base_set)) { foreach ($id in 'Git.Git','GitHub.GitLFS','jqlang.jq','7zip.7zip','Kitware.CMake','Ninja-build.Ninja','Python.Python.3.12') { Install-Pkg $id }
+if (Section 'Base' (T env.base_set)) { Install-Catalog 'Base'
     if (Get-Command -Name git -ErrorAction SilentlyContinue) { Invoke-Cmd git lfs install --system } else { Write-Warn (T env.git_lfs_after_restart) }
 }
-if (Section 'BuildTools' 'Visual Studio 2022 Build Tools') { Install-Pkg 'Microsoft.VisualStudio.Locator'; Install-Pkg 'Microsoft.VisualStudio.2022.BuildTools' '--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended' }
+if (Section 'BuildTools' 'Visual Studio 2022 Build Tools') { Install-Catalog 'BuildTools' }
 if (Section 'Docker' 'Docker Desktop') {
     if (-not $Wsl -and -not (Test-WslInstalled)) {
         Write-Warn (T env.wsl_missing_docker)
@@ -291,7 +291,7 @@ if (Section 'Go' "Go $(Format-VersionTitle $GoList $GoDef)") {
     }
 }
 if (Section 'Java' 'Temurin JDK 17 + Maven')       { Install-Catalog 'Java' }
-if (Section 'Dotnet' '.NET SDK 8')     { Install-Pkg 'Microsoft.DotNet.SDK.8'; if (Test-License 'mssdk') { Install-Pkg 'Microsoft.DotNet.Framework.DeveloperPack_4' '' $true } }
+if (Section 'Dotnet' '.NET SDK 8')     { Install-Catalog 'Dotnet'; if (Test-License 'mssdk') { Install-Pkg 'Microsoft.DotNet.Framework.DeveloperPack_4' '' $true } }
 if (Section 'Rust' 'Rust (rustup)') {
     Install-Pkg 'Rustlang.Rustup'
     $rustup = Join-Path -Path $env:USERPROFILE -ChildPath '.cargo\bin\rustup.exe'
@@ -440,7 +440,7 @@ if (Section 'Dotnetall' ".NET SDK $($DotnetList -join ' ')") {
     $dn = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet\dotnet.exe'
     if (Test-Path -Path $dn) { Invoke-Cmd $dn tool install nbgv --tool-path (Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet-tools') }
 }
-if (Section 'Kotlin' 'Kotlin')    { Ensure-Jdk; Install-Pkg 'JetBrains.Kotlin.Compiler' }
+if (Section 'Kotlin' 'Kotlin')    { Ensure-Jdk; Install-Catalog 'Kotlin' }
 if (Section 'Swift' 'Swift')     { Install-Catalog 'Swift' }
 if (Section 'Bazel' 'Bazelisk')     { Install-Catalog 'Bazel' }
 if (Section 'Haskell' 'Haskell (GHC, Cabal, Stack)')   { Ensure-Choco; Invoke-Cmd choco install ghc cabal haskell-stack --yes --no-progress }
@@ -455,8 +455,8 @@ if (Section 'Vcpkg' 'vcpkg (C:\vcpkg)' -Present (Test-Path -Path "$($script:Tool
     Invoke-Cmd "$($script:ToolRoot)\vcpkg\bootstrap-vcpkg.bat" -disableMetrics
     Set-ScopedEnv 'VCPKG_INSTALLATION_ROOT' "$($script:ToolRoot)\vcpkg"
 }
-if (Section 'Ant' 'Apache Ant')       { Ensure-Jdk; Install-Pkg 'Apache.Ant' }
-if (Section 'Sbt' 'sbt')       { Ensure-Jdk; Install-Pkg 'sbt.sbt' }
+if (Section 'Ant' 'Apache Ant')       { Ensure-Jdk; Install-Catalog 'Ant' }
+if (Section 'Sbt' 'sbt')       { Ensure-Jdk; Install-Catalog 'Sbt' }
 if (Section 'Databases' 'PostgreSQL, MySQL, MongoDB') {
     Install-Pkg 'PostgreSQL.PostgreSQL.17'; Install-Pkg 'Oracle.MySQL'; if (Test-License 'mongodb') { Install-Pkg 'MongoDB.Server' '' $true }; Install-Pkg 'MongoDB.Shell'
     Disable-Svc @('postgresql*','MySQL*','MongoDB')
@@ -568,10 +568,10 @@ if (Section 'Iactools' 'tflint, terragrunt, terraform-docs, checkov') {
     if (Get-Command -Name python -ErrorAction SilentlyContinue) { Invoke-Cmd python -m pip install --disable-pip-version-check --no-input checkov } else { Write-Warn (T env.python_missing_checkov) }
 }
 if (Section 'Golangci' 'golangci-lint')   { Install-Catalog 'Golangci' }
-if (Section 'Buildcache' 'sccache, ccache') { Install-Pkg 'Mozilla.sccache'; Ensure-Choco; Invoke-Cmd choco install ccache --yes --no-progress }
+if (Section 'Buildcache' 'sccache, ccache') { Install-Catalog 'Buildcache'; Ensure-Choco; Invoke-Cmd choco install ccache --yes --no-progress }
 if (Section 'Webtools' 'pnpm, Deno, Bun')   { Install-Catalog 'Webtools' }
 if (Section 'Zig' 'Zig')        { Install-Catalog 'Zig' }
-if (Section 'Erlang' 'Erlang + Elixir')     { Install-Pkg 'Erlang.ErlangOTP'; Ensure-Choco; Invoke-Cmd choco install elixir --yes --no-progress }
+if (Section 'Erlang' 'Erlang + Elixir')     { Install-Catalog 'Erlang'; Ensure-Choco; Invoke-Cmd choco install elixir --yes --no-progress }
 if (Section 'Flutter' 'Flutter (C:\flutter)' -Present (Test-Path -Path "$($script:ToolRoot)\flutter")) {
     Write-Step (T env.installing_flutter)
     Invoke-Cmd git clone --depth 1 --branch stable https://github.com/flutter/flutter.git "$($script:ToolRoot)\flutter"

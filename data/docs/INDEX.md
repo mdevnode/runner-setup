@@ -381,7 +381,7 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 - Почему служба `actions.runner.*` не запустилась в прогоне 17.12 (учётка `runner`, профиль `C:\Users\runner.000`): нужен повторный прогон с новой диагностикой. Старую папку `C:\Users\runner` удалить вручную, если не нужна.
 - 35 запасных id choco в `methods.tsv` составлены по памяти и не сверены с репозиторием Chocolatey (недоступен из облака).
 - Размеры winget-пакетов и остальных ключей: нужен запуск `refresh-sizes.sh` с доступом к `winget-pkgs` или на Windows.
-- Шаги с логикой (Base, BuildTools, Dotnet, Kotlin/Ant/Sbt, Buildcache, Erlang, Sqltools) остаются кодом, без строк в `methods.tsv`.
+- Windows: пакеты winget шагов Base, BuildTools, Dotnet, Kotlin, Ant, Sbt, Buildcache, Erlang — в `methods.tsv`; кодом остаются только действия вокруг них (`git lfs install`, `Ensure-Jdk`, DeveloperPack по лицензии, choco-only ccache и elixir, модуль SqlServer для Sqltools).
 - Недельное обновление каталога и фоновая подгрузка версий отложены до своего self-hosted раннера (решение владельца).
 - Состояние инструментов: нет строк у наборов из нескольких команд, `runner-github` и части пунктов (список — `tool-detection.md`). Версионные стеки проверяются по каждой версии (`ver_missing` / `Get-MissingVersions`).
 - Индекс лежит в `data/docs/INDEX.md` (решение владельца): правило проекта про `docs/INDEX.md` читать как этот путь.
