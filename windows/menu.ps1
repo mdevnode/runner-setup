@@ -835,7 +835,7 @@ function Step-PurgeAll {
     $w = $script:W
     $w.Action = 'purge'
     $lines = @(Invoke-TuiBusy (T menu.looking_what_runner_setup) { Invoke-NativeText { & powershell.exe -NoProfile -ExecutionPolicy Bypass -File "$WinDir\Uninstall.ps1" -Action Items } -NoStderr })
-    $script:PItems = @($lines | Where-Object -FilterScript { $_ -match "^(runner:|tool:|own|logs)[^`t]*`t" } | ForEach-Object -Process { $f = $_ -split "`t"; [pscustomobject]@{ Key = $f[0]; Label = $f[1]; Note = $(if ($f.Count -gt 2) { $f[2] } else { '' }); On = $true } })
+    $script:PItems = @($lines | Where-Object -FilterScript { $_ -match "^(runner:|tool:|own|logs|images|cache)[^`t]*`t" } | ForEach-Object -Process { $f = $_ -split "`t"; [pscustomobject]@{ Key = $f[0]; Label = $f[1]; Note = $(if ($f.Count -gt 2) { $f[2] } else { '' }); On = $true } })
     if (-not $script:PItems.Count) {
         $script:UiInfo.Add((T menu.runner_setup_has_recorded))
         [void](Invoke-Menu '1' (T menu.remove_runner_environment) '0' @("0|$(T menu.back)||"))

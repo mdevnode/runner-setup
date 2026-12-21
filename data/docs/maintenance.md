@@ -38,13 +38,13 @@
 
 ## Удаление
 
-В меню: **«Удаление раннеров»** показывает найденные раннеры (реестр runner-setup и поиск в `~/runner`, `~/git-runner/*/*` всех пользователей: `repos.<владелец>/N`, `orgs.<организация>/N` и старые папки). **«Удаление окружения раннера»** сначала находит, что поставил runner-setup, и показывает пункты с галочками (по умолчанию отмечено всё): каждый раннер, инструменты по шагам установки (Node.js, Go, Docker …, с числом пакетов, путей и настроек), «без шага» (общие настройки и записи старых журналов), программы раннеров, служебные файлы, логи. Пакет или путь, который записан и за неотмеченным шагом, остаётся. Перед удалением всегда показан список того, что будет удалено, и нужно подтверждение.
+В меню: **«Удаление раннеров»** показывает найденные раннеры (реестр runner-setup и поиск в `~/runner`, `~/git-runner/*/*` всех пользователей: `repos.<владелец>/N`, `orgs.<организация>/N` и старые папки). **«Удаление окружения раннера»** сначала находит, что поставил runner-setup, и показывает пункты с галочками (по умолчанию отмечено всё): каждый раннер, инструменты по шагам установки (Node.js, Go, Docker …, с числом пакетов, путей и настроек), «без шага» (общие настройки и записи старых журналов), программы раннеров, служебные файлы, логи, Docker-образы раннеров, кэш пакетов. Пакет или путь, который записан и за неотмеченным шагом, остаётся. Перед удалением всегда показан список того, что будет удалено, и нужно подтверждение.
 
 ```bash
 sudo ./linux/uninstall.sh list                       # раннеры и журналы установки
 sudo ./linux/uninstall.sh runner 2                   # раннер №2 из list (или путь к каталогу); --keep-dir — каталог оставить
 sudo ./linux/uninstall.sh all --dry-run              # что будет удалено
-sudo ./linux/uninstall.sh all                        # всё; --keep-packages, --keep-runners, --keep-logs, --scope user --scope-user ИМЯ
+sudo ./linux/uninstall.sh all                        # всё; --keep-packages, --keep-runners, --keep-logs, --keep-images, --keep-cache, --scope user --scope-user ИМЯ
 sudo ./linux/uninstall.sh items                      # найденные пункты: КЛЮЧ, подпись, подробно
 sudo ./linux/uninstall.sh all --only tool:node --only runner:/home/runner/git-runner/o-r/github   # только выбранное
 ```
@@ -59,6 +59,20 @@ sudo ./linux/uninstall.sh all --only tool:node --only runner:/home/runner/git-ru
 Журнал установки записывает каждую строку с шагом, который её поставил (`тип  поле  поле  шаг`), поэтому выбор по шагам работает для установок этой версии и новее; записи старых журналов попадают в пункт «без шага».
 
 Что удаляется «всё»: раннеры (служба/задача/контейнер, регистрация, каталог), пакеты, которых **не было до установки** (журнал `/var/lib/runner-setup/manifest-*.tsv`, `%ProgramData%\runner-setup\state\manifest-*.tsv`), созданные файлы и каталоги, переменные окружения и записи PATH, блок в `~/.profile`, `/etc/runner-setup`, `/usr/local/lib/runner-setup`, `%ProgramData%\runner-setup`, логи. Журнал ведётся с этой версии: то, что ставилось раньше, удаляется только как раннеры. Регистрацию GitHub без remove-токена (`RUNNER_TOKEN`, `RUNNER_API_TOKEN`, вход `gh`) снять нельзя — тогда раннер удаляется только на машине (`--local` / `-Local`), а регистрацию удалите в Settings → Actions → Runners.
+
+**Docker-образы раннеров и кэш пакетов** удаляются тем же «всё» (пункты `images` и `cache` в списке выбора):
+- образы `gh-runner:latest`, `gl-runner:latest`, `gitea-runner:latest` (`GH_IMAGE`, `GL_IMAGE`, `GITEA_IMAGE` в `linux/common.sh`, `$script:LinuxImageTags` в `windows/Common.ps1`) и на Windows ещё `gh-runner-win:*`, `gl-runner-win`, `gitea-runner-win` (имена из `Get-WinImageSpec`). Базовые образы (`ghcr.io/actions/actions-runner`, `gitlab/gitlab-runner`, `gitea/act_runner`, `servercore`) не трогаются: их могут использовать и другие проекты. Если образ после удаления раннеров ещё нужен какому-то контейнеру (`docker ps --all --filter ancestor=…`), скрипт спрашивает, удалять ли его (`docker rmi --force`); с `--yes` / `-Yes` и без терминала образ остаётся с предупреждением. Оставить образы: `--keep-images` / `-KeepImages`;
+- кэш `--save-packages` / `-SavePackages`: `~/.cache/runner-setup/packages` всех пользователей (Windows: `%LOCALAPPDATA%\runner-setup\packages` всех профилей) и папка `--store КАТАЛОГ` / `-Store КАТАЛОГ`, если её передать удалению. Если в папке есть файлы, которых нет в её `index.tsv` (то есть положенные не runner-setup), скрипт показывает первые из них и спрашивает; с `--yes` / `-Yes` такая папка остаётся. Оставить кэш: `--keep-cache` / `-KeepCache`.
+
+```bash
+sudo ./linux/uninstall.sh all --only images --only cache     # только образы и кэш
+sudo ./linux/uninstall.sh all --keep-images --keep-cache     # всё, кроме образов и кэша
+sudo ./linux/uninstall.sh all --store /mnt/offline-pkgs      # своя папка кэша тоже
+```
+```powershell
+.\windows\Uninstall.ps1 -Action All -Only 'images','cache'
+.\windows\Uninstall.ps1 -Action All -KeepImages -KeepCache
+```
 
 Скрипты раннеров: `remove --purge` / `-Action Remove -Purge` удаляет и каталог раннера, `--local` / `-Local` — без remove-токена.
 

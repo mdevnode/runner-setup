@@ -9,6 +9,9 @@ param(
     [switch]$KeepRunners,
     [switch]$KeepLogs,
     [switch]$KeepDir,
+    [switch]$KeepImages,
+    [switch]$KeepCache,
+    [string]$Store = '',
     [switch]$Local,
     [switch]$DryRun,
     [switch]$Yes,
@@ -73,6 +76,41 @@ function Get-GroupTitle([string]$G) {
 }
 function Test-ItemPicked($It) { foreach ($g in $It.Groups) { if (-not (Test-Picked "tool:$g")) { return $false } }; return $true }
 
+function Get-OwnImages {
+    if (-not (Test-DockerReady)) { return }
+    $repos = @($script:LinuxImageTags.Values) + @(foreach ($p in 'github', 'gitlab', 'gitea') { (Get-WinImageSpec -Platform $p -Version '0').Tag.Split(':')[0] })
+    foreach ($l in @(Invoke-NativeText { & docker image ls --format '{{.Repository}}:{{.Tag}}' } -NoStderr)) {
+        $t = ([string]$l).Trim()
+        if ($t -and ($repos -contains $t -or $repos -contains $t.Split(':')[0])) { $t }
+    }
+}
+function Get-ImageUsers([string]$Image) {
+    return (@(Invoke-NativeText { & docker ps --all --filter "ancestor=$Image" --format '{{.Names}}' } -NoStderr | Where-Object -FilterScript { $_ }) -join ' ')
+}
+function Get-CacheDirs {
+    $c = @()
+    if ($Store) { $c += $Store.TrimEnd('\') }
+    if ($env:LOCALAPPDATA) { $c += (Join-Path -Path $env:LOCALAPPDATA -ChildPath 'runner-setup\packages') }
+    $users = Join-Path -Path $env:SystemDrive -ChildPath 'Users'
+    foreach ($u in @(Get-ChildItem -LiteralPath $users -Directory -Force -ErrorAction SilentlyContinue)) { $c += (Join-Path -Path $u.FullName -ChildPath 'AppData\Local\runner-setup\packages') }
+    $c | Where-Object -FilterScript { Test-Path -LiteralPath $_ -PathType Container } | Sort-Object -Unique
+}
+function Get-CacheForeign([string]$Dir) {
+    $known = @{}
+    $ix = Join-Path -Path $Dir -ChildPath 'index.tsv'
+    if (Test-Path -LiteralPath $ix) { foreach ($l in [System.IO.File]::ReadAllLines($ix)) { $f = $l -split "`t"; if ($f.Count -ge 4) { $known[($f[3] -replace '/', '\')] = $true } } }
+    $root = (Get-Item -LiteralPath $Dir).FullName.TrimEnd('\')
+    $x = foreach ($f in @(Get-ChildItem -LiteralPath $Dir -File -Recurse -Force -ErrorAction SilentlyContinue)) {
+        $rel = $f.FullName.Substring($root.Length).TrimStart('\')
+        if ($rel -ne 'index.tsv' -and $rel -notlike '.tmp-*' -and -not $known.ContainsKey($rel)) { $rel }
+    }
+    return (@($x | Select-Object -First 3) -join ' ')
+}
+function Confirm-Shared([string]$What) {
+    if ($Yes -or [Console]::IsInputRedirected) { Write-Warn "$What — $(T uninst.kept_shared)"; return $false }
+    return (Read-Confirm "$What. $(T uninst.remove_anyway)" $false)
+}
+
 function Test-SafePath([string]$Path) {
     if ($Path -match '^[A-Za-z]:\\?$') { return $false }
     if ($Path -match '^[A-Za-z]:\\(Windows|Users|ProgramData|Program Files|Program Files \(x86\)|Recovery|System Volume Information)\\?$') { return $false }
@@ -124,6 +162,10 @@ switch ($Action) {
             if (Test-Path -LiteralPath $ownDir) { Write-Output -InputObject "own`t$(T uninst.runner_setup_own_files_3)`t$ownDir" }
             $logs = Join-Path -Path $env:TEMP -ChildPath 'runner-setup'
             if (Test-Path -LiteralPath $logs) { Write-Output -InputObject "logs`t$(T uninst.install_logs)`t$logs" }
+            $imgs = @(Get-OwnImages)
+            if ($imgs.Count) { Write-Output -InputObject "images`t$(T uninst.runner_images)`t$($imgs -join ' ')" }
+            $caches = @(Get-CacheDirs)
+            if ($caches.Count) { Write-Output -InputObject "cache`t$(T uninst.package_cache)`t$($caches -join ' ')" }
         }
     }
     'Runner' {
@@ -162,6 +204,8 @@ switch ($Action) {
             $logs = Join-Path -Path $env:TEMP -ChildPath 'runner-setup'
             if (-not $KeepLogs -and (Test-Picked 'logs') -and (Test-Path -LiteralPath $logs)) { $own += $logs }
         }
+        $imgs = @(if (-not $Scope -and -not $KeepImages -and (Test-Picked 'images')) { Get-OwnImages })
+        $caches = @(if (-not $Scope -and -not $KeepCache -and (Test-Picked 'cache')) { Get-CacheDirs })
         Write-Host -Object "$(T uninst.will_removed):"
         if ($rs.Count) { Write-Host -Object "  $(T uninst.runners) ($($rs.Count)):"; foreach ($r in $rs) { Write-Host -Object "    $($r.Platform) $($r.Mode) $($r.User) $($r.Dir)" } }
         if ($pkgs.Count) { Write-Host -Object "  $(T uninst.winget_packages) ($($pkgs.Count)): $($pkgs -join ', ')" }
@@ -169,13 +213,15 @@ switch ($Action) {
         if ($envs.Count) { Write-Host -Object "  $(T uninst.environment_variables): $(@($envs | ForEach-Object -Process { "$($_.Name) ($($_.Target))" }) -join ', ')" }
         if ($pes.Count) { Write-Host -Object "  $(T uninst.path_entries): $(@($pes | ForEach-Object -Process { $_.Dir }) -join '; ')" }
         if ($own.Count) { Write-Host -Object "  $(T uninst.runner_setup_own_files_2): $($own -join ', ')" }
+        if ($imgs.Count) { Write-Host -Object "  $(T uninst.runner_images): $($imgs -join ', ')" }
+        if ($caches.Count) { Write-Host -Object "  $(T uninst.package_cache): $($caches -join ', ')" }
         if ($skipped) { Write-Host -Object "  $(T uninst.kept_not_selected_or): $skipped" }
-        if (-not ($rs.Count + $pkgs.Count + $paths.Count + $envs.Count + $pes.Count + $own.Count)) {
+        if (-not ($rs.Count + $pkgs.Count + $paths.Count + $envs.Count + $pes.Count + $own.Count + $imgs.Count + $caches.Count)) {
             Write-Host -Object "  $(T uninst.nothing_runner_setup_has_2)"; return
         }
         if ($DryRun) { return }
         if (-not (Confirm-Removal (T uninst.remove_everything_listed))) { Write-Host -Object (T uninst.cancelled); return }
-        $fails = 0
+        $fails = 0; $kept = 0
         foreach ($r in $rs) { if (-not (Remove-OneRunner $r $true)) { $fails++ } }
         foreach ($id in $pkgs) {
             $r = switch ($pkgMethod[$id]) {
@@ -197,6 +243,19 @@ switch ($Action) {
         foreach ($pe in $pes) { $d = $pe.Dir; Edit-EnvTarget $pe.Target 'Path' { param($v) (@($v -split ';' | Where-Object -FilterScript { $_ -and $_ -ne $d }) -join ';') } }
         Dismount-ScopeHive
         foreach ($p in $own) { Remove-Item -LiteralPath $p -Recurse -Force -ErrorAction SilentlyContinue }
+        foreach ($i in $imgs) {
+            $u = Get-ImageUsers $i
+            $a = $(if (-not $u) { @('rmi', $i) } elseif (Confirm-Shared (T uninst.image_in_use $i $u)) { @('rmi', '--force', $i) } else { @() })
+            if (-not $a.Count) { $kept++; continue }
+            $r = Invoke-Logged 'docker' $a
+            if ($r.Code -eq 0) { Write-CmdResult 'ok' $r } else { Write-CmdResult 'fail' $r; $fails++ }
+        }
+        foreach ($d in $caches) {
+            $x = Get-CacheForeign $d
+            if ($x -and -not (Confirm-Shared (T uninst.cache_foreign $d $x))) { $kept++; continue }
+            Remove-Item -LiteralPath $d -Recurse -Force -ErrorAction SilentlyContinue
+            if (Test-Path -LiteralPath $d) { Write-Warn "$(T uninst.could_not_delete_use): $d"; $fails++ } else { Write-Step (T uninst.cache_removed $d) }
+        }
         if ($Scope -and -not $script:OnlySet.Count) { foreach ($f in @(Get-Manifests)) { Remove-Item -LiteralPath $f -Force } }
         elseif ($script:OnlySet.Count) {
             foreach ($f in @(Get-Manifests)) {
@@ -213,6 +272,6 @@ switch ($Action) {
             }
         }
         if ($fails) { Write-Warn "$(T uninst.done_with_errors): $fails"; exit 1 }
-        Write-Step (T uninst.done_everything_listed_was)
+        if ($kept) { Write-Step (T uninst.done_kept_shared $kept) } else { Write-Step (T uninst.done_everything_listed_was) }
     }
 }

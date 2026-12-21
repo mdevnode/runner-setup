@@ -1,0 +1,39 @@
+name: tests
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  bash:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: bash tests
+        shell: bash
+        run: |
+          fail=0
+          for t in linux/tools/tests/*.test.sh; do
+            echo "::group::$t"
+            bash "$t" || fail=1
+            echo "::endgroup::"
+          done
+          exit $fail
+
+  powershell:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: pwsh tests
+        shell: pwsh
+        run: |
+          $fail = 0
+          foreach ($t in @(Get-ChildItem -Path windows/tools/tests -Filter '*.test.ps1' | Sort-Object -Property Name)) {
+            Write-Output -InputObject "::group::$($t.Name)"
+            & pwsh -NoProfile -File $t.FullName
+            if ($LASTEXITCODE -ne 0) { $fail = 1 }
+            Write-Output -InputObject '::endgroup::'
+          }
+          exit $fail

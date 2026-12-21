@@ -3,10 +3,11 @@ DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
 CMD=${1:-}; shift || true
-YES=0 DRY=0 KEEP_PKG=0 KEEP_RUN=0 KEEP_LOGS=0 KEEP_DIR=0 U_LOCAL=0 F_SCOPE='' F_USER='' TARGET='' ONLY=()
+YES=0 DRY=0 KEEP_PKG=0 KEEP_RUN=0 KEEP_LOGS=0 KEEP_DIR=0 KEEP_IMG=0 KEEP_CACHE=0 U_LOCAL=0 F_SCOPE='' F_USER='' F_STORE='' TARGET='' ONLY=()
 while [[ $# -gt 0 ]]; do case $1 in
   --yes) YES=1; shift ;; --dry-run) DRY=1; shift ;; --keep-packages) KEEP_PKG=1; shift ;; --keep-runners) KEEP_RUN=1; shift ;;
   --keep-logs) KEEP_LOGS=1; shift ;; --keep-dir) KEEP_DIR=1; shift ;; --local) U_LOCAL=1; shift ;;
+  --keep-images) KEEP_IMG=1; shift ;; --keep-cache) KEEP_CACHE=1; shift ;; --store) F_STORE=${2:?}; shift 2 ;;
   --only) ONLY+=("${2:?}"); shift 2 ;;
   --scope) F_SCOPE=${2:?}; shift 2 ;; --scope-user) F_USER=${2:?}; F_SCOPE=user; shift 2 ;;
   -h|--help) _t help.uninstall; echo; exit 0 ;;
@@ -75,6 +76,25 @@ group_title() {
 }
 item_picked() { local g; for g in ${MF_GROUPS[$1]}; do picked "tool:$g" || return 1; done; return 0; }
 
+own_images() {
+  docker_ready || return 0
+  local i; for i in "$GH_IMAGE" "$GL_IMAGE" "$GITEA_IMAGE"; do docker image inspect "$i" >/dev/null 2>&1 && printf '%s\n' "$i"; done; return 0
+}
+image_users() { docker ps --all --filter "ancestor=$1" --format '{{.Names}}' 2>/dev/null | paste -sd ' ' || true; }
+cache_dirs() {
+  local d
+  { [[ -n $F_STORE ]] && printf '%s\n' "${F_STORE%/}"
+    for d in /root /home/*; do printf '%s/.cache/runner-setup/packages\n' "$d"; done; } | while IFS= read -r d; do [[ -d $d ]] && printf '%s\n' "$d"; done | sort -u
+}
+cache_foreign() {
+  comm -23 <(cd "$1" && find . -type f ! -path './index.tsv' ! -path '*/partial/*' ! -name lock | sed 's|^\./||' | sort) \
+    <(awk -F'\t' 'NF >= 3 { print $3 }' "$1/index.tsv" 2>/dev/null | sort -u) | head -n 3 | paste -sd ' ' || true
+}
+ask_shared() {
+  if (( YES )) || [[ ! -t 0 ]]; then warn "$1 — $(_t uninst.kept_shared)"; return 1; fi
+  local a; read -r -p "$1. $(_t uninst.remove_anyway) [y/N] " a; [[ ${a,,} == y || ${a,,} == yes || ${a,,} == д || ${a,,} == да ]]
+}
+
 pkg_remove() {
   if   command -v apt-get >/dev/null; then run apt-get purge -y "$@" && run apt-get autoremove -y
   elif command -v dnf >/dev/null;     then run dnf remove -y "$@"
@@ -119,6 +139,11 @@ case $CMD in
       [[ -e $p ]] && { printf 'own\t%s\t%s\n' "$(_t uninst.runner_setup_own_files)" "$EPH_ETC $EPH_LIB $RS_STATE"; break; }
     done
     [[ -z $F_SCOPE && -d $RS_LOG_DIR ]] && printf 'logs\t%s\t%s\n' "$(_t uninst.install_logs)" "$RS_LOG_DIR"
+    if [[ -z $F_SCOPE ]]; then
+      mapfile -t IMGS < <(own_images); (( ${#IMGS[@]} )) && printf 'images\t%s\t%s\n' "$(_t uninst.runner_images)" "${IMGS[*]}"
+      mapfile -t CACHES < <(cache_dirs); (( ${#CACHES[@]} )) && printf 'cache\t%s\t%s\n' "$(_t uninst.package_cache)" "${CACHES[*]}"
+    fi
+    true
     ;;
   runner)
     load_runners
@@ -152,6 +177,9 @@ case $CMD in
     OWN=()
     [[ -z $F_SCOPE ]] && picked own && for p in "$EPH_ETC" "$EPH_LIB" "$RS_STATE" /etc/profile.d/toolcache.sh; do [[ -e $p ]] && OWN+=("$p"); done
     [[ -z $F_SCOPE ]] && (( ! KEEP_LOGS )) && picked logs && [[ -d $RS_LOG_DIR ]] && OWN+=("$RS_LOG_DIR")
+    IMGS=() CACHES=()
+    if [[ -z $F_SCOPE ]] && (( ! KEEP_IMG )) && picked images; then mapfile -t IMGS < <(own_images); fi
+    if [[ -z $F_SCOPE ]] && (( ! KEEP_CACHE )) && picked cache; then mapfile -t CACHES < <(cache_dirs); fi
 
     echo "$(_t uninst.will_removed):"
     if (( ${#RUNNERS[@]} )); then echo "  $(_t uninst.runners) (${#RUNNERS[@]}):"
@@ -161,14 +189,16 @@ case $CMD in
     if (( ${#ENVS[@]} )); then echo "  $(_t uninst.environment_variables):"; for e in "${ENVS[@]}"; do echo "    ${e%%$'\t'*} ($(_t uninst.in) ${e#*$'\t'})"; done; fi
     if (( ${#BLOCKS[@]} )); then echo "  $(_t uninst.runner_setup_block): ${BLOCKS[*]}"; fi
     if (( ${#OWN[@]} )); then echo "  $(_t uninst.runner_setup_own_files_2): ${OWN[*]}"; fi
+    if (( ${#IMGS[@]} )); then echo "  $(_t uninst.runner_images): ${IMGS[*]}"; fi
+    if (( ${#CACHES[@]} )); then echo "  $(_t uninst.package_cache): ${CACHES[*]}"; fi
     (( SKIPPED )) && echo "  $(_t uninst.kept_not_selected_or): $SKIPPED"
-    if (( ! ${#RUNNERS[@]} && ! ${#PKGS[@]} && ! ${#PATHS[@]} && ! ${#ENVS[@]} && ! ${#BLOCKS[@]} && ! ${#OWN[@]} )); then
+    if (( ! ${#RUNNERS[@]} && ! ${#PKGS[@]} && ! ${#PATHS[@]} && ! ${#ENVS[@]} && ! ${#BLOCKS[@]} && ! ${#OWN[@]} && ! ${#IMGS[@]} && ! ${#CACHES[@]} )); then
       echo "  $(_t uninst.nothing_runner_setup_has)"; exit 0
     fi
     (( DRY )) && exit 0
     confirm "$(_t uninst.remove_everything_listed)" || { echo "$(_t uninst.cancelled)"; exit 0; }
 
-    fails=0
+    fails=0 kept=0
     for r in "${RUNNERS[@]}"; do remove_runner "$r" 1 || { fails=$((fails+1)); warn "$(_t uninst.runner_not_fully_removed): $r"; }; done
     if (( ${#PKGS[@]} )); then log "$(_t uninst.removing_packages)"; pkg_remove "${PKGS[@]}" || fails=$((fails+1)); fi
     for p in "${PATHS[@]}"; do
@@ -181,6 +211,17 @@ case $CMD in
     for e in "${ENVS[@]}"; do k=${e%%$'\t'*}; f=${e#*$'\t'}; [[ -f $f ]] && sed -i "/^$k=/d" "$f"; done
     for f in "${BLOCKS[@]}"; do [[ -f $f ]] && sed -i '/^# >>> runner-setup >>>$/,/^# <<< runner-setup <<<$/d' "$f"; done
     for p in "${OWN[@]}"; do rm -rf -- "$p"; done
+    for i in "${IMGS[@]}"; do
+      u=$(image_users "$i")
+      if [[ -z $u ]]; then run docker rmi "$i" || fails=$((fails+1))
+      elif ask_shared "$(_t uninst.image_in_use "$i" "$u")"; then run docker rmi --force "$i" || fails=$((fails+1))
+      else kept=$((kept+1)); fi
+    done
+    for d in "${CACHES[@]}"; do
+      x=$(cache_foreign "$d")
+      [[ -z $x ]] || ask_shared "$(_t uninst.cache_foreign "$d" "$x")" || { kept=$((kept+1)); continue; }
+      rm -rf -- "$d"; log "$(_t uninst.cache_removed "$d")"
+    done
     if [[ -n $F_SCOPE ]] && (( ! ${#ONLY[@]} )); then while IFS= read -r f; do rm -f -- "$f"; done < <(manifests)
     elif (( ${#ONLY[@]} )); then
       while IFS= read -r f; do
@@ -198,7 +239,7 @@ case $CMD in
     fi
     systemctl daemon-reload 2>/dev/null || true
     if (( fails )); then warn "$(_t uninst.done_with_errors): $fails"; exit 1; fi
-    log "$(_t uninst.done_everything_listed_was)"
+    if (( kept )); then log "$(_t uninst.done_kept_shared "$kept")"; else log "$(_t uninst.done_everything_listed_was)"; fi
     ;;
   *) _t help.uninstall; echo; exit 1 ;;
 esac

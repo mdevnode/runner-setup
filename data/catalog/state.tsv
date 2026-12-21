@@ -100,3 +100,16 @@ chocolatey	windows	-	choco	--version	[0-9]+(\.[0-9]+)+	-
 mingw	windows	-	gcc	--version	[0-9]+(\.[0-9]+)+	-
 wix3	windows	-	candle	-?	[0-9]+(\.[0-9]+)+	-
 sqltools	windows	-	sqlcmd	-?	[0-9]+(\.[0-9]+)+	-
+android	linux	-	/opt/android-sdk/cmdline-tools/latest/bin/sdkmanager	--version	[0-9]+(\.[0-9]+)+	-
+ndk	linux	-	/opt/android-sdk/ndk/27.3.13750724/ndk-build	--version	-	-
+androidextra	linux	-	/opt/android-sdk/emulator/emulator	-version	[0-9]+(\.[0-9]+)+	-
+android	windows	-	C:\Android\sdk\cmdline-tools\latest\bin\sdkmanager.bat	--version	[0-9]+(\.[0-9]+)+	-
+ndk	windows	-	C:\Android\sdk\ndk\27.3.13750724\ndk-build.cmd	--version	-	-
+androidextra	windows	-	C:\Android\sdk\emulator\emulator.exe	-version	[0-9]+(\.[0-9]+)+	-
+vs	windows	Microsoft.VisualStudio.2022.Community	-	-	-	-
+buildtools	windows	Microsoft.VisualStudio.2022.BuildTools	-	-	-	-
+windowssdk	windows	Microsoft.WindowsSDK.10.0.26100	-	-	-	-
+runner-gitlab	linux	-	gitlab-runner	--version	[0-9]+(\.[0-9]+)+	-
+runner-gitea	linux	-	act_runner	--version	[0-9]+(\.[0-9]+)+	-
+runner-gitlab	windows	-	C:\GitLab-Runner\gitlab-runner.exe	--version	[0-9]+(\.[0-9]+)+	-
+runner-gitea	windows	-	C:\act_runner\act_runner.exe	--version	[0-9]+(\.[0-9]+)+	-
