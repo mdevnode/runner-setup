@@ -310,7 +310,8 @@ function Get-ToolsSpaceLines {
         if ($k -ne 'Base' -and -not $script:Sel[$k]) { continue }
         $r = Get-KeySize $k; if ($r.Have -or $r.MB -le 0) { continue }
         $inst += $r.MB; if ($r.Est) { $est = $true }
-        if ($null -ne $r.Dl) { $dl += $r.Dl; $cache += $r.Dl } else { $dlbad = $true; $cache += [int]($r.MB / 2) }
+        $have = $(if ($k -eq 'Base') { 0 } else { Get-StoreCachedMB -Key $k -Versions @($script:VerSel[$k]) })
+        if ($null -ne $r.Dl) { $have = [Math]::Min($have, $r.Dl); $dl += $r.Dl - $have; $cache += $r.Dl - $have } else { $dlbad = $true; $cache += [Math]::Max(0, [int]($r.MB / 2) - $have) }
         $root = $script:SpDest[(Get-SizeWhere $k)]; if (-not $root) { $root = $script:SpDest['sys'] }
         $need[$root] = [int]$need[$root] + $r.MB
     }

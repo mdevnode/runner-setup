@@ -12,6 +12,21 @@ function Get-StoreIndexRows {
     if (-not (Test-Path -LiteralPath $ix)) { return }
     foreach ($l in [System.IO.File]::ReadAllLines($ix)) { if ($l.Trim() -and -not $l.StartsWith('#')) { , @($l -split "`t") } }
 }
+function Get-StoreCachedMB([string]$Key, [string[]]$Versions = @()) {
+    $ids = @{ $Key.ToLowerInvariant() = $true }
+    $mf = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath 'data\catalog\methods.tsv'
+    if (Test-Path -LiteralPath $mf) {
+        foreach ($l in [System.IO.File]::ReadAllLines($mf)) { $p = $l -split "`t"; if ($p.Count -ge 4 -and $p[0] -eq 'windows' -and $p[1] -eq $Key) { $ids[$p[3].ToLowerInvariant()] = $true } }
+    }
+    $seen = @{}; $t = [long]0
+    foreach ($r in (Get-StoreIndexRows)) {
+        if ($r.Count -lt 7 -or -not $ids.ContainsKey($r[1].ToLowerInvariant()) -or $seen.ContainsKey($r[3])) { continue }
+        $vs = @($Versions | Where-Object -FilterScript { $_ })
+        if ($vs.Count -and -not @($vs | Where-Object -FilterScript { $r[2] -eq $_ -or $r[2].StartsWith("$_.") }).Count) { continue }
+        $seen[$r[3]] = $true; $t += [long]$r[5]
+    }
+    return [int]($t / 1MB)
+}
 function Get-StoreEntry([string]$Installer, [string]$Id) {
     $hit = $null
     foreach ($r in (Get-StoreIndexRows)) { if ($r.Count -ge 7 -and $r[0] -eq $Installer -and $r[1] -ceq $Id) { $hit = $r } }

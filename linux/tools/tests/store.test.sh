@@ -42,4 +42,24 @@ TOOLCACHE="$T/tc"; TCA=x64
 for v in 22.1.0 22.3.4 24.0.0 220.1.0; do mkdir -p "$TOOLCACHE/node/$v/$TCA"; touch "$TOOLCACHE/node/$v/$TCA.complete"; done
 tc_prune node 22.10.2 22 >/dev/null 2>&1
 chk 'tc_prune: старые патчи линии удалены' "$(ls "$TOOLCACHE/node" | tr '\n' ' ')" '220.1.0 24.0.0 '
+STORE_DIR="$T/store3"; KEEP_PKGS=1; OFFLINE=0; CALLS=''
+log() { :; }; warn() { :; }; lic_ask() { return 1; }
+pacman() { local a c=''; CALLS+="pacman $* | "; for a in "$@"; do [[ $c == 1 ]] && { mkdir -p "$a"; printf 'p' > "$a/jq-1.7-1-x86_64.pkg.tar.zst"; printf 's' > "$a/jq-1.7-1-x86_64.pkg.tar.zst.sig"; }; c=''; [[ $a == --cachedir ]] && c=1; done; return 0; }
+zypper() { local a c=''; CALLS+="zypper $* | "; for a in "$@"; do [[ $c == 1 ]] && { mkdir -p "$a/repo-oss/x86_64"; printf 'z' > "$a/repo-oss/x86_64/jq-1.7-1.x86_64.rpm"; }; c=''; [[ $a == --pkg-cache-dir ]] && c=1; done; return 0; }
+store_mgr() { echo pacman; }
+store_pkgs jq; chk 'pacman: файл в индексе, .sig пропущен' "$(cut -f1,2,3 "$STORE_DIR/index.tsv")" "pacman	jq-1.7-1-x86_64	pacman/jq-1.7-1-x86_64.pkg.tar.zst"
+KEEP_PKGS=0; OFFLINE=1; CALLS=''
+store_pkgs jq; chk 'pacman офлайн: ставится из папки' "$CALLS" "pacman -U --needed --noconfirm $STORE_DIR/pacman/jq-1.7-1-x86_64.pkg.tar.zst | "
+printf 'x' > "$STORE_DIR/pacman/jq-1.7-1-x86_64.pkg.tar.zst"; store_pkgs jq; chk 'pacman офлайн: плохой хеш — код 1' "$?" 1
+store_mgr() { echo zypper; }; KEEP_PKGS=1; OFFLINE=0
+store_pkgs jq; chk 'zypper: вложенная папка репозитория в индексе' "$(grep -c "^zypper	.*	zypper/repo-oss/x86_64/jq-1.7-1.x86_64.rpm	" "$STORE_DIR/index.tsv")" 1
+KEEP_PKGS=0; OFFLINE=1; CALLS=''
+store_pkgs jq; chk 'zypper офлайн: без обновления репозиториев' "$CALLS" "zypper --non-interactive --no-refresh install $STORE_DIR/zypper/repo-oss/x86_64/jq-1.7-1.x86_64.rpm | "
+store_mgr() { return 1; }; chk 'нет менеджера пакетов: код 2' "$(store_pkgs jq; echo $?)" 2
+STORE_DIR="$T/store4"; mkdir -p "$STORE_DIR"
+printf 'node\t22.10.2\tnode/a\th\t20971520\td\tu\nnode\t24.0.0\tnode/b\th\t10485760\td\tu\nnode\t220.1.0\tnode/c\th\t10485760\td\tu\ngo\t1.26.3\tgo/a\th\t5242880\td\tu\n' > "$STORE_DIR/index.tsv"
+chk 'store_cached_mb: версия 22 (не 220)' "$(store_cached_mb node 22)" 20
+chk 'store_cached_mb: две версии' "$(store_cached_mb node 22 24)" 30
+chk 'store_cached_mb: без версий — всё по ключу' "$(store_cached_mb go)" 5
+chk 'store_cached_mb: нет в папке' "$(store_cached_mb rust)" 0
 exit $fail

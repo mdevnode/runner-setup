@@ -260,7 +260,7 @@ sizes_refresh() {
 }
 SP_LINES=() SP_BAD=0
 tools_space_lines() {
-  local k m w dl=0 dlbad=0 inst=0 est=0 tmpmb=1024 res need nd fr cache=0
+  local k m w dl=0 dlbad=0 inst=0 est=0 tmpmb=1024 res need nd fr cache=0 have c
   local -A need_m=()
   SP_LINES=() SP_BAD=0
   for k in base "${STACK_KEYS[@]}"; do
@@ -268,7 +268,8 @@ tools_space_lines() {
     key_size "$k"; (( KS_HAVE )) && continue
     (( KS_MB > 0 )) || continue
     inst=$(( inst + KS_MB )); (( KS_EST )) && est=1
-    if [[ -n $KS_DL ]]; then dl=$(( dl + KS_DL )); cache=$(( cache + KS_DL )); else dlbad=1; cache=$(( cache + KS_MB / 2 )); fi
+    have=0; [[ $k == base ]] || have=$(store_cached_mb "$k" ${VER_SEL[$k]:-})
+    if [[ -n $KS_DL ]]; then (( have > KS_DL )) && have=$KS_DL; dl=$(( dl + KS_DL - have )); cache=$(( cache + KS_DL - have )); else dlbad=1; c=$(( KS_MB / 2 - have )); (( c > 0 )) && cache=$(( cache + c )); fi
     w=${SZ_WHERE[$k]:-sys}; [[ $k == docker ]] && w=docker; [[ $w == runner ]] && w=own
     m=${SP_MOUNT[$w]:-/}; need_m[$m]=$(( ${need_m[$m]:-0} + KS_MB ))
   done

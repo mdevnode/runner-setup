@@ -40,7 +40,7 @@
 | `catalog.sh` | Чтение `data/catalog/*.tsv`: версии, дерево меню, способы установки, загрузки, размеры, состояние инструментов (`tool_state`, `tool_state_warm`), версии стеков на хосте (`ver_missing`) |
 | `labels.sh` | Метки и теги раннера по `data/labels.tsv` (`runner_labels`) |
 | `licenses.sh` | Лицензии (`LIC_DB`, `lic_ask`) и шаги, где нужен ввод человека (`ACT_DB`), по `data/catalog/licenses.tsv` |
-| `store.sh` | Локальная папка пакетов: `fetch_pkg`, сохранение и офлайн-установка (`--save-packages`, `--offline`) |
+| `store.sh` | Локальная папка пакетов: `fetch_pkg`, сохранение и офлайн-установка (`--save-packages`, `--offline`) для apt, dnf, zypper, pacman, apk; `store_cached_mb` — уже сохранённое для оценки места |
 | `forge.sh` | Разбор ссылок и API GitHub / GitLab / Gitea: доступ, организация, токен раннера, снятие регистрации. Копия ставится в `/usr/local/lib/runner-setup/` для одноразовых служб |
 | `detect.sh` | Детектор стека репозитория для меню: `detect_run`, `detect_list`, `detect_apply` |
 | `tui.sh` | Полноэкранный интерфейс на bash: меню, списки, дерево, формы, экран хода установки, значок ожидания `tui_busy` |
@@ -62,7 +62,7 @@
 | `Lang.ps1` | Загрузка текстов: `T КЛЮЧ [ЗНАЧЕНИЕ…]`, `Import-LangText`, `Get-LangList` |
 | `Labels.ps1` | Метки и теги (`Get-RunnerLabels`) |
 | `Licenses.ps1` | Лицензии (`$script:LicDb`, `Test-License`) и шаги с вводом человека (`$script:ActDb`) |
-| `Store.ps1` | Локальная папка пакетов winget / choco / scoop и архивов |
+| `Store.ps1` | Локальная папка пакетов winget / choco / scoop и архивов; `Get-StoreCachedMB` — уже сохранённое для оценки места |
 | `Forge.ps1` | То же, что `forge.sh`, плюс `Invoke-NativeText` (вывод внешней программы без исключения от stderr) |
 | `Detect.ps1` | Детектор стека: `Invoke-RepoDetect`, `Get-DetectList`, `Invoke-DetectApply` |
 | `Tui.ps1` | Полноэкранный интерфейс на .NET Console API: `Show-TuiMenu`, `Show-TuiList`, формы, `Start-PgPhase`, `Invoke-TuiBusy` |
@@ -341,7 +341,7 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 
 ## Известные ограничения
 
-**Не проверено на реальных хостах** (проверено разбором, заглушками или в pwsh 7 на Linux): служба постоянного GitHub под общим именем (юнит systemd, пересоздание службы Windows), Windows TUI на живой консоли (выбор цифрой, значок ожидания, Ctrl+C), `Uninstall.ps1`, область User и оценка места на Windows, `config.cmd` с диагностикой службы, `Refresh-Images.ps1`, сборка образов на реальном Docker, `winget download` и офлайн-установка из папки, choco `--source`, кэш scoop, dnf/yum офлайн, раннеры организаций на живых организациях, act_runner `--once` в службе и задаче, папки и ID машины (в том числе в WSL без systemd), открытие папки логов на рабочем столе.
+**Не проверено на реальных хостах** (проверено разбором, заглушками или в pwsh 7 на Linux): служба постоянного GitHub под общим именем (юнит systemd, пересоздание службы Windows), офлайн zypper / pacman / apk, Windows TUI на живой консоли (выбор цифрой, значок ожидания, Ctrl+C), `Uninstall.ps1`, область User и оценка места на Windows, `config.cmd` с диагностикой службы, `Refresh-Images.ps1`, сборка образов на реальном Docker, `winget download` и офлайн-установка из папки, choco `--source`, кэш scoop, dnf/yum офлайн, раннеры организаций на живых организациях, act_runner `--once` в службе и задаче, папки и ID машины (в том числе в WSL без systemd), открытие папки логов на рабочем столе.
 
 **Платформы и установщики**
 - На хосте владельца не работает источник winget `msstore` (ошибка сертификата): все вызовы winget идут с `--source winget`.
@@ -381,7 +381,6 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 - Почему служба `actions.runner.*` не запустилась в прогоне 17.12 (учётка `runner`, профиль `C:\Users\runner.000`): нужен повторный прогон с новой диагностикой. Старую папку `C:\Users\runner` удалить вручную, если не нужна.
 - 35 запасных id choco в `methods.tsv` составлены по памяти и не сверены с репозиторием Chocolatey (недоступен из облака).
 - Размеры winget-пакетов и остальных ключей: нужен запуск `refresh-sizes.sh` с доступом к `winget-pkgs` или на Windows.
-- Оценка места по `index.tsv` папки пакетов пока не используется; офлайн для zypper, pacman, apk не сделан.
 - Шаги с логикой (Base, BuildTools, Dotnet, Kotlin/Ant/Sbt, Buildcache, Erlang, Sqltools) остаются кодом, без строк в `methods.tsv`.
 - Недельное обновление каталога и фоновая подгрузка версий отложены до своего self-hosted раннера (решение владельца).
 - Состояние инструментов: нет строк у наборов из нескольких команд, `runner-github` и части пунктов (список — `tool-detection.md`). Версионные стеки проверяются по каждой версии (`ver_missing` / `Get-MissingVersions`).
