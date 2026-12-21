@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# Тексты — из data/lang/*.lang, скопированных в образ при сборке (/lang); язык — MENU_LANG из env-файла раннера.
 _t() {
   local k=$1 v='' f i=1 a; shift
   local d=${RS_IMAGE_LANG_DIR:-/lang}

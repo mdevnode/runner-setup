@@ -301,7 +301,6 @@ if (Section 'Rust' 'Rust (rustup)') {
 }
 if (Section 'Cloud' 'kubectl, Helm')      { Install-Catalog 'Cloud' }
 
-
 if (Section 'Gh' 'GitHub CLI')         { Install-Catalog 'Gh' }
 if (Section 'Utils' 'yq, shellcheck, zstd, aria2, OpenSSL, SWIG, NuGet')      { Install-Catalog 'Utils' }
 if (Section 'Llvm' 'LLVM / Clang')       { Install-Catalog 'Llvm' }
@@ -389,7 +388,7 @@ if (Section 'Android' 'Android SDK') {
         Remove-Item -Path (Join-Path -Path $sdk -ChildPath 'cmdline-tools\latest') -Recurse -Force -ErrorAction SilentlyContinue
         Move-Item -Path (Join-Path -Path $tmp -ChildPath 'cmdline-tools') -Destination (Join-Path -Path $sdk -ChildPath 'cmdline-tools\latest')
     }
-    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    Update-SessionPath
     Invoke-SdkManager @('platform-tools', 'platforms;android-34', 'build-tools;34.0.0')
     if ($LASTEXITCODE) { Write-Warn (T env.sdkmanager_code $LASTEXITCODE) }
     Set-ScopedEnv 'ANDROID_HOME' $sdk
@@ -409,7 +408,7 @@ function Ensure-Choco {
         Write-Step (T env.installing_choco)
         Set-ExecutionPolicy -ExecutionPolicy Bypass -Scope Process -Force
         Invoke-Expression -Command ((New-Object -TypeName Net.WebClient).DownloadString('https://community.chocolatey.org/install.ps1'))
-        $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+        Update-SessionPath
     }
 }
 function Disable-Svc([string[]]$Patterns) {
@@ -481,7 +480,7 @@ if (Section 'Azcopy' 'AzCopy')    { Install-Catalog 'Azcopy' }
 if (Section 'Sam' 'AWS SAM CLI + Session Manager')       { Install-Catalog 'Sam' }
 if (Section 'Kind' 'kind, minikube, kustomize')      { Install-Catalog 'Kind' }
 if (Section 'Azdevops' 'Azure DevOps CLI') {
-    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    Update-SessionPath
     if (Get-Command -Name az -ErrorAction SilentlyContinue) { Invoke-Cmd az extension add --name azure-devops --yes } else { Write-Warn (T env.az_missing_devops) }
 }
 if (Section 'Selenium' 'Selenium server') {
@@ -496,11 +495,11 @@ if (Section 'Edge' 'Microsoft Edge')         { Install-Catalog 'Edge' }
 if (Section 'Imagemagick' 'ImageMagick')  { Install-Catalog 'Imagemagick' }
 if (Section 'Winappdriver' 'WinAppDriver') { Install-Catalog 'Winappdriver' }
 if (Section 'Npmtools' 'newman, lerna, parcel, yarn') {
-    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    Update-SessionPath
     if (Get-Command -Name npm -ErrorAction SilentlyContinue) { Invoke-Cmd npm install --global --no-fund --no-audit newman lerna parcel yarn } else { Write-Warn (T env.npm_missing_restart) }
 }
 if (Section 'Fastlane' 'fastlane') {
-    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    Update-SessionPath
     if (Get-Command -Name gem -ErrorAction SilentlyContinue) { Invoke-Cmd gem install fastlane --no-document } else { Write-Warn (T env.gem_missing_fastlane) }
 }
 if (Section 'Androidextra' 'Android: emulator, API 35/36, CMake' -Skip (-not (Test-Path -Path $script:SdkManager))) {
@@ -539,14 +538,14 @@ if (Section 'Pythons' "Python $(Format-VersionTitle $PyList $PyDef), py launcher
         }
     }
     Install-Pkg 'astral-sh.uv'
-    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    Update-SessionPath
     if (Get-Command -Name uv -ErrorAction SilentlyContinue) {
         Invoke-Cmd uv python install pypy3.10 pypy3.11
         if (-not (Get-Command -Name poetry -ErrorAction SilentlyContinue)) { Invoke-Cmd uv tool install poetry }
     } else { Write-Warn (T env.uv_not_found_restart) }
 }
 if (Section 'Phpextras' 'PHPUnit') {
-    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    Update-SessionPath
     if (Get-Command -Name composer -ErrorAction SilentlyContinue) { Invoke-Cmd composer global require phpunit/phpunit --no-interaction } else { Write-Warn (T env.composer_missing_win) }
 }
 if (Section 'Codeql' 'CodeQL bundle' -Present (Test-Path -Path "$($script:ToolRoot)\codeql")) {
@@ -581,7 +580,7 @@ if (Section 'Flutter' 'Flutter (C:\flutter)' -Present (Test-Path -Path "$($scrip
     Invoke-Cmd "$($script:ToolRoot)\flutter\bin\flutter.bat" precache
 }
 if (Section 'Playwright' 'Playwright + browsers') {
-    $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
+    Update-SessionPath
     if (Get-Command -Name npm -ErrorAction SilentlyContinue) {
         Invoke-Cmd npm install --global --no-fund --no-audit playwright
         Set-ScopedEnv 'PLAYWRIGHT_BROWSERS_PATH' "$($script:ToolRoot)\ms-playwright"; $env:PLAYWRIGHT_BROWSERS_PATH = "$($script:ToolRoot)\ms-playwright"

@@ -1,5 +1,4 @@
 $ErrorActionPreference = 'Stop'
-# Тексты — из data/lang/*.lang, скопированных в образ при сборке (C:\lang); язык — MENU_LANG из env-файла раннера.
 function T {
     param([string]$Key, [Parameter(ValueFromRemainingArguments = $true)][object[]]$Values)
     $v = $null

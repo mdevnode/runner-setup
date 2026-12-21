@@ -374,7 +374,6 @@ function Assert-Sha256([string]$Path, [string]$Expected) {
     if (-not $Expected -or $got -ne $Expected.Trim().ToUpperInvariant()) { throw (T common.checksum_mismatch $Path $Expected $got) }
 }
 
-
 $script:NameRegex = '^[a-z0-9-]+$'
 function Test-RunnerName([string]$Name) { $Name -cmatch $script:NameRegex }
 function Assert-RunnerName([string]$Name) {
@@ -687,7 +686,6 @@ function Get-WslState([switch]$Refresh) {
 function Test-WslInstalled { return [bool](Get-WslState).Installed }
 
 function Get-DockerOs { try { ((& docker info --format '{{.OSType}}') | Select-Object -First 1).Trim() } catch { '' } }
-
 
 function Read-Confirm([string]$Question, [bool]$Default = $true) {
     $redirected = try { [Console]::IsInputRedirected } catch { $true }
@@ -1106,7 +1104,6 @@ function New-RunnerUser([string]$Name, [Security.SecureString]$Password, [bool]$
     catch { Write-Warn (T common.service_logon_failed $($_.Exception.Message)) }
 }
 
-
 $script:RsState = Join-Path -Path $env:ProgramData -ChildPath 'runner-setup\state'
 $script:SizesFile = Join-Path -Path $script:CatalogDir -ChildPath 'packages.tsv'
 function Get-VersionStacks {
@@ -1285,12 +1282,13 @@ function Set-ScopedEnv([string]$Name, [string]$Value, [switch]$NoRecord) {
     if ($Name -ne 'Path') { Set-Item -LiteralPath "Env:\$Name" -Value $Value }
     if (-not $NoRecord -and $Name -ne 'Path') { Add-ManifestEntry 'env' $Name $script:ScopeTarget }
 }
+function Update-SessionPath { $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User') }
 function Add-ScopedPath([string[]]$Dirs, [switch]$First, [string]$DropPattern = '') {
     $cur = @((Get-ScopedEnv 'Path') -split ';' | Where-Object -FilterScript { $_ -and $Dirs -notcontains $_ -and (-not $DropPattern -or $_ -notmatch $DropPattern) })
     $new = if ($First) { @($Dirs) + $cur } else { $cur + @($Dirs) }
     Set-ScopedEnv 'Path' ($new -join ';') -NoRecord
     foreach ($d in $Dirs) { Add-ManifestEntry 'pathentry' $d $script:ScopeTarget }
-    $env:Path = [Environment]::GetEnvironmentVariable('Path', 'Machine') + ';' + [Environment]::GetEnvironmentVariable('Path', 'User')
+    Update-SessionPath
     if ($script:ScopeTarget -notin 'Machine', 'User') { $env:Path = (@($Dirs) -join ';') + ';' + $env:Path }
 }
 
@@ -1466,8 +1464,6 @@ function Install-EphemeralContainer([string]$Task, [string]$Dir, [string]$Contai
     Set-Marker $Dir 'docker' $Container $Task
 }
 
-# Образ раннера из docker\<ОС>\<площадка> (6 образов: linux|windows × github|gitea|gitlab). В контекст сборки
-# (<каталог раннера>\build) кладутся файлы образа и data\lang\*.lang: entrypoint-ы показывают тексты на языке MENU_LANG.
 function Get-ContainerLang { if ($env:MENU_LANG) { return $env:MENU_LANG }; return 'ru' }
 function Build-RunnerImage([string]$Dir, [string]$Source, [string]$Tag, [string[]]$BuildArgs = @()) {
     $src = Join-Path -Path (Split-Path -Path $PSScriptRoot -Parent) -ChildPath "docker\$Source"

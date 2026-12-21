@@ -131,7 +131,7 @@ function Save-PackageToStore([string]$Installer, [string]$Id) {
     $tmp = Join-Path -Path $root -ChildPath ('.tmp-' + [guid]::NewGuid().ToString('N'))
     New-Item -ItemType Directory -Path $tmp -Force | Out-Null
     try {
-        $ver = ''; $files = @()
+        $ver = ''
         switch ($Installer) {
             'winget' {
                 $a = @('download', '--id', $Id, '--exact', '--download-directory', $tmp) + (Get-WingetCommonArgs) + @('--accept-package-agreements')

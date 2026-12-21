@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-#
 shopt -s extglob
 
 T_FR=$'\e[36m' T_B=$'\e[1m' T_DM=$'\e[2m' T_RV=$'\e[7m' T_G=$'\e[32m' T_Y=$'\e[33m' T_R=$'\e[31m' T_C=$'\e[36m' T_0=$'\e[0m'
@@ -8,7 +7,6 @@ TUI_STEPS=() TUI_INFO=() BODY=()
 TUI_RESIZED=0 TUI_STTY=""
 TUI_MIN_W=70 TUI_MIN_H=40
 TUI_CUR_ROW=0 TUI_CUR_COL=0
-
 
 tui_size() {
   local s; s=$(stty size 2>/dev/null) || s=""

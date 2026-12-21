@@ -312,10 +312,9 @@ function Get-ToolsSpaceLines {
     $lines.Add(@{ C = ''; Text = (T menu.sz_total ($(if ($est) { '~' } else { '' }) + (Format-MB $inst)) $nd (Format-MB $tmpmb)) })
     if ($script:SzMsg) { $lines.Add(@{ C = 'D'; Text = $script:SzMsg }) }
     if ($script:DtMsg) { $lines.Add(@{ C = 'D'; Text = $script:DtMsg }) }
-    $bad = $false
     foreach ($root in ($need.Keys | Sort-Object)) {
         $d = $script:SpDisk[$root]; $res = [int]($d.Total * $script:ReservePct / 100); $nn = $need[$root] + $res
-        $tail = if ($nn -gt $d.Free) { $bad = $true; T menu.sz_short (Format-MB ($nn - $d.Free)) } else { T menu.sz_ok }
+        $tail = if ($nn -gt $d.Free) { T menu.sz_short (Format-MB ($nn - $d.Free)) } else { T menu.sz_ok }
         $lines.Add(@{ C = $(if ($nn -gt $d.Free) { 'R' } else { 'G' }); Text = "$(T menu.sz_mount $root (Format-MB $d.Free) (Format-MB $d.Total) (Format-MB $need[$root]) $script:ReservePct (Format-MB $res)) — $tail" })
     }
     if ($script:CacheOn) { $lines.Add(@{ C = ''; Text = "$(T common.beta) $(T menu.sz_cache_on (Format-MB $cache) (Get-StoreRoot))" }) }
@@ -1152,7 +1151,7 @@ function Step-Place {
             }
             2 {
                 $profile_ = if ($r.ServiceUser -and $r.RunAs -eq 'User') { Get-AccountHome $r.ServiceUser } else { $env:USERPROFILE }
-                $rp = $w.Repo; $sub = Get-DockerSubText $r
+                $sub = Get-DockerSubText $r
                 if ($w.Action -eq 'install' -and -not $w.DirChosen) {
                     $w.DirChosen = $true; $r.Remove('Dir'); $r.Remove('Folder'); $w.DirDesc = "$(Get-MenuSlotDesc $profile_ $profile_)$sub"
                     $w.Place = $r; return $true
@@ -1548,7 +1547,7 @@ function Invoke-Wizard {
     while ($true) {
         switch ($st) {
             'platform' {
-                $script:W = @{}; $w = $script:W; $script:EnvArgs = @{}; $edit = $false; $script:Renamed = 
+                $script:W = @{}; $w = $script:W; $script:EnvArgs = @{}; $edit = $false; $script:Renamed =
                 if (-not (Step-Platform)) { $script:Quit = $true; return }
                 $script:ScopeArgs = @{}
                 switch ($w.Action) { 'wsl' { Invoke-WslSetup; return } 'prepare' { $st = 'tools' } { $_ -in 'uninst', 'purge' } { $st = 'summary' } default { $st = 'place' } }
