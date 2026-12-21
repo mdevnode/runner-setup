@@ -14,7 +14,7 @@ while IFS=$'\t' read -r name forge os mode usr want; do
   [[ $usr == - ]] && usr=""; usr=${usr//\{arch_lc\}/${A,,}}
   want=${want//\{arch\}/$A}; want=${want//\{default\}/$(labels_rule default "$forge" "$os")}
   chk "$name" "$(runner_labels "$forge" "$os" "$mode" "$usr")" "$want"
-done < "$HERE/../../../tools/shared/labels.cases.tsv"
+done < "$HERE/../../../data/tests/labels.cases.tsv"
 
 chk 'arch x86_64'   "$(host_arch_label x86_64)"  X64
 chk 'arch AMD64'    "$(host_arch_label AMD64)"   X64

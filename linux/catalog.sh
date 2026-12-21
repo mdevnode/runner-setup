@@ -27,10 +27,6 @@ cat_load_stacks() {
   done < <(cat_rows stacks.tsv)
 }
 
-cat_method_ids() {
-  [[ -f $RS_CATALOG/methods.tsv ]] || return 1
-  awk -F'\t' -v o="$1" -v k="$2" -v m="$3" '/^[[:space:]]*#/ || !NF { next } $1 == o && $2 == k && $3 == m { print $4; exit }' "$RS_CATALOG/methods.tsv"
-}
 pkg_mgr_group() {
   if have apt-get; then echo apt
   elif have dnf || have yum; then echo dnf
@@ -38,10 +34,29 @@ pkg_mgr_group() {
   elif have pacman; then echo pacman
   else echo other; fi
 }
+pkg_catalog_rows() {
+  [[ -f $RS_CATALOG/methods.tsv ]] || return 1
+  awk -F'\t' -v k="$1" -v g="$2" -v it="$3" '/^[[:space:]]*#/ || !NF { next }
+    $1 == "linux" && $2 == k && (it == "" || $7 == it) && ($3 == g || $3 == "any") {
+      if (!($7 in seen)) { seen[$7] = 1; order[++n] = $7 }
+      c[$7 SUBSEP $3]++; row[$7 SUBSEP $3 SUBSEP c[$7 SUBSEP $3]] = $4 "\t" $6 }
+    END { for (i = 1; i <= n; i++) { m = ((order[i] SUBSEP g) in c) ? g : "any"
+      for (j = 1; j <= c[order[i] SUBSEP m]; j++) print order[i] "\t" row[order[i] SUBSEP m SUBSEP j] } }' "$RS_CATALOG/methods.tsv"
+}
+pkg_catalog_items() { pkg_catalog_rows "$1" "$(pkg_mgr_group)" "" | cut -f1 | uniq; }
 pkg_catalog() {
-  local g ids; g=$(pkg_mgr_group); ids=$(cat_method_ids linux "$1" "$g")
-  if [[ -n $ids ]]; then pkg_install $ids; return; fi
-  [[ $g != other ]]
+  local rows it ids fl rc=0
+  local -A got=() opt=()
+  rows=$(pkg_catalog_rows "$1" "$(pkg_mgr_group)" "${2:-}")
+  [[ -n $rows ]] || return 2
+  while IFS=$'\t' read -r -u 3 it ids fl; do
+    [[ ,$fl, == *,optional,* ]] && opt[$it]=1
+    [[ ${got[$it]:-} == 1 ]] && continue
+    got[$it]=0
+    pkg_install $ids && got[$it]=1
+  done 3<<<"$rows"
+  for it in "${!got[@]}"; do [[ ${got[$it]} == 1 || -n ${opt[$it]:-} ]] || rc=1; done
+  return $rc
 }
 cat_download() {
   [[ -f $RS_CATALOG/downloads.tsv ]] || return 1

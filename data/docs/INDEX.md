@@ -37,7 +37,7 @@
 |---|---|
 | `common.sh` | Общая библиотека: шаги и лог (`section`, `run`, `summary`), каркас скриптов раннеров (`runner_init`), имена, папки и номера раннеров, Docker и образы, одноразовые службы, реестр, журнал установки, место на диске. Подключает `lang.sh`, `catalog.sh`, `labels.sh`, `licenses.sh`, `store.sh` |
 | `lang.sh` | Загрузка текстов: `_t КЛЮЧ [ЗНАЧЕНИЕ…]`, `lang_load`, `lang_list` |
-| `catalog.sh` | Чтение `data/catalog/*.tsv`: версии, дерево меню, способы установки, загрузки, размеры, состояние инструментов (`tool_state`, `tool_state_warm`), версии стеков на хосте (`ver_missing`) |
+| `catalog.sh` | Чтение `data/catalog/*.tsv`: версии, дерево меню, способы установки (`pkg_catalog КЛЮЧ [ITEM]`, `pkg_catalog_items`), загрузки, размеры, состояние инструментов (`tool_state`, `tool_state_warm`), версии стеков на хосте (`ver_missing`) |
 | `labels.sh` | Метки и теги раннера по `data/labels.tsv` (`runner_labels`) |
 | `licenses.sh` | Лицензии (`LIC_DB`, `lic_ask`) и шаги, где нужен ввод человека (`ACT_DB`), по `data/catalog/licenses.tsv` |
 | `store.sh` | Локальная папка пакетов: `fetch_pkg`, сохранение и офлайн-установка (`--save-packages`, `--offline`) для apt, dnf, zypper, pacman, apk; `store_cached_mb` — уже сохранённое для оценки места |
@@ -52,6 +52,7 @@
 | `tools/archive-size.py` | Размер распакованного zip/xz по HTTP Range (для `refresh-sizes.sh`) |
 | `tools/refresh-images.sh` | Заранее собирает 3 образа Linux-контейнеров (`gh-runner`, `gl-runner`, `gitea-runner`) |
 | `tools/tests/*.test.sh` | Тесты bash, см. [Тесты](#тесты) |
+| `tools/tests/detect.fixture.sh` | Локальные bare-репозитории и обёртка над `git` для тестов детектора (его же вызывает `detect.test.ps1` через bash) |
 
 ### windows/
 
@@ -66,7 +67,7 @@
 | `Forge.ps1` | То же, что `forge.sh`, плюс `Invoke-NativeText` (вывод внешней программы без исключения от stderr) |
 | `Detect.ps1` | Детектор стека: `Invoke-RepoDetect`, `Get-DetectList`, `Invoke-DetectApply` |
 | `Tui.ps1` | Полноэкранный интерфейс на .NET Console API: `Show-TuiMenu`, `Show-TuiList`, формы, `Start-PgPhase`, `Invoke-TuiBusy` |
-| `Prepare-Env.ps1` | Установка инструментов (winget, запасные choco / scoop), несколько версий, оценка места |
+| `Prepare-Env.ps1` | Установка инструментов (`Install-Catalog КЛЮЧ [ITEM]` по `methods.tsv`: winget, choco, запасные choco / scoop), несколько версий, оценка места |
 | `GitHub-Runner.ps1`, `GitLab-Runner.ps1`, `Gitea-Runner.ps1` | Установка и удаление раннера (служба, задача планировщика или Docker) |
 | `Uninstall.ps1` | Удаление раннеров, всего поставленного по журналам, Docker-образов раннеров и кэша пакетов |
 | `tools/Refresh-Sizes.ps1` | То же, что `refresh-sizes.sh`, без источника `apt` |
@@ -98,7 +99,8 @@
 | `catalog/versions.tsv` | Стеки с несколькими версиями (Python, Node.js, JDK, Go, .NET): варианты, отмеченное, версия по умолчанию |
 | `catalog/packages.tsv` | Куда ставится пакет (`sys` / `own` / `tc` / `runner`) и команда «уже установлено» |
 | `catalog/state.tsv` | Состояние инструмента: пакет установщика, команда, разбор версии, проба службы |
-| `catalog/methods.tsv` | Способы установки по ОС в порядке приоритета (winget, choco, scoop; apt, dnf, zypper, pacman) |
+| `catalog/methods.tsv` | Все установки через менеджеры пакетов по ОС в порядке приоритета (winget, choco, scoop; apt, dnf, zypper, pacman, `any`), флаги `agree`, `lic:ID`, `optional` |
+| `tests/labels.cases.tsv` | Общие случаи для тестов меток (Linux и Windows) |
 | `catalog/licenses.tsv` | Лицензии (`lic`) и шаги с вводом человека (`act`) по ОС |
 | `catalog/downloads.tsv` | Закреплённые загрузки с SHA-256 (пока только `uv`) |
 | `catalog/winget-codes.tsv` | Коды возврата winget: `ok`, `reboot`, `cert` |
@@ -110,24 +112,17 @@
 
 Формат каждой таблицы описан строками `#` в начале файла.
 
-### tools/shared/
-
-| Файл | Назначение |
-|---|---|
-| `detect.fixture.sh` | Локальные bare-репозитории и обёртка над `git` для тестов детектора (Linux и Windows) |
-| `labels.cases.tsv` | Общие случаи для тестов меток (Linux и Windows) |
-
 ### Тесты
 
 Запуск: `bash linux/tools/tests/ИМЯ.test.sh`, `pwsh -NoProfile -File windows/tools/tests/ИМЯ.test.ps1`. Сеть и root не нужны, внешние программы подменяются заглушками. Все сразу на GitHub: Actions → tests → Run workflow (`.github/workflows/tests.yml`, автоматического запуска нет — решение владельца).
 
 | Тест | .sh | .ps1 | Что проверяет |
 |---|---|---|---|
-| `catalog` | + | + | Форматы таблиц каталога, чтение из bash и PowerShell, индекс размеров |
+| `catalog` | + | + | Форматы таблиц каталога, чтение из bash и PowerShell, способы установки (запасные строки, `any`, `lic:`, `optional`, нет сырых команд установки), индекс размеров |
 | `detect` | + | + | Детектор: публичный и приватный репозиторий, кеш, лимиты, замена выбора, полнота правил (`detect.tsv` + `detect-none.tsv`) |
 | `detect-error` | + | | Ошибка индексации оставляет форму токена с причиной |
 | `forge-parse` | + | + | Разбор ссылок на репозитории, организации, группы GitLab |
-| `labels` | + | + | Метки и теги по `tools/shared/labels.cases.tsv` |
+| `labels` | + | + | Метки и теги по `data/tests/labels.cases.tsv` |
 | `menu-numbering` | + | + | Нумерация пунктов меню, выбор цифрой, недоступные пункты |
 | `pg-output` | + | + | Сырой экранный вывод `menu-ДАТА.out` и метки шагов в логе |
 | `runner-cli` | + | + | Каркас скриптов раннеров: флаги, контейнеры, одноразовые службы, номера и имена |
@@ -336,6 +331,12 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 - Явные вызовы: в PowerShell полные имена командлетов и именованные аргументы встроенных командлетов (тест `ps-explicit`); у внешних программ длинные ключи, где они есть. `wsl.exe` вызывается только через `&` с массивом аргументов (`Get-WslMenuArgs`).
 - Секреты не передаются аргументами и маскируются в выводе (`mask_cmd`). Исключение — act_runner `register` (только `--token`).
 - Данные — в `data/`, а не в коде: пакеты, версии, лицензии, метки, тексты.
+- Установка через менеджер пакетов (winget, choco, scoop, apt, dnf, zypper, pacman) — только строкой `methods.tsv` и вызовом `Install-Catalog` / `pkg_catalog`; прямые `Install-Pkg 'id'`, `choco install`, `pkg_install` в `Prepare-Env.ps1` и `prepare-env.sh` ловит тест `catalog`. В коде остаются условия вокруг установки (нет JDK, принятая лицензия как `lic:`, отключение служб, предупреждения) и установки другого рода:
+  - версии стеков (`Jdks`, `Dotnetall`, `Pythons` на Windows; `node`, `go`, `jdks`, `pythons`, `dotnetall` на Linux): id и путь строятся из выбранной версии, установка идёт в кэш инструментов;
+  - загрузки с сайта производителя с проверкой хеша и выбором архитектуры (kubectl, Helm, Terraform, Packer, gh, AWS CLI, Gradle, Chrome `.deb`/`.rpm`, Firefox, драйверы браузеров, Android SDK, Swift, Julia, Zig, MongoDB apt-репозиторий и т. п.);
+  - установочные скрипты производителей (Docker `get.docker.com`, rustup, dotnet-install, Homebrew, ghcup, nvm, Azure CLI);
+  - пакеты языковых менеджеров: npm (`npmtools`, `playwright`, `n`), pip/venv (`pipx` запасной путь, `ansible`, `checkov`, Azure CLI), gem (`fastlane`), composer (`phpunit`), PSGallery (`Pwsh`, `Pwshmodules`, `Sqltools`), `dotnet tool` (WiX), `uv` (PyPy, Poetry): для них в каталоге ещё нет способа установки;
+  - Windows-компоненты без пакета: WSL (`dism`), Service Fabric (msi по ссылке), git-клоны (vcpkg, Flutter).
 - Общее для трёх площадок — в `common.sh` / `Common.ps1`; в скрипте площадки только своё (скачивание, регистрация, служба, флаги площадки).
 - Новая долгая проверка до запуска — в `tui_busy` / `Invoke-TuiBusy`. Новый пункт меню с лицензией — строка в `licenses.tsv`, с вводом человека — строка `act` там же.
 - Проверка bash: `bash -n`, `shellcheck -S warning`; PowerShell: тесты `ps-*` в pwsh 7.

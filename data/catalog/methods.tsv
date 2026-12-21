@@ -4,12 +4,16 @@
 # os       windows | linux
 # key      шаг prepare-env: Section 'КЛЮЧ' в Prepare-Env.ps1 (Install-Catalog) или section КЛЮЧ в prepare-env.sh (pkg_catalog); регистр как там
 # method   Windows: winget | choco | scoop (дальше: archive …); Linux: apt | dnf (dnf и yum) | zypper | pacman | other (менеджер не распознан)
+#          | any (те же пакеты для любого менеджера; строка нужного менеджера важнее any)
 # id       id пакета winget; для Linux — пакеты через пробел (одним вызовом pkg_install)
 # args     аргументы установщика (--override), «-» — без них
-# flags    agree — условия пакета уже приняты шагом (--accept-package-agreements), «-» — нет
+# flags    через запятую, «-» — нет. agree — условия пакета уже приняты шагом (--accept-package-agreements);
+#          lic:ID — ставить, только если приняты условия ID из licenses.tsv (Windows); optional — ошибка item не считается ошибкой шага (Linux)
 # item     что устанавливается (id основной строки): строки с одним item — способы установки одного и того же, порядок строк = приоритет;
 #          если способ не сработал, скрипт сам пробует следующий (запасной) и пишет об этом в сводку и журнал; разные item шага ставятся все.
-#          Linux: pkgs (пакеты шага ставятся одним вызовом менеджера хоста)
+#          Linux: имя группы пакетов (pkgs, deps, …): пакеты item ставятся одним вызовом менеджера хоста, строки одного item — запасные
+#          варианты; код вызывает pkg_catalog КЛЮЧ [ITEM]. choco без строки winget — основной способ (тогда item = id).
+# Кодом остаются только шаги, где id строится из выбранной версии или ставится не менеджером пакетов (список — data/docs/INDEX.md).
 # Запасные id choco (шаг 4) записаны по общеизвестным именам пакетов Chocolatey и не сверялись с живым репозиторием: неверный id
 # проявится только после ошибки основного способа и попадёт в журнал.
 # Статус (шаг 5b): сверка по-прежнему не сделана — из облачной среды community.chocolatey.org заблокирован; проверить на хосте владельца.
@@ -121,12 +125,45 @@ windows	Base	winget	Ninja-build.Ninja	-	-	Ninja-build.Ninja
 windows	Base	winget	Python.Python.3.12	-	-	Python.Python.3.12
 windows	BuildTools	winget	Microsoft.VisualStudio.Locator	-	-	Microsoft.VisualStudio.Locator
 windows	BuildTools	winget	Microsoft.VisualStudio.2022.BuildTools	--wait --quiet --add Microsoft.VisualStudio.Workload.VCTools --includeRecommended	-	Microsoft.VisualStudio.2022.BuildTools
+windows	Docker	winget	Docker.DockerDesktop	-	-	Docker.DockerDesktop
+windows	Node	winget	OpenJS.NodeJS.LTS	-	-	OpenJS.NodeJS.LTS
+windows	Go	winget	GoLang.Go	-	-	GoLang.Go
 windows	Dotnet	winget	Microsoft.DotNet.SDK.8	-	-	Microsoft.DotNet.SDK.8
+windows	Dotnet	winget	Microsoft.DotNet.Framework.DeveloperPack_4	-	agree,lic:mssdk	Microsoft.DotNet.Framework.DeveloperPack_4
+windows	Rust	winget	Rustlang.Rustup	-	-	Rustlang.Rustup
+windows	Gradle	winget	Gradle.Gradle	-	-	Gradle.Gradle
+windows	Mingw	winget	MSYS2.MSYS2	-	-	MSYS2.MSYS2
+windows	Pwsh	winget	Microsoft.PowerShell	-	-	Microsoft.PowerShell
 windows	Kotlin	winget	JetBrains.Kotlin.Compiler	-	-	JetBrains.Kotlin.Compiler
+windows	Haskell	choco	ghc	-	-	ghc
+windows	Haskell	choco	cabal	-	-	cabal
+windows	Haskell	choco	haskell-stack	-	-	haskell-stack
 windows	Ant	winget	Apache.Ant	-	-	Apache.Ant
 windows	Sbt	winget	sbt.sbt	-	-	sbt.sbt
+windows	Databases	winget	PostgreSQL.PostgreSQL.17	-	-	PostgreSQL.PostgreSQL.17
+windows	Databases	winget	Oracle.MySQL	-	-	Oracle.MySQL
+windows	Databases	winget	MongoDB.Server	-	agree,lic:mongodb	MongoDB.Server
+windows	Databases	winget	MongoDB.Shell	-	-	MongoDB.Shell
+windows	Redis	choco	redis-64	-	-	redis-64
+windows	Rabbitmq	choco	rabbitmq	-	-	rabbitmq
+windows	Webservers	choco	nginx	-	-	nginx
+windows	Webservers	choco	apache-httpd	-	-	apache-httpd
+windows	Pythons	winget	astral-sh.uv	-	-	astral-sh.uv
 windows	Buildcache	winget	Mozilla.sccache	-	-	Mozilla.sccache
+windows	Buildcache	choco	ccache	-	-	ccache
 windows	Erlang	winget	Erlang.ErlangOTP	-	-	Erlang.ErlangOTP
+windows	Erlang	choco	elixir	-	-	elixir
+windows	Vs	winget	Microsoft.VisualStudio.2022.Community	--wait --quiet --add Microsoft.VisualStudio.Workload.ManagedDesktop --add Microsoft.VisualStudio.Workload.NativeDesktop --add Microsoft.VisualStudio.Workload.NetWeb --add Microsoft.VisualStudio.Workload.Azure --includeRecommended	-	Microsoft.VisualStudio.2022.Community
+windows	Sqltools	winget	Microsoft.Sqlcmd	-	-	Microsoft.Sqlcmd
+windows	Sqltools	winget	Microsoft.SqlPackage	-	agree,lic:mssdk	Microsoft.SqlPackage
+windows	Sqltools	winget	Microsoft.OLEDBDriver.19	-	agree,lic:mssdk	Microsoft.OLEDBDriver.19
+windows	Sqltools	winget	MongoDB.Shell	-	-	MongoDB.Shell
+windows	Installers	winget	NSIS.NSIS	-	-	NSIS.NSIS
+windows	Installers	winget	JRSoftware.InnoSetup	-	-	JRSoftware.InnoSetup
+windows	Installers	winget	Microsoft.DotNet.SDK.8	-	-	Microsoft.DotNet.SDK.8
+windows	Iactools	winget	TerraformLinters.tflint	-	-	TerraformLinters.tflint
+windows	Iactools	winget	Gruntwork.Terragrunt	-	-	Gruntwork.Terragrunt
+windows	Iactools	winget	Hashicorp.TerraformDocs	-	-	Hashicorp.TerraformDocs
 linux	BASE	apt	ca-certificates curl wget gnupg git git-lfs jq zip unzip tar gzip xz-utils rsync openssh-client build-essential make cmake ninja-build pkg-config libssl-dev python3 python3-pip python3-venv	-	-	pkgs
 linux	BASE	dnf	ca-certificates curl wget gnupg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients gcc gcc-c++ make cmake ninja-build pkgconf-pkg-config openssl-devel python3 python3-pip	-	-	pkgs
 linux	BASE	zypper	ca-certificates curl wget gpg2 git git-lfs jq zip unzip tar gzip xz rsync openssh-clients gcc gcc-c++ make cmake ninja pkg-config libopenssl-devel python3 python3-pip	-	-	pkgs
@@ -160,3 +197,70 @@ linux	ocaml	apt	ocaml opam	-	-	pkgs
 linux	ocaml	dnf	ocaml opam	-	-	pkgs
 linux	ocaml	zypper	ocaml opam	-	-	pkgs
 linux	ocaml	pacman	ocaml opam	-	-	pkgs
+linux	JAVA	apt	openjdk-17-jdk maven	-	-	jdk
+linux	JAVA	dnf	java-17-openjdk-devel maven	-	-	jdk
+linux	JAVA	zypper	java-17-openjdk-devel maven	-	-	jdk
+linux	JAVA	pacman	jdk17-openjdk maven	-	-	jdk
+linux	JAVA	any	maven	-	-	maven
+linux	JAVA	apt	openjdk-17-jdk	-	-	jdk17
+linux	JAVA	any	java-17-openjdk-devel	-	-	jdk17
+linux	PHP	any	composer	-	-	composer
+linux	AWS	apt	amazon-ecr-credential-helper	-	-	ecr
+linux	CHROME	any	chromium	-	-	chromium
+linux	CHROME	any	chromium-browser	-	-	chromium
+linux	FIREFOX	apt	libgtk-3-0t64 libdbus-glib-1-2 libasound2t64 libx11-xcb1	-	-	libs
+linux	FIREFOX	apt	libgtk-3-0 libdbus-glib-1-2 libasound2 libx11-xcb1	-	-	libs
+linux	UTILS	apt	shellcheck zstd xvfb rpm autoconf automake libtool m4 bison flex libicu-dev libsqlite3-dev libyaml-dev sqlite3 p7zip-full parallel	-	-	pkgs
+linux	UTILS	apt	mercurial sshpass telnet netcat-openbsd dnsutils tree aria2 pigz patchelf swig mediainfo	-	-	extra
+linux	UTILS	apt	upx-ucl	-	-	upx
+linux	UTILS	apt	upx	-	-	upx
+linux	UTILS	apt	time ftp net-tools iputils-ping iproute2 texinfo tk acl brotli lz4 libnss3-dev fonts-noto-color-emoji libnss3-tools	-	-	misc
+linux	UTILS	apt	haveged git-ftp yamllint sphinxsearch	-	-	haveged
+linux	UTILS	dnf	ShellCheck zstd xorg-x11-server-Xvfb rpm-build autoconf automake libtool m4 bison flex libicu-devel sqlite-devel libyaml-devel sqlite p7zip parallel	-	-	pkgs
+linux	UTILS	zypper	ShellCheck zstd xvfb-run rpm-build autoconf automake libtool m4 bison flex libicu-devel sqlite3-devel libyaml-devel sqlite3	-	-	pkgs
+linux	UTILS	pacman	shellcheck zstd xorg-server-xvfb rpm-tools autoconf automake libtool m4 bison flex icu sqlite libyaml	-	-	pkgs
+linux	LLVM	apt	clang clang-format clang-tidy lld llvm	-	-	pkgs
+linux	LLVM	apt	clang-16 clang-format-16 clang-tidy-16	-	optional	clang-16
+linux	LLVM	apt	clang-17 clang-format-17 clang-tidy-17	-	optional	clang-17
+linux	LLVM	apt	clang-18 clang-format-18 clang-tidy-18	-	optional	clang-18
+linux	LLVM	dnf	clang clang-tools-extra lld llvm	-	-	pkgs
+linux	LLVM	zypper	clang clang-tools lld llvm	-	-	pkgs
+linux	LLVM	pacman	clang lld llvm	-	-	pkgs
+linux	PWSH	apt	libicu-dev	-	-	libicu
+linux	PWSH	dnf	libicu	-	-	libicu
+linux	PODMAN	any	podman buildah skopeo	-	-	pkgs
+linux	swift	apt	binutils libcurl4-openssl-dev libxml2-dev libedit-dev libsqlite3-dev libncurses-dev libpython3-dev tzdata unzip zlib1g-dev git gnupg2	-	-	deps
+linux	homebrew	any	procps file	-	-	deps
+linux	haskell	apt	libgmp-dev libffi-dev libncurses-dev zlib1g-dev	-	-	deps
+linux	haskell	dnf	gmp-devel libffi-devel ncurses-devel zlib-devel	-	-	deps
+linux	pipx	apt	pipx	-	-	pkgs
+linux	pipx	dnf	pipx	-	-	pkgs
+linux	ant	any	ant	-	-	pkgs
+linux	databases	apt	postgresql mysql-server sqlite3	-	-	pkgs
+linux	databases	dnf	postgresql-server mysql-server sqlite	-	-	pkgs
+linux	webservers	apt	nginx apache2	-	-	pkgs
+linux	webservers	dnf	nginx httpd	-	-	pkgs
+linux	imagemagick	any	imagemagick	-	-	pkgs
+linux	imagemagick	any	ImageMagick	-	-	pkgs
+linux	gccs	apt	gcc-12 g++-12 gfortran-12	-	-	12
+linux	gccs	apt	gcc-13 g++-13 gfortran-13	-	-	13
+linux	gccs	apt	gcc-14 g++-14 gfortran-14	-	-	14
+linux	phpextras	apt	php-xdebug php-pcov	-	-	pkgs
+linux	buildcache	any	ccache	-	-	pkgs
+linux	clojure	apt	clojure leiningen	-	-	pkgs
+linux	flutter	any	clang cmake ninja-build pkg-config libgtk-3-dev	-	-	deps
+linux	redis	apt	redis-server	-	-	pkgs
+linux	redis	dnf	redis	-	-	pkgs
+linux	redis	pacman	redis	-	-	pkgs
+linux	rabbitmq	apt	rabbitmq-server	-	-	pkgs
+linux	rabbitmq	dnf	rabbitmq-server	-	-	pkgs
+linux	rabbitmq	zypper	rabbitmq-server	-	-	pkgs
+linux	rabbitmq	pacman	rabbitmq-server	-	-	pkgs
+linux	docs	any	pandoc graphviz doxygen	-	-	pkgs
+linux	docs	apt	protobuf-compiler python3-sphinx	-	-	proto
+linux	docs	dnf	protobuf-compiler python3-sphinx	-	-	proto
+linux	latex	apt	texlive-latex-base texlive-latex-extra texlive-fonts-recommended texlive-xetex latexmk	-	-	pkgs
+linux	latex	dnf	texlive-scheme-medium latexmk	-	-	pkgs
+linux	INSTALLERS	apt	dpkg-dev fakeroot file squashfs-tools desktop-file-utils libfuse2	-	-	pkgs
+linux	INSTALLERS	apt	dpkg-dev fakeroot file squashfs-tools desktop-file-utils libfuse2t64	-	-	pkgs
+linux	INSTALLERS	any	dpkg-dev fakeroot file squashfs-tools desktop-file-utils	-	-	pkgs
