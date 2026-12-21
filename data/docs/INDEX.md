@@ -27,6 +27,8 @@
 | `menu-linux.sh` | Меню-мастер Linux (TUI или «вопрос — ответ»), главный цикл, сборка аргументов для скриптов |
 | `menu-windows.cmd` | Запрашивает права администратора и запускает `windows/menu.ps1` |
 | `.gitattributes` | LF для `*.sh`, `*.tsv`, `Dockerfile`; CRLF для `*.cmd` |
+| `.gitignore` | Не коммитить то, что скрипты создают при запуске из папки репозитория: логи `*.log`, экранный вывод `*.out`, выбор инструментов `tools-selection.conf` (если `RS_SELECTION_FILE` указывает сюда), временные папки `.tmp-*` папки пакетов Windows, `__pycache__` от `archive-size.py` |
+| `.github/workflows/tests.yml` | Ручной прогон тестов (только `workflow_dispatch`): bash-тесты на `ubuntu-latest`, ps1-тесты через `pwsh` на `windows-latest` |
 
 ### linux/
 
@@ -44,7 +46,7 @@
 | `prepare-env.sh` | Установка инструментов по флагам, несколько версий в кэш инструментов, оценка места |
 | `github-runner.sh`, `gitlab-runner.sh`, `gitea-runner.sh` | Установка и удаление раннера площадки (systemd или Docker); общее — в `common.sh` |
 | `create-user.sh` | Создание учётной записи раннера: группы, sudo, пароль из файла |
-| `uninstall.sh` | Удаление раннеров и всего поставленного по журналам установки |
+| `uninstall.sh` | Удаление раннеров, всего поставленного по журналам установки, Docker-образов раннеров и кэша пакетов |
 | `tools/refresh-sizes.sh` | Пересборка `data/catalog/sizes.tsv` без скачивания пакетов |
 | `tools/archive-size.py` | Размер распакованного zip/xz по HTTP Range (для `refresh-sizes.sh`) |
 | `tools/refresh-images.sh` | Заранее собирает 3 образа Linux-контейнеров (`gh-runner`, `gl-runner`, `gitea-runner`) |
@@ -65,7 +67,7 @@
 | `Tui.ps1` | Полноэкранный интерфейс на .NET Console API: `Show-TuiMenu`, `Show-TuiList`, формы, `Start-PgPhase`, `Invoke-TuiBusy` |
 | `Prepare-Env.ps1` | Установка инструментов (winget, запасные choco / scoop), несколько версий, оценка места |
 | `GitHub-Runner.ps1`, `GitLab-Runner.ps1`, `Gitea-Runner.ps1` | Установка и удаление раннера (служба, задача планировщика или Docker) |
-| `Uninstall.ps1` | Удаление раннеров и всего поставленного по журналам |
+| `Uninstall.ps1` | Удаление раннеров, всего поставленного по журналам, Docker-образов раннеров и кэша пакетов |
 | `tools/Refresh-Sizes.ps1` | То же, что `refresh-sizes.sh`, без источника `apt` |
 | `tools/Refresh-Images.ps1` | Заранее собирает 3 образа Windows-контейнеров на `servercore:ltsc2022` |
 | `tools/tests/*.test.ps1` | Тесты PowerShell, см. [Тесты](#тесты) |
@@ -116,7 +118,7 @@
 
 ### Тесты
 
-Запуск: `bash linux/tools/tests/ИМЯ.test.sh`, `pwsh -NoProfile -File windows/tools/tests/ИМЯ.test.ps1`. Сеть и root не нужны, внешние программы подменяются заглушками.
+Запуск: `bash linux/tools/tests/ИМЯ.test.sh`, `pwsh -NoProfile -File windows/tools/tests/ИМЯ.test.ps1`. Сеть и root не нужны, внешние программы подменяются заглушками. Все сразу на GitHub: Actions → tests → Run workflow (`.github/workflows/tests.yml`, автоматического запуска нет — решение владельца).
 
 | Тест | .sh | .ps1 | Что проверяет |
 |---|---|---|---|
@@ -137,6 +139,7 @@
 | `docker-images` | + | | 6 образов, теги и сборка в одном месте |
 | `image-refresh` | + | | Свежесть базовых образов (заглушка `docker`) |
 | `selection` | + | | Сохранение и загрузка выбора инструментов |
+| `readme-tools` | + | | Таблица инструментов в README содержит каждый ключ `packages.tsv` (кроме `runner-*`) и ничего лишнего |
 | `state` | + | | Размеры, оценка места, журнал установки, реестр раннеров |
 | `ps-explicit` | | + | Явные вызовы: нет псевдонимов, именованные аргументы встроенных командлетов, stderr через `Invoke-NativeText` |
 | `ps-defined` | | + | Каждая вызываемая функция проекта определена |
@@ -257,11 +260,12 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 | Linux `uninstall.sh` | Windows `Uninstall.ps1` | Смысл |
 |---|---|---|
 | `list` | `-Action List` | Раннеры и журналы установки |
-| `items` | `-Action Items` | Найденные пункты: `КЛЮЧ<TAB>ПОДПИСЬ<TAB>ПОДРОБНО` (`runner:КАТАЛОГ`, `tool:ШАГ`, `tool:-`, `tool:runner` (Linux), `own`, `logs`) |
+| `items` | `-Action Items` | Найденные пункты: `КЛЮЧ<TAB>ПОДПИСЬ<TAB>ПОДРОБНО` (`runner:КАТАЛОГ`, `tool:ШАГ`, `tool:-`, `tool:runner` (Linux), `own`, `logs`, `images`, `cache`) |
 | `runner НОМЕР\|КАТАЛОГ` | `-Action Runner -Target` | Один раннер |
 | `all [--only КЛЮЧ …]` | `-Action All [-Only КЛЮЧ,КЛЮЧ]` | Всё или выбранные пункты |
 | `--scope`, `--scope-user` | `-Scope`, `-ScopeUser` | Только инструменты области |
-| `--keep-packages`, `--keep-runners`, `--keep-logs`, `--keep-dir` | `-KeepPackages`, `-KeepRunners`, `-KeepLogs`, `-KeepDir` | Что оставить |
+| `--keep-packages`, `--keep-runners`, `--keep-logs`, `--keep-dir`, `--keep-images`, `--keep-cache` | `-KeepPackages`, `-KeepRunners`, `-KeepLogs`, `-KeepDir`, `-KeepImages`, `-KeepCache` | Что оставить |
+| `--store КАТАЛОГ` | `-Store КАТАЛОГ` | Ещё одна папка кэша `--save-packages` для удаления (по умолчанию `~/.cache/runner-setup/packages` / `%LOCALAPPDATA%\runner-setup\packages` всех пользователей). Образ с чужими контейнерами и папку с файлами не из `index.tsv` удаляет только после вопроса |
 | `--local`, `--dry-run`, `--yes` | `-Local`, `-DryRun`, `-Yes` | Без remove-токена, только план, без вопросов |
 
 ### Служебные скрипты
@@ -344,6 +348,8 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 - Программы установки не читают клавиатуру: stdin пустой или заданные ответы (`RUN_INPUT`, `Invoke-LoggedTimed`). Ждущая ответа программа получает конец ввода и падает.
 - Пакет winget, который не поставился, даёт шагу «с предупреждениями»; раннер всё равно ставится. Останавливают только исключение в скрипте и нехватка места.
 - Журнал установки ведётся не с первой версии: раньше поставленное так не удаляется. Пакеты choco и файлы вне отслеживаемых каталогов в журнал не попадают.
+- Удаление «всё» убирает только свои теги образов (`gh-runner`, `gl-runner`, `gitea-runner`, `*-runner-win`), базовые образы остаются. Образ, нужный чужому контейнеру, и папку кэша пакетов с чужими файлами удаляет только после вопроса в терминале; с `--yes` / `-Yes` (так запускает меню) они остаются. Папку `--store`, заданную при установке, удаление само не знает: её передают `--store` / `-Store`.
+- Состояние Android (`android`, `ndk`, `androidextra`) проверяется по пути области «все пользователи» (`/opt/android-sdk`, `C:\Android\sdk`); при установке «для одного пользователя» пункт показан как не установленный.
 - Область «один пользователь»: системные пакеты, Docker, службы, winget и choco всё равно ставятся на машину. У служебных учёток Windows, SYSTEM, root и Docker-режима на Windows — только «для всех».
 - Лицензии спрашиваются по каталогу проекта, а не текстом программы. Отказ пропускает шаг целиком (кроме `-Dotnet`, `-Sqltools`, `-Databases` на Windows). Без терминала и без флага условия отклоняются.
 - Кэш инструментов раннер видит после перезапуска службы; act_runner и GitLab Runner кэш `setup-*` не используют.
@@ -378,6 +384,6 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 - Оценка места по `index.tsv` папки пакетов пока не используется; офлайн для zypper, pacman, apk не сделан.
 - Шаги с логикой (Base, BuildTools, Dotnet, Kotlin/Ant/Sbt, Buildcache, Erlang, Sqltools) остаются кодом, без строк в `methods.tsv`.
 - Недельное обновление каталога и фоновая подгрузка версий отложены до своего self-hosted раннера (решение владельца).
-- Состояние инструментов: в `state.tsv` нет строк для версионных стеков, наборов из нескольких команд, Android, Visual Studio, раннеров и части пунктов (список — `tool-detection.md`). Раскатка по группам — после решения владельца.
+- Состояние инструментов: у версионных стеков (`node`, `go`, `pythons`, `jdks`, `dotnetall`) строки в `state.tsv` нет намеренно (одна команда отметила бы весь стек); нужна проверка по каждой выбранной версии в кэше инструментов. Нет строк и у наборов из нескольких команд, `runner-github` и части пунктов (список — `tool-detection.md`).
 - Передавать ли язык меню нативным одноразовым службам и задачам: не решено.
 - Индекс лежит в `data/docs/INDEX.md` (решение владельца): правило проекта про `docs/INDEX.md` читать как этот путь.

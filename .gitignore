@@ -1,0 +1,6 @@
+*.log
+*.out
+tools-selection.conf
+.tmp-*/
+__pycache__/
+*.pyc
