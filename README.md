@@ -108,3 +108,7 @@ sudo ./linux/github-runner.sh install --repo https://github.com/owner/repo      
 ## Безопасность
 
 - Для публичных репозиториев не используйте self-hosted раннеры без изоляции (ephemeral/Docker).
+
+## Лицензия
+
+[MIT](LICENSE).
