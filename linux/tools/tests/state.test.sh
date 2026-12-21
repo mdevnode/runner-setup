@@ -43,6 +43,20 @@ registry_add gitlab "$(id -un)" "$T/r1"
 line=$(runners_scan | grep -F "$T/r1")
 chk 'раннер найден по реестру' "$line" "gitlab|$(id -un)|$T/r1|--dir $T/r1|docker"
 registry_del "$T/r1"; chk 'запись удалена из реестра' "$(grep -c . "$RS_STATE/runners.tsv")" 0
+user_home() { printf '%s' "$T/h"; }
+mkdir -p "$T/h/git-runner/repos.o/1" "$T/h/git-runner/repos.o/2"
+printf 'MODE=native\nPLATFORM=gitea\n' > "$T/h/git-runner/repos.o/1/.runner-setup"; printf 'MODE=native\nPLATFORM=gitea\n' > "$T/h/git-runner/repos.o/2/.runner-setup"
+registry_add gitea u "$T/h/git-runner/repos.o/1"; registry_add gitea u "$T/h/git-runner/repos.o/2"
+chk 'реестр: один корень git-runner на два раннера' "$(cat "$RS_STATE/runners.tsv")" "root	u	$T/h/git-runner"
+chk 'реестр: раннеры найдены по корню' "$(runners_scan | grep -c "$T/h/git-runner/repos.o/")" 2
+rm -rf "$T/h/git-runner/repos.o/1"; registry_del "$T/h/git-runner/repos.o/1"
+chk 'реестр: корень остаётся, пока есть раннеры' "$(grep -c . "$RS_STATE/runners.tsv")" 1
+mkdir -p "$T/c1"; printf 'MODE=native\nPLATFORM=gitea\n' > "$T/c1/.runner-setup"; registry_add gitea u "$T/c1"
+chk 'реестр: своя папка — свой корень' "$(grep -c "^root	u	$T/c1\$" "$RS_STATE/runners.tsv")" 1
+rm -rf "$T/h"; registry_del "$T/c1"
+chk 'реестр: исчезнувшие корни убираются' "$(grep -c . "$RS_STATE/runners.tsv")" 0
+printf 'gitlab\tu\t%s\n' "$T/r1" > "$RS_STATE/runners.tsv"
+chk 'реестр: старая строка на раннер читается' "$(runners_scan | grep -c "$T/r1|")" 1
 chk 'площадка по файлам' "$(mkdir -p "$T/r2"; touch "$T/r2/config.sh"; runner_platform "$T/r2")" github
 
 exit $fail

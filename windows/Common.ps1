@@ -892,6 +892,7 @@ function Install-EphemeralTask([string]$Task, [string]$RunAs, [string]$Account, 
 `$ErrorActionPreference = 'Stop'
 `$ProgressPreference = 'SilentlyContinue'
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
+`$env:MENU_LANG = '$((Get-ContainerLang) -replace "'", "''")'
 . '$($d -replace "'", "''")\Forge.ps1'
 `$S = Get-Content -Raw -LiteralPath '$($d -replace "'", "''")\secrets.json' | ConvertFrom-Json
 function Get-RegTokenNow {
@@ -1122,14 +1123,30 @@ function Get-VersionStacks {
     }
 }
 $script:Manifest = $null
+function Get-RunnerRegistryRoot([string]$Dir) {
+    if ($Dir -match '^(.+?[\\/]git-runner)[\\/]') { return $Matches[1] }
+    return $Dir
+}
 function Add-RunnerRegistry([string]$Plat, [string]$User, [string]$Dir) {
     New-Item -ItemType Directory -Force -Path $script:RsState | Out-Null
-    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'; $l = "$Plat`t$User`t$Dir"
+    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'; $l = "root`t$User`t$(Get-RunnerRegistryRoot $Dir)"
     if (-not ((Test-Path -LiteralPath $f) -and (@(Get-Content -LiteralPath $f) -contains $l))) { Add-Content -LiteralPath $f -Value $l -Encoding UTF8 }
 }
 function Remove-RunnerRegistry([string]$Dir) {
     $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'
-    if (Test-Path -LiteralPath $f) { Set-Content -LiteralPath $f -Encoding UTF8 -Value @(Get-Content -LiteralPath $f | Where-Object -FilterScript { ($_ -split "`t")[2] -ne $Dir }) }
+    if (Test-Path -LiteralPath $f) {
+        Set-Content -LiteralPath $f -Encoding UTF8 -Value @(Get-Content -LiteralPath $f | Where-Object -FilterScript { $d = ($_ -split "`t")[2]; $d -and $d -ne $Dir -and (Test-Path -LiteralPath $d -PathType Container) })
+    }
+}
+function Add-RunnerRegistryDirs([System.Collections.Generic.List[object]]$List) {
+    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'
+    if (-not (Test-Path -LiteralPath $f)) { return }
+    foreach ($l in Get-Content -LiteralPath $f) {
+        $p = $l -split "`t"
+        if ($p.Count -lt 3 -or -not (Test-Path -LiteralPath $p[2] -PathType Container)) { continue }
+        $List.Add(@($p[1], $p[2]))
+        foreach ($d in @(Get-ChildItem -Path (Join-Path -Path $p[2] -ChildPath '*\*') -Directory -ErrorAction SilentlyContinue)) { $List.Add(@($p[1], $d.FullName)) }
+    }
 }
 function Get-RunnerPlatform([string]$Base) {
     foreach ($d in @($Base) + @($script:DockerSubdirs | ForEach-Object -Process { Join-Path -Path $Base -ChildPath $_ })) {
@@ -1144,8 +1161,7 @@ function Get-RunnerPlatform([string]$Base) {
 }
 function Get-InstalledRunners {
     $cand = New-Object -TypeName System.Collections.Generic.List[object]
-    $f = Join-Path -Path $script:RsState -ChildPath 'runners.tsv'
-    if (Test-Path -LiteralPath $f) { foreach ($l in Get-Content -LiteralPath $f) { $p = $l -split "`t"; if ($p.Count -ge 3) { $cand.Add(@($p[1], $p[2])) } } }
+    Add-RunnerRegistryDirs $cand
     foreach ($h in @(Get-ChildItem -LiteralPath "$env:SystemDrive\Users" -Directory -ErrorAction SilentlyContinue)) {
         $cand.Add(@('', (Join-Path -Path $h.FullName -ChildPath 'runner')))
         foreach ($d in @(Get-ChildItem -Path (Join-Path -Path $h.FullName -ChildPath 'git-runner\*\*') -Directory -ErrorAction SilentlyContinue)) { $cand.Add(@('', $d.FullName)) }
