@@ -122,4 +122,14 @@ key_size node; key_size node; key_size node
 chk "key_size пересчитывается один раз, пока выбор версий не менялся" "$CALLS,$KS_MB,$KS_NOTE" "1,5,note"
 VER_SEL[node]="22"; key_size node
 chk "смена выбора версий пересчитывает пункт" "$CALLS" 2
+export TC_ROOT=$T/tc TC_ARCH=x64 JDK_ROOT=$T/jvm DOTNET_DIRS=$T/dotnet
+mkdir -p "$TC_ROOT/node/22.11.0" "$TC_ROOT/Python/3.12.7" "$TC_ROOT/go/1.26.1" "$JDK_ROOT/temurin-17-jdk/bin" "$DOTNET_DIRS/sdk/8.0.404"
+for f in node/22.11.0 Python/3.12.7 go/1.26.1; do : > "$TC_ROOT/$f/x64.complete"; done
+printf '#!/bin/sh\n' > "$JDK_ROOT/temurin-17-jdk/bin/java"; chmod +x "$JDK_ROOT/temurin-17-jdk/bin/java"
+chk "стек: нет только недостающих версий node" "$(ver_missing node 22 24 | tr '\n' ' ')" "24 "
+chk "стек: 3.1 не совпадает с 3.12" "$(ver_missing pythons 3.1 3.12 | tr '\n' ' ')" "3.1 "
+chk "стек: go 1.26 есть, 1.2 нет" "$(ver_missing go 1.26 1.2 | tr '\n' ' ')" "1.2 "
+chk "стек: JDK по папке temurin" "$(ver_missing jdks 17 21 | tr '\n' ' ')" "21 "
+chk "стек: .NET по папке sdk" "$(ver_missing dotnetall 8.0 9.0 | tr '\n' ' ')" "9.0 "
+chk "стек: не версионный ключ" "$(ver_stack docker && echo y || echo n)" n
 exit $fail

@@ -77,6 +77,23 @@ size_dl() {
   for v in "$@"; do [[ -n ${SZ_DL[$k|$v]:-} ]] || return 0; t=$(( t + SZ_DL[$k|$v] )); done; echo "$t"
 }
 
+ver_stack() { case ${1,,} in node|go|pythons|jdks|dotnetall) return 0 ;; esac; return 1; }
+ver_present() {
+  local k=${1,,} v=$2 tc=${TC_ROOT:-${AGENT_TOOLSDIRECTORY:-/opt/hostedtoolcache}} a=${TC_ARCH:-} d
+  if [[ -z $a ]]; then case $(uname -m) in x86_64|amd64) a=x64 ;; aarch64|arm64) a=arm64 ;; *) a=arm ;; esac; fi
+  case $k in
+    node) compgen -G "$tc/node/$v.*/$a.complete" >/dev/null ;;
+    go) compgen -G "$tc/go/$v.*/$a.complete" >/dev/null || [[ -f $tc/go/$v/$a.complete ]] ;;
+    pythons) compgen -G "$tc/Python/$v.*/$a.complete" >/dev/null ;;
+    jdks) [[ -x ${JDK_ROOT:-/usr/lib/jvm}/temurin-$v-jdk/bin/java ]] || compgen -G "$tc/Java_Temurin-Hotspot_jdk/$v.*/$a.complete" >/dev/null ;;
+    dotnetall) for d in ${DOTNET_DIRS:-/usr/share/dotnet /usr/lib/dotnet}; do compgen -G "$d/sdk/$v.*" >/dev/null && return 0; done; return 1 ;;
+    *) return 1 ;;
+  esac
+}
+ver_missing() {
+  local k=$1 v; shift
+  for v in "$@"; do ver_present "$k" "$v" || printf '%s\n' "$v"; done
+}
 declare -A TS_CACHE=() KS_MEMO=()
 TS_INSTALLED=0 TS_VERSION='' TS_SOURCE='' TS_BROKEN=0 TS_PROBE=''
 tool_state_reset() { TS_CACHE=(); KS_MEMO=(); }

@@ -37,7 +37,7 @@
 |---|---|
 | `common.sh` | Общая библиотека: шаги и лог (`section`, `run`, `summary`), каркас скриптов раннеров (`runner_init`), имена, папки и номера раннеров, Docker и образы, одноразовые службы, реестр, журнал установки, место на диске. Подключает `lang.sh`, `catalog.sh`, `labels.sh`, `licenses.sh`, `store.sh` |
 | `lang.sh` | Загрузка текстов: `_t КЛЮЧ [ЗНАЧЕНИЕ…]`, `lang_load`, `lang_list` |
-| `catalog.sh` | Чтение `data/catalog/*.tsv`: версии, дерево меню, способы установки, загрузки, размеры, состояние инструментов (`tool_state`, `tool_state_warm`) |
+| `catalog.sh` | Чтение `data/catalog/*.tsv`: версии, дерево меню, способы установки, загрузки, размеры, состояние инструментов (`tool_state`, `tool_state_warm`), версии стеков на хосте (`ver_missing`) |
 | `labels.sh` | Метки и теги раннера по `data/labels.tsv` (`runner_labels`) |
 | `licenses.sh` | Лицензии (`LIC_DB`, `lic_ask`) и шаги, где нужен ввод человека (`ACT_DB`), по `data/catalog/licenses.tsv` |
 | `store.sh` | Локальная папка пакетов: `fetch_pkg`, сохранение и офлайн-установка (`--save-packages`, `--offline`) |
@@ -384,5 +384,5 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 - Оценка места по `index.tsv` папки пакетов пока не используется; офлайн для zypper, pacman, apk не сделан.
 - Шаги с логикой (Base, BuildTools, Dotnet, Kotlin/Ant/Sbt, Buildcache, Erlang, Sqltools) остаются кодом, без строк в `methods.tsv`.
 - Недельное обновление каталога и фоновая подгрузка версий отложены до своего self-hosted раннера (решение владельца).
-- Состояние инструментов: у версионных стеков (`node`, `go`, `pythons`, `jdks`, `dotnetall`) строки в `state.tsv` нет намеренно (одна команда отметила бы весь стек); нужна проверка по каждой выбранной версии в кэше инструментов. Нет строк и у наборов из нескольких команд, `runner-github` и части пунктов (список — `tool-detection.md`).
+- Состояние инструментов: нет строк у наборов из нескольких команд, `runner-github` и части пунктов (список — `tool-detection.md`). Версионные стеки проверяются по каждой версии (`ver_missing` / `Get-MissingVersions`).
 - Индекс лежит в `data/docs/INDEX.md` (решение владельца): правило проекта про `docs/INDEX.md` читать как этот путь.

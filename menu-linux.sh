@@ -210,7 +210,12 @@ _key_size() {
   local k=$1 n=${2:-} v vs=() t=0 ok=1 c=${SZ_CHECK[$1]:-}
   KS_MB=0 KS_DL="" KS_EST=0 KS_HAVE=0
   KS_NOTE=''
-  if tool_state "$k"; then (( TS_INSTALLED )) && { KS_HAVE=1; KS_NOTE=$(ts_note); }
+  if ver_stack "$k" && has_vers "$k" && [[ -n ${VER_SEL[$k]:-} ]]; then
+    local all=(${VER_SEL[$k]}); mapfile -t vs < <(ver_missing "$k" "${all[@]}")
+    if (( ${#vs[@]} == 0 )); then KS_HAVE=1; KS_NOTE=$(_t menu.state_vers_all "${all[*]}")
+    elif (( ${#vs[@]} < ${#all[@]} )); then KS_NOTE=$(_t menu.state_vers_some "$(( ${#all[@]} - ${#vs[@]} ))" "${#all[@]}"); fi
+    [[ -n $n ]] || n=${#vs[@]}
+  elif tool_state "$k"; then (( TS_INSTALLED )) && { KS_HAVE=1; KS_NOTE=$(ts_note); }
   else [[ -n $c && $c != - ]] && command -v "$c" >/dev/null 2>&1 && KS_HAVE=1; fi
   if [[ -z $n ]]; then n=0; if has_vers "$k"; then vs=(${VER_SEL[$k]}); n=${#vs[@]}; (( n )) || n=1; fi; fi
   KS_MB=$(( ${SZ_MEAS[$k]:-${SZ_BASE[$k]:-0}} + n * ${SZ_PERV[$k]:-0} ))
@@ -225,11 +230,12 @@ _key_size() {
   return 0
 }
 sz_text() {
-  local o=""
-  (( KS_MB > 0 )) || return 0
-  [[ -n $KS_DL ]] && (( KS_EST )) && { printf '%s' "$(_t menu.sz_dl "$(_mb "$KS_DL")")"; return 0; }
+  local o="" p=""
+  (( ! KS_HAVE )) && [[ -n $KS_NOTE ]] && p="$KS_NOTE / "
+  (( KS_MB > 0 )) || { [[ -n $p ]] && printf '%s' "$KS_NOTE"; return 0; }
+  [[ -n $KS_DL ]] && (( KS_EST )) && { printf '%s%s' "$p" "$(_t menu.sz_dl "$(_mb "$KS_DL")")"; return 0; }
   [[ -n $KS_DL ]] && o="$(_t menu.sz_dl "$(_mb "$KS_DL")") / "
-  (( KS_EST )) && o+="~"; o+=$(_mb "$KS_MB"); printf '%s' "$o"
+  (( KS_EST )) && o+="~"; o+=$(_mb "$KS_MB"); printf '%s%s' "$p" "$o"
 }
 group_size() {
   local k mb=0 est=0

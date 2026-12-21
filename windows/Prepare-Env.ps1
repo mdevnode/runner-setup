@@ -189,14 +189,13 @@ foreach ($k in @('Base') + $stepFlags) {
     if ($k -ne 'Base' -and -not [bool](Get-Variable -Name $k -ValueOnly -ErrorAction SilentlyContinue)) { continue }
     $chk = ''
     foreach ($l in Get-Content -LiteralPath $script:SizesFile -Encoding UTF8) { $p = $l -split "`t"; if ($p.Count -ge 6 -and $p[0] -eq $k.ToLowerInvariant()) { $chk = $p[5] } }
-    if ($chk -and $chk -ne '-' -and (Get-Command -Name $chk -ErrorAction SilentlyContinue)) { continue }
+    $vl = @($verLists[$k.ToLowerInvariant()] | Where-Object -FilterScript { $_ })
     $n = 0
-    foreach ($v in @($verLists[$k.ToLowerInvariant()])) {
-        if (-not $v) { continue }
-        $tool = switch ($k) { 'Node' { 'node' } 'Go' { 'go' } 'Pythons' { 'Python' } default { '' } }
-        if ($tool -and (Get-ChildItem -Path (Join-Path -Path $script:ToolCache -ChildPath "$tool\$v*\$($script:TcArch).complete") -ErrorAction SilentlyContinue)) { continue }
-        $n++
-    }
+    if ((Test-VersionStack $k) -and $vl.Count) {
+        $n = @(Get-MissingVersions -Key $k -Versions $vl -ToolCache $script:ToolCache -Arch $script:TcArch).Count
+        if (-not $n) { continue }
+    } elseif ($chk -and $chk -ne '-' -and (Get-Command -Name $chk -ErrorAction SilentlyContinue)) { continue }
+    else { $n = $vl.Count }
     $mb = Get-SizeOf $k $n
     $dest = switch (Get-SizeWhere $k) { 'tc' { $script:ToolCache } 'own' { $script:ToolRoot } default { $env:ProgramFiles } }
     Add-SpaceNeed $dest $mb

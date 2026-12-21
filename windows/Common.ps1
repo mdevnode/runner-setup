@@ -587,6 +587,31 @@ function Test-ToolInstaller([string]$Id) {
 function Write-ToolStateLog([string]$Text) {
     try { Add-Content -Path (Get-InstallLog) -Value ('{0:yyyy-MM-dd HH:mm:ss} state: {1}' -f (Get-Date), $Text) -Encoding UTF8 } catch { $null = $_ }
 }
+function Test-VersionStack([string]$Key) { $Key.ToLowerInvariant() -in @('node', 'go', 'pythons', 'jdks', 'dotnetall') }
+function Test-VersionPresent([string]$Key, [string]$Ver, [string]$ToolCache = '', [string]$Arch = '', [string]$JdkRoot = '', [string]$DotnetRoot = '') {
+    if (-not $ToolCache) { $ToolCache = $(if ($env:AGENT_TOOLSDIRECTORY) { $env:AGENT_TOOLSDIRECTORY } else { 'C:\hostedtoolcache\windows' }) }
+    if (-not $Arch) { $Arch = try { Get-RunnerArch } catch { 'x64' } }
+    $tc = { param($t, $pat) [bool](@(Get-ChildItem -Path (Join-Path -Path $ToolCache -ChildPath "$t\$pat\$Arch.complete") -ErrorAction SilentlyContinue).Count) }
+    switch ($Key.ToLowerInvariant()) {
+        'node' { return (& $tc 'node' "$Ver.*") }
+        'go' { return ((& $tc 'go' "$Ver.*") -or (& $tc 'go' $Ver)) }
+        'pythons' { return (& $tc 'Python' "$Ver.*") }
+        'jdks' {
+            if (-not $JdkRoot -and $env:ProgramFiles) { $JdkRoot = Join-Path -Path $env:ProgramFiles -ChildPath 'Eclipse Adoptium' }
+            if ($JdkRoot -and @(Get-ChildItem -LiteralPath $JdkRoot -Directory -ErrorAction SilentlyContinue | Where-Object -FilterScript { $_.Name -match "^jdk-$([regex]::Escape($Ver))[.+_-]" }).Count) { return $true }
+            return (& $tc 'Java_Temurin-Hotspot_jdk' "$Ver.*")
+        }
+        'dotnetall' {
+            if (-not $DotnetRoot -and $env:ProgramFiles) { $DotnetRoot = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet' }
+            if (-not $DotnetRoot) { return $false }
+            return [bool](@(Get-ChildItem -Path (Join-Path -Path $DotnetRoot -ChildPath "sdk\$Ver.*") -Directory -ErrorAction SilentlyContinue).Count)
+        }
+    }
+    return $false
+}
+function Get-MissingVersions([string]$Key, [string[]]$Versions, [string]$ToolCache = '', [string]$Arch = '') {
+    @($Versions | Where-Object -FilterScript { $_ -and -not (Test-VersionPresent -Key $Key -Ver $_ -ToolCache $ToolCache -Arch $Arch) })
+}
 function Get-ToolState([string]$Key) {
     $k = $Key.ToLowerInvariant()
     if ($script:TsCache.ContainsKey($k)) { return $script:TsCache[$k] }
