@@ -85,16 +85,18 @@ switch ($Action) {
                     throw (T runner.config_failed "$($r.Code)" (Get-InstallLog))
                 }
                 Write-CmdResult 'ok' $r
+                $sf = Join-Path -Path $Dir -ChildPath '.service'
+                $svc = $(if (Test-Path -LiteralPath $sf) { (Get-Content -LiteralPath $sf -TotalCount 1).Trim() } else { @(Get-CimInstance -ClassName Win32_Service | Where-Object -FilterScript { $_.PathName -like "*$Dir\*" })[0].Name })
+                if (-not $svc) { throw (T runner.runner_service_not_found) }
+                $svc = Rename-RunnerService $svc $script:RunnerTag $Dir $ServicePassword
                 if ($RunAs -ne 'User') {
-                    $sf = Join-Path -Path $Dir -ChildPath '.service'
-                    $svc = $(if (Test-Path -LiteralPath $sf) { (Get-Content -LiteralPath $sf -TotalCount 1).Trim() } else { @(Get-CimInstance -ClassName Win32_Service | Where-Object -FilterScript { $_.PathName -like "*$Dir\*" })[0].Name })
-                    if (-not $svc) { throw (T runner.runner_service_not_found) }
                     $acct = $(if ($RunAs -eq 'System') { 'LocalSystem' } else { "NT SERVICE\$svc" })
                     Set-ServiceAccount -Service $svc -Account $acct -Full @($Dir)
                     if ($RunAs -eq 'Virtual') { [void](Invoke-NativeText { & icacls.exe $Dir /remove 'NT AUTHORITY\NETWORK SERVICE' /T /C }) }
                 }
+                else { Start-Service -Name $svc }
                 Set-Marker $Dir 'native'
-                Get-Service -Name 'actions.runner.*' | Format-Table -Property Name, Status
+                Get-Service -Name $svc | Format-Table -Property Name, Status
             }
         } else {
             $win = ($ContainerOs -eq 'Windows')

@@ -1060,6 +1060,50 @@ function Set-ServiceAccount([string]$Service, [string]$Account, [string[]]$Full 
     Write-Step "$(T common.service) ${Service}: $Account"
 }
 
+function Copy-ServiceExtras([string]$Name, $Reg) {
+    if (-not $Reg) { return }
+    if ($Reg.DelayedAutostart -eq 1) { Invoke-Cmd sc.exe config $Name start= delayed-auto }
+    $sid = @{ 1 = 'unrestricted'; 3 = 'restricted' }[[int]$Reg.ServiceSidType]
+    if ($sid) { Invoke-Cmd sc.exe sidtype $Name $sid }
+    if ($Reg.Description) { Invoke-Cmd sc.exe description $Name $Reg.Description }
+    $b = [byte[]]$Reg.FailureActions
+    if ($b -and $b.Length -ge 20) {
+        $n = [BitConverter]::ToUInt32($b, 12); $acts = @()
+        for ($i = 0; $i -lt $n -and (20 + 8 * $i + 8) -le $b.Length; $i++) {
+            $t = @{ 0 = 'none'; 1 = 'restart'; 2 = 'reboot'; 3 = 'run' }[[int][BitConverter]::ToUInt32($b, 20 + 8 * $i)]
+            $acts += "$t/$([BitConverter]::ToUInt32($b, 24 + 8 * $i))"
+        }
+        if ($acts) { Invoke-Cmd sc.exe failure $Name reset= ([BitConverter]::ToUInt32($b, 0)) actions= ($acts -join '/') }
+    }
+}
+function Rename-RunnerService([string]$Old, [string]$New, [string]$Dir, [string]$Password) {
+    if (-not $New -or $Old -eq $New) { return $Old }
+    $s = Get-CimInstance -ClassName Win32_Service -Filter "Name='$($Old -replace "'", "''")'"
+    if (-not $s) { throw (T runner.runner_service_not_found) }
+    $reg = Get-ItemProperty -LiteralPath "HKLM:\SYSTEM\CurrentControlSet\Services\$Old" -ErrorAction SilentlyContinue
+    Stop-Service -Name $Old -Force -ErrorAction SilentlyContinue
+    Invoke-Cmd sc.exe delete $Old
+    if ($LASTEXITCODE) { throw (T runner.service_rename_failed $Old $New "sc.exe delete $LASTEXITCODE") }
+    $p = @{ Name = $New; BinaryPathName = $s.PathName; DisplayName = "$($s.DisplayName) ($New)"; StartupType = 'Automatic' }
+    if ($s.StartName -and -not (Test-BuiltinAccount $s.StartName)) {
+        if (-not $Password) { throw (T common.account_needs_password $s.StartName) }
+        $p.Credential = New-Object -TypeName System.Management.Automation.PSCredential -ArgumentList $s.StartName, (ConvertTo-SecureString -String $Password -AsPlainText -Force)
+    }
+    try { New-Service @p -ErrorAction Stop | Out-Null }
+    catch {
+        $err = $_.Exception.Message
+        $p.Name = $Old; $p.DisplayName = $s.DisplayName
+        New-Service @p -ErrorAction SilentlyContinue | Out-Null
+        if ($s.StartName -and (Test-BuiltinAccount $s.StartName)) { Invoke-Cmd sc.exe config $Old obj= $s.StartName }
+        Copy-ServiceExtras $Old $reg
+        throw (T runner.service_rename_failed $Old $New $err)
+    }
+    if ($s.StartName -and (Test-BuiltinAccount $s.StartName)) { Invoke-Cmd sc.exe config $New obj= $s.StartName }
+    Copy-ServiceExtras $New $reg
+    [IO.File]::WriteAllText((Join-Path -Path $Dir -ChildPath '.service'), $New)
+    Write-Step (T runner.service_renamed $Old $New)
+    return $New
+}
 function Assert-ServiceAccount([string]$User, [string]$Password) {
     if (-not $User) { return }
     if (Test-BuiltinAccount $User) { Write-Step (T common.builtin_account $User); return }

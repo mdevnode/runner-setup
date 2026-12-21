@@ -12,6 +12,42 @@ EPH_UNIT=${RUNNER_TAG:-github-runner-eph-$RUNNER_ID}
 
 [[ $RUNNER_USER == root ]] && export RUNNER_ALLOW_RUNASROOT=1
 run_as() { sudo -u "$RUNNER_USER" -H --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN,RUNNER_ALLOW_RUNASROOT bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$@"; }
+svc_install() {
+  if [[ -z ${RUNNER_TAG:-} ]]; then (cd "$RUNNER_DIR" && ./svc.sh install "$RUNNER_USER" && ./svc.sh start); return; fi
+  local unit=$RUNNER_TAG.service
+  install -m 0755 -o "$RUNNER_USER" "$RUNNER_DIR/bin/runsvc.sh" "$RUNNER_DIR/runsvc.sh"
+  printf '%s\n' "$unit" > "$RUNNER_DIR/.service"; chown "$RUNNER_USER": "$RUNNER_DIR/.service"
+  cat > "/etc/systemd/system/$unit" <<UNITEOF
+[Unit]
+Description=GitHub Actions Runner $RUNNER_TAG
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+ExecStart=$RUNNER_DIR/runsvc.sh
+User=$RUNNER_USER
+WorkingDirectory=$RUNNER_DIR
+KillMode=process
+KillSignal=SIGTERM
+TimeoutStopSec=5min
+
+[Install]
+WantedBy=multi-user.target
+UNITEOF
+  systemctl daemon-reload
+  run systemctl enable --now "$unit"
+  log "$(_t runner.service_installed "$RUNNER_TAG")"
+}
+svc_remove() {
+  local unit=''
+  [[ -f $RUNNER_DIR/.service ]] && unit=$(head -n1 "$RUNNER_DIR/.service")
+  if [[ -n $unit && $unit != actions.runner.* && -f /etc/systemd/system/$unit ]]; then
+    systemctl disable --now "$unit" || true
+    rm -f "/etc/systemd/system/$unit" "$RUNNER_DIR/.service"; systemctl daemon-reload
+  else
+    (cd "$RUNNER_DIR" && { ./svc.sh stop || true; ./svc.sh uninstall || true; })
+  fi
+}
 latest_ver() {
   local v; v=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/^v//') || v=""
   [[ -n $v && $v != null ]] || die "$(_t runner.gh_version_failed)"; echo "$v"
@@ -59,7 +95,7 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
         log "$(_t runner.registering)"
         ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh "${ARGS[@]}"
         toolcache_env "$RUNNER_DIR/.env"
-        (cd "$RUNNER_DIR" && ./svc.sh install "$RUNNER_USER" && ./svc.sh start)
+        svc_install
         write_marker native; log "$(_t runner.done)"
       fi
     else
@@ -96,7 +132,7 @@ exec ./run.sh" _work .runner .credentials .credentials_rsaparams
         if [[ -n $TOKEN ]]; then ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN docker_remove -e ACTIONS_RUNNER_INPUT_TOKEN -- ./config.sh remove
         else docker_remove; fi
       else
-        cd "$RUNNER_DIR" || die "$(_t runner.no_dir "$RUNNER_DIR")"; ./svc.sh stop || true; ./svc.sh uninstall || true
+        cd "$RUNNER_DIR" || die "$(_t runner.no_dir "$RUNNER_DIR")"; svc_remove
         if [[ -n $TOKEN ]]; then ACTIONS_RUNNER_INPUT_TOKEN=$TOKEN run_as ./config.sh remove || { (( LOCAL )) || die "$(_t runner.config_sh_remove_failed)"; warn "$(_t runner.could_not_remove_registration_2)"; }; fi
         cd /
       fi
