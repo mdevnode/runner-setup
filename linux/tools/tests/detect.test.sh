@@ -140,7 +140,6 @@ detect_run https://git.mock/pub >/dev/null
 echo "== список репозиториев для меню"
 cat > "$T/bin/curl" <<'EOC'
 #!/usr/bin/env bash
-# Поддельный curl (API GitHub): токен приходит через stdin (-K -), в аргументах его быть не должно. Умеет -o ФАЙЛ и -w '%{http_code}'.
 cfg=""; [[ " $* " == *" -K "* ]] && cfg=$(cat); out=''; prev=''
 for a in "$@"; do [[ $prev == -o ]] && out=$a; prev=$a; done
 url=${*: -1}; echo "CURL=${url%%\?*}" >> "$MOCK_LOG"

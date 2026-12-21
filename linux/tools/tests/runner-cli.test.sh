@@ -28,7 +28,6 @@ chk '--repo: URL'         "$URL" https://github.com/octo/hello
 chk '--repo: имя на площадке <машина>-N, папка repos.<владелец>/N' "$NAME/$RUNNER_SLOT/$RUNNER_DIR" "host1-ab12cd34-1/repos.octo/1/$T/home/git-runner/repos.octo/1"
 chk '--repo: имя контейнера и службы' "$RUNNER_TAG/$CONTAINER/$RUNNER_NUM" "github.repo.octo.hello-1/github.repo.octo.hello-1/1"
 
-# Номер: первый свободный для цели (занятые — из маркеров, контейнеров, служб)
 USED=$'\n'"github.repo.octo.hello-1"$'\n'"github.repo.octo.hello-3"$'\n'"github.repo.other.hello-2"$'\n'; RUNNER_USED=$USED
 runner_init github runner install --repo octo/hello --user root
 chk 'номер общий: 1 и 3 заняты этой целью, 2 — другой' "$RUNNER_NUM/$CONTAINER/$NAME" "4/github.repo.octo.hello-4/host1-ab12cd34-4"

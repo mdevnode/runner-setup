@@ -6,7 +6,7 @@ fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }
 T=$(mktemp -d); trap 'command rm -rf -- "$T"' EXIT
 printf 'payload' > "$T/src.tgz"; H=$(sha256sum "$T/src.tgz" | cut -d' ' -f1)
-STORE_DIR="$T/store"; LOG_FILE=/dev/null
+STORE_DIR="$T/store"
 run() { "$@"; }
 curl() { local o= a; while [[ $# -gt 0 ]]; do [[ $1 == -o ]] && { o=$2; shift; }; a=$1; shift; done; cp -f -- "${a#file://}" "$o"; }
 sha256_check() { local g; g=$(sha256sum "$1" | cut -d' ' -f1); [[ -z ${2:-} || ${g,,} == "${2,,}" ]]; }

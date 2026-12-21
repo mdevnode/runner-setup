@@ -44,9 +44,8 @@ choose_language() {
 choose_language
 (( TUI )) && tui_stop
 
-
 COLS=$(tput cols 2>/dev/null || echo 80); ((COLS > 100)) && COLS=100; ((COLS < 60)) && COLS=60
-if [[ -t 1 ]]; then B=$'\e[1m'; D=$'\e[2m'; CY=$'\e[36m'; GR=$'\e[32m'; YE=$'\e[33m'; RS=$'\e[0m'; else B=; D=; CY=; GR=; YE=; RS=; fi
+if [[ -t 1 ]]; then B=$'\e[1m'; D=$'\e[2m'; CY=$'\e[36m'; GR=$'\e[32m'; RS=$'\e[0m'; else B=; D=; CY=; GR=; RS=; fi
 rep() { local s="" i; for ((i = 0; i < $2; i++)); do s+=$1; done; printf '%s' "$s"; }
 cls() { [[ -t 1 ]] && printf '\e[H\e[2J\e[3J'; return 0; }
 STEPS=("$(_t menu.step_platform)" "$(_t menu.step_user)" "$(_t menu.step_tools)" "$(_t menu.step_token)" "$(_t menu.step_run)")
@@ -425,7 +424,7 @@ ui_menu() {
   plain_menu_ask
 }
 plain_menu() {
-  local def=$1 it k t n o i
+  local def=$1 k t n o i
   shift; PM_ITEMS=(); PM_DEF=""
   PM_ITEMS=("$@")
   menu_number "${PM_ITEMS[@]}"
@@ -653,7 +652,7 @@ step_detect() {
   return $rc
 }
 _step_detect_run() {
-  local items i key url urls=() vis msg why
+  local items i key urls=() vis msg why
   while :; do
     form_reset
     UI_INFO=("$(_t detect.menu_info "$(repo_target_desc)")")

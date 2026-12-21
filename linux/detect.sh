@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-#
 
 [[ $(type -t _t) == function ]] || source "$(dirname "${BASH_SOURCE[0]}")/lang.sh"
 
@@ -189,7 +187,7 @@ _detect_main() {
 }
 
 _detect_scan() {
-  local url=$1 tmp=$2 pid fmt=${5:-}  errf="$2/.fetch.err" line i n k oid path depth rec sel=() soids=() max=${DETECT_MAX_FILES:-50} cap=${DETECT_MAX_BYTES:-1048576}
+  local url=$1 tmp=$2 pid fmt=${5:-} errf="$2/.fetch.err" line i n k oid path depth sel=() soids=() max=${DETECT_MAX_FILES:-50} cap=${DETECT_MAX_BYTES:-1048576}
   local -a lp lo
   ST_SRC=() ST_VERS=() DT_UNKNOWN=() DT_ERR=fetch
   [[ -n $fmt ]] || { fmt=sha1; (( ${#4} == 64 )) && { fmt=sha256; _dlog "$(_t detect.log_sha256)"; }; }
@@ -287,7 +285,7 @@ detect_report() {
 }
 
 detect_suggest() {
-  local k=$1 t=${2//_/.} opts=$3 def=${4:-} o maj min om on d best='' bestd=999999 two=0 re='^[0-9]+$' last=''
+  local k=$1 t=${2//_/.} opts=$3 def=${4:-} o maj min om on d best='' bestd=999999 two=0 re='^[0-9]+$'
   [[ -n ${opts// /} && $opts != - ]] || return 1
   [[ $k == jdks && $t == 1.* ]] && t=${t#1.}
   for o in $opts; do [[ $o == *.* && ${o#*.} != 0* ]] && two=1; done

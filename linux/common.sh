@@ -304,7 +304,6 @@ check_user_rights() {
   fi
 }
 
-
 sanitize() { printf '%s' "$1" | tr -c 'A-Za-z0-9_.\n-' '-' | sed 's/-*$//'; }
 
 user_home() { getent passwd "$1" | cut -d: -f6 || true; }
@@ -481,11 +480,9 @@ image_refresh() {
   esac
 }
 images_refresh() { local i rc=0; for i in "$@"; do image_refresh "$i" || rc=1; done; return $rc; }
-# Теги образов, которые собираются локально из docker/linux/gitlab и docker/linux/gitea (тонкие обёртки над официальными).
 GH_IMAGE=gh-runner:latest
 GL_IMAGE=gl-runner:latest
 GITEA_IMAGE=gitea-runner:latest
-# Базовые образы (строки FROM) Linux-образов раннеров docker/linux/<площадка>/Dockerfile: их проверяет image_refresh.
 linux_image_tag() { case $1 in github) echo "$GH_IMAGE" ;; gitlab) echo "$GL_IMAGE" ;; gitea) echo "$GITEA_IMAGE" ;; *) return 2 ;; esac; }
 linux_images() {
   local f d fs=("$@") root; (( $# )) || fs=(github gitlab gitea)
@@ -755,8 +752,6 @@ t=\$(forge_reg_token $forge \"\$T_SERVER\" \"\$T_PATH\" \"\$R_NAME\")
     "exec docker run --rm --name $(printf '%q ' "$CONTAINER" --env-file "$envf" "${SOCK_ARGS[@]}" "$img")" "${EPH_KV[@]}"
   write_marker docker "$CONTAINER" "$EPH_UNIT"; log "$(_t common.done_journal "$EPH_UNIT")"
 }
-# Образ раннера из docker/<ОС>/<площадка> (6 образов: linux|windows × github|gitea|gitlab). В контекст сборки
-# ($RUNNER_DIR/build) кладутся файлы образа и data/lang/*.lang: entrypoint-ы показывают тексты на языке MENU_LANG.
 build_image() {
   local src=$1 tag=$2 root; shift 2
   root=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)

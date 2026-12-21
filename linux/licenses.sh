@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-#
 mapfile -t LIC_DB < <(cat_rows licenses.tsv | awk -F'\t' '$1 == "lic" && $2 == "linux" { printf "%s|%s|%s|%s\n", $3, $4, $5, ($6 == "-" ? "" : $6) }')
 LIC_AUTO=${LIC_AUTO:-0}
 declare -A LIC_ANS=()

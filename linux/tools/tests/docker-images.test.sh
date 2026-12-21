@@ -1,5 +1,4 @@
 #!/usr/bin/env bash
-# Образы раннеров: ровно 6 папок docker/<ОС>/<площадка>, скрипты ссылаются только на них, entrypoint-ы берут тексты из .lang.
 set -u
 HERE=$(cd "$(dirname "$0")/../../.." && pwd); cd "$HERE" || exit 1
 export LC_ALL=C.UTF-8
@@ -25,7 +24,6 @@ for d in docker/*/*/; do
   fi
 done
 
-# _t из entrypoint Linux-образа: перевод, подстановки, запасной русский, ключ не показывается
 eval "$(sed -n '/^_t() {/,/^}/p' docker/linux/github/entrypoint.sh)"
 export RS_IMAGE_LANG_DIR=$HERE/data/lang
 chk 'entrypoint _t: en' "$(MENU_LANG=en _t image.need_vars A B)" 'Environment variables A and B are required'

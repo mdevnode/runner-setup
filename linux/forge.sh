@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-#
-#
 
 [[ $(type -t _t) == function ]] || source "$(dirname "${BASH_SOURCE[0]}")/lang.sh"
 
