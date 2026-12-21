@@ -37,7 +37,7 @@ Write-Host -Object '== служба не отвечает'
 $script:Probe = 1
 $s = Run 'docker'
 Test-Check 'docker info не отвечает: проба fail' $s.Probe 'fail'
-Test-Check 'подпись с «не отвечает»' (Get-ToolStateNote $s) 'уже установлено (установщик), 27.3.1 · не отвечает'
+Test-Check 'подпись с «не отвечает»' (Get-ToolStateNote $s) 'уже установлено (установщик), 27.3.1 / не отвечает'
 Write-Host -Object '== установщик знает, команда не работает'
 $script:Cmd = @{ Code = -1; Text = '' }
 $s = Run 'docker'

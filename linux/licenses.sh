@@ -56,7 +56,7 @@ lic_banner() {
   printf '\n%s== %s ==%s\n' "$C_M" "$(_t lic.third_party_license_agreements)" "$C_0"
   for id in "${LIC_NEED[@]}"; do
     lic_vendor "$id"; local v=$LF; lic_terms "$id"; local t=$LF; lic_url "$id"; local u=$LF; lic_note "$id"; local n=$LF
-    printf '  %s%s%s %s%s%s — %s\n' "$C_M" "$SYM_LIC" "$C_0" "$C_H" "$v" "$C_0" "$t"
+    printf '  %s%s%s %s%s%s - %s\n' "$C_M" "$SYM_LIC" "$C_0" "$C_H" "$v" "$C_0" "$t"
     [[ -n $u ]] && printf '      %s%s%s\n' "$C_D" "$u" "$C_0"
     [[ -n $n ]] && printf '      %s%s%s\n' "$C_D" "$n" "$C_0"
   done
@@ -82,7 +82,7 @@ lic_ask() {
     a=$(head -c1 "$RS_ASK/$id.ans"); by=user
   elif _lic_can_ask; then
     printf '\n%s%s'"$SYM_LIC"' %s%s\n' "$_IND" "$C_M" "$(_t lic.your_consent_these_terms)" "$C_0"
-    printf '%s  %s%s%s — %s\n' "$_IND" "$C_H" "$v" "$C_0" "$t"
+    printf '%s  %s%s%s - %s\n' "$_IND" "$C_H" "$v" "$C_0" "$t"
     [[ -n $u ]] && printf '%s  %s\n' "$_IND" "$u"
     lic_note "$id"; [[ -n $LF ]] && printf '%s  %s%s%s\n' "$_IND" "$C_D" "$LF" "$C_0"
     read -r -p "$_IND  $(_t lic.accept_terms_y_accept) [y/N]: " a || a=""
@@ -92,10 +92,10 @@ lic_ask() {
   LIC_ANS[$id]=$a; LIC_ROWS+=("$id|$a|$by")
   local how st
   case $by in auto) how=$(_t lic.automatically_accept_licenses) ;; user) how=$(_t lic.by_you) ;; *) how=$(_t lic.no_terminal_ask) ;; esac
-  if [[ $a == y ]]; then st=$(_t lic.accepted); printf '%s%s'"$SYM_LIC"'%s %s: %s (%s) — %s%s%s, %s\n' "$_IND" "$C_M" "$C_0" "$(_t lic.license)" "$t" "$v" "$C_G" "$st" "$C_0" "$how"
-  else st=$(_t lic.declined); printf '%s%s'"$SYM_LIC"'%s %s: %s (%s) — %s%s%s, %s\n' "$_IND" "$C_M" "$C_0" "$(_t lic.license)" "$t" "$v" "$C_Y" "$st" "$C_0" "$how"; fi
-  _ev lic "$id" "$a" "$v — $t: $st"
-  _log_init; printf '%s LICENSE %s: %s — %s%s (%s)\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$([[ $a == y ]] && echo ACCEPTED || echo DECLINED)" "$v" "$t" "${u:+ <$u>}" "$by" >> "$RS_LOG"
+  if [[ $a == y ]]; then st=$(_t lic.accepted); printf '%s%s'"$SYM_LIC"'%s %s: %s (%s) - %s%s%s, %s\n' "$_IND" "$C_M" "$C_0" "$(_t lic.license)" "$t" "$v" "$C_G" "$st" "$C_0" "$how"
+  else st=$(_t lic.declined); printf '%s%s'"$SYM_LIC"'%s %s: %s (%s) - %s%s%s, %s\n' "$_IND" "$C_M" "$C_0" "$(_t lic.license)" "$t" "$v" "$C_Y" "$st" "$C_0" "$how"; fi
+  _ev lic "$id" "$a" "$v - $t: $st"
+  _log_init; printf '%s LICENSE %s: %s - %s%s (%s)\n' "$(date '+%Y-%m-%d %H:%M:%S')" "$([[ $a == y ]] && echo ACCEPTED || echo DECLINED)" "$v" "$t" "${u:+ <$u>}" "$by" >> "$RS_LOG"
   [[ $a == y ]]
 }
 lic_summary() {
@@ -105,8 +105,8 @@ lic_summary() {
   for r in "${LIC_ROWS[@]}"; do
     IFS='|' read -r id a by <<<"$r"
     lic_vendor "$id"; local v=$LF; lic_terms "$id"; local t=$LF
-    if [[ $a == y ]]; then printf '  %s%s%s  %s — %s\n' "$C_G" "$(_pad "$(_t lic.accepted)" 10)" "$C_0" "$v" "$t"
-    else printf '  %s%s%s  %s — %s\n' "$C_Y" "$(_pad "$(_t lic.declined)" 10)" "$C_0" "$v" "$t"; fi
+    if [[ $a == y ]]; then printf '  %s%s%s  %s - %s\n' "$C_G" "$(_pad "$(_t lic.accepted)" 10)" "$C_0" "$v" "$t"
+    else printf '  %s%s%s  %s - %s\n' "$C_Y" "$(_pad "$(_t lic.declined)" 10)" "$C_0" "$v" "$t"; fi
   done
   return 0
 }

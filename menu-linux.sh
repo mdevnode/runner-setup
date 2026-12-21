@@ -10,7 +10,7 @@ die() { tui_stop; _common_die "$@"; }
 TUI=0; tui_available && TUI=1
 trap 'pg_abort; tui_stop' EXIT
 trap 'exit 130' INT
-TUI_APP="RUNNER SETUP · Linux"
+TUI_APP="RUNNER SETUP / Linux"
 
 UI_LANG=${MENU_LANG:-}
 choose_language() {
@@ -52,9 +52,9 @@ STEPS=("$(_t menu.step_platform)" "$(_t menu.step_user)" "$(_t menu.step_tools)"
 header() {
   local n=$1 title=$2 i bar="" inner=$((COLS - 2))
   cls
-  printf '%s┌%s┐%s\n' "$CY" "$(rep ─ $inner)" "$RS"
-  printf '%s│%s %s%s%s%s│%s\n' "$CY" "$RS" "$B" "$(_pad "RUNNER SETUP · Linux · $title" $((inner - 1)))" "$RS" "$CY" "$RS"
-  printf '%s└%s┘%s\n' "$CY" "$(rep ─ $inner)" "$RS"
+  printf '%s+%s+%s\n' "$CY" "$(rep - $inner)" "$RS"
+  printf '%s|%s %s%s%s%s|%s\n' "$CY" "$RS" "$B" "$(_pad "RUNNER SETUP / Linux / $title" $((inner - 1)))" "$RS" "$CY" "$RS"
+  printf '%s+%s+%s\n' "$CY" "$(rep - $inner)" "$RS"
   if ((n > 0)); then
     for i in "${!STEPS[@]}"; do
       if ((i + 1 == n)); then bar+="${B}${GR}* $((i + 1)) ${STEPS[i]}${RS}"
@@ -67,7 +67,7 @@ header() {
   echo
 }
 hint() { printf '%s%s%s\n' "$D" "$*" "$RS"; }
-hr() { printf '%s%s%s\n' "$D" "$(rep ─ $((COLS)))" "$RS"; }
+hr() { printf '%s%s%s\n' "$D" "$(rep - $((COLS)))" "$RS"; }
 
 ask() {
   local p=$1 d=${2:-}
@@ -146,7 +146,7 @@ env_args() { ENV_ARGS=(); local k
 ver_screen() {
   local k=$1 opts=(${VER_OPTS[$1]}) i v m line t
   while :; do
-    header 3 "$(_t menu.tools) · ${VER_NAME[$k]} · $(_t menu.versions)"
+    header 3 "$(_t menu.tools) / ${VER_NAME[$k]} / $(_t menu.versions)"
     for i in "${!opts[@]}"; do
       v=${opts[i]}; ver_on "$k" "$v" && m="${GR}x${RS}" || m=' '
       line="$(printf '  %2d) [%s] %s %s' $((i + 1)) "$m" "${VER_NAME[$k]}" "$v")"
@@ -228,7 +228,7 @@ sz_text() {
   local o=""
   (( KS_MB > 0 )) || return 0
   [[ -n $KS_DL ]] && (( KS_EST )) && { printf '%s' "$(_t menu.sz_dl "$(_mb "$KS_DL")")"; return 0; }
-  [[ -n $KS_DL ]] && o="$(_t menu.sz_dl "$(_mb "$KS_DL")") · "
+  [[ -n $KS_DL ]] && o="$(_t menu.sz_dl "$(_mb "$KS_DL")") / "
   (( KS_EST )) && o+="~"; o+=$(_mb "$KS_MB"); printf '%s' "$o"
 }
 group_size() {
@@ -275,7 +275,7 @@ tools_space_lines() {
   for m in "${!need_m[@]}"; do
     res=$(( ${SP_TOT[$m]:-0} * RS_RESERVE_PCT / 100 )); need=$(( ${need_m[$m]} + res )); fr=${SP_FREE[$m]:-0}
     if (( need > fr )); then SP_BAD=1; w="R"; nd=$(_t menu.sz_short "$(_mb $(( need - fr )))"); else w="G"; nd=$(_t menu.sz_ok); fi
-    SP_LINES+=("$w$(_t menu.sz_mount "$m" "$(_mb "$fr")" "$(_mb "${SP_TOT[$m]:-0}")" "$(_mb "${need_m[$m]}")" "$RS_RESERVE_PCT" "$(_mb "$res")") — $nd")
+    SP_LINES+=("$w$(_t menu.sz_mount "$m" "$(_mb "$fr")" "$(_mb "${SP_TOT[$m]:-0}")" "$(_mb "${need_m[$m]}")" "$RS_RESERVE_PCT" "$(_mb "$res")") - $nd")
   done
   (( CACHE_ON )) && SP_LINES+=("N$(_t common.beta) $(_t menu.sz_cache_on "$(_mb "$cache")" "$(store_root)")")
   SP_LINES+=("D$(_t menu.sz_legend)")
@@ -287,16 +287,16 @@ group_screen() {
   for k in "${keys[@]}"; do if has_vers "$k"; then hv=1; fi; done
   ((COLS >= 96)) && { two=1; colw=$(((COLS - 8) / 2)); }
   while :; do
-    header 3 "$(_t menu.tools) · ${GROUP_NAMES[g]}"
+    header 3 "$(_t menu.tools) / ${GROUP_NAMES[g]}"
     group_count "$g"; m=$(group_mark "$g")
     printf '  %s[%s]%s %s (%d/%d)   %s%s%s\n\n' "$B" "$m" "$RS" "$(_t menu.all_group)" "$GN" "$GT" "$D" "$(_t menu.select_clear_all)" "$RS"
     for ((i = 0; i < ${#keys[@]}; i += (two ? 2 : 1))); do
       line=""
       for ((n = i; n < i + 1 + two && n < ${#keys[@]}; n++)); do
         k=${keys[n]}; [[ ${SEL[$k]} -eq 1 ]] && m="${GR}x${RS}" || m=' '
-        lbl=${STACK_LABEL[$k]}; has_vers "$k" && lbl+=" · $(ver_summary "$k")"
+        lbl=${STACK_LABEL[$k]}; has_vers "$k" && lbl+=" / $(ver_summary "$k")"
         key_size "$k"; if (( KS_HAVE )); then sz=${KS_NOTE:-$(_t menu.sz_installed)}; else sz=$(sz_text); fi
-        [[ -n $sz ]] && lbl="$(_pad "$lbl" $((colw - 13 - ${#sz}))) · $sz"
+        [[ -n $sz ]] && lbl="$(_pad "$lbl" $((colw - 13 - ${#sz}))) / $sz"
         line+="$(printf '  %2d) [%s] ' $((n + 1)) "$m")$(_pad "$lbl" $((colw - 10)))"
       done
       echo "$line"
@@ -368,15 +368,15 @@ choose_env() {
   while :; do
     header 3 "$(_t menu.tool_set)"
     printf '  %s%s%s\n' "$B" "$(_t menu.sz_head_opts)" "$RS"
-    printf '    c) [%s] %s %s— %s%s\n' "$( (( CACHE_ON )) && echo x || echo ' ')" "$(_t common.beta) $(_t menu.sz_cache)" "$D" "$(_t menu.sz_cache_note)" "$RS"
-    printf '    u) %s %s— %s%s\n' "$(_t menu.sz_refresh)" "$D" "$(_t menu.sz_refresh_note)" "$RS"
-    printf '    i) %s %s— %s%s\n' "$(_t detect.field)" "$D" "$(_t detect.field_note)" "$RS"
+    printf '    c) [%s] %s %s- %s%s\n' "$( (( CACHE_ON )) && echo x || echo ' ')" "$(_t common.beta) $(_t menu.sz_cache)" "$D" "$(_t menu.sz_cache_note)" "$RS"
+    printf '    u) %s %s- %s%s\n' "$(_t menu.sz_refresh)" "$D" "$(_t menu.sz_refresh_note)" "$RS"
+    printf '    i) %s %s- %s%s\n' "$(_t detect.field)" "$D" "$(_t detect.field_note)" "$RS"
     if _dt_mark_on; then printf '       %s%s%s\n' "$([[ $DT_MARK == fail ]] && printf '\e[31m' || printf '\e[32m')" "$DT_MARK_TXT" "$RS"; fi
     echo
     printf '  %s%s%s\n' "$B" "$(_t menu.sz_head_pkgs)" "$RS"
-    printf '  %s[x]%s %s%s%s — %s %s(%s)%s\n' "$D" "$RS" "$B" "$(_t menu.base_group)" "$RS" "$(_t menu.git_jq_build_tools)" "$D" "$(_t menu.enabled_by_default)" "$RS"
+    printf '  %s[x]%s %s%s%s - %s %s(%s)%s\n' "$D" "$RS" "$B" "$(_t menu.base_group)" "$RS" "$(_t menu.git_jq_build_tools)" "$D" "$(_t menu.enabled_by_default)" "$RS"
     all_selected && mark=x || mark=' '
-    printf '  %s 0) [%s] Full package%s — %s  %s(%s %d/%d)%s\n\n' "$B" "$mark" "$RS" "$(_t menu.all_groups)" "$D" "$(_t menu.selected)" "$(selected_count)" "$total" "$RS"
+    printf '  %s 0) [%s] Full package%s - %s  %s(%s %d/%d)%s\n\n' "$B" "$mark" "$RS" "$(_t menu.all_groups)" "$D" "$(_t menu.selected)" "$(selected_count)" "$total" "$RS"
     for g in "${!GROUP_NAMES[@]}"; do
       group_count "$g"; mark=$(group_mark "$g")
       printf '  %2d) [%s] %s %s(%d/%d)%s  %s%s%s\n' $((g + 1)) "$mark" "$(_pad "${GROUP_NAMES[g]}" 26)" "$D" "$GN" "$GT" "$RS" "$D" "$(group_size "$g")" "$RS"
@@ -442,7 +442,7 @@ plain_menu_ask() {
   while :; do
     if [[ -n $PM_DEF ]]; then ask "$(_t menu.choice)" "$PM_DEF"; else ask_required "$(_t menu.choice)"; fi
     if menu_disp_index "$REPLY"; then
-      if menu_off "${PM_ITEMS[MENU_IDX]}"; then warn "$(_t menu.item_unavailable "${MENU_OFF_WHY:-—}")"; continue; fi
+      if menu_off "${PM_ITEMS[MENU_IDX]}"; then warn "$(_t menu.item_unavailable "${MENU_OFF_WHY:--}")"; continue; fi
       MENU_KEY=${PM_ITEMS[MENU_IDX]%%|*}; return 0
     fi
     warn "$(_t menu.unknown_option): $REPLY"
@@ -517,20 +517,20 @@ _tools_row() {
     cache) if (( CACHE_ON )); then R_MARK="[x]"; else R_MARK="[ ]"; fi; R_TEXT="$(_t common.beta) $(_t menu.sz_cache)"; R_NOTE=$(_t menu.sz_cache_note) ;;
     refresh) R_TEXT="> $(_t menu.sz_refresh)"; R_NOTE=$(_t menu.sz_refresh_note) ;;
     detect) R_TEXT="> $(_t detect.field)"; R_NOTE=$(_t detect.field_note)
-            if _dt_mark_on; then R_NOTE=''; R_TEXT+=" · $DT_MARK_TXT"; if [[ $DT_MARK == fail ]]; then R_MARK='[!]' R_MC=$T_R; else R_MARK='[+]' R_MC=$T_G; fi; fi ;;
+            if _dt_mark_on; then R_NOTE=''; R_TEXT+=" / $DT_MARK_TXT"; if [[ $DT_MARK == fail ]]; then R_MARK='[!]' R_MC=$T_R; else R_MARK='[+]' R_MC=$T_G; fi; fi ;;
     full) if all_selected; then R_MARK="[x]"; else R_MARK="[ ]"; fi
-          R_TEXT="Full package — $(_t menu.all_groups)"; R_NOTE="$(_t menu.selected) $(selected_count)/${#STACK_KEYS[@]}"
-          tools_total_text && R_NOTE+=" · $TT_TEXT" ;;
+          R_TEXT="Full package - $(_t menu.all_groups)"; R_NOTE="$(_t menu.selected) $(selected_count)/${#STACK_KEYS[@]}"
+          tools_total_text && R_NOTE+=" / $TT_TEXT" ;;
     g:*)  g=${r#g:}; group_count "$g"; R_MARK="[$(group_mark "$g")]"
           if (( ${EXP[$g]:-0} )); then R_TEXT="v ${GROUP_NAMES[g]}"; else R_TEXT="> ${GROUP_NAMES[g]}"; fi; R_NOTE="$GN/$GT"
-          sz=$(group_size "$g"); [[ -n $sz ]] && R_NOTE+=" · $sz" ;;
+          sz=$(group_size "$g"); [[ -n $sz ]] && R_NOTE+=" / $sz" ;;
     k:*)  k=${r##*:}; if [[ ${SEL[$k]:-0} -ne 1 ]]; then R_MARK="    [ ]"; elif ver_partial "$k"; then R_MARK="    [+]"; else R_MARK="    [x]"; fi; R_TEXT=${STACK_LABEL[$k]}
-          if has_vers "$k"; then if (( ${EXPK[$k]:-0} )); then R_TEXT="v $R_TEXT"; else R_TEXT="> $R_TEXT"; fi; R_TEXT+=" · $(ver_summary "$k")"; fi
+          if has_vers "$k"; then if (( ${EXPK[$k]:-0} )); then R_TEXT="v $R_TEXT"; else R_TEXT="> $R_TEXT"; fi; R_TEXT+=" / $(ver_summary "$k")"; fi
           key_size "$k"; if (( KS_HAVE )); then R_NOTE=${KS_NOTE:-$(_t menu.sz_installed)}; else R_NOTE=$(sz_text); fi ;;
     v:*)  k=${r#v:*:}; v=${k#*:}; k=${k%%:*}
           if ver_on "$k" "$v"; then R_MARK="        [x]"; else R_MARK="        [ ]"; fi; R_TEXT="${VER_NAME[$k]} $v"
           [[ $v == "${VER_DEF[$k]}" && $k != dotnetall ]] && R_NOTE="* $(_t menu.default)"
-          KS_MB=${SZ_INSTV[$k|$v]:-${SZ_PERV[$k]:-0}}; KS_EST=1; [[ -n ${SZ_INSTV[$k|$v]:-} ]] && KS_EST=0; KS_DL=${SZ_DL[$k|$v]:-}; sz=$(sz_text); [[ -n $sz ]] && R_NOTE="${R_NOTE:+$R_NOTE · }$sz" ;;
+          KS_MB=${SZ_INSTV[$k|$v]:-${SZ_PERV[$k]:-0}}; KS_EST=1; [[ -n ${SZ_INSTV[$k|$v]:-} ]] && KS_EST=0; KS_DL=${SZ_DL[$k|$v]:-}; sz=$(sz_text); [[ -n $sz ]] && R_NOTE="${R_NOTE:+$R_NOTE / }$sz" ;;
   esac
   return 0
 }
@@ -725,7 +725,7 @@ step_repo() {
   while :; do
     form_reset; REPO_AMBIG_FOR=''; (( REPO_ORG )) && REPO_AMBIG_FOR=${REPO_IN:-}
     form_add text "$(_t menu.repository_or_organization_link)" "${REPO_IN:-}" 1 \
-      "https://github.com/owner/repo · https://github.com/ORG · https://gitlab.com/groups/GROUP · https://gitea.example.com/owner/repo · owner/repo · ORG"
+      "https://github.com/owner/repo / https://github.com/ORG / https://gitlab.com/groups/GROUP / https://gitea.example.com/owner/repo / owner/repo / ORG"
     form_add choice "$(_t menu.service)" "${REPO_HINT:-auto}" 0 "$(_t menu.auto_from_link_short)" "auto/github/gitlab/gitea"
     form_add bool "$(_t menu.organization)" "${REPO_ORG:-0}" 0 "$(_t menu.organization_gitlab_group_runner)"
     FORM_CHECK=_chk_repo FORM_SHOW=_repo_show
@@ -786,7 +786,7 @@ _scan_runners() { mapfile -t rs < <(runners_scan); }
 step_pick_runner() {
   local rs=() r i=0 items=() plat user base args mode
   tui_busy "$(_t menu.looking_installed_runners)" _scan_runners
-  for r in "${rs[@]}"; do i=$((i+1)); IFS='|' read -r plat user base args mode <<<"$r"; items+=("$i|$plat · $mode · $user|$base|"); done
+  for r in "${rs[@]}"; do i=$((i+1)); IFS='|' read -r plat user base args mode <<<"$r"; items+=("$i|$plat / $mode / $user|$base|"); done
   (( ${#rs[@]} )) || UI_INFO=("$(_t menu.no_installed_runners_found)")
   ui_menu 1 "$(_t menu.which_runner_remove)" "$( (( ${#rs[@]} )) && echo 1 || echo m)" "${items[@]}" \
     "m|$(_t menu.enter_manually_platform_user)||" || return 1
@@ -901,6 +901,8 @@ space_estimate() {
   SPACE_BAD=0; out=$("$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${extra[@]}" --estimate 2>&1) || SPACE_BAD=1
   SPACE_DESC=$(sed 's/\x1b\[[0-9;]*m//g' <<<"$out" | sed -n '2,$p' | sed 's/^ *//; s/  */ /g' | paste -sd ';' - | sed 's/;/; /g')
 }
+
+space_short() { [[ -n ${SPACE_BAD+x} ]] || space_estimate; (( SPACE_BAD )); }
 
 step_logs() {
   local d=$RS_LOG_DIR files=() opened=0 f
@@ -1207,7 +1209,7 @@ step_register_repo() {
        form_add bool "$(_t menu.pass_docker_sock)" "${R_SOCK:-0}" 0 "$(_t menu.docker_executor_container_needs)" ;;
   esac
   FORM_SHOW=_repo_reg_show FORM_CHECK=_chk_repo_reg
-  ui_form 4 "$(if [[ $RP_KIND == org ]]; then _t menu.organization_access; else _t menu.repository_access; fi) · $RP_PATH" || return 1
+  ui_form 4 "$(if [[ $RP_KIND == org ]]; then _t menu.organization_access; else _t menu.repository_access; fi) / $RP_PATH" || return 1
   unset RUNNER_API_TOKEN RUNNER_TOKEN
   R_URL=$RP_URL; R_LABELS=""; R_EPH=0; R_SOCK=0
   REG_ARGS=(--repo "$REPO")
@@ -1369,7 +1371,7 @@ lic_rows() {
   local id first=1
   for id in "${LIC_NEED[@]}"; do
     lic_vendor "$id"; local v=$LF; lic_terms "$id"
-    if (( first )); then SR+=("$SYM_LIC $(_t menu.licenses)|$v — $LF"); first=0; else SR+=("|$v — $LF"); fi
+    if (( first )); then SR+=("$SYM_LIC $(_t menu.licenses)|$v - $LF"); first=0; else SR+=("|$v - $LF"); fi
   done
   if (( MENU_LIC_AUTO )); then SR+=("|$(_t menu.accepted_automatically_enabled_below)")
   else SR+=("|$(_t menu.consent_asked_at_each)"); fi
@@ -1382,7 +1384,7 @@ pg_ask() {
   TUI_TITLE="$SYM_LIC $(_t menu.license_agreement)"; TUI_INFO=()
   tui_info_add "$(_t menu.this_step_needs_your)" "$T_DM"
   TUI_INFO+=("")
-  tui_info_add "$v — $t" "$T_B"
+  tui_info_add "$v - $t" "$T_B"
   [[ -n $u ]] && tui_info_add "$u" "$T_C"
   [[ -n $n ]] && tui_info_add "$n" "$T_DM"
   TUI_FOOT="$(_t menu.v_move_enter_answer)"
@@ -1461,7 +1463,7 @@ set_folder() { local new=() i; for ((i=0; i<${#ARGS[@]}; i++)); do
   ARGS=("${new[@]}"); RENAMED=auto; return 0; }
 sys_forge() { case $SYS in 2) echo gitlab ;; 3) echo gitea ;; *) echo github ;; esac; }
 auto_remove_token() { (( REPO_MODE )) && [[ $SYS == 1 ]] && { [[ -n ${RUNNER_API_TOKEN:-} ]] || gh_logged_in "$RP_SERVER"; }; }
-stage() { echo; printf '%s── %s ──%s\n' "$B$GR" "$*" "$RS"; }
+stage() { echo; printf '%s-- %s --%s\n' "$B$GR" "$*" "$RS"; }
 WSL_RESTART_MSG() { _t menu.systemd_was_enabled_wsl; }
 
 args_base_dir() {
@@ -1541,6 +1543,7 @@ run_plain() {
   fi
   ARGS=("${COMMON_ARGS[@]}"); RENAMED=''
   precheck_runner || exit 0
+  space_short && DIE_RC=5 die "$(_t menu.not_enough_disk_space)"
   if [[ $USER_KIND == new ]]; then
     stage "$(_t menu.creating_user) $RUSER"
     "$DIR/create-user.sh" --user "$RUSER" ${NEW_GROUPS:+--groups "$NEW_GROUPS"} --sudo "$NEW_SUDO" || die "$(_t menu.could_not_create_user) $RUSER"
@@ -1555,7 +1558,7 @@ run_plain() {
   fi
   local rc=0
   stage "$(_t menu.step_1_2_environment)"; "$DIR/prepare-env.sh" "${ENV_ARGS[@]}" "${LIC_ARGS[@]}" || rc=$?
-  (( rc == 5 )) && die "$(_t menu.not_enough_disk_space)"
+  (( rc == 5 )) && DIE_RC=5 die "$(_t menu.not_enough_disk_space)"
   (( rc == 0 )) || die "$(env_failed_msg "$rc")"
   reg_after_env || { warn "$(reg_cancel_msg)"; exit 0; }
   while :; do
@@ -1603,6 +1606,7 @@ run_tui() {
   (( PRE_REMOVE )) && phases+=("$(_t menu.removing_current)")
   phases+=("$(_t menu.environment_preparation)" "$(_t menu.runner_setup)")
   pg_init "${phases[@]}"; ph=0
+  space_short && tui_done 5 "$(_t menu.not_enough_disk_space)"
   if [[ $USER_KIND == new ]]; then
     pg_run 0 "$DIR/create-user.sh" --user "$RUSER" ${NEW_GROUPS:+--groups "$NEW_GROUPS"} --sudo "$NEW_SUDO" || tui_done 1 "$(_t menu.could_not_create_user) $RUSER"
     ph=1

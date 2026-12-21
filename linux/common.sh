@@ -35,7 +35,7 @@ _ev() { [[ -n ${RS_EVENTS:-} ]] || return 0; local IFS=$'\t' a=("$@"); a=("${a[@
 
 log()  { printf '%s%s[+]%s %s\n' "$_IND" "$C_B" "$C_0" "$*"; _ev msg "$*"; }
 warn() { printf '%s%s[!]%s %s\n' "$_IND" "$C_Y" "$C_0" "$*" >&2; _ev warn "$*"; [[ -n ${SEC_CUR:-} ]] && SEC_WARN=1; return 0; }
-die()  { printf '%s%s[x]%s %s\n' "$_IND" "$C_R" "$C_0" "$*" >&2; _ev err "$*"; exit 1; }
+die()  { printf '%s%s[x]%s %s\n' "$_IND" "$C_R" "$C_0" "$*" >&2; _ev err "$*"; exit "${DIE_RC:-1}"; }
 
 RS_LOG_DIR=${RS_LOG_DIR:-/var/log/runner-setup}
 RS_LOG=${RS_LOG:-}
@@ -155,7 +155,7 @@ run() {
     if (( beat > 0 && now - last >= beat )); then
       last=$now
       ll=$(tr '\r' '\n' < "$out" | grep -v '^[[:space:]]*$' | tail -n 1 | cut -c1-100)
-      printf '%s  %s%s %s %s · %s: %s%s\n' "$_IND" "$C_D" "$SYM_ELL" "$(_t common.running)" "$(_dur $(( now - t0 )))" "$(_t common.last_line)" "$ll" "$C_0"
+      printf '%s  %s%s %s %s / %s: %s%s\n' "$_IND" "$C_D" "$SYM_ELL" "$(_t common.running)" "$(_dur $(( now - t0 )))" "$(_t common.last_line)" "$ll" "$C_0"
       _ev msg "$(_t common.running) $(_dur $(( now - t0 ))): $ll"
     fi
     if (( tmo > 0 && now - t0 >= tmo )); then reason="$(_t common.timed_out_after) $(_dur "$tmo")"
@@ -177,7 +177,7 @@ run() {
   if (( rc == 0 )); then
     printf '%s  %s[OK]%s %s\n' "$_IND" "$C_G" "$C_0" "$d"; SEC_OK=1
   else
-    printf '%s  %s[!!]%s %s %s · %s\n' "$_IND" "$C_R" "$C_0" "$(_t common.failed_code)" "$rc" "$d"
+    printf '%s  %s[!!]%s %s %s / %s\n' "$_IND" "$C_R" "$C_0" "$(_t common.failed_code)" "$rc" "$d"
     sed -e 's/\r$//' -e 's/.*\r//' "$out" | grep -vE '^\s*$' | tail -n 8 | sed "s/^/$_IND     | /"
     printf '%s     %s%s %s%s\n' "$_IND" "$C_D" "$(_t common.full_log)" "$RS_LOG" "$C_0"
     SEC_FAIL=1
@@ -203,7 +203,7 @@ summary() {
     esac
     printf '  %3s  %s %s%s%s %s\n' "$n" "$(_pad "$t" 44)" "$c" "$(_pad "$lbl" 18)" "$C_0" "$(_dur "$d")"
   done
-  printf '  %s: %d · %s: %d · %s: %d · %s: %d · %s: %d\n' \
+  printf '  %s: %d / %s: %d / %s: %d / %s: %d / %s: %d\n' \
     "$(_t common.installed)" "$ok" "$(_t common.present)" "$pr" "$(_t common.warnings)" "$wr" \
     "$(_t common.failed_2)" "$fl" "$(_t common.skipped)" $(( SEC_TOTAL - ok - pr - wr - fl ))
   lic_summary
@@ -228,7 +228,7 @@ APT_UPDATED=0
 pkg_install() {
   pkg_watch "$@"
   if (( ${OFFLINE:-0} || ${KEEP_PKGS:-0} )); then
-    store_pkgs "$@"; local rc=$?
+    local rc=0; store_pkgs "$@" || rc=$?
     if (( rc != 2 )); then return $rc; fi
     (( ${OFFLINE:-0} )) && die "$(_t env.offline_system_pkgs "$*")"
   fi
@@ -627,7 +627,7 @@ runner_init() {
     OPT_N=0; declare -F runner_opt >/dev/null && runner_opt "$@"
     if (( OPT_N )); then shift "$OPT_N"; continue; fi
     case $1 in
-      --url) URL=$2; URL_GIVEN=1; shift 2 ;; --token) TOKEN=$2; shift 2 ;; --repo) REPO=$2; shift 2 ;;
+      --url) URL=$2; URL_GIVEN=1; shift 2 ;; --token) die "$(_t runner.token_arg_removed)" ;; --repo) REPO=$2; shift 2 ;;
       --name) NAME=$2; NAME_GIVEN=1; shift 2 ;; --user) RUNNER_USER=$2; shift 2 ;;
       --number) OPT_NUM=${2:?$(_t common.no_value --number)}; shift 2 ;;
       --dir) OPT_DIR=$2; shift 2 ;; --folder) OPT_FOLDER=${2:?$(_t common.no_value --folder)}; FOLDER_GIVEN=1; shift 2 ;;
@@ -954,7 +954,7 @@ space_report() {
     res=$(( ${SPACE_TOTAL[$m]:-0} * RS_RESERVE_PCT / 100 )); need=$(( SPACE_NEED[$m] + res )); free=${SPACE_FREE[$m]:-0}
     if (( need > free )); then st="${C_R}$(_t common.not_enough) $(_mb $(( need - free )))${C_0}"; rc=1; SPACE_SHORT=1
     else st="${C_G}OK${C_0}"; fi
-    printf '  %s  %s %s (+%s%% %s %s) · %s %s · %s\n' "$(_pad "$m" 20)" "$(_t common.need)" "$(_mb "${SPACE_NEED[$m]}")" "$RS_RESERVE_PCT" "$(_t common.reserve)" "$(_mb "$res")" "$(_t common.free)" "$(_mb "$free")" "$st"
+    printf '  %s  %s %s (+%s%% %s %s) / %s %s / %s\n' "$(_pad "$m" 20)" "$(_t common.need)" "$(_mb "${SPACE_NEED[$m]}")" "$RS_RESERVE_PCT" "$(_t common.reserve)" "$(_mb "$res")" "$(_t common.free)" "$(_mb "$free")" "$st"
     _ev msg "$(_t common.space) $m: $(_t common.need) $(_mb "$need"), $(_t common.free) $(_mb "$free")"
   done
   return $rc

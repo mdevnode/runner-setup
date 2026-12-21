@@ -107,7 +107,7 @@ function Get-CacheForeign([string]$Dir) {
     return (@($x | Select-Object -First 3) -join ' ')
 }
 function Confirm-Shared([string]$What) {
-    if ($Yes -or [Console]::IsInputRedirected) { Write-Warn "$What — $(T uninst.kept_shared)"; return $false }
+    if ($Yes -or [Console]::IsInputRedirected) { Write-Warn "$What - $(T uninst.kept_shared)"; return $false }
     return (Read-Confirm "$What. $(T uninst.remove_anyway)" $false)
 }
 

@@ -135,7 +135,7 @@
 | `store` | + | + | Локальная папка пакетов (ссылки `file://`) |
 | `tool-state` | + | + | Состояние инструментов: установщик, затем команда |
 | `lang` | + | | Одинаковые ключи и `{N}` во всех `.lang`, нет неиспользуемых и потерянных ключей, нет текста в коде |
-| `ascii-ui` | + | | Нет не-ASCII значков в коде и значениях `.lang` |
+| `ascii-ui` | + | | В коде интерфейса и значениях `.lang` только ASCII и кириллица (тире, точки-разделители, рамки и кавычки-ёлочки тоже запрещены) |
 | `no-comments` | + | | Нет строк-комментариев в `.sh`, `.ps1`, `.py`, `.cmd` (кроме shebang и `# shellcheck`); комментарии в конце строки не ловит |
 | `docker-images` | + | | 6 образов, теги и сборка в одном месте |
 | `image-refresh` | + | | Свежесть базовых образов (заглушка `docker`) |
@@ -184,6 +184,7 @@
 | Удаление раннеров / окружения | `step_pick_runner`, `step_purge_all` | `Step-PickRunner`, `Step-PurgeAll` |
 | Папка логов | `step_logs` | `Open-LogFolder` |
 | Сохранённый выбор инструментов | `sel_load`, `sel_save` | `Import-ToolsSelection`, `Export-ToolsSelection` |
+| Проверка места до создания пользователя и удаления раннера (выход 5) | `space_short` (`menu-linux.sh`) | `Test-SpaceShort` (`windows/menu.ps1`) |
 | Пункт меню с номером и причиной недоступности | `menu_number`, `menu_off` (`linux/tui.sh`) | `Get-MenuNumbers`, `Get-MenuOff` (`windows/Tui.ps1`) |
 
 **Главное меню** (одинаково на обеих ОС): `r` начать подготовку раннера, `1` подготовка окружения, `2` удаление раннеров, `3` удаление окружения, `4` папка логов, `0` выход. Сразу после выбора номер переводится во внутренний код: Linux `SYS` (1→4, 2→5, 3→6, 4→7), Windows `$c` (1→4, 2→5, 3→7, 4→8; код `6` — скрытый пункт «Раннер внутри WSL»).
@@ -196,7 +197,7 @@
 
 **TUI.** Включается, если консоль интерактивна и не задано `RUNNER_PLAIN=1` / `RUNNER_NONINTERACTIVE=1` (`tui_available`, `Test-TuiAvailable`), иначе режим «вопрос — ответ». Окно меньше 70x40 (`TUI_MIN_W`/`TUI_MIN_H`, `MinW`/`MinH`) — вместо экрана просьба увеличить окно. Этапы установки идут отдельными процессами с пустым stdin: Linux `pg_run`, Windows `Start-PgPhase`; вопрос о лицензии во время этапа — `pg_ask` / `Invoke-PgAsk` через каталог `RS_ASK`. Долгая проверка перед запуском оборачивается в `tui_busy` / `Invoke-TuiBusy` (значок через 0,5 с).
 
-**Символы интерфейса** только ASCII (`+ * o x > < v ^ ->`) и рамки `─ │ ┌ ┐ └ ┘ ├ ┤`. Значки и обрезка строк в одном месте: `SYM_*`, `str_fit` (`linux/common.sh`), `$script:Sym`, `Get-Fit` (`windows/Common.ps1`).
+**Символы интерфейса** только ASCII (`+ * o x > < v ^ ->`), рамки `- | +`, разделитель ` / `, тире `-`, кавычки `"`. Значки и обрезка строк в одном месте: `SYM_*`, `str_fit` (`linux/common.sh`), `$script:Sym`, `Get-Fit` (`windows/Common.ps1`).
 
 ## Флаги и параметры
 
@@ -237,7 +238,7 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 |---|---|---|---|
 | `--repo ССЫЛКА\|owner/repo` | `-Repo` | все | Цель из ссылки: URL, имя, папка |
 | `--url URL` | `-Url` | все | GitHub: репозиторий или организация; GitLab, Gitea: сервер |
-| `--token T` или `RUNNER_TOKEN` | `-Token` или `RUNNER_TOKEN` | все | Токен self-hosted раннера (для `remove` GitHub — remove-токен). Без него — `RUNNER_API_TOKEN` или вход `gh` |
+| `RUNNER_TOKEN` (переменная окружения) | `RUNNER_TOKEN` | все | Токен self-hosted раннера (для `remove` GitHub — remove-токен). Аргументом не передаётся: `--token` завершается с ошибкой `runner.token_arg_removed`, параметра `-Token` нет. Без него — `RUNNER_API_TOKEN` или вход `gh` |
 | `RUNNER_API_TOKEN` | `$env:RUNNER_API_TOKEN` | все | Личный токен (PAT): меню и скрипты получают токен раннера сами |
 | `--mode native\|docker` | `-Mode Native\|Docker`, `-ContainerOs Linux\|Windows` | все | Способ установки |
 | `--user`, `--password-file` (или `RUNNER_USER_PASSWORD`) | `-RunAs Virtual\|System\|User`, `-ServiceUser`, `-ServicePasswordFile` | все | Учётная запись раннера |

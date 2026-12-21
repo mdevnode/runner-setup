@@ -12,7 +12,7 @@ foreach ($f in $files) {
         if ($nm -and $nm -match '^[A-Z][A-Za-z]+-[A-Za-z][A-Za-z0-9]*$' -and -not $calls.ContainsKey($nm)) { $calls[$nm] = "$($f.Name):$($c.Extent.StartLineNumber)" }
     }
 }
-$winOnly = @('Add-LocalGroupMember', 'Get-Acl', 'Get-CimInstance', 'Get-WinEvent', 'Get-LocalGroup', 'Get-LocalGroupMember', 'Get-LocalUser', 'Get-Service', 'New-LocalUser', 'New-ScheduledTaskAction',
+$winOnly = @('Add-LocalGroupMember', 'Get-Acl', 'Get-CimInstance', 'Invoke-CimMethod', 'Get-WinEvent', 'Get-LocalGroup', 'Get-LocalGroupMember', 'Get-LocalUser', 'Get-Service', 'New-LocalUser', 'New-ScheduledTaskAction',
     'New-ScheduledTaskPrincipal', 'Get-ScheduledTask', 'New-ScheduledTaskSettingsSet', 'New-ScheduledTaskTrigger', 'Register-ScheduledTask', 'Set-Acl', 'Set-Service', 'Start-ScheduledTask',
     'Start-Service', 'Stop-ScheduledTask', 'Stop-Service', 'Unregister-ScheduledTask')
 $missing = @()

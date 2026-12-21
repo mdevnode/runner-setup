@@ -25,7 +25,7 @@ case $CMD in
     log "$(_t runner.dir_user_mode "$RUNNER_DIR" "$RUNNER_USER" "$MODE")"
     if [[ $MODE == native ]]; then
       if [[ ! -x $BIN ]]; then
-        VER=$(curl -fsSL https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest | jq -r .tag_name | sed 's/^v//')
+        VER=$(curl -fsSL https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest | jq -r .tag_name | sed 's/^v//') || VER=""
         [[ -n $VER && $VER != null ]] || die "$(_t runner.version_failed)"
         run curl -fsSL -o "$BIN" "https://dl.gitea.com/act_runner/${VER}/act_runner-${VER}-linux-${ARCH_GO}"
         chmod +x "$BIN"; manifest_init all; MF_GROUP=runner manifest_add path "$BIN"

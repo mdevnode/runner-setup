@@ -83,7 +83,7 @@ TUI_SUB="" SECONDS_TICK=0
 tui_line() {
   tui_vlen "$1"
   local pad=$(( TUI_IW - VLEN )); (( pad < 0 )) && pad=0
-  printf -v LINE '%s│%s %s%s%*s %s│%s\e[K\n' "$T_FR" "$T_0" "$1" "$T_0" "$pad" '' "$T_FR" "$T_0"
+  printf -v LINE '%s|%s %s%s%*s %s|%s\e[K\n' "$T_FR" "$T_0" "$1" "$T_0" "$pad" '' "$T_FR" "$T_0"
 }
 tui_draw() {
   local out=$'\e[H' i app=" $TUI_APP " tag=${MENU_LANG:-ru} title foot
@@ -92,15 +92,15 @@ tui_draw() {
     printf '\e[H\e[2J%s' "$(_t tui.window_too_small_at "$TUI_MIN_W" "$TUI_MIN_H" "${TUI_W0}" "${TUI_H0}")"
     return 0
   fi
-  tui_rep ─ $(( TUI_W - 4 - ${#app} - ${#tag} )); out+="$T_FR┌─$T_0$T_B$app$T_0$T_FR$REP$T_0$T_DM$tag$T_0$T_FR─┐$T_0"$'\e[K\n'
+  tui_rep - $(( TUI_W - 4 - ${#app} - ${#tag} )); out+="$T_FR+-$T_0$T_B$app$T_0$T_FR$REP$T_0$T_DM$tag$T_0$T_FR-+$T_0"$'\e[K\n'
   tui_stepbar; tui_line "$STEPBAR"; out+=$LINE
-  tui_rep ─ $(( TUI_W - 2 )); out+="$T_FR├$REP┤$T_0"$'\e[K\n'
+  tui_rep - $(( TUI_W - 2 )); out+="$T_FR+$REP+$T_0"$'\e[K\n'
   tui_fit "$TUI_TITLE" "$TUI_IW"; tui_line "$T_B$FIT"; out+=$LINE
   tui_line ""; out+=$LINE
   for (( i = 0; i < TUI_BH; i++ )); do tui_line "${BODY[i]:-}"; out+=$LINE; done
-  tui_rep ─ $(( TUI_W - 2 )); out+="$T_FR├$REP┤$T_0"$'\e[K\n'
+  tui_rep - $(( TUI_W - 2 )); out+="$T_FR+$REP+$T_0"$'\e[K\n'
   tui_fit "$TUI_FOOT" "$TUI_IW"; tui_line "$T_DM$FIT"; out+=$LINE
-  tui_rep ─ $(( TUI_W - 2 )); out+="$T_FR└$REP┘$T_0"$'\e[K'
+  tui_rep - $(( TUI_W - 2 )); out+="$T_FR+$REP+$T_0"$'\e[K'
   out+=$'\e[J'
   if (( TUI_CUR_ROW > 0 )); then out+=$'\e['"$TUI_CUR_ROW;${TUI_CUR_COL}H"$'\e[?25h'; else out+=$'\e[?25l'; fi
   printf '%s' "$out"
@@ -165,7 +165,7 @@ tui_list() {
       [[ -n $R_NOTE ]] && line+="$T_DM$R_NOTE$T_0"
       BODY+=("$line")
     done
-    pos=""; (( TUI_N > bh )) && pos=" · $(( CUR + 1 ))/$TUI_N"
+    pos=""; (( TUI_N > bh )) && pos=" / $(( CUR + 1 ))/$TUI_N"
     local f=$TUI_FOOT; TUI_FOOT="${TUI_FLASH:-$f}$pos"; TUI_FLASH=""; TUI_CUR_ROW=0; tui_draw; TUI_FOOT=$f
     tui_key
     while [[ $KEY == UP || $KEY == DOWN || $KEY == PGUP || $KEY == PGDN ]]; do
@@ -232,7 +232,7 @@ _menu_key() {
     ENTER) return 1 ;;
     ESC) return 2 ;;
     CHAR) if menu_disp_index "$KCH"; then
-            if menu_off "${MENU_ITEMS[MENU_IDX]}"; then TUI_FLASH="$(_t menu.item_unavailable "${MENU_OFF_WHY:-—}")"; return 0; fi
+            if menu_off "${MENU_ITEMS[MENU_IDX]}"; then TUI_FLASH="$(_t menu.item_unavailable "${MENU_OFF_WHY:--}")"; return 0; fi
             CUR=$MENU_IDX; return 1; fi ;;
   esac
   return 0
@@ -329,7 +329,7 @@ tui_form() {
         bool)   if (( v )); then shown="[x] $(_t tui.yes_2)"; else shown="[ ] $(_t tui.no_2)"; fi; tui_fit "$shown" "$vw" ;;
         choice) opts=""; IFS=/ read -ra o <<<"${FO[i]}"; for k in "${o[@]}"; do if [[ $k == "$v" ]]; then opts+="($k) "; else opts+=" $k  "; fi; done
                 tui_fit "< ${opts% } >" "$vw" ;;
-        secret) tui_rep * ${#v}; shown=$REP ;;&
+        secret) tui_rep '*' "${#v}"; shown=$REP ;;&
         text|name) shown=$v ;;&
         secret|text|name)
           local off=0 cp=${cpos[i]}
@@ -338,7 +338,7 @@ tui_form() {
           if (( j == f )); then TUI_CUR_ROW=$(( 6 + ${#BODY[@]} )); TUI_CUR_COL=$(( 3 + lw + 1 + cp - off )); fi ;;
       esac
       if (( j == f )); then row+="$T_RV$FIT$T_0"
-      elif [[ -z $v && ${FT[i]} != bool && ${FT[i]} != choice ]]; then row+="$T_DM${FIT// /·}$T_0"
+      elif [[ -z $v && ${FT[i]} != bool && ${FT[i]} != choice ]]; then row+="$T_DM${FIT// /.}$T_0"
       else row+=$FIT; fi
       BODY+=("$row")
     done
@@ -476,7 +476,7 @@ _pg_draw() {
     if (( nrows == 0 )); then tui_fit "${PG_MSG:-$(_t tui.waiting_output)$SYM_ELL}" "$TUI_IW"; BODY+=("$T_DM$FIT$T_0"); fi
     if [[ -n $PG_CMD ]]; then tui_fit "  \$ $PG_CMD" "$TUI_IW"; BODY+=("$T_DM$FIT$T_0"); else BODY+=(""); fi
   fi
-  tui_rep ─ "$TUI_IW"; BODY+=("$T_DM$REP$T_0")
+  tui_rep - "$TUI_IW"; BODY+=("$T_DM$REP$T_0")
   local -a tail_lines; mapfile -t tail_lines < <(tail -n "$logh" "${PG_PART:-$PG_OUT}" 2>/dev/null | sed -E $'s/\e\\[[0-9;?]*[a-zA-Z]//g; s/\r//g')
   for line in "${tail_lines[@]}"; do
     tui_fit "$line" "$TUI_IW"; t=$FIT
@@ -512,7 +512,7 @@ pg_run() {
       declare -F pg_ask >/dev/null && pg_ask "$q"
       printf '%s\n' "$REPLY" > "$askd/$q.tmp" && mv -f "$askd/$q.tmp" "$askd/$q.ans"
     done
-    TUI_TITLE="${PG_PH[ph]} · $(( $(date +%s) - t0 ))$(_t tui.s)"
+    TUI_TITLE="${PG_PH[ph]} / $(( $(date +%s) - t0 ))$(_t tui.s)"
     _pg_draw "$foot"
     tui_key 3
     case $KEY in CHAR) [[ $KCH == [lLдД] ]] && PG_FULL=$(( 1 - PG_FULL )) ;; esac
@@ -548,7 +548,7 @@ pg_finish() {
   for i in "${!PG_PH[@]}"; do
     _pg_mark "${PG_PS[i]}"; _pg_dur "${PG_PT[i]}"
     case ${PG_PS[i]} in fail) line="$(_t tui.failed)" ;; warn) line="$(_t tui.with_warnings)" ;; ok) line="$(_t tui.done)" ;; *) line="$(_t tui.not_run)" ;; esac
-    tui_fit "${PG_PH[i]}" $(( TUI_IW - 30 )); BODY+=("$MK $FIT $T_DM$line · $DUR$T_0")
+    tui_fit "${PG_PH[i]}" $(( TUI_IW - 30 )); BODY+=("$MK $FIT $T_DM$line / $DUR$T_0")
   done
   BODY+=("")
   [[ ${#PG_LOGS[@]} -gt 0 ]] && BODY+=("$(_t tui.detailed_command_log)")
@@ -562,7 +562,7 @@ pg_finish() {
       tui_menu 1 "1|$(_t tui.back_to_main_menu)||" "2|$(_t menu.open_log_folder)|${PG_OUT%/*}|" "l|$(_t tui.show_screen_output)||" || break
       case $MENU_KEY in
         1) break ;;
-        2) if pg_open_logs; then note="${PG_OUT%/*} — $(_t menu.opened_file_manager)"; else note=${PG_OUT%/*}; fi ;;
+        2) if pg_open_logs; then note="${PG_OUT%/*} - $(_t menu.opened_file_manager)"; else note=${PG_OUT%/*}; fi ;;
         l) pg_view_out ;;
       esac
     done
