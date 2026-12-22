@@ -57,7 +57,6 @@ switch ($Action) {
             Grant-DirAccess $Dir $ServiceUser
             Push-Location -Path $Dir
             try { & $exe generate-config | Out-File -Encoding utf8 -FilePath config.yaml; Clear-ActConfigLabels -Path (Join-Path -Path $Dir -ChildPath 'config.yaml') } finally { Pop-Location }
-            # The token goes in GITEA_RUNNER_REGISTRATION_TOKEN, not on the command line (same as linux/gitea-runner.sh).
             $reg = @('register','--no-interactive','--instance',$Url,'--name',$Name,'--labels',$Labels,'--config',"$Dir\config.yaml")
             if ($Once) { $reg += '--ephemeral' }
             if ($Ephemeral) {
