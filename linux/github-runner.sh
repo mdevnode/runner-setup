@@ -11,8 +11,7 @@ esac; }
 runner_init github runner "$@"
 EPH_UNIT=${RUNNER_TAG:-github-runner-eph-$RUNNER_ID}
 
-[[ $RUNNER_USER == root ]] && export RUNNER_ALLOW_RUNASROOT=1
-run_as() { sudo -u "$RUNNER_USER" -H --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN,RUNNER_ALLOW_RUNASROOT bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$@"; }
+run_as() { sudo -u "$RUNNER_USER" -H --preserve-env=ACTIONS_RUNNER_INPUT_TOKEN bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$@"; }
 svc_install() {
   if [[ -z ${RUNNER_TAG:-} ]]; then (cd "$RUNNER_DIR" && ./svc.sh install "$RUNNER_USER" && ./svc.sh start); return; fi
   local unit=$RUNNER_TAG.service
@@ -49,9 +48,13 @@ svc_remove() {
     (cd "$RUNNER_DIR" && { ./svc.sh stop || true; ./svc.sh uninstall || true; })
   fi
 }
-latest_ver() {
-  local v; v=$(curl -fsSL https://api.github.com/repos/actions/runner/releases/latest | jq -r .tag_name | sed 's/^v//') || v=""
-  [[ -n $v && $v != null ]] || die "$(_t runner.gh_version_failed)"; echo "$v"
+GH_RUNNER_VER=2.339.1
+gh_runner_sha256() {
+  case $1 in
+    x64)   echo 54f810059f43463d2caf9d57fec2fc04fab8f57fd207c6d77be57ff7f07ba11f ;;
+    arm64) echo e281e58381a03c67a5f4387b0323ac57c879e24872a46e14570b1ef0690f49d0 ;;
+    *) return 1 ;;
+  esac
 }
 
 case $CMD in
@@ -80,8 +83,10 @@ case $CMD in
       if (( DOCKER_GROUP )); then grant_docker "$RUNNER_USER" "--docker-group"
       else log "$(_t runner.no_docker_group_jobs)"; fi
       if [[ ! -x $RUNNER_DIR/config.sh ]]; then
-        VER=$(latest_ver); log "$(_t runner.downloading_gh "$VER" "$ARCH_GH")"
-        run_sh "curl -fsSL 'https://github.com/actions/runner/releases/download/v${VER}/actions-runner-linux-${ARCH_GH}-${VER}.tar.gz' | tar -xz -C '$RUNNER_DIR'"
+        VER=$GH_RUNNER_VER; SHA=$(gh_runner_sha256 "$ARCH_GH") || die "$(_t common.arch_unsupported "$(uname -m)")"
+        log "$(_t runner.downloading_gh "$VER" "$ARCH_GH")"
+        TGZ=$(mktemp); run curl -fsSL -o "$TGZ" "https://github.com/actions/runner/releases/download/v${VER}/actions-runner-linux-${ARCH_GH}-${VER}.tar.gz"
+        sha256_check "$TGZ" "$SHA"; tar -xzf "$TGZ" -C "$RUNNER_DIR"; rm -f "$TGZ"
       fi
       chown -R "$RUNNER_USER": "$RUNNER_DIR"
       "$RUNNER_DIR/bin/installdependencies.sh" || warn "$(_t runner.installdeps_failed)"
@@ -90,8 +95,7 @@ case $CMD in
       [[ $EPHEMERAL -eq 1 ]] && ARGS+=(--ephemeral)
       if [[ -n $EPH_API ]]; then
         toolcache_env "$RUNNER_DIR/.env"
-        eph_native github "cd $(printf '%q' "$RUNNER_DIR")${RUNNER_ALLOW_RUNASROOT:+
-export RUNNER_ALLOW_RUNASROOT=1}
+        eph_native github "cd $(printf '%q' "$RUNNER_DIR")
 ACTIONS_RUNNER_INPUT_TOKEN=\$(<.reg-token); rm -f .reg-token; export ACTIONS_RUNNER_INPUT_TOKEN
 ./config.sh $(printf '%q ' "${ARGS[@]}")
 unset ACTIONS_RUNNER_INPUT_TOKEN
