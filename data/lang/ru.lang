@@ -201,6 +201,7 @@ common.no_docker_users_group=Группа docker-users не найдена: Dock
 common.service_logon_failed=Не удалось выдать право "Вход в качестве службы" ({1}): выдайте его вручную (secpol.msc -> Локальные политики -> Назначение прав пользователя)
 common.bad_number_win=-Number: число от 1 до 999
 common.sock_not_for_windows=-DockerSocket не применяется к Windows-контейнерам
+common.sock_group_root=-DockerSocket добавляет --group-add 0: контейнер получает группу root для docker.sock, а доступ к docker.sock равен root на хосте Docker
 common.tool_state_log={1} = {2}, версия {3}, источник {4}{5}, проба {6}, команда {7}
 common.ts_installed=стоит
 common.ts_missing=нет

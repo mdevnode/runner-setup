@@ -201,6 +201,7 @@ common.no_docker_users_group=The docker-users group was not found: Docker Deskto
 common.service_logon_failed=Could not grant the "Log on as a service" right ({1}): grant it manually (secpol.msc -> Local Policies -> User Rights Assignment)
 common.bad_number_win=-Number: a number from 1 to 999
 common.sock_not_for_windows=-DockerSocket does not apply to Windows containers
+common.sock_group_root=-DockerSocket adds --group-add 0: the container gets the root group for docker.sock, and access to docker.sock equals root on the Docker host
 common.tool_state_log={1} = {2}, version {3}, source {4}{5}, probe {6}, command {7}
 common.ts_installed=installed
 common.ts_missing=missing

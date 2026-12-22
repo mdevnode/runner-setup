@@ -1535,7 +1535,10 @@ function Get-RunnerUsedNumbers([string]$Base) { return (@(1..999 | Where-Object 
 
 function Get-DockerSockArgs([bool]$Enabled, [bool]$Win, [switch]$GroupAdd, [string]$Missing = '') {
     if ($Win) { if ($Enabled) { Write-Warn (T common.sock_not_for_windows) }; return @() }
-    if ($Enabled) { return @('-v', '/var/run/docker.sock:/var/run/docker.sock') + $(if ($GroupAdd) { @('--group-add', '0') } else { @() }) }
+    if ($Enabled) {
+        if ($GroupAdd) { Write-Warn (T common.sock_group_root) }
+        return @('-v', '/var/run/docker.sock:/var/run/docker.sock') + $(if ($GroupAdd) { @('--group-add', '0') } else { @() })
+    }
     if ($Missing) { Write-Warn $Missing }
     return @()
 }
