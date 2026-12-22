@@ -56,11 +56,15 @@ switch ($Action) {
         New-Item -ItemType Directory -Force -Path $Dir | Out-Null
         Write-Step (T runner.dir_mode_eph $Dir $Mode $(if ($api) { ', ephemeral' }))
         $Labels = Get-RunnerLabels -Forge 'github' -Os (Get-LabelOs -Mode $Mode -ContainerOs $ContainerOs) -Mode $Mode -User $Labels; Write-RunnerLabels $Labels
-        $ver = Get-LatestGitHubTag 'actions/runner'
+        $ver = '2.339.1'  # pinned; bump deliberately together with the release notes checksums
         if ($Mode -eq 'Native') {
             if (-not (Test-Path -Path "$Dir\config.cmd")) {
+                $arch = Get-RunnerArch
                 $zip = Join-Path -Path $env:TEMP -ChildPath "actions-runner-$ver.zip"
-                Save-File "https://github.com/actions/runner/releases/download/v$ver/actions-runner-win-$(Get-RunnerArch)-$ver.zip" $zip
+                Save-File "https://github.com/actions/runner/releases/download/v$ver/actions-runner-win-$arch-$ver.zip" $zip
+                $rel = Invoke-RestMethod -Uri "https://api.github.com/repos/actions/runner/releases/tags/v$ver"
+                $sha = $(if ($rel.body -match "BEGIN SHA win-$arch -->([0-9a-fA-F]{64})<!--") { $Matches[1] } else { '' })
+                Assert-Sha256 $zip $sha
                 Expand-Archive -Path $zip -DestinationPath $Dir -Force; Remove-Item -Path $zip
             }
             Grant-DirAccess $Dir $ServiceUser

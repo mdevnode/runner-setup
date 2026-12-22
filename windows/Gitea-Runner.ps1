@@ -45,9 +45,14 @@ switch ($Action) {
         if ($Mode -eq 'Native') {
             if (-not (Test-Path -Path $exe)) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
-                $ver  = (Invoke-RestMethod -Uri 'https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest').tag_name.TrimStart('v')
+                $ver  = '0.2.13'  # pinned: "latest" now resolves to gitea/runner 6.x, whose asset names differ
                 $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
-                Save-File "https://dl.gitea.com/act_runner/$ver/act_runner-$ver-windows-$arch.exe" $exe
+                $dlUrl = "https://dl.gitea.com/act_runner/$ver/act_runner-$ver-windows-$arch.exe"
+                $tmp   = Join-Path -Path $env:TEMP -ChildPath "act_runner-$ver-windows-$arch.exe"
+                Save-File $dlUrl $tmp
+                $sha = ((Invoke-WebRequest -Uri "$dlUrl.sha256" -UseBasicParsing).Content.Trim() -split '\s+')[0]
+                Assert-Sha256 $tmp $sha
+                Move-Item -LiteralPath $tmp -Destination $exe -Force
             }
             Grant-DirAccess $Dir $ServiceUser
             Push-Location -Path $Dir
