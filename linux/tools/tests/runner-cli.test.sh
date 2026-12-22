@@ -22,62 +22,62 @@ PURGE=0
 
 LABELS=x; GROUP=""; EPHEMERAL=0
 runner_opt() { case $1 in --labels) LABELS=$2; OPT_N=2 ;; --group) GROUP=$2; OPT_N=2 ;; --ephemeral) EPHEMERAL=1; OPT_N=1 ;; esac; }
-runner_init github runner install --repo octo/hello --labels a,b --ephemeral --group G --user root
+runner_init github runner install --repo octo/hello --labels a,b --ephemeral --group G --user runner
 chk 'свои флаги площадки' "$LABELS/$GROUP/$EPHEMERAL" a,b/G/1
 chk '--repo: URL'         "$URL" https://github.com/octo/hello
 chk '--repo: имя на площадке <машина>-N, папка repos.<владелец>/N' "$NAME/$RUNNER_SLOT/$RUNNER_DIR" "host1-ab12cd34-1/repos.octo/1/$T/home/git-runner/repos.octo/1"
 chk '--repo: имя контейнера и службы' "$RUNNER_TAG/$CONTAINER/$RUNNER_NUM" "github.repo.octo.hello-1/github.repo.octo.hello-1/1"
 
 USED=$'\n'"github.repo.octo.hello-1"$'\n'"github.repo.octo.hello-3"$'\n'"github.repo.other.hello-2"$'\n'; RUNNER_USED=$USED
-runner_init github runner install --repo octo/hello --user root
+runner_init github runner install --repo octo/hello --user runner
 chk 'номер общий: 1 и 3 заняты этой целью, 2 — другой' "$RUNNER_NUM/$CONTAINER/$NAME" "4/github.repo.octo.hello-4/host1-ab12cd34-4"
 chk 'номер: занятые для цели' "$(runner_nums_used)" "1, 3"
-runner_init github runner install --repo other/hello --user root
+runner_init github runner install --repo other/hello --user runner
 chk 'номер общий и для другой цели' "$RUNNER_NUM" 4
-runner_init github runner install --repo octo/hello --number 5 --user root
+runner_init github runner install --repo octo/hello --number 5 --user runner
 chk '--number: свой номер' "$RUNNER_TAG/$NAME" "github.repo.octo.hello-5/host1-ab12cd34-5"
-out=$(runner_init github runner install --repo octo/hello --number 3 --user root 2>&1); chk '--number: занятый — ошибка' "$?" 1
-out=$(runner_init github runner install --repo octo/hello --number 0 --user root 2>&1); chk '--number: 0 — ошибка' "$?" 1
-runner_init github runner install --repo https://github.com/MyOrg --group Build --user root
+out=$(runner_init github runner install --repo octo/hello --number 3 --user runner 2>&1); chk '--number: занятый — ошибка' "$?" 1
+out=$(runner_init github runner install --repo octo/hello --number 0 --user runner 2>&1); chk '--number: 0 — ошибка' "$?" 1
+runner_init github runner install --repo https://github.com/MyOrg --group Build --user runner
 chk 'организация: <площадка>.org.<орг>.<группа>-N' "$RUNNER_TAG" "github.org.myorg.build-4"
-GROUP=""; runner_init github runner install --repo https://github.com/MyOrg --user root
+GROUP=""; runner_init github runner install --repo https://github.com/MyOrg --user runner
 chk 'организация без группы: default' "$RUNNER_TAG" "github.org.myorg.default-4"
-runner_init gitlab gitlab-runner install --repo https://gitlab.com/a/b/proj --user root
+runner_init gitlab gitlab-runner install --repo https://gitlab.com/a/b/proj --user runner
 chk 'GitLab: вложенные группы через точку' "$RUNNER_TAG" "gitlab.repo.a.b.proj-4"
-runner_init github runner install --url https://github.com/octo/hello --user root
+runner_init github runner install --url https://github.com/octo/hello --user runner
 chk 'GitHub по --url без --repo: цель из ссылки, имя прежнее' "$RUNNER_TAG/$NAME" "github.repo.octo.hello-4/host1"
 RUNNER_USED=$USED
 mkdir -p "$T/rm"; printf 'MODE=docker\nCONTAINER=github.repo.octo.hello-4\nRUNNER=github.repo.octo.hello-4\nNUMBER=4\n' > "$T/rm/.runner-setup"
-runner_init github runner remove --dir "$T/rm" --user root
+runner_init github runner remove --dir "$T/rm" --user runner
 chk 'удаление: имя и номер из маркера' "$RUNNER_TAG/$RUNNER_NUM/$CONTAINER" "github.repo.octo.hello-4/4/github.repo.octo.hello-4"
 mkdir -p "$T/old"; printf 'MODE=docker\nCONTAINER=github-runner-old\n' > "$T/old/.runner-setup"
-runner_init github runner remove --dir "$T/old" --user root
+runner_init github runner remove --dir "$T/old" --user runner
 chk 'удаление раннера до номеров: прежние имена' "$RUNNER_TAG/$CONTAINER" "/github-runner-host1"
 
 G=$T/home/git-runner
 mk() { mkdir -p "$1"; printf 'MODE=native\nPLATFORM=github\nRUNNER=%s\nNUMBER=%s\nKIND=%s\nSERVER=https://github.com\nARG1=%s\nARG2=%s\n' "$2" "${2##*-}" "$3" "$4" "$5" > "$1/.runner-setup"; }
 rm -rf "$G"; RUNNER_USED=$'\n'
 mk "$G/repos.octo/1" github.repo.octo.hello-1 repo octo hello
-runner_init github runner install --repo octo/hello --user root
+runner_init github runner install --repo octo/hello --user runner
 chk 'папка: repos.<владелец>/N, N общий' "$RUNNER_SLOT/$BASE_DIR/$RUNNER_TAG" "repos.octo/2/$G/repos.octo/2/github.repo.octo.hello-2"
 chk 'папка: занята сразу при выборе' "$([[ -d $G/repos.octo/2 ]] && echo 1)" 1
 mk "$G/repos.octo/2" github.repo.octo.hello-2 repo octo hello
 RUNNER_USED=''
-runner_init github runner install --repo https://github.com/MyOrg --group Build --user root
+runner_init github runner install --repo https://github.com/MyOrg --group Build --user runner
 chk 'организация: orgs.<орг>/N, тот же общий счёт' "$RUNNER_SLOT/$RUNNER_TAG" "orgs.myorg/3/github.org.myorg.build-3"
 mk "$G/orgs.myorg/3" github.org.myorg.build-3 org myorg build
 mkdir -p "$G/repos.zed/4"; touch "$G/repos.zed/4/junk"; RUNNER_USED=''
-runner_init github runner install --repo other/app --user root --mode docker
+runner_init github runner install --repo other/app --user runner --mode docker
 chk 'номер занят папкой с файлами в другой цели' "$RUNNER_SLOT/$RUNNER_DIR" "repos.other/5/$G/repos.other/5/docker"
-RUNNER_USED=''; runner_init github runner install --repo octo/hello --number 7 --user root
+RUNNER_USED=''; runner_init github runner install --repo octo/hello --number 7 --user runner
 chk '--number: и папка, и имя' "$BASE_DIR/$RUNNER_TAG" "$G/repos.octo/7/github.repo.octo.hello-7"
-RUNNER_USED=''; out=$(runner_init github runner install --repo other/x --number 2 --user root 2>&1); chk '--number занят другой целью — ошибка' "$?" 1
-runner_init github runner remove --number 2 --user root
+RUNNER_USED=''; out=$(runner_init github runner install --repo other/x --number 2 --user runner 2>&1); chk '--number занят другой целью — ошибка' "$?" 1
+runner_init github runner remove --number 2 --user runner
 chk 'удаление по --number: папка по общему номеру' "$BASE_DIR/$RUNNER_TAG" "$G/repos.octo/2/github.repo.octo.hello-2"
-runner_init github runner remove --repo octo/hello --user root
+runner_init github runner remove --repo octo/hello --user runner
 chk 'удаление по --repo без номера: несколько раннеров — прежний путь' "$BASE_DIR" "$T/home/runner"
 mkdir -p "$G/legacy-x/github"; printf 'MODE=native\nPLATFORM=github\n' > "$G/legacy-x/github/.runner-setup"
-runner_init github runner remove --repo legacy/x --user root
+runner_init github runner remove --repo legacy/x --user runner
 chk 'удаление по --repo: старая папка <имя>/<площадка>' "$BASE_DIR" "$G/legacy-x/github"
 RUNNER_USER=root; runners_map "$T/home"
 chk 'карта: строки из маркеров' "$(grep -c -v '^#' "$G/runners.tsv")" 4
