@@ -19,4 +19,12 @@ flag_on() { return 0; }; manifest_add() { :; }; lic_for_flag() { LIC_SEC=(); }; 
 section Test 'Шаг' >/dev/null
 chk 'step marker in install log' "$(grep -c '##### .* \[1/1\] Шаг (Test)' "$RS_LOG")" 1
 chk 'no per-step log folder' "$( [[ -d $tmp/install ]] && echo yes || echo no)" no
+# summary block: only the exact heading line starts it; lines that merely contain the word do not
+SH=$(_t common.summary)
+PG_OUT=$tmp/sum.out
+printf '%s\n' '== Фаза 1 ==' "decoy: x $SH y" "$SH: decoy-two" '  installed: decoy-one' '== Фаза 2 ==' "$SH" '  installed: real-five' '== Фаза 3 ==' > "$PG_OUT"
+PG_PH=(P); PG_PS=(ok); PG_PT=(1); PG_LOGS=()
+SUMOUT=$(pg_print_summary)
+chk 'summary: heading block kept' "$(grep -c 'real-five' <<<"$SUMOUT")" 1
+chk 'summary: substring lines not taken' "$(grep -c 'decoy' <<<"$SUMOUT")" 0
 exit $fail

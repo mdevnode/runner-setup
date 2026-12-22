@@ -605,7 +605,7 @@ pg_print_summary() {
     case ${PG_PS[i]} in ok) mk="${T_G}[OK]$T_0" ;; warn) mk="${T_Y}[!]$T_0 " ;; fail) mk="${T_R}[!!]$T_0" ;; *) mk="${T_DM}[ ]$T_0 " ;; esac
     _pg_dur "${PG_PT[i]}"; printf '  %s %s %s(%s)%s\n' "$mk" "${PG_PH[i]}" "$T_DM" "$DUR" "$T_0"
   done
-  awk -v h="$(_t common.summary)" '/^== .* ==$/{p=0} index($0, h){p=1} p' "$PG_OUT" 2>/dev/null | sed 's/^/  /' || true
+  awk -v h="$(_t common.summary)" '/^== .* ==$/{p=0} { t = $0; sub(/[ \t\r]+$/, "", t) } t == h {p=1} p' "$PG_OUT" 2>/dev/null | sed 's/^/  /' || true
   for i in "${PG_LOGS[@]}"; do printf '  %s%s %s%s\n' "$T_DM" "$(_t tui.command_log)" "$i" "$T_0"; done
   printf '  %s%s %s%s\n' "$T_DM" "$(_t tui.screen_output)" "$PG_OUT" "$T_0"
   return 0
