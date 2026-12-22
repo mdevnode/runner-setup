@@ -28,6 +28,7 @@ if [[ $SUDO_MODE != none ]]; then
   usermod -aG "$adm" "$U"; log "$(_t user.added_to_group "$adm")"
 fi
 if [[ $SUDO_MODE == nopasswd ]]; then
+  warn "$(_t user.sudo_nopasswd_warn)"
   f=/etc/sudoers.d/90-runner-$U; tmp=$(mktemp)
   printf '%s ALL=(ALL) NOPASSWD:ALL\n' "$U" > "$tmp"
   if command -v visudo >/dev/null && ! visudo -cf "$tmp" >/dev/null; then rm -f "$tmp"; die "$(_t user.bad_sudoers)"; fi
