@@ -57,14 +57,15 @@ switch ($Action) {
             Grant-DirAccess $Dir $ServiceUser
             Push-Location -Path $Dir
             try { & $exe generate-config | Out-File -Encoding utf8 -FilePath config.yaml; Clear-ActConfigLabels -Path (Join-Path -Path $Dir -ChildPath 'config.yaml') } finally { Pop-Location }
-            $reg = @('register','--no-interactive','--instance',$Url,'--name',$Name,'--labels',$Labels,'--config',"$Dir\config.yaml")
+            # No --no-interactive: act_runner then reads the token from stdin ("Enter the runner token:") instead of argv.
+            $reg = @('register','--instance',$Url,'--name',$Name,'--labels',$Labels,'--config',"$Dir\config.yaml")
             if ($Once) { $reg += '--ephemeral' }
             if ($Ephemeral) {
                 Write-Step (T runner.ephemeral_runner_task_registers "$etask")
                 $body = @"
         Remove-Item -Path .runner -Force -ErrorAction SilentlyContinue
         `$t = Get-RegTokenNow
-        & $(ConvertTo-PsLiteral $exe) $(ConvertTo-PsArray ($reg + '--ephemeral')) --token `$t
+        `$t | & $(ConvertTo-PsLiteral $exe) $(ConvertTo-PsArray ($reg + '--ephemeral'))
         Remove-Variable -Name t
         if (`$LASTEXITCODE) { throw "register: `$LASTEXITCODE" }
         & $(ConvertTo-PsLiteral $exe) daemon --config $(ConvertTo-PsLiteral "$Dir\config.yaml")
@@ -76,8 +77,8 @@ switch ($Action) {
             }
             Push-Location -Path $Dir
             try {
-                Write-Host -Object "  `$ $(Format-CommandLine $exe ($reg + @('--token', $Token)))" -ForegroundColor DarkGray
-                & $exe @reg --token $Token
+                Write-Host -Object "  `$ echo *** | $(Format-CommandLine $exe $reg)" -ForegroundColor DarkGray
+                $Token | & $exe @reg
                 if ($LASTEXITCODE) { throw (T runner.register_failed) }
             } finally { Pop-Location }
             $act = New-ScheduledTaskAction -Execute $exe -Argument 'daemon --config config.yaml' -WorkingDirectory $Dir
