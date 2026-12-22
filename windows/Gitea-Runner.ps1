@@ -45,10 +45,10 @@ switch ($Action) {
         if ($Mode -eq 'Native') {
             if (-not (Test-Path -Path $exe)) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
-                $ver  = '0.2.13'  # pinned: "latest" now resolves to gitea/runner 6.x, whose asset names differ
+                $ver  = '6.2.1'  # pinned; same release as linux/gitea-runner.sh
                 $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
-                $dlUrl = "https://dl.gitea.com/act_runner/$ver/act_runner-$ver-windows-$arch.exe"
-                $tmp   = Join-Path -Path $env:TEMP -ChildPath "act_runner-$ver-windows-$arch.exe"
+                $dlUrl = "https://dl.gitea.com/act_runner/$ver/gitea-runner-$ver-windows-$arch.exe"
+                $tmp   = Join-Path -Path $env:TEMP -ChildPath "gitea-runner-$ver-windows-$arch.exe"
                 Save-File $dlUrl $tmp
                 $sha = ((Invoke-WebRequest -Uri "$dlUrl.sha256" -UseBasicParsing).Content.Trim() -split '\s+')[0]
                 Assert-Sha256 $tmp $sha
@@ -57,15 +57,17 @@ switch ($Action) {
             Grant-DirAccess $Dir $ServiceUser
             Push-Location -Path $Dir
             try { & $exe generate-config | Out-File -Encoding utf8 -FilePath config.yaml; Clear-ActConfigLabels -Path (Join-Path -Path $Dir -ChildPath 'config.yaml') } finally { Pop-Location }
-            # No --no-interactive: act_runner then reads the token from stdin ("Enter the runner token:") instead of argv.
-            $reg = @('register','--instance',$Url,'--name',$Name,'--labels',$Labels,'--config',"$Dir\config.yaml")
+            # The token goes in GITEA_RUNNER_REGISTRATION_TOKEN, not on the command line (same as linux/gitea-runner.sh).
+            $reg = @('register','--no-interactive','--instance',$Url,'--name',$Name,'--labels',$Labels,'--config',"$Dir\config.yaml")
             if ($Once) { $reg += '--ephemeral' }
             if ($Ephemeral) {
                 Write-Step (T runner.ephemeral_runner_task_registers "$etask")
                 $body = @"
         Remove-Item -Path .runner -Force -ErrorAction SilentlyContinue
         `$t = Get-RegTokenNow
-        `$t | & $(ConvertTo-PsLiteral $exe) $(ConvertTo-PsArray ($reg + '--ephemeral'))
+        `$env:GITEA_RUNNER_REGISTRATION_TOKEN = `$t
+        & $(ConvertTo-PsLiteral $exe) $(ConvertTo-PsArray ($reg + '--ephemeral'))
+        Remove-Item -Path Env:GITEA_RUNNER_REGISTRATION_TOKEN -ErrorAction SilentlyContinue
         Remove-Variable -Name t
         if (`$LASTEXITCODE) { throw "register: `$LASTEXITCODE" }
         & $(ConvertTo-PsLiteral $exe) daemon --config $(ConvertTo-PsLiteral "$Dir\config.yaml")
@@ -77,8 +79,9 @@ switch ($Action) {
             }
             Push-Location -Path $Dir
             try {
-                Write-Host -Object "  `$ echo *** | $(Format-CommandLine $exe $reg)" -ForegroundColor DarkGray
-                $Token | & $exe @reg
+                Write-Host -Object "  `$ GITEA_RUNNER_REGISTRATION_TOKEN=*** $(Format-CommandLine $exe $reg)" -ForegroundColor DarkGray
+                $env:GITEA_RUNNER_REGISTRATION_TOKEN = $Token
+                try { & $exe @reg } finally { Remove-Item -Path Env:GITEA_RUNNER_REGISTRATION_TOKEN -ErrorAction SilentlyContinue }
                 if ($LASTEXITCODE) { throw (T runner.register_failed) }
             } finally { Pop-Location }
             $act = New-ScheduledTaskAction -Execute $exe -Argument 'daemon --config config.yaml' -WorkingDirectory $Dir
