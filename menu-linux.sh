@@ -10,7 +10,7 @@ die() { tui_stop; _common_die "$@"; }
 TUI=0; tui_available && TUI=1
 trap 'pg_abort; tui_stop' EXIT
 trap 'exit 130' INT
-TUI_APP="RUNNER SETUP / Linux"
+TUI_APP="RUNNER SETUP (Linux)"
 
 UI_LANG=${MENU_LANG:-}
 choose_language() {
@@ -53,7 +53,7 @@ header() {
   local n=$1 title=$2 i bar="" inner=$((COLS - 2))
   cls
   printf '%s+%s+%s\n' "$CY" "$(rep - $inner)" "$RS"
-  printf '%s|%s %s%s%s%s|%s\n' "$CY" "$RS" "$B" "$(_pad "RUNNER SETUP / Linux / $title" $((inner - 1)))" "$RS" "$CY" "$RS"
+  printf '%s|%s %s%s%s%s|%s\n' "$CY" "$RS" "$B" "$(_pad "RUNNER SETUP (Linux): $title" $((inner - 1)))" "$RS" "$CY" "$RS"
   printf '%s+%s+%s\n' "$CY" "$(rep - $inner)" "$RS"
   if ((n > 0)); then
     for i in "${!STEPS[@]}"; do
@@ -284,7 +284,7 @@ tools_space_lines() {
     if (( need > fr )); then SP_BAD=1; w="R"; nd=$(_t menu.sz_short "$(_mb $(( need - fr )))"); else w="G"; nd=$(_t menu.sz_ok); fi
     SP_LINES+=("$w$(_t menu.sz_mount "$m" "$(_mb "$fr")" "$(_mb "${SP_TOT[$m]:-0}")" "$(_mb "${need_m[$m]}")" "$RS_RESERVE_PCT" "$(_mb "$res")") - $nd")
   done
-  (( CACHE_ON )) && SP_LINES+=("N$(_t common.beta) $(_t menu.sz_cache_on "$(_mb "$cache")" "$(store_root)")")
+  (( CACHE_ON )) && SP_LINES+=("N$(_t menu.sz_cache_on "$(_mb "$cache")" "$(store_root)")")
   SP_LINES+=("D$(_t menu.sz_legend)")
   return $SP_BAD
 }

@@ -2,7 +2,7 @@
 $script:TuiOn = $false
 $script:MinW = 70; $script:MinH = 40
 $script:Mk = [char]1
-$script:TuiApp = 'RUNNER SETUP / Windows'
+$script:TuiApp = 'RUNNER SETUP (Windows)'
 $script:TuiSteps = @(); $script:TuiStep = 0; $script:TuiTitle = ''; $script:TuiFoot = ''; $script:TuiFlash = ''; $script:TuiSub = ''
 $script:TuiInfo = New-Object -TypeName System.Collections.Generic.List[string]
 $script:Body = New-Object -TypeName System.Collections.Generic.List[string]

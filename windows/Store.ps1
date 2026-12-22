@@ -182,7 +182,7 @@ function Save-PackageToStore([string]$Installer, [string]$Id) {
         $moved = @()
         foreach ($f in $got) { Move-Item -LiteralPath $f.FullName -Destination $dest -Force; $moved += (Join-Path -Path $dest -ChildPath $f.Name) }
         Add-StoreIndex -Installer $Installer -Id $Id -Version $ver -Files $moved
-        Write-Step "$(T common.beta) $(T env.store_saved "$dest")"
+        Write-Step (T env.store_saved "$dest")
         return $true
     } catch {
         Write-Warn (T env.store_save_failed "$Id ($($_.Exception.Message))"); return $false
@@ -220,7 +220,7 @@ function Save-ArchiveToStore([string]$Id, [string]$Version, [string]$Zip) {
     New-Item -ItemType Directory -Path $dest -Force | Out-Null
     Copy-Item -LiteralPath $Zip -Destination $dest -Force
     Add-StoreIndex -Installer 'archive' -Id $Id -Version $Version -Files @((Join-Path -Path $dest -ChildPath (Split-Path -Path $Zip -Leaf)))
-    Write-Step "$(T common.beta) $(T env.store_saved "$dest")"
+    Write-Step (T env.store_saved "$dest")
 }
 function Remove-OldPatches([string]$Cache, [string]$Tool, [string]$New, [string]$Line) {
     $td = Join-Path -Path $Cache -ChildPath $Tool

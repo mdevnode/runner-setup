@@ -303,8 +303,8 @@ function Section([string]$Flag, [string]$Title = '', [bool]$Present = $false, [b
     return $true
 }
 function Format-SummaryCounts([hashtable]$Counts, [int]$FailedPackages = 0) {
-    $line = '  {0}: {1}: {2} / {3}: {4} / {5}: {6} / {7}: {8} / {9}: {10}' -f (T common.summary_steps), (T common.installed), $Counts.ok, (T common.present), $Counts.present, (T common.warnings), $Counts.warn, (T common.failed_2), $Counts.fail, (T common.skipped), $Counts.skipped
-    if ($FailedPackages -gt 0) { $line += ' / ' + (T common.summary_packages_failed "$FailedPackages") }
+    $line = '  {0}: {1}: {2}, {3}: {4}, {5}: {6}, {7}: {8}, {9}: {10}' -f (T common.summary_steps), (T common.installed), $Counts.ok, (T common.present), $Counts.present, (T common.warnings), $Counts.warn, (T common.failed_2), $Counts.fail, (T common.skipped), $Counts.skipped
+    if ($FailedPackages -gt 0) { $line += ', ' + (T common.summary_packages_failed "$FailedPackages") }
     return $line
 }
 function Get-EnvVerdict([hashtable]$Counts, [int]$FailedPackages = 0) {

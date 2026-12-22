@@ -41,7 +41,7 @@ fetch_pkg() {
   if (( KEEP_PKGS )); then
     mkdir -p "$root/$key"; cp -f -- "$dest" "$root/$key/$f"
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$key" "$ver" "$key/$f" "$(sha256sum "$dest" | cut -d' ' -f1)" "$(stat -c %s "$dest")" "$(date -u +%Y-%m-%d)" "$url" >> "$root/index.tsv"
-    log "$(_t common.beta) $(_t env.store_saved "$root/$key/$f")"
+    log "$(_t env.store_saved "$root/$key/$f")"
   fi
 }
 
@@ -118,7 +118,7 @@ store_index_dir() {
     ver=$(basename "$f"); if [[ $ver == *.pkg.tar.* ]]; then ver=${ver%.pkg.tar.*}; else ver=${ver%.*}; fi
     printf '%s\t%s\t%s\t%s\t%s\t%s\t%s\n' "$mgr" "$ver" "$mgr/$f" "$(sha256sum "$sd/$f" | cut -d' ' -f1)" "$(stat -c %s "$sd/$f")" "$(date -u +%Y-%m-%d)" "$mgr:$pk" >> "$root/index.tsv"
   done < <(store_files "$sd")
-  log "$(_t common.beta) $(_t env.store_saved "$sd")"
+  log "$(_t env.store_saved "$sd")"
 }
 store_verify_dir() {
   local mgr=$1 root f h; root=$(store_root)
