@@ -4,7 +4,7 @@ REAL_GIT=$(command -v git); export REAL_GIT
 export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@t GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@t
 SRV=$T/srv; mkdir -p "$SRV" "$T/bin"; export MOCK_SRV=$SRV MOCK_LOG=$T/git.log; : > "$MOCK_LOG"
 export RS_DETECT_CACHE=$T/cache
-export MOCK_TOKEN='ghp_SECRET_TOKEN_123'
+export MOCK_TOKEN='SECRET_TOKEN_123'
 
 cat > "$T/bin/git" <<'EOF'
 #!/usr/bin/env bash
