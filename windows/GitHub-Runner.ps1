@@ -120,7 +120,7 @@ switch ($Action) {
             $img = $spec.Tag
             Write-Step (T runner.building_image_os $img $ContainerOs)
             Build-RunnerImage $Dir $spec.Source $img $spec.BuildArgs
-            $sock = Get-DockerSockArgs ([bool]$DockerSocket) $win -GroupAdd
+            $sock = Get-DockerSockArgs ([bool]$DockerSocket) $win -GroupAdd -Missing (T runner.sock_missing_jobs_win)
             $kv = @("RUNNER_URL=$Url", "RUNNER_NAME=$Name", "RUNNER_LABELS=$Labels", "RUNNER_GROUP=$Group")
             if ($api) { Install-EphemeralContainer $task $Dir $container $img ($kv + 'RUNNER_EPHEMERAL=1') 'RUNNER_TOKEN' $sock $sec }
             else { Start-RunnerContainer $Dir $container $img ($kv + @("RUNNER_TOKEN=$Token", "RUNNER_EPHEMERAL=$([int][bool]$Ephemeral)")) $sock $win $(if ($Ephemeral) { 'no' } else { 'unless-stopped' }) }
