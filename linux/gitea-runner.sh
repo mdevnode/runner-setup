@@ -48,9 +48,9 @@ case $CMD in
       (( ONCE )) && ARGS+=(--ephemeral)
       if [[ $EPHEMERAL -eq 1 ]]; then
         eph_native gitea "cd $(printf '%q' "$RUNNER_DIR")
-t=\$(<.reg-token); rm -f .reg-token
-$(printf '%q ' "$BIN" "${ARGS[@]}") --ephemeral --config config.yaml --token \"\$t\"
-unset t
+t=\$(<.reg-token); rm -f .reg-token; export GITEA_RUNNER_REGISTRATION_TOKEN=\"\$t\"
+$(printf '%q ' "$BIN" "${ARGS[@]}") --ephemeral --config config.yaml
+unset t GITEA_RUNNER_REGISTRATION_TOKEN
 exec $(printf '%q' "$BIN") daemon --config config.yaml" .runner
       else
       log "$(_t runner.registering)"

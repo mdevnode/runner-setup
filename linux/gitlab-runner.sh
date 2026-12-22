@@ -33,8 +33,9 @@ case $CMD in
     if [[ $MODE == native ]]; then
       if [[ ! -x $BIN ]]; then
         log "$(_t runner.downloading_gl "$ARCH_GO")"
-        local_tmp=$(mktemp); run curl -fsSL -o "$local_tmp" "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-${ARCH_GO}"
-        sha256_check "$local_tmp" "$(sums_lookup https://gitlab-runner-downloads.s3.amazonaws.com/latest/release.sha256 "binaries/gitlab-runner-linux-${ARCH_GO}")"
+        GL_VER=19.5.6; GL_BASE=https://gitlab-runner-downloads.s3.amazonaws.com/v$GL_VER
+        local_tmp=$(mktemp); run curl -fsSL -o "$local_tmp" "$GL_BASE/binaries/gitlab-runner-linux-${ARCH_GO}"
+        sha256_check "$local_tmp" "$(sums_lookup "$GL_BASE/release.sha256" "binaries/gitlab-runner-linux-${ARCH_GO}")"
         install -m 0755 "$local_tmp" "$BIN"; rm -f "$local_tmp"; manifest_init all; MF_GROUP=runner manifest_add path "$BIN"
       fi
       if [[ $EXECUTOR == docker ]]; then
