@@ -54,8 +54,8 @@ unset t
 exec $(printf '%q' "$BIN") daemon --config config.yaml" .runner
       else
       log "$(_t runner.registering)"
-      log "\$ act_runner $(mask_cmd "${ARGS[@]}" --token "$TOKEN") --config config.yaml"
-      sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$BIN" "${ARGS[@]}" --token "$TOKEN" --config config.yaml
+      log "\$ GITEA_RUNNER_REGISTRATION_TOKEN=*** act_runner $(mask_cmd "${ARGS[@]}") --config config.yaml"
+      GITEA_RUNNER_REGISTRATION_TOKEN=$TOKEN sudo -u "$RUNNER_USER" --preserve-env=GITEA_RUNNER_REGISTRATION_TOKEN -H bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$BIN" "${ARGS[@]}" --config config.yaml
       cat > "$UNIT" <<UNITEOF
 [Unit]
 Description=Gitea Actions runner ($RUNNER_DIR)
