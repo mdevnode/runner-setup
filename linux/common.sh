@@ -768,7 +768,7 @@ build_image() {
 docker_runner() {
   local img=$1; shift
   set -- "$@" "MENU_LANG=${MENU_LANG:-ru}"
-  sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/data"
+  sudo -u "$RUNNER_USER" bash -c 'umask 077; mkdir -p "$1"; chmod 700 "$1"' _ "$RUNNER_DIR/data"
   write_envfile "$RUNNER_DIR/.env" "$@"
   run docker run -d --name "$CONTAINER" --restart "${RS_RESTART:-unless-stopped}" --env-file "$RUNNER_DIR/.env" -v "$RUNNER_DIR/data:/data" "${SOCK_ARGS[@]}" "$img"
   write_marker docker "$CONTAINER"; log "$(_t common.done_docker_logs "$CONTAINER")"
