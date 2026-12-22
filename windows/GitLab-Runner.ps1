@@ -52,8 +52,18 @@ switch ($Action) {
             if ($Executor -eq 'docker-windows') { Assert-WinContainerLicense; Assert-Docker }
             if (-not (Test-Path -Path $exe)) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
+                $ver  = '19.5.6'  # pinned; checksums come from the same versioned release.sha256
                 $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
-                Save-File "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-windows-$arch.exe" $exe
+                $base = "https://gitlab-runner-downloads.s3.amazonaws.com/v$ver"
+                $tmp  = Join-Path -Path $env:TEMP -ChildPath "gitlab-runner-$ver-windows-$arch.exe"
+                Save-File "$base/binaries/gitlab-runner-windows-$arch.exe" $tmp
+                $raw  = (Invoke-WebRequest -Uri "$base/release.sha256" -UseBasicParsing).Content
+                if ($raw -is [byte[]]) { $raw = [Text.Encoding]::UTF8.GetString($raw) }  # S3 sends application/octet-stream, so Content is bytes
+                $sums = $raw -split "`n"
+                $line = @($sums | Where-Object -FilterScript { $_ -match "\sbinaries/gitlab-runner-windows-$arch\.exe\s*$" }) | Select-Object -First 1
+                $sha = $(if ($line) { ($line.Trim() -split '\s+')[0] } else { '' })
+                Assert-Sha256 $tmp $sha
+                Move-Item -LiteralPath $tmp -Destination $exe -Force
             }
             Grant-DirAccess $Dir $ServiceUser
             & $exe @reg --config $cfg;  if ($LASTEXITCODE) { throw (T runner.register_failed) }

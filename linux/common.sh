@@ -286,6 +286,7 @@ grant_docker() {
   id -nG "$u" 2>/dev/null | tr ' ' '\n' | grep -qx docker && { warn "$(_t common.user_already_docker_group "$u")"; return 0; }
   usermod -aG docker "$u" || return 0
   warn "$(_t common.user_added_docker_group "$u" "${why:+ ($why)}")"
+  warn "$(_t common.docker_group_root_warn "$u")"
 }
 
 check_user_rights() {
@@ -638,6 +639,7 @@ runner_init() {
     esac
   done
   [[ $MODE == native || $MODE == docker ]] || die "$(_t common.bad_mode)"
+  [[ $CMD == install && $RUNNER_USER == root ]] && die "$(_t runner.user_root_forbidden)"
   [[ -z $OPT_NUM || $OPT_NUM =~ ^[1-9][0-9]{0,2}$ ]] || die "$(_t common.bad_number)"
   apply_repo "$forge"
   runner_base "$forge" "${GROUP:-}"
@@ -725,6 +727,7 @@ sock_args() {
   if [[ $SOCK -eq 1 && -S /var/run/docker.sock ]]; then
     SOCK_ARGS=(-v /var/run/docker.sock:/var/run/docker.sock)
     (( grp )) && SOCK_ARGS+=(--group-add "$(stat -c %g /var/run/docker.sock)")
+    warn "$(_t common.docker_socket_root_warn)"
   elif [[ -n ${1:-} ]]; then warn "$1"; fi
   return 0
 }
@@ -765,7 +768,7 @@ build_image() {
 docker_runner() {
   local img=$1; shift
   set -- "$@" "MENU_LANG=${MENU_LANG:-ru}"
-  sudo -u "$RUNNER_USER" mkdir -p "$RUNNER_DIR/data"
+  sudo -u "$RUNNER_USER" bash -c 'umask 077; mkdir -p "$1"; chmod 700 "$1"' _ "$RUNNER_DIR/data"
   write_envfile "$RUNNER_DIR/.env" "$@"
   run docker run -d --name "$CONTAINER" --restart "${RS_RESTART:-unless-stopped}" --env-file "$RUNNER_DIR/.env" -v "$RUNNER_DIR/data:/data" "${SOCK_ARGS[@]}" "$img"
   write_marker docker "$CONTAINER"; log "$(_t common.done_docker_logs "$CONTAINER")"

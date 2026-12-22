@@ -242,12 +242,12 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 | `--name` | `-Name` | все | Имя раннера на площадке |
 | `--labels` | `-Labels` | GitHub, Gitea | Свои метки (обязательные добавляются всегда) |
 | `--group` | `-Group` | GitHub | Группа раннеров организации |
-| `--ephemeral` | `-Ephemeral` | GitHub, Gitea | Одноразовый авто: перерегистрация перед каждым заданием |
+| `--ephemeral` | `-Ephemeral` | GitHub, Gitea | Одноразовый авто: перерегистрация перед каждым заданием. По умолчанию режим постоянный; для недоверенных задач рекомендуется `--ephemeral` |
 | `--app-id ID --app-key-file ФАЙЛ` | `-AppId -AppKeyFile` | GitHub | GitHub App вместо PAT (или `RUNNER_APP_ID`, `RUNNER_APP_KEY_FILE` / `RUNNER_APP_KEY`): `gh_app_mint` (`forge.sh`) / `Set-GhAppToken` (`Forge.ps1`) |
 | `--once` | `-Once` | GitHub, Gitea | Одноразовый: одно задание, без перерегистрации |
 | `--executor`, `--image` | `-Executor`, `-Image` | GitLab | Executor и образ по умолчанию |
 | `--docker-socket` | `-DockerSocket` | все | Проброс `docker.sock` |
-| `--docker-group` | — | GitHub | Добавить пользователя в группу `docker` (= root) |
+| `--docker-group` | — | GitHub, Gitea, GitLab (Linux) | Добавить пользователя в группу `docker` (= root); выключено по умолчанию, включается только флагом, выводит предупреждение |
 | `--no-space-check` | `-NoSpaceCheck` | все | Не останавливаться при нехватке места |
 | — | `-AcceptLicenses` | все | Условия Docker Desktop и базовых Windows-образов |
 | `remove --purge` | `-Purge` | все | Удалить и каталог раннера |

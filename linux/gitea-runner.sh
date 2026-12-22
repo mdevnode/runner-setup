@@ -2,10 +2,18 @@
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
-EPHEMERAL=0; ONCE=0
-runner_opt() { case $1 in --labels) LABELS=$2; OPT_N=2 ;; --ephemeral) EPHEMERAL=1; OPT_N=1 ;; --once) ONCE=1; OPT_N=1 ;; esac; }
+EPHEMERAL=0; ONCE=0; DOCKER_GROUP=0
+runner_opt() { case $1 in --labels) LABELS=$2; OPT_N=2 ;; --ephemeral) EPHEMERAL=1; OPT_N=1 ;; --once) ONCE=1; OPT_N=1 ;; --docker-group) DOCKER_GROUP=1; OPT_N=1 ;; esac; }
 runner_init gitea act_runner "$@"
 (( ONCE )) && EPHEMERAL=0
+ACT_VER=6.2.1
+act_sha256() {
+  case $1 in
+    amd64) echo 86e379c4b012f747c764a1e675e53dde6f6b9cccd728d570296f30287b71064e ;;
+    arm64) echo d3da600a01553fb0cd26b9ff78768e7bf0d25e546d91a2c00a26964bf0b4a757 ;;
+    *) return 1 ;;
+  esac
+}
 BIN=/usr/local/bin/act_runner
 UNIT_NAME=${RUNNER_TAG:-act_runner-$RUNNER_ID}; UNIT=/etc/systemd/system/$UNIT_NAME.service
 EPH_UNIT=${RUNNER_TAG:-act_runner-eph-$RUNNER_ID}
@@ -25,12 +33,14 @@ case $CMD in
     log "$(_t runner.dir_user_mode "$RUNNER_DIR" "$RUNNER_USER" "$MODE")"
     if [[ $MODE == native ]]; then
       if [[ ! -x $BIN ]]; then
-        VER=$(curl -fsSL https://gitea.com/api/v1/repos/gitea/act_runner/releases/latest | jq -r .tag_name | sed 's/^v//') || VER=""
-        [[ -n $VER && $VER != null ]] || die "$(_t runner.version_failed)"
-        run curl -fsSL -o "$BIN" "https://dl.gitea.com/act_runner/${VER}/act_runner-${VER}-linux-${ARCH_GO}"
-        chmod +x "$BIN"; manifest_init all; MF_GROUP=runner manifest_add path "$BIN"
+        SHA=$(act_sha256 "$ARCH_GO") || die "$(_t common.arch_unsupported "$(uname -m)")"
+        TMPB=$(mktemp); run curl -fsSL -o "$TMPB" "https://dl.gitea.com/act_runner/${ACT_VER}/gitea-runner-${ACT_VER}-linux-${ARCH_GO}"
+        sha256_check "$TMPB" "$SHA"; install -m 0755 "$TMPB" "$BIN"; rm -f "$TMPB"
+        manifest_init all; MF_GROUP=runner manifest_add path "$BIN"
       fi
-      if [[ $LABELS == *docker://* ]]; then grant_docker "$RUNNER_USER" "$(_t runner.docker_labels)"
+      if [[ $LABELS == *docker://* ]]; then
+        if (( DOCKER_GROUP )); then grant_docker "$RUNNER_USER" "$(_t runner.docker_labels)"
+        else log "$(_t runner.no_docker_group_jobs)"; fi
       else log "$(_t runner.no_docker_labels_docker)"; fi
       sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && exec "$2" generate-config > config.yaml' _ "$RUNNER_DIR" "$BIN"
       act_config_clear_labels "$RUNNER_DIR/config.yaml"
@@ -38,14 +48,14 @@ case $CMD in
       (( ONCE )) && ARGS+=(--ephemeral)
       if [[ $EPHEMERAL -eq 1 ]]; then
         eph_native gitea "cd $(printf '%q' "$RUNNER_DIR")
-t=\$(<.reg-token); rm -f .reg-token
-$(printf '%q ' "$BIN" "${ARGS[@]}") --ephemeral --config config.yaml --token \"\$t\"
-unset t
+t=\$(<.reg-token); rm -f .reg-token; export GITEA_RUNNER_REGISTRATION_TOKEN=\"\$t\"
+$(printf '%q ' "$BIN" "${ARGS[@]}") --ephemeral --config config.yaml
+unset t GITEA_RUNNER_REGISTRATION_TOKEN
 exec $(printf '%q' "$BIN") daemon --config config.yaml" .runner
       else
       log "$(_t runner.registering)"
-      log "\$ act_runner $(mask_cmd "${ARGS[@]}" --token "$TOKEN") --config config.yaml"
-      sudo -u "$RUNNER_USER" -H bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$BIN" "${ARGS[@]}" --token "$TOKEN" --config config.yaml
+      log "\$ GITEA_RUNNER_REGISTRATION_TOKEN=*** act_runner $(mask_cmd "${ARGS[@]}") --config config.yaml"
+      GITEA_RUNNER_REGISTRATION_TOKEN=$TOKEN sudo -u "$RUNNER_USER" --preserve-env=GITEA_RUNNER_REGISTRATION_TOKEN -H bash -c 'cd "$1" && shift && exec "$@"' _ "$RUNNER_DIR" "$BIN" "${ARGS[@]}" --config config.yaml
       cat > "$UNIT" <<UNITEOF
 [Unit]
 Description=Gitea Actions runner ($RUNNER_DIR)

@@ -691,7 +691,10 @@ if section npmtools "$(_t env.sec_npmtools)"; then
 fi
 
 if section pulumi "Pulumi" && ! present pulumi; then
-  run_sh "curl -fsSL https://get.pulumi.com | sh -s -- --install-root '$OPT/pulumi' --no-edit-path"
+  PULUMI_VER=3.282.0; PULUMI_INSTALL_SHA=319ffe2866c9976a72d924b14771e25c47ab474f9d612182df932369f5fe4f5b
+  PI=$TMPD/pulumi-install.sh; run curl -fsSL -o "$PI" https://get.pulumi.com
+  sha256_check "$PI" "$PULUMI_INSTALL_SHA"
+  run_sh "sh '$PI' --version '$PULUMI_VER' --install-root '$OPT/pulumi' --no-edit-path"
   for b in $OPT/pulumi/bin/*; do ln -sf "$b" "$PREFIX/bin/$(basename "$b")"; done
 fi
 
@@ -719,7 +722,10 @@ fi
 
 if section nvm "$(_t env.sec_nvm)" && ! present $PREFIX/nvm; then
   mkdir -p $PREFIX/nvm
-  run_sh "curl -fsSL https://raw.githubusercontent.com/nvm-sh/nvm/master/install.sh | NVM_DIR='$PREFIX/nvm' PROFILE=/dev/null bash"
+  NVM_VER=v0.42.0; NVM_INSTALL_SHA=0c41bdc6d7fb9aa87d07a6e2dbac8584bc0ef76d59a2bfab625a83fe36917b80
+  NI=$TMPD/nvm-install.sh; run curl -fsSL -o "$NI" "https://raw.githubusercontent.com/nvm-sh/nvm/$NVM_VER/install.sh"
+  sha256_check "$NI" "$NVM_INSTALL_SHA"
+  run_sh "NVM_INSTALL_VERSION='$NVM_VER' NVM_DIR='$PREFIX/nvm' PROFILE=/dev/null bash '$NI'"
   printf 'export NVM_DIR=%s\n[ -s "$NVM_DIR/nvm.sh" ] && . "$NVM_DIR/nvm.sh"\n' "$PREFIX/nvm" > $PROFILED/nvm.sh
   have npm && run npm install -g --no-fund --no-audit n || warn "$(_t env.n_failed)"
 fi

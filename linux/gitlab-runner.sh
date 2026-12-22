@@ -2,10 +2,11 @@
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 
-EXECUTOR=shell; IMAGE=alpine:latest
+EXECUTOR=shell; IMAGE=alpine:latest; DOCKER_GROUP=0
 runner_opt() { case $1 in
   --ephemeral) die "$(_t runner.gitlab_runner_has_no)" ;;
   --executor) EXECUTOR=$2; OPT_N=2 ;; --image) IMAGE=$2; OPT_N=2 ;;
+  --docker-group) DOCKER_GROUP=1; OPT_N=1 ;;
 esac; }
 runner_init gitlab gitlab-runner "$@"
 URL=${URL:-https://gitlab.com}
@@ -32,11 +33,15 @@ case $CMD in
     if [[ $MODE == native ]]; then
       if [[ ! -x $BIN ]]; then
         log "$(_t runner.downloading_gl "$ARCH_GO")"
-        local_tmp=$(mktemp); run curl -fsSL -o "$local_tmp" "https://gitlab-runner-downloads.s3.amazonaws.com/latest/binaries/gitlab-runner-linux-${ARCH_GO}"
-        sha256_check "$local_tmp" "$(sums_lookup https://gitlab-runner-downloads.s3.amazonaws.com/latest/release.sha256 "binaries/gitlab-runner-linux-${ARCH_GO}")"
+        GL_VER=19.5.6; GL_BASE=https://gitlab-runner-downloads.s3.amazonaws.com/v$GL_VER
+        local_tmp=$(mktemp); run curl -fsSL -o "$local_tmp" "$GL_BASE/binaries/gitlab-runner-linux-${ARCH_GO}"
+        sha256_check "$local_tmp" "$(sums_lookup "$GL_BASE/release.sha256" "binaries/gitlab-runner-linux-${ARCH_GO}")"
         install -m 0755 "$local_tmp" "$BIN"; rm -f "$local_tmp"; manifest_init all; MF_GROUP=runner manifest_add path "$BIN"
       fi
-      [[ $EXECUTOR == docker ]] && grant_docker "$RUNNER_USER" "executor docker"
+      if [[ $EXECUTOR == docker ]]; then
+        if (( DOCKER_GROUP )); then grant_docker "$RUNNER_USER" "executor docker"
+        else log "$(_t runner.no_docker_group_jobs)"; fi
+      fi
       CFG=$RUNNER_DIR/config/config.toml
       log "$(_t runner.registering)"
       sudo --preserve-env=CI_SERVER_TOKEN -u "$RUNNER_USER" -H "$BIN" "${REG[@]}" --config "$CFG"
