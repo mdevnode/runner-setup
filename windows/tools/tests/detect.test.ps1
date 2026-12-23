@@ -35,7 +35,7 @@ try {
     New-GitShim -Dir (Join-Path -Path $T -ChildPath 'bin') -Bash (Get-Command -Name bash -CommandType Application | Select-Object -First 1).Source -Script (Join-Path -Path $T -ChildPath 'bin\git')
     $env:MOCK_SRV = Join-Path -Path $T -ChildPath 'srv'; $env:MOCK_LOG = Join-Path -Path $T -ChildPath 'git.log'
     $env:REAL_GIT = (Get-Command -Name git -CommandType Application | Select-Object -First 1).Source
-    $env:MOCK_TOKEN = 'ghp_SECRET_TOKEN_123'; $env:MOCK_PRIVATE = 'priv'; $env:RS_DETECT_CACHE = Join-Path -Path $T -ChildPath 'cache'
+    $env:MOCK_TOKEN = 'FAKE_TOKEN_FOR_TEST'; $env:MOCK_PRIVATE = 'priv'; $env:RS_DETECT_CACHE = Join-Path -Path $T -ChildPath 'cache'
     $env:GIT_CONFIG_GLOBAL = '/dev/null'; $env:GIT_CONFIG_SYSTEM = '/dev/null'
     $env:PATH = (Join-Path -Path $T -ChildPath 'bin') + [System.IO.Path]::PathSeparator + $env:PATH
     Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue
