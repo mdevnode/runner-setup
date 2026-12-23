@@ -47,11 +47,14 @@ switch ($Action) {
                 New-Item -ItemType Directory -Force -Path (Split-Path -Path $exe) | Out-Null
                 $ver  = '6.2.1'  # pinned; same release as linux/gitea-runner.sh
                 $arch = if ((Get-RunnerArch) -eq 'arm64') { 'arm64' } else { 'amd64' }
+                $shaByArch = @{
+                    amd64 = '2a733d13c892166fc1e339d6f23ef68ba09bc47dddc65795d53e1ff96ffba15e'
+                    arm64 = 'f1d522b513e2e0e1864a2029b2c637b6b561ebf6bd8d22a02fc2d6f24873ba82'
+                }
                 $dlUrl = "https://dl.gitea.com/act_runner/$ver/gitea-runner-$ver-windows-$arch.exe"
                 $tmp   = Join-Path -Path $env:TEMP -ChildPath "gitea-runner-$ver-windows-$arch.exe"
                 Save-File $dlUrl $tmp
-                $sha = ((Invoke-WebRequest -Uri "$dlUrl.sha256" -UseBasicParsing).Content.Trim() -split '\s+')[0]
-                Assert-Sha256 $tmp $sha
+                Assert-Sha256 $tmp $shaByArch[$arch]
                 Move-Item -LiteralPath $tmp -Destination $exe -Force
             }
             Grant-DirAccess $Dir $ServiceUser
