@@ -1,0 +1,30 @@
+version: 2
+updates:
+  - package-ecosystem: docker
+    directory: /docker/linux/gitea
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /docker/linux/github
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /docker/linux/gitlab
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /docker/windows/gitea
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /docker/windows/github
+    schedule:
+      interval: weekly
+  - package-ecosystem: docker
+    directory: /docker/windows/gitlab
+    schedule:
+      interval: weekly
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
