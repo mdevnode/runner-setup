@@ -2,6 +2,14 @@
 DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd); source "$DIR/common.sh"
 require_root
 TMPD=$(mktemp -d); chmod 755 "$TMPD"; trap 'rm -rf "$TMPD"; summary' EXIT
+DOTNET_INSTALL_COMMIT=5147e32300a8e908f5d737c8cff63a76b4b63531; DOTNET_INSTALL_SHA=082f7685e156738a1b2e2ed8381a621870d4ce8e8c59278034556f05c186eb2e
+HOMEBREW_INSTALL_COMMIT=d17e74230425aaad45f4c5da9c7d563744cb9b80; HOMEBREW_INSTALL_SHA=1a3e980f037257256f665a6dd3a67091d6f760e62459ea73c1bbd2e454c6530b
+NBGV_VER=3.10.94
+fetch_dotnet_install() {
+  local f=$TMPD/dotnet-install.sh
+  run curl -fsSL -o "$f" "https://raw.githubusercontent.com/dotnet/install-scripts/$DOTNET_INSTALL_COMMIT/src/dotnet-install.sh"
+  sha256_check "$f" "$DOTNET_INSTALL_SHA"
+}
 
 DOCKER=0 NODE=0 GO=0 JAVA=0 DOTNET=0 RUST=0 CLOUD=0 INSTALLERS=0
 RUBY=0 PHP=0 TERRAFORM=0 AWS=0 AZURE=0 ANDROID=0 CHROME=0 FIREFOX=0
@@ -297,7 +305,7 @@ if section JAVA "$([[ -n ${VERS[jdks]:-} ]] && echo Maven || echo 'OpenJDK 17 + 
 fi
 
 if section DOTNET ".NET SDK (LTS)" && ! present dotnet; then
-  curl -fsSL https://dot.net/v1/dotnet-install.sh -o $TMPD/dotnet-install.sh
+  fetch_dotnet_install
   run bash $TMPD/dotnet-install.sh --channel LTS --install-dir $SHAREP/dotnet; rm -f $TMPD/dotnet-install.sh
   ln -sf $SHAREP/dotnet/dotnet $PREFIX/bin/dotnet
 fi
@@ -522,10 +530,10 @@ if section jdks "Temurin JDK $(vtitle jdks)"; then
 fi
 
 if section dotnetall ".NET SDK $(vtitle dotnetall)"; then
-  curl -fsSL https://dot.net/v1/dotnet-install.sh -o $TMPD/dotnet-install.sh
+  fetch_dotnet_install
   for ch in $(vlist dotnetall); do run bash $TMPD/dotnet-install.sh --channel "$ch" --install-dir $SHAREP/dotnet || warn "$(_t env.dotnet_failed "$ch")"; done
   rm -f $TMPD/dotnet-install.sh; ln -sf $SHAREP/dotnet/dotnet $PREFIX/bin/dotnet
-  $SHAREP/dotnet/dotnet tool install nbgv --tool-path $PREFIX/bin 2>/dev/null || true
+  $SHAREP/dotnet/dotnet tool install nbgv --version "$NBGV_VER" --tool-path $PREFIX/bin 2>/dev/null || true
 fi
 
 if section kotlin "Kotlin" && ! present kotlinc; then
@@ -557,7 +565,10 @@ fi
 if section homebrew "$(_t env.sec_homebrew)" && ! present /home/linuxbrew/.linuxbrew/bin/brew; then
   id linuxbrew >/dev/null 2>&1 || useradd -m -s /bin/bash linuxbrew
   pkg_catalog homebrew deps
-  run_sh 'sudo -u linuxbrew -H env NONINTERACTIVE=1 /bin/bash -c "$(curl -fsSL https://raw.githubusercontent.com/Homebrew/install/HEAD/install.sh)"' || warn "$(_t env.homebrew_failed)"
+  HI=$TMPD/homebrew-install.sh
+  run curl -fsSL -o "$HI" "https://raw.githubusercontent.com/Homebrew/install/$HOMEBREW_INSTALL_COMMIT/install.sh"
+  sha256_check "$HI" "$HOMEBREW_INSTALL_SHA"
+  run_sh "sudo -u linuxbrew -H env NONINTERACTIVE=1 /bin/bash -c \"\$(cat '$HI')\"" || warn "$(_t env.homebrew_failed)"
   log "$(_t env.homebrew_use)"
 fi
 
