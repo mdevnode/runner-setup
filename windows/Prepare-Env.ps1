@@ -441,7 +441,7 @@ if (Section 'Jdks' "Temurin JDK $(Format-VersionTitle $JdkList $JdkDef)") {
 if (Section 'Dotnetall' ".NET SDK $($DotnetList -join ' ')") {
     foreach ($v in $DotnetList) { Install-Pkg "Microsoft.DotNet.SDK.$v" }
     $dn = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet\dotnet.exe'
-    if (Test-Path -Path $dn) { Invoke-Cmd $dn tool install nbgv --tool-path (Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet-tools') }
+    if (Test-Path -Path $dn) { Invoke-Cmd $dn tool install nbgv --version 3.10.94 --tool-path (Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet-tools') }
 }
 if (Section 'Kotlin' 'Kotlin')    { Ensure-Jdk; Install-Catalog 'Kotlin' }
 if (Section 'Swift' 'Swift')     { Install-Catalog 'Swift' }
@@ -627,7 +627,7 @@ if (Section 'Installers' 'NSIS, Inno Setup, WiX (MSI/EXE)') {
     $dotnetExe = Join-Path -Path $env:ProgramFiles -ChildPath 'dotnet\dotnet.exe'
     $wixDir = Join-Path -Path $env:ProgramFiles -ChildPath 'WiX-CLI'
     Write-Step (T env.installing_wix)
-    if (Test-Path -Path (Join-Path -Path $wixDir -ChildPath 'wix.exe')) { Invoke-Cmd $dotnetExe tool update wix --tool-path $wixDir } else { Invoke-Cmd $dotnetExe tool install wix --tool-path $wixDir }
+    if (Test-Path -Path (Join-Path -Path $wixDir -ChildPath 'wix.exe')) { Invoke-Cmd $dotnetExe tool update wix --version 7.0.1 --tool-path $wixDir } else { Invoke-Cmd $dotnetExe tool install wix --version 7.0.1 --tool-path $wixDir }
     Add-ScopedPath -Dirs $wixDir
 }
 
