@@ -9,13 +9,32 @@ function Test-Check([string]$Name, $Got, $Want) {
 function Get-Ver($r, [string]$Key) { $s = @($r.stacks | Where-Object -FilterScript { $_.key -eq $Key }); if ($s.Count) { return (@($s[0].versions) -join ',') }; return '<нет>' }
 function Get-Src($r, [string]$Key) { $s = @($r.stacks | Where-Object -FilterScript { $_.key -eq $Key }); if ($s.Count) { return $s[0].source }; return '<нет>' }
 
+function New-GitShim([string]$Dir, [string]$Bash, [string]$Script) {
+    $p = Join-Path -Path $Dir -ChildPath 'shim'
+    New-Item -ItemType Directory -Force -Path $p | Out-Null
+    $src = @"
+using System.Diagnostics;
+var psi = new ProcessStartInfo(@"$Bash") { UseShellExecute = false };
+psi.ArgumentList.Add(@"$Script");
+foreach (var a in args) psi.ArgumentList.Add(a);
+using var proc = Process.Start(psi);
+proc.WaitForExit();
+return proc.ExitCode;
+"@
+    [System.IO.File]::WriteAllText((Join-Path -Path $p -ChildPath 'Program.cs'), $src)
+    [System.IO.File]::WriteAllText((Join-Path -Path $p -ChildPath 'git.csproj'), '<Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType><TargetFramework>net8.0</TargetFramework><AssemblyName>git</AssemblyName><UseAppHost>true</UseAppHost></PropertyGroup></Project>')
+    & dotnet build (Join-Path -Path $p -ChildPath 'git.csproj') -c Release -o (Join-Path -Path $p -ChildPath 'out') --nologo -v q --disable-build-servers | Out-Null
+    if ($LASTEXITCODE -ne 0) { throw 'сборка git.exe не удалась' }
+    Copy-Item -Path (Join-Path -Path $p -ChildPath 'out\*') -Destination $Dir -Force
+}
 $T = Join-Path -Path ([System.IO.Path]::GetTempPath()) -ChildPath ('rs-dt-' + [guid]::NewGuid().ToString('N'))
 New-Item -ItemType Directory -Force -Path $T | Out-Null
 try {
     & bash (Join-Path -Path $root -ChildPath 'linux/tools/tests/detect.fixture.sh') $T | Out-Null
+    New-GitShim -Dir (Join-Path -Path $T -ChildPath 'bin') -Bash (Get-Command -Name bash -CommandType Application | Select-Object -First 1).Source -Script (Join-Path -Path $T -ChildPath 'bin\git')
     $env:MOCK_SRV = Join-Path -Path $T -ChildPath 'srv'; $env:MOCK_LOG = Join-Path -Path $T -ChildPath 'git.log'
     $env:REAL_GIT = (Get-Command -Name git -CommandType Application | Select-Object -First 1).Source
-    $env:MOCK_TOKEN = 'ghp_SECRET_TOKEN_123'; $env:MOCK_PRIVATE = 'priv'; $env:RS_DETECT_CACHE = Join-Path -Path $T -ChildPath 'cache'
+    $env:MOCK_TOKEN = 'FAKE_TOKEN_FOR_TEST'; $env:MOCK_PRIVATE = 'priv'; $env:RS_DETECT_CACHE = Join-Path -Path $T -ChildPath 'cache'
     $env:GIT_CONFIG_GLOBAL = '/dev/null'; $env:GIT_CONFIG_SYSTEM = '/dev/null'
     $env:PATH = (Join-Path -Path $T -ChildPath 'bin') + [System.IO.Path]::PathSeparator + $env:PATH
     Remove-Item -Path Env:\RUNNER_API_TOKEN -ErrorAction SilentlyContinue

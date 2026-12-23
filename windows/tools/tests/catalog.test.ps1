@@ -85,7 +85,7 @@ Test-Eq -Name 'LicDb: mssdk без ссылки' -Got (($script:LicDb | Where-Ob
 Test-Eq -Name 'LicDb: флаги android' -Got (($script:LicDb | Where-Object -FilterScript { $_.Id -eq 'android' }).Flags) -Want 'Android Ndk Androidextra'
 Test-Eq -Name 'ActDb: действия Windows' -Got ((@($script:ActDb) | ForEach-Object -Process { $_.Id }) -join ' ') -Want 'wsl docker vs scopeuser'
 
-$pe = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\Prepare-Env.ps1'))
+$pe = [System.IO.File]::ReadAllText((Join-Path -Path $PSScriptRoot -ChildPath '..\..\Prepare-Env.ps1')) -replace "`r`n", "`n"
 $a0 = $pe.IndexOf('function Install-Item'); $b0 = $pe.IndexOf("`n}`n", $pe.IndexOf('function Install-Catalog')) + 3
 $script:Calls = New-Object -TypeName System.Collections.Generic.List[string]
 $script:WingetFailed = New-Object -TypeName System.Collections.Generic.List[string]
