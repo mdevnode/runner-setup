@@ -2,7 +2,7 @@
 $script:TuiOn = $false
 $script:MinW = 70; $script:MinH = 40
 $script:Mk = [char]1
-$script:TuiApp = 'RUNNER SETUP / Windows'
+$script:TuiApp = 'RUNNER SETUP (Windows)'
 $script:TuiSteps = @(); $script:TuiStep = 0; $script:TuiTitle = ''; $script:TuiFoot = ''; $script:TuiFlash = ''; $script:TuiSub = ''
 $script:TuiInfo = New-Object -TypeName System.Collections.Generic.List[string]
 $script:Body = New-Object -TypeName System.Collections.Generic.List[string]
@@ -790,7 +790,7 @@ function Write-PgSummary {
     }
     $on = $false
     $head = T common.summary
-    try { foreach ($l in [IO.File]::ReadAllLines($script:PgOut, [Text.Encoding]::UTF8)) { if ($l -match '^== .* ==$') { $on = $false }; if ($l.Contains($head)) { $on = $true }; if ($on) { Write-Host -Object "  $l" } } } catch { }
+    try { foreach ($l in [IO.File]::ReadAllLines($script:PgOut, [Text.Encoding]::UTF8)) { if ($l -match '^== .* ==$') { $on = $false }; if ($l.TrimEnd() -ceq $head) { $on = $true }; if ($on) { Write-Host -Object "  $l" } } } catch { }
     foreach ($l in $script:PgLogs) { Write-Host -Object "  $(T tui.command_log) $l" -ForegroundColor DarkGray }
     Write-Host -Object "  $(T tui.screen_output) $($script:PgOut)" -ForegroundColor DarkGray
 }

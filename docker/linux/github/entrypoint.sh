@@ -12,6 +12,7 @@ _t() {
   printf '%s\n' "$v"
 }
 cd /home/runner
+chmod 700 /data 2>/dev/null || true # fails silently on volumes not owned by runner (старые тома)
 FILES=(.runner .credentials .credentials_rsaparams)
 
 if [[ -f /data/.runner ]]; then
@@ -25,6 +26,7 @@ else
   ACTIONS_RUNNER_INPUT_TOKEN=$RUNNER_TOKEN ./config.sh "${args[@]}" || { rc=$?; _t image.step_failed config.sh "$rc" >&2; exit "$rc"; }
   if [[ ${RUNNER_EPHEMERAL:-0} != 1 ]]; then for f in "${FILES[@]}"; do cp -a "$f" /data/; done; fi
 fi
+[[ -f /data/.credentials_rsaparams ]] && chmod 600 /data/.credentials_rsaparams
 
 ./run.sh & PID=$!
 trap 'kill -TERM "$PID" 2>/dev/null' TERM INT

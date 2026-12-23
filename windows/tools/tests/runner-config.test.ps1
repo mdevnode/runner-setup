@@ -26,8 +26,8 @@ Assert-Eq 'account home: no account -> current profile' (Get-AccountHome '') 'C:
 Assert-Eq 'runner dir follows the real profile' ((Resolve-RunnerDir 'github' '' 'mdevnode' 'HOST\runner' $false $false) -replace '/', '\') 'C:\Users\runner.000\git-runner\mdevnode\github'
 
 $cnt = @{ ok = 3; present = 1; warn = 2; fail = 0; skipped = 0 }
-Assert-Eq 'summary: failed packages shown next to step counters' (Format-SummaryCounts -Counts $cnt -FailedPackages 1) '  steps: installed: 3 / present: 1 / warnings: 2 / failed: 0 / skipped: 0 / packages not installed: 1'
-Assert-Eq 'summary: no package line when all installed' (Format-SummaryCounts -Counts $cnt -FailedPackages 0) '  steps: installed: 3 / present: 1 / warnings: 2 / failed: 0 / skipped: 0'
+Assert-Eq 'summary: failed packages shown next to step counters' (Format-SummaryCounts -Counts $cnt -FailedPackages 1) '  steps: installed: 3, present: 1, warnings: 2, failed: 0, skipped: 0, packages not installed: 1'
+Assert-Eq 'summary: no package line when all installed' (Format-SummaryCounts -Counts $cnt -FailedPackages 0) '  steps: installed: 3, present: 1, warnings: 2, failed: 0, skipped: 0'
 Assert-Eq 'verdict: failed package = warning, not failure' (Get-EnvVerdict -Counts @{ ok = 3; present = 0; warn = 0; fail = 0; skipped = 0 } -FailedPackages 1) 'warn'
 Assert-Eq 'verdict: failed step = fail' (Get-EnvVerdict -Counts @{ ok = 3; present = 0; warn = 0; fail = 1; skipped = 0 } -FailedPackages 1) 'fail'
 Assert-Eq 'verdict: clean run = ok' (Get-EnvVerdict -Counts @{ ok = 3; present = 1; warn = 0; fail = 0; skipped = 0 }) 'ok'

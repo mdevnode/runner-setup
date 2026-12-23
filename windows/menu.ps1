@@ -4,7 +4,7 @@
 Assert-Admin
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
 $script:Tui = Test-TuiAvailable
-$script:TuiApp = 'RUNNER SETUP / Windows'
+$script:TuiApp = 'RUNNER SETUP (Windows)'
 $script:WinDirQ = $WinDir -replace "'", "''"
 
 $script:Lang = $env:MENU_LANG
@@ -44,7 +44,7 @@ function Show-Header([int]$N, [string]$Title) {
     try { Clear-Host } catch { }
     $inner = (Get-Width) - 2
     Write-Host -Object ('+' + ('-' * $inner) + '+') -ForegroundColor Cyan
-    Write-Host -Object '| ' -NoNewline -ForegroundColor Cyan; Write-Host -Object (Get-Fit "RUNNER SETUP / Windows / $Title" ($inner - 1)) -NoNewline; Write-Host -Object '|' -ForegroundColor Cyan
+    Write-Host -Object '| ' -NoNewline -ForegroundColor Cyan; Write-Host -Object (Get-Fit "RUNNER SETUP (Windows): $Title" ($inner - 1)) -NoNewline; Write-Host -Object '|' -ForegroundColor Cyan
     Write-Host -Object ('+' + ('-' * $inner) + '+') -ForegroundColor Cyan
     if ($N -gt 0) {
         Write-Host -Object ' ' -NoNewline
@@ -326,7 +326,7 @@ function Get-ToolsSpaceLines {
         $tail = if ($nn -gt $d.Free) { T menu.sz_short (Format-MB ($nn - $d.Free)) } else { T menu.sz_ok }
         $lines.Add(@{ C = $(if ($nn -gt $d.Free) { 'R' } else { 'G' }); Text = "$(T menu.sz_mount $root (Format-MB $d.Free) (Format-MB $d.Total) (Format-MB $need[$root]) $script:ReservePct (Format-MB $res)) - $tail" })
     }
-    if ($script:CacheOn) { $lines.Add(@{ C = ''; Text = "$(T common.beta) $(T menu.sz_cache_on (Format-MB $cache) (Get-StoreRoot))" }) }
+    if ($script:CacheOn) { $lines.Add(@{ C = ''; Text = "$(T menu.sz_cache_on (Format-MB $cache) (Get-StoreRoot))" }) }
     $lines.Add(@{ C = 'D'; Text = (T menu.sz_legend) })
     return $lines
 }
