@@ -181,7 +181,8 @@ function Write-DetectCache([string]$Norm, [string]$Sha, [string]$Rules, [string]
         if ($env:OS -eq 'Windows_NT') {
             $acl = New-Object -TypeName System.Security.AccessControl.DirectorySecurity
             $acl.SetAccessRuleProtection($true, $false)
-            foreach ($id in 'BUILTIN\Administrators', 'NT AUTHORITY\SYSTEM') {
+            foreach ($sid in 'S-1-5-32-544', 'S-1-5-18') {
+                $id = New-Object -TypeName System.Security.Principal.SecurityIdentifier -ArgumentList $sid
                 $acl.AddAccessRule((New-Object -TypeName System.Security.AccessControl.FileSystemAccessRule -ArgumentList $id, 'FullControl', 'ContainerInherit,ObjectInherit', 'None', 'Allow'))
             }
             Set-Acl -Path $d -AclObject $acl
