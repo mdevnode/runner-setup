@@ -329,7 +329,7 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 
 - Комментариев в запускаемых скриптах нет (тест `no-comments`): пояснения — здесь и в `data/docs/*.md`. Остаются shebang и `# shellcheck disable`. Строки `#` разрешены в данных (`*.tsv`, `*.lang`) и в Dockerfile (решение владельца 21.12).
 - Явные вызовы: в PowerShell полные имена командлетов и именованные аргументы встроенных командлетов (тест `ps-explicit`); у внешних программ длинные ключи, где они есть. `wsl.exe` вызывается только через `&` с массивом аргументов (`Get-WslMenuArgs`).
-- Секреты не передаются аргументами и маскируются в выводе (`mask_cmd`). Исключение — act_runner `register` (только `--token`).
+- Секреты не передаются аргументами и маскируются в выводе (`mask_cmd`). Исключения нет: act_runner `register` получает токен через переменную `GITEA_RUNNER_REGISTRATION_TOKEN`, не аргументом.
 - Данные — в `data/`, а не в коде: пакеты, версии, лицензии, метки, тексты.
 - Установка через менеджер пакетов (winget, choco, scoop, apt, dnf, zypper, pacman) — только строкой `methods.tsv` и вызовом `Install-Catalog` / `pkg_catalog`; прямые `Install-Pkg 'id'`, `choco install`, `pkg_install` в `Prepare-Env.ps1` и `prepare-env.sh` ловит тест `catalog`. В коде остаются условия вокруг установки (нет JDK, принятая лицензия как `lic:`, отключение служб, предупреждения) и установки другого рода:
   - версии стеков (`Jdks`, `Dotnetall`, `Pythons` на Windows; `node`, `go`, `jdks`, `pythons`, `dotnetall` на Linux): id и путь строятся из выбранной версии, установка идёт в кэш инструментов;
@@ -362,7 +362,7 @@ Linux `sudo ./linux/<площадка>-runner.sh install|remove [флаги]`, W
 - Windows: пакеты winget шагов Base, BuildTools, Dotnet, Kotlin, Ant, Sbt, Buildcache, Erlang — в `methods.tsv`; кодом остаются только действия вокруг них (`git lfs install`, `Ensure-Jdk`, DeveloperPack по лицензии, choco-only ccache и elixir, модуль SqlServer для Sqltools).
 
 **Раннеры**
-- act_runner (Gitea) принимает токен только аргументом `--token`: в нативном режиме он виден в списке процессов во время регистрации.
+- act_runner (Gitea) читает токен регистрации из переменной `GITEA_RUNNER_REGISTRATION_TOKEN` (Linux и Windows, нативно и в контейнере), а не аргументом: в списке процессов он не виден. Флаг `--token` скрипты отклоняют.
 - Одноразовые раннеры: на Linux нужен systemd; на Windows PAT доступен учётке заданий (нужен fine-grained PAT на один репозиторий); Gitea — act_runner 0.2.12+. GitLab одноразового режима не имеет.
 - Тип «одноразовый» (`--once`): нативный GitHub-раннер остаётся службой (общее имя), которая завершается после задания.
 - Раннер организации «Пересоздаваемый» требует PAT или вход `gh` (перерегистрация перед каждым заданием); вход `gh` администратора не виден служебной учётке Windows. «Постоянный» и «Одноразовый» регистрируются токеном раннера со страницы организации.
