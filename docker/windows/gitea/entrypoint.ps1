@@ -21,7 +21,7 @@ if (-not (Test-Path -Path .runner)) {
     $opt = @()
     if ($env:GITEA_RUNNER_LABELS) { $opt += @('--labels', $env:GITEA_RUNNER_LABELS) }
     if ($env:GITEA_RUNNER_EPHEMERAL -eq '1') { $opt += '--ephemeral' }
-    & $exe register --no-interactive --instance $env:GITEA_INSTANCE_URL --token $env:GITEA_RUNNER_REGISTRATION_TOKEN --name $name @opt
+    & $exe register --no-interactive --instance $env:GITEA_INSTANCE_URL --name $name @opt
     if ($LASTEXITCODE) { throw (T image.step_failed 'register' $LASTEXITCODE) }
 }
 & $exe daemon
