@@ -7,6 +7,7 @@ source "$HERE/linux/common.sh"
 set +e
 fail=0
 chk() { if [[ $2 == "$3" ]]; then echo "ok   $1"; else echo "FAIL $1: '$2' != '$3'"; fail=1; fi; }
+user_home() { echo "$T/home"; }
 eval "$(sed -n '/^_repo_reg_show() {/,/^}/p' "$HERE/menu-linux.sh")"
 rows() { local i out=""; for i in 0 1 2 3 4 5; do _repo_reg_show "$i" && out+=$i; done; printf '%s' "$out"; }
 
