@@ -10,7 +10,6 @@ function Get-Ver($r, [string]$Key) { $s = @($r.stacks | Where-Object -FilterScri
 function Get-Src($r, [string]$Key) { $s = @($r.stacks | Where-Object -FilterScript { $_.key -eq $Key }); if ($s.Count) { return $s[0].source }; return '<нет>' }
 
 function New-GitShim([string]$Dir, [string]$Bash, [string]$Script) {
-    # Process.Start запускает только .exe, а мок git — bash-скрипт без расширения. Собираем тонкий git.exe, который передаёт аргументы этому скрипту через bash.
     $p = Join-Path -Path $Dir -ChildPath 'shim'
     New-Item -ItemType Directory -Force -Path $p | Out-Null
     $src = @"
