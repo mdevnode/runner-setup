@@ -1,4 +1,4 @@
-FROM mcr.microsoft.com/windows/servercore:ltsc2022
+FROM mcr.microsoft.com/windows/servercore:ltsc2022@sha256:bd297a590b34334c6985e02727de43f3bdb9b7e4b0eed94c847321424f7f849a
 ARG ACT_VERSION=6.2.1
 ARG ACT_SHA256=2a733d13c892166fc1e339d6f23ef68ba09bc47dddc65795d53e1ff96ffba15e
 ARG ACT_SHA256_ARM64=f1d522b513e2e0e1864a2029b2c637b6b561ebf6bd8d22a02fc2d6f24873ba82
